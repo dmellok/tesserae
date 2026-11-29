@@ -1740,7 +1740,10 @@
     const k = pickKey(did, lid, i);
     const cur = picks.get(k);
     const list = dashboard?.key === k && dashboard.strip?.data;
-    const n = list?.matched || cur?.count || at.s.items.length;
+    // A count taken from the sidebar's list outlives the sidebar; one taken from the
+    // step's own items is read again, so a refresh that adds an item is counted.
+    const listed = list?.matched || cur?.listed || 0;
+    const n = listed || at.s.items.length;
     const idx =
       item?.index ??
       (cur && cur.mode !== "draw" ? (cur.idx + delta + n) % n : delta > 0 ? 0 : n - 1);
@@ -1749,6 +1752,7 @@
     const p = {
       item,
       count: n,
+      listed,
       key: it?.key || "",
       idx,
       dash: at.s.dashboard_id,

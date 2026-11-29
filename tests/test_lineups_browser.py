@@ -2768,7 +2768,11 @@ def test_pending_markup_matches_direct_renderer(live: str, view: str) -> None:
             _timeline(page)
         expected, drawn = page.evaluate("""() => {
           const R = TesseraeLineupsRender, st = TesseraeLineups.state, vm = TesseraeLineups.vm;
+          // The page puts the zoom icon beside the thumbnail and a button over each tile that
+          // opens the dashboard's sidebar; no sidebar is open here.
           const ui = {view: st.view, seen: new Set(), folded: l => l.folded, collapsed: () => false, dayFlash: id => st.dayFlash[id] || null,
+            zoomBeside: true,
+            tileExtra: (s, l, d) => `<button type="button" class="ds-tile-open" data-ds-open="${R.esc(`${d.id || ""}|${l.id}|${s.index}`)}" aria-controls="${TesseraeDashboardSidebar.ID}" aria-expanded="false" aria-label="Dashboard details for ${R.esc(s.name)}"></button>`,
             pendingBar: d => R.pendingBar(d, Object.keys(st.pending[d.id] || {}).length)};
           const expected = vm.displays.map(d => R.display(vm, R.withPending(d, st.pending[d.id], vm.now.weekday, vm.now.minute), ui));
           TesseraeLineups.render();
