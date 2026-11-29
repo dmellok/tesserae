@@ -568,6 +568,9 @@
       field: el.field || "",
       w: px(el.w, 0),
       h: px(el.h, 0),
+      // True when the page stays open in a browser (live mode, ?live=1) rather
+      // than being screenshotted once: the cue for a script to keep animating.
+      live: !!window.__TESSERAE_LIVE,
     };
     // Escape "<" so a "</script>" inside the injected JSON can't close the tag.
     var ctxJson = JSON.stringify(ctx).replace(/</g, "\\u003c");
@@ -803,6 +806,22 @@
       "<script>window.ctx=" +
       ctxJson +
       ";</" +
+      "script>" +
+      // Live data (live mode). ctx.onData(fn) registers a handler; the page
+      // posts fresh data in as ``tesserae-data`` and each handler is called
+      // with (data, ctx), so a running animation updates what it shows without
+      // the frame being rebuilt. A script that registered nothing asks to be
+      // rebuilt instead, which is exactly what a reload would have done. Only
+      // the embedding page is listened to. Outside live mode nothing is ever
+      // posted, so registering a handler costs nothing.
+      "<script>(function(){var hs=[];window.ctx.onData=function(fn){if(typeof fn==='function')hs.push(fn);};" +
+      "window.addEventListener('message',function(ev){var d=ev.data;" +
+      "if(ev.source!==window.parent||!d||d.type!=='tesserae-data')return;" +
+      "if(!hs.length){try{window.parent.postMessage({type:'tesserae-live-rebuild'},'*');}catch(e){}return;}" +
+      "window.ctx.data=d.data;" +
+      "for(var i=0;i<hs.length;i++){try{hs[i](d.data,window.ctx);}catch(e){console.error(" +
+      tag +
+      "+' onData threw: '+String(e&&e.message||e));}}});})();</" +
       "script>" +
       // Author JS runs inside a function, not at global scope. At global scope
       // a plain ``var top = ...`` cannot overwrite the read-only ``window.top``:

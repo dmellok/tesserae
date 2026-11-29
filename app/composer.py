@@ -1607,6 +1607,7 @@ def _render_canvas(
     page_id: str = "",
     fresh: bool = False,
     preview: bool = True,
+    live: dict[str, Any] | None = None,
 ) -> str:
     """Render a canvas layout (authored at ``layout.w x layout.h``) scaled to fit
     a ``target_w x target_h`` panel, aspect preserved and centred. When the
@@ -1661,6 +1662,7 @@ def _render_canvas(
         code_fonts=[{"id": f.id, "name": f.name} for f in registry.fonts.values()]
         + _cached_code_fonts(),
         device_draws_touch=not preview and device_draws_touch_primitives(target_device_id),
+        live=live,
     )
 
 
@@ -1779,6 +1781,52 @@ def _preview_target_device(page: Page, devices: Any) -> str:
     return ""
 
 
+# Live mode poll interval, in seconds. Every poll runs each widget's fetch, and
+# only some widgets cache their upstream call, so the default stays gentle and
+# ``?interval=`` cannot go below the floor.
+LIVE_INTERVAL_DEFAULT_S: Final = 30
+LIVE_INTERVAL_MIN_S: Final = 5
+LIVE_INTERVAL_MAX_S: Final = 3600
+
+
+def _live_rev(page_dict: dict[str, Any]) -> str:
+    """A token that changes whenever the stored dashboard does. A live page
+    holds the one it was served with and reloads itself when a poll answers
+    with another, so an edit in the editor reaches the screen without anyone
+    touching the browser. Data never enters it: fresh data is applied in place."""
+    blob = json.dumps(page_dict, sort_keys=True, default=str)
+    return hashlib.sha256(blob.encode("utf-8")).hexdigest()[:16]
+
+
+def _live_config(rev: str) -> dict[str, Any]:
+    """What the live page needs to run: its revision and how often to poll."""
+    try:
+        interval = int(request.args.get("interval") or LIVE_INTERVAL_DEFAULT_S)
+    except ValueError:
+        interval = LIVE_INTERVAL_DEFAULT_S
+    return {
+        "rev": rev,
+        "interval": max(LIVE_INTERVAL_MIN_S, min(LIVE_INTERVAL_MAX_S, interval)),
+    }
+
+
+def _live_data_response(rev: str, items: Iterable[Mapping[str, Any]]) -> Response:
+    """The ``?live=data`` poll answer: the dashboard's revision and, per
+    element, what the page needs to repaint it. A widget carries its fetched
+    data; every other canvas element carries its whole record, the same one the
+    template printed into ``data-el``, so the page can tell what changed."""
+    els: list[dict[str, Any]] = []
+    for item in items:
+        if item.get("kind", "widget") == "widget":
+            els.append({"id": item.get("id"), "kind": "widget", "data": item.get("data")})
+        else:
+            els.append({"id": item.get("id"), "kind": item.get("kind"), "el": dict(item)})
+    resp = make_response(current_app.json.dumps({"rev": rev, "els": els}))
+    resp.mimetype = "application/json"
+    resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
+    return resp
+
+
 def _uncacheable(html: str) -> Response:
     """Wrap a composition in a response no cache may keep.
 
@@ -1811,11 +1859,22 @@ def compose(page_id: str) -> Response:
     # last-good fallback and set ``ctx["fresh"]`` on widget fetches, so a
     # render mid-investigation can't be poisoned by a stale cached result.
     fresh = request.args.get("fresh") in ("1", "true", "True")
+    # ``?live=1`` (live mode, behind the ``live`` feature switch): the same
+    # composition, served to a browser that keeps it on screen. The page fits
+    # itself to the window and polls ``?live=data`` for fresh widget data, which
+    # it applies in place. A push render never takes this path.
+    live = "" if for_push else (request.args.get("live") or "").strip().lower()
+    if live:
+        from app import experiments
+
+        if not experiments.is_enabled("live"):
+            abort(404)
     # Inject the resolved panel before hydrate, _hydrate_page expects
     # page_dict["panel"] to always be present. An explicit ?w=&h= override
     # wins (the editor's per-aspect previews and the per-panel push render
     # at a specific size); otherwise fall back to the page's primary panel.
     page_dict = page.model_dump(mode="json", exclude_none=True)
+    live_rev = _live_rev(page_dict) if live else ""
     # ``?item=<key>`` renders the dashboard with its list widget pinned to one
     # item (the Lineups page's per-item preview and push); a key the dashboard
     # does not list is a 404, so nothing else can be written into a cell.
@@ -1867,6 +1926,17 @@ def compose(page_id: str) -> Response:
             target_w, target_h = canvas_layout.w, canvas_layout.h
         else:
             target_w, target_h = panel_w, panel_h
+        if live == "data":
+            els = _build_canvas_els(
+                canvas_layout.els,
+                max(1, int(canvas_layout.w)),
+                max(1, int(canvas_layout.h)),
+                target_device_id=target_device_id,
+                page_id=page.id,
+                fresh=fresh,
+                preview=True,
+            )
+            return _live_data_response(live_rev, els)
         return _uncacheable(
             _render_canvas(
                 canvas_layout,
@@ -1876,6 +1946,7 @@ def compose(page_id: str) -> Response:
                 target_device_id=target_device_id,
                 fresh=fresh,
                 preview=not for_push,
+                live=_live_config(live_rev) if live else None,
             )
         )
 
@@ -1886,12 +1957,16 @@ def compose(page_id: str) -> Response:
         page_dict["hint_device_ids"] = _push_fanout_device_ids(
             page, devices, settings_store, panel_w, panel_h
         )
+    hydrated = _hydrate_page(page_dict, preview=not for_push, fresh=fresh)
+    if live == "data":
+        return _live_data_response(live_rev, [{**c, "kind": "widget"} for c in hydrated["cells"]])
     return _uncacheable(
         render_template(
             "compose.html",
-            page=_hydrate_page(page_dict, preview=not for_push, fresh=fresh),
+            page=hydrated,
             for_push=for_push,
             preview_mode=preview_mode,
+            live=_live_config(live_rev) if live else None,
         )
     )
 
