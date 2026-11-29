@@ -6,6 +6,8 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+- Documentation: Add HOWTO for an embedded transit-board
+
 ### Added
 
 - Open a dashboard sidebar from either Lineups page to preview photos and edit dashboard settings.
