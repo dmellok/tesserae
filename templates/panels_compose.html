@@ -12,6 +12,8 @@
   <script>
     // Ingress URL prefix for composer.js's dynamic client.js imports.
     window.TESSERAE_URL_PREFIX = {{ request.script_root|tojson }};
+    {% if live %}// Live mode (?live=1): read by decorate.js (ctx.live) and static/live.js.
+    window.__TESSERAE_LIVE = {{ live|tojson }};{% endif %}
   </script>
   <link rel="stylesheet" href="{{ url_for('static', filename='icons/phosphor/regular/style.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='icons/phosphor/bold/style.css') }}">
@@ -142,5 +144,6 @@
     });
   </script>
   <script type="module" src="{{ url_for('static', filename='composer.js') }}"></script>
+  {% if live %}<script src="{{ url_for('static', filename='live.js') }}"></script>{% endif %}
 </body>
 </html>

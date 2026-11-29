@@ -1,4 +1,4 @@
-"""Feature switches for optional features, all on by default.
+"""Feature switches for optional features, on by default unless experimental.
 
 These began life as experiment flags and have since graduated; the module keeps
 its name (and the ``experiments`` settings section and env var prefix) so a
@@ -9,7 +9,8 @@ Resolution order for a switch: the ``TESSERAE_EXPERIMENT_<NAME>`` env var wins
 can flip one per-process); otherwise an explicit value in the ``experiments``
 settings section (written only when someone flips the switch in Settings, so an
 install that never touched it has no value and gets the default); otherwise the
-switch's built-in default in ``_DEFAULTS``, which is ON for every switch.
+switch's built-in default in ``_DEFAULTS``, which is ON for every graduated
+switch and OFF for one still marked experimental (``live``).
 
 Route guards call :func:`is_enabled` per request, so a settings change takes
 effect with no restart.
@@ -44,6 +45,11 @@ _DEFAULTS: dict[str, bool] = {
     # Browse Templates tab in one switch, and stays inert until the master
     # online-features opt-in is on (see REQUIRES_ONLINE).
     "templates": True,
+    # Live mode (experimental, off by default): ``/compose/<id>?live=1`` serves
+    # a dashboard to a browser that keeps it on screen, fits it to the window
+    # and applies fresh widget data in place. For displays driven by a computer
+    # (an e-ink monitor, a kiosk tablet) rather than sent a rendered frame.
+    "live": False,
 }
 
 
@@ -72,6 +78,16 @@ CATALOG: tuple[dict[str, str], ...] = (
         "description": (
             "Share dashboards to the community catalog and install templates "
             "from Browse. Submissions are reviewed before they go public."
+        ),
+    },
+    {
+        "name": "live",
+        "label": "Live mode",
+        "description": (
+            "Show a dashboard in a browser that stays open on it, for a display "
+            "driven by a computer such as an e-ink monitor. Open the dashboard's "
+            "compose address with ?live=1 added; data updates without a reload. "
+            "New and off until you turn it on."
         ),
     },
 )

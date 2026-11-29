@@ -469,10 +469,56 @@ function applyGeom(msg) {
   }
 }
 
+// Live mode (static/live.js): fresh data for a mounted widget, everything
+// else about the cell unchanged. Re-renders only when the data differs from
+// what the cell last drew, so a poll that brings nothing new costs nothing.
+async function applyLiveData(id, data) {
+  const cell = document.querySelector(`.cell[data-cell-id="${CSS.escape(String(id))}"]`);
+  const state = cellState.get(String(id));
+  if (!cell || !state || !state.module) return;
+  const next = JSON.stringify(data ?? null);
+  if (state.liveData === undefined) {
+    try {
+      state.liveData = JSON.stringify(JSON.parse(cell.dataset.data || "null"));
+    } catch {
+      state.liveData = "";
+    }
+  }
+  if (state.liveData === next) return;
+  state.liveData = next;
+  cell.dataset.data = next;
+  let options = {};
+  try {
+    options = JSON.parse(cell.dataset.options || "{}");
+  } catch {
+    options = {};
+  }
+  const fontFamily =
+    cell.dataset.fontFamily || 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+  const ctx = buildCtx(cell, options, data ?? null, fontFamily);
+  state.lastFp = null;
+  cell.classList.remove("error");
+  state.shadow.innerHTML = "";
+  try {
+    await state.module.default(state.shadow, ctx);
+    applyParts(state.shadow, cell);
+    applyCustomCss(state.shadow);
+    prefixShadowUrls(state.shadow, window.TESSERAE_URL_PREFIX || "");
+  } catch (err) {
+    reportError(cell, state.shadow, state.pluginId, err);
+  }
+}
+
 window.addEventListener("message", async (ev) => {
   if (ev.origin !== location.origin) return;
   const d = ev.data;
   if (!d) return;
+  if (d.type === "tesserae-live-data") {
+    for (const c of d.cells || []) {
+      await applyLiveData(c.id, c.data);
+    }
+    return;
+  }
   if (d.type === "tesserae-geom") {
     applyGeom(d);
     return;

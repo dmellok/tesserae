@@ -19,6 +19,8 @@
     // prepends this so widget modules resolve to the add-on, not the HA
     // host root. Mirrors the same injection in _base.html.
     window.TESSERAE_URL_PREFIX = {{ request.script_root|tojson }};
+    {% if live %}// Live mode (?live=1): read by decorate.js (ctx.live) and static/live.js.
+    window.__TESSERAE_LIVE = {{ live|tojson }};{% endif %}
   </script>
   <link rel="stylesheet" href="{{ url_for('static', filename='icons/phosphor/regular/style.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='icons/phosphor/bold/style.css') }}">
@@ -390,5 +392,6 @@
   {% endif %}
 
   <script type="module" src="{{ url_for('static', filename='composer.js') }}"></script>
+  {% if live %}<script src="{{ url_for('static', filename='live.js') }}"></script>{% endif %}
 </body>
 </html>
