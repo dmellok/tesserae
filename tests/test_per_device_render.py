@@ -168,6 +168,8 @@ def _captured_target(app: Flask, page: Page, query: str) -> str:
         # Whether the render is headed for a panel. Not what this test is
         # about, but the route passes it, so the double has to accept it.
         preview: bool = True,
+        # Live mode's config (None for every render here), same reason.
+        live: dict[str, Any] | None = None,
     ) -> str:
         seen["t"] = target_device_id
         return ""
