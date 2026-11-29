@@ -5596,7 +5596,10 @@ def _put(page: Any, sel: str, y: int) -> None:
 
 
 def _press(page: Any, sel: str) -> None:
-    page.locator(sel).evaluate("(e) => e.click()")
+    # Found and clicked in one round trip. Locator.evaluate takes two, and a redraw
+    # between them (a refresh, a finished draw) leaves it clicking the old, detached
+    # button: the click reaches nothing and the press is lost.
+    page.evaluate("(s) => document.querySelector(s).click()", sel)
 
 
 def _check_toggles_stay_put(page: Any) -> list[str]:
