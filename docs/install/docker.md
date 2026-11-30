@@ -95,6 +95,10 @@ see [Bridge networking](#bridge-networking).
 
 ## What's in the image
 
+The example Compose file caps the container at 2 GiB, including Chromium.
+See [Server memory](../dev/memory.md) for allocator settings, sizing the limit,
+and the separate limit needed for a Home Assistant app.
+
 - Tesserae, installed from the repo at the tag.
 - Playwright Chromium, preinstalled from the
   [official Playwright Python base image](https://hub.docker.com/_/microsoft-playwright-python)
