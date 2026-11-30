@@ -34,9 +34,11 @@ docker update --memory 2g --memory-swap 2g <container-name>
 docker inspect --format '{{.HostConfig.Memory}} {{.HostConfig.MemorySwap}}' <container-name>
 ```
 
-Both values must be `2147483648`. A restart of the same container keeps the
-limit. A Supervisor rebuild or container recreation removes it, so reapply and
-verify it after each recreation. The Compose settings do not apply to HA apps.
+Both values must be `2147483648`. Only `docker restart` keeps the limit. The
+Supervisor removes and recreates the container whenever it starts the app: on
+an app restart, update or rebuild, a watchdog restart and a host reboot. Each
+of those drops the limit, so reapply and verify it after every one. The Compose
+settings do not apply to HA apps.
 
 References: [glibc allocator tunables](https://sourceware.org/glibc/manual/latest/html_node/Memory-Allocation-Tunables.html),
 [HA app configuration](https://contributors.home-assistant.io/apps/reference/configuration/).
