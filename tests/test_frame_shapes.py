@@ -137,3 +137,38 @@ def test_gallery_listing_cache_releases_old_folders(monkeypatch: pytest.MonkeyPa
     assert len(calls) == 100
     assert step_items._gallery_all(module, "folder0") == (1, ("folder0.jpg",))
     assert calls[-1] == "folder0"
+
+
+def test_gallery_listing_cache_eviction_is_safe_across_threads(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import sys
+    import threading
+
+    from app import step_items
+
+    module = types.SimpleNamespace(list_folder_files=lambda folder: [f"{folder}.jpg"])
+    monkeypatch.setattr(step_items, "_GALLERY_CACHE", {})
+    interval = sys.getswitchinterval()
+    sys.setswitchinterval(1e-6)
+    errors: list[BaseException] = []
+    start = threading.Barrier(8)
+
+    def worker(n: int) -> None:
+        start.wait()
+        try:
+            for i in range(400):
+                step_items._gallery_all(module, f"t{n}-{i}")
+        except BaseException as exc:
+            errors.append(exc)
+
+    threads = [threading.Thread(target=worker, args=(n,)) for n in range(8)]
+    try:
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+    finally:
+        sys.setswitchinterval(interval)
+    assert errors == []
+    assert len(step_items._GALLERY_CACHE) <= 32
