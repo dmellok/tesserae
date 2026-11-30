@@ -73,6 +73,7 @@ MAX_PAGE_ITEMS = 120
 #: bucket when the folder path can't be resolved, so a polling page doesn't
 #: list a large folder on every refresh.
 _GALLERY_CACHE: dict[str, tuple[float, int, tuple[str, ...]]] = {}
+_GALLERY_CACHE_MAX = 32
 
 
 @dataclass(frozen=True)
@@ -308,6 +309,8 @@ def _gallery_all(module: Any, folder: str) -> tuple[int, tuple[str, ...]] | None
     except Exception:
         return None
     entry = (stamp, len(files), tuple(files))
+    if folder not in _GALLERY_CACHE and len(_GALLERY_CACHE) >= _GALLERY_CACHE_MAX:
+        _GALLERY_CACHE.pop(next(iter(_GALLERY_CACHE)))
     _GALLERY_CACHE[folder] = entry
     return entry[1], entry[2]
 

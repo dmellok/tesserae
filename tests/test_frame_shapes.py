@@ -117,3 +117,23 @@ def test_a_gallery_lists_only_the_pictures_a_frame_is_shown(
     assert sorted(i.key for i in wide.items) == ["sq.jpg", "wide.jpg"]
     assert sorted(i.key for i in tall.items) == ["sq.jpg", "tall.jpg"]
     assert one_shape.count == 3
+
+
+def test_gallery_listing_cache_releases_old_folders(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app import step_items
+
+    calls: list[str] = []
+
+    def listing(folder: str) -> list[str]:
+        calls.append(folder)
+        return [f"{folder}.jpg"]
+
+    module = types.SimpleNamespace(list_folder_files=listing)
+    monkeypatch.setattr(step_items, "_GALLERY_CACHE", {})
+    for n in range(100):
+        assert step_items._gallery_all(module, f"folder{n}") == (1, (f"folder{n}.jpg",))
+    assert len(step_items._GALLERY_CACHE) <= 32
+    assert step_items._gallery_all(module, "folder99") == (1, ("folder99.jpg",))
+    assert len(calls) == 100
+    assert step_items._gallery_all(module, "folder0") == (1, ("folder0.jpg",))
+    assert calls[-1] == "folder0"
