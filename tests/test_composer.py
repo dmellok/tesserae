@@ -1120,8 +1120,45 @@ def test_second_device_preview_captures_its_own_widget_context(app, monkeypatch)
             app.test_client().get(f"/compose/multi/panel.png?w=32&h=24&device={did}").status_code
             == 202
         )
-    assert [job["query"] for job in submitted] == ["device_id=desk", "device_id=hall"]
+    # The queue appends this to "?w=..&h=..", so it has to open with "&":
+    # without it the size was lost and the smaller display's preview was laid
+    # out for the first display and clipped (#616).
+    assert [job["query"] for job in submitted] == ["&device_id=desk", "&device_id=hall"]
     assert submitted[0]["cache_path"] != submitted[1]["cache_path"]
+
+
+def test_preview_render_keeps_size_and_extra_query_apart(tmp_path, monkeypatch):
+    """The compose address a queued preview loads carries the size and the
+    caller's extra parameters as separate parameters, with or without the
+    caller's leading "&"."""
+    from urllib.parse import parse_qs, urlsplit
+
+    from app import preview_cache
+
+    urls = []
+
+    def fake_render(req, pool=None):
+        urls.append(req.url)
+        return b"png"
+
+    monkeypatch.setattr("app.renderer.render_to_png", fake_render)
+    for query in ("&device_id=hall", "device_id=hall"):
+        preview_cache.render_now(
+            base_url="http://lan.test:8000",
+            page_id="multi",
+            width=320,
+            height=240,
+            cache_path=tmp_path / "out.png",
+            pool=None,
+            query=query,
+        )
+    assert len(urls) == 2
+    for url in urls:
+        assert parse_qs(urlsplit(url).query) == {
+            "w": ["320"],
+            "h": ["240"],
+            "device_id": ["hall"],
+        }
 
 
 def _two_display_page(app, monkeypatch, page_id, hall_panel, hall_renderer):

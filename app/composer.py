@@ -2276,7 +2276,9 @@ def _panel_preview_response(page_id: str) -> Response:
     if device is not None and device.id != primary_id:
         device_key = hashlib.sha256(device.id.encode()).hexdigest()[:8]
         prefix = f"{prefix}~d{device_key}"
-        token = hashlib.sha256(f"{token}:device:{device.id}".encode()).hexdigest()[:16]
+        # "v2": renders made before #616 was fixed were laid out for the wrong
+        # display, and nothing else about them would change the token.
+        token = hashlib.sha256(f"{token}:device:v2:{device.id}".encode()).hexdigest()[:16]
 
     cache_dir = Path(current_app.config["DATA_ROOT"]) / "core" / "previews"
     comp_path = cache_dir / f"{prefix}__{token}.png"
@@ -2292,7 +2294,11 @@ def _panel_preview_response(page_id: str) -> Response:
             cache_path=comp_path,
             pool=current_app.config.get("BROWSER_POOL"),
             timezone_id=_preview_timezone_id(),
-            query=f"device_id={quote(device.id, safe='')}" if device else "",
+            # Leading "&": the queue appends this to "?w=..&h=..". Without it
+            # the height read "240device_id=..", the size was dropped and the
+            # page was laid out for its first display, then clipped to this
+            # one's viewport (#616).
+            query=f"&device_id={quote(device.id, safe='')}" if device else "",
         )
         resp = current_app.response_class(status=202)
         resp.headers["Cache-Control"] = "no-store"

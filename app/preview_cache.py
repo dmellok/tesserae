@@ -158,6 +158,10 @@ class PreviewRenderQueue:
     ) -> None:
         from app.renderer import RenderRequest, render_to_png, to_loopback_url
 
+        # ``query`` continues an existing query string. A caller that leaves
+        # the "&" off would otherwise run its first parameter into ``h``.
+        if query and not query.startswith("&"):
+            query = f"&{query}"
         url = to_loopback_url(f"{base_url}/compose/{page_id}?w={width}&h={height}{query}")
         png = render_to_png(
             RenderRequest(
