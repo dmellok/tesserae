@@ -8,17 +8,21 @@ import io
 import os
 import re
 from pathlib import Path
+from types import ModuleType
+from typing import Any
 
+import pytest
 from flask import Flask
 from flask.testing import FlaskClient
-from PIL import Image
+from PIL import Image, ImageOps
 
 
-def _load_server():
+def _load_server() -> ModuleType:
     spec = importlib.util.spec_from_file_location(
         "gallery_server",
         Path(__file__).resolve().parents[1] / "server.py",
     )
+    assert spec is not None and spec.loader is not None
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -487,3 +491,97 @@ def test_a_folder_without_the_frames_shape_shows_any_picture(app: Flask) -> None
     plugin = app.config["PLUGIN_REGISTRY"].get("picture_gallery")
     _seed_image(plugin.data_dir, "wide.jpg", size=(90, 60))
     assert _shape_fetch(server, plugin, "frame", cell_w=480, cell_h=800) == "wide.jpg"
+
+
+def test_orientation_reads_exif_without_decoding_photo(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Listing a photo folder must not allocate every photo's pixel buffer."""
+    from PIL import JpegImagePlugin
+
+    server = _load_server()
+    source = tmp_path / "rotated.jpg"
+    exif = Image.Exif()
+    exif[274] = 6
+    Image.new("RGB", (120, 80)).save(source, exif=exif)
+
+    def no_decode(self: Any, *args: Any, **kwargs: Any) -> Any:
+        raise AssertionError("orientation lookup decoded photo pixels")
+
+    monkeypatch.setattr(JpegImagePlugin.JpegImageFile, "load", no_decode)
+    assert server._orientation_of(source) == (80, 120, "portrait")
+
+
+def test_thumbnails_decode_at_reduced_resolution(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from PIL import JpegImagePlugin
+
+    server = _load_server()
+    source = tmp_path / "large.jpg"
+    Image.new("RGB", (4000, 3000), "red").save(source)
+    loaded_sizes: list[tuple[int, int]] = []
+    original_load = JpegImagePlugin.JpegImageFile.load
+
+    def record_load(self: Any, *args: Any, **kwargs: Any) -> Any:
+        loaded_sizes.append(self.size)
+        return original_load(self, *args, **kwargs)
+
+    monkeypatch.setattr(JpegImagePlugin.JpegImageFile, "load", record_load)
+    dest = tmp_path / "thumb.jpg"
+    assert server._ensure_thumbnail(source, dest) == dest
+    assert loaded_sizes and max(w * h for w, h in loaded_sizes) <= 1000 * 750
+    with Image.open(dest) as result:
+        assert result.size == (320, 240)
+        pixel = result.getpixel((160, 120))
+        assert isinstance(pixel, tuple) and pixel[0] > 240
+
+
+def test_cell_copy_decodes_at_reduced_resolution_and_keeps_exif_shape(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from PIL import JpegImagePlugin
+
+    server = _load_server()
+    source = tmp_path / "large.jpg"
+    exif = Image.Exif()
+    exif[274] = 6
+    Image.new("RGB", (4000, 3000), "red").save(source, exif=exif)
+    loaded_sizes: list[tuple[int, int]] = []
+    original_load = JpegImagePlugin.JpegImageFile.load
+
+    def record_load(self: Any, *args: Any, **kwargs: Any) -> Any:
+        loaded_sizes.append(self.size)
+        return original_load(self, *args, **kwargs)
+
+    monkeypatch.setattr(JpegImagePlugin.JpegImageFile, "load", record_load)
+    dest = server._ensure_sized(source, tmp_path / "sized", (600, 800))
+    assert dest is not None
+    assert loaded_sizes and max(w * h for w, h in loaded_sizes) <= 1000 * 750
+    with Image.open(dest) as result:
+        assert result.size == (600, 800)
+        assert result.getexif().get(274, 1) == 1
+
+
+@pytest.mark.parametrize("orientation", range(1, 9))
+def test_reduced_photo_copy_preserves_rotated_and_mirrored_content(
+    tmp_path: Path, orientation: int
+) -> None:
+    server = _load_server()
+    source = tmp_path / "pattern.jpg"
+    exif = Image.Exif()
+    exif[274] = orientation
+    with Image.new("RGB", (4000, 3000), "red") as image:
+        image.paste("blue", (2000, 0, 4000, 3000))
+        image.save(source, exif=exif)
+    target = (600, 800) if orientation in (5, 6, 7, 8) else (800, 600)
+    dest = server._ensure_sized(source, tmp_path / "sized", target)
+    assert dest is not None
+    with Image.open(source) as image:
+        expected = ImageOps.exif_transpose(image).resize(target)
+    with Image.open(dest) as result:
+        assert result.size == target
+        for point in ((100, 100), (target[0] - 100, target[1] - 100)):
+            actual, wanted = result.getpixel(point), expected.getpixel(point)
+            assert isinstance(actual, tuple) and isinstance(wanted, tuple)
+            assert max(abs(a - b) for a, b in zip(actual, wanted, strict=True)) < 10
