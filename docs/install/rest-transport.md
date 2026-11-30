@@ -134,7 +134,7 @@ To port existing firmware to REST, build against the
 
 A Cloudflare Tunnel lets a remote screen reach your home server without forwarding router ports. Configure these settings:
 
-1. Turn on **Settings → Server → Network & integrations → Allow REST clients on public networks**. It's off by default. Devices then receive short-lived signed image URLs; unsigned requests to `/renders/` are refused.
+1. Turn on **Settings → Server → Network & integrations → Allow REST clients on public networks**. It's off by default. Devices then receive short-lived signed image URLs; unsigned requests to `/renders/` are refused. This covers TRMNL clients polling `/api/display` as well as REST devices.
 
    With it off, images are limited to your LAN or an authenticated session. A remote device won't be able to download them.
 
