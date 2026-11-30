@@ -142,3 +142,62 @@ def test_signature_does_not_unlock_other_lan_paths(app: Flask) -> None:
     query = sign_render_query(app.secret_key, "/preview/kitchen")
     resp = app.test_client().get(f"/preview/kitchen?{query}", environ_base=_PUBLIC)
     assert resp.status_code == 403
+
+
+# -- the TRMNL poll hands out a signed URL too (#622) ---------------------
+
+
+def _trmnl_image_url(app: Flask, monkeypatch: pytest.MonkeyPatch) -> str:
+    """Poll ``/api/display`` from a public address as a TRMNL client whose
+    latest render is ``frame.png``; return the path + query it is told to
+    fetch."""
+    from urllib.parse import urlsplit
+
+    from app import device_service
+
+    result = device_service.create_instance(
+        devices=app.config["DEVICE_REGISTRY"],
+        renderers=app.config["RENDERER_REGISTRY"],
+        data_root=app.config["DEVICE_DATA_ROOT"],
+        instance_id="trmnl_remote",
+        kind_id="trmnl_client",
+        name="Remote",
+        access_token="abcde",
+        api_key_strength="typeable",
+    )
+    assert result.ok, result.error
+    _seed_frame(app, "frame.png")
+    monkeypatch.setattr(
+        app.config["PUSH_MANAGER"],
+        "latest_render_for",
+        lambda device_id: {"filename": "frame.png"} if device_id == "trmnl_remote" else None,
+    )
+    resp = app.test_client().get(
+        "/api/display", headers={"Access-Token": "abcde"}, environ_base=_PUBLIC
+    )
+    assert resp.status_code == 200, resp.get_data(as_text=True)
+    body = resp.get_json()
+    # The change detector the client compares stays free of the signature.
+    assert body["filename"] == "frame.png"
+    parts = urlsplit(body["image_url"])
+    assert parts.path == "/renders/frame.png"
+    return f"{parts.path}?{parts.query}"
+
+
+def test_trmnl_poll_url_is_fetchable_from_a_public_address(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _enable_public_rest(app)
+    url = _trmnl_image_url(app, monkeypatch)
+    resp = app.test_client().get(url, environ_base=_PUBLIC)
+    assert resp.status_code == 200
+    assert resp.get_data() == b"FRAMEDATA"
+    resp.close()
+
+
+def test_trmnl_poll_url_stays_forbidden_without_the_opt_in(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    url = _trmnl_image_url(app, monkeypatch)
+    resp = app.test_client().get(url, environ_base=_PUBLIC)
+    assert resp.status_code == 403

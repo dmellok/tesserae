@@ -46,6 +46,7 @@ from flask import Blueprint, Flask, Response, current_app, jsonify, request, url
 from app import device_poll
 from app.device_loader import Device, DeviceRegistry
 from app.discovery import record_trmnl_discovery
+from app.render_signing import sign_render_query
 
 logger = logging.getLogger(__name__)
 
@@ -641,7 +642,21 @@ def display() -> Response | tuple[Response, int]:
     push_mgr = current_app.config.get("PUSH_MANAGER")
     latest = push_mgr.latest_render_for(device.id) if push_mgr is not None else None
     if latest:
-        image_url = f"{request.url_root.rstrip('/')}/renders/{latest['filename']}"
+        # Signed the way ``/frame`` signs it (issue #151), so a client that
+        # reaches this server over a public address (a tunnel or reverse
+        # proxy forwarding the real client IP) can fetch the artifact:
+        # ``/renders/`` is otherwise LAN / session only, and an unsigned URL
+        # from here was a 403 for every such client (#622). The gate honours
+        # the signature only with "Allow REST clients on public networks"
+        # on; on a LAN the private-client check passes first and the query
+        # is ignored. ``filename`` stays bare: it is what the client compares
+        # to decide whether the frame changed, and a signature differs on
+        # every poll.
+        render_path = f"/renders/{latest['filename']}"
+        image_url = f"{request.url_root.rstrip('/')}{render_path}"
+        sig_query = sign_render_query(current_app.secret_key, render_path)
+        if sig_query:
+            image_url = f"{image_url}?{sig_query}"
         filename = latest["filename"]
     else:
         image_url = url_for(

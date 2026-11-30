@@ -227,13 +227,14 @@ APP_FIELDS: list[dict[str, Any]] = [
         "default": False,
         "group": "network",
         "help": (
-            "Let a REST device fetch its rendered frame when it reaches this "
-            "server over a public (non-LAN) address, using a signed, short-lived "
-            "URL the server hands it after it authenticates. Off by default: "
-            "render artifacts stay reachable only from your LAN or an authed "
-            "session. Turn on only if you deliberately host Tesserae on a public "
-            "address (e.g. a VPS) and accept that a device's signed frame URL is "
-            "fetchable from the internet until it expires."
+            "Let a REST or TRMNL device fetch its rendered frame when it reaches "
+            "this server over a public (non-LAN) address, using a signed, "
+            "short-lived URL the server hands it after it authenticates. Off by "
+            "default: render artifacts stay reachable only from your LAN or an "
+            "authed session. Turn on if devices reach Tesserae through a public "
+            "address (a VPS, a Cloudflare Tunnel or another reverse proxy) and "
+            "you accept that a device's signed frame URL is fetchable from the "
+            "internet until it expires."
         ),
     },
     {

@@ -33,6 +33,8 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ### Fixed
 
+- TRMNL clients behind a reverse proxy or tunnel can fetch their frame. `/api/display` handed out a bare `/renders/…` address, which is refused for any client arriving from a public address, so a TRMNL device reaching the server through a Cloudflare Tunnel, nginx, Caddy or Traefik polled successfully and then got 403 on the image. The address is now signed and short-lived, as the REST `/frame` address already was. Turn on **Settings › Server › Network & integrations › Allow REST clients on public networks** for the signature to be accepted; it stays off by default. Devices on the LAN are unaffected. (#622)
+
 - Webpage widget: a scaled page fills its cell again. The page is drawn larger than the cell and scaled down, but it was squeezed back to the cell's height first, so at a scale of 0.64 it covered only the top 64% of the cell and everything below was lost, whatever the render width or scale. A new **Render height** (under the advanced options) says how much of the page to show: with Scale on Fit the page is shrunk until that height fits too, so a page taller than the cell can be shown whole. The Fit choice is labelled for what it does, fitting the width, and the help says the percentages ignore the render width. (#609)
 - A picture still loading when the render's wait ends counts as failed, so an automated send keeps the previous image instead of a blank frame.
 - Display page: **Delete** in the Remove section opens its confirmation right under the button. It was opening far up the page, out of sight, so the button looked as if it did nothing. (#610)
