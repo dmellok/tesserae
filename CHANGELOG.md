@@ -6,6 +6,8 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+## [0.515.0], 2026-12-01
+
 ### Security
 
 - TRMNL clients reaching the server from outside the local network must present their access token; a MAC address alone is no longer enough there. Without this, anyone who knew or guessed a device's MAC could read its access token from `/api/setup`, poll `/api/display` as that device and, with **Allow REST clients on public networks** on, fetch its dashboard image. A first-time device calling in from a public address is no longer created automatically: it waits under **Settings › Devices › Discovered** for you to register it. Devices on the LAN, and networks listed under Trusted networks, pair and poll exactly as before.
