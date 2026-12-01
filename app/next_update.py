@@ -77,6 +77,10 @@ class NextUpdate:
     push_at: float | None  # when the server pushes (after any hold)
     mode: str
     checkin_at: float | None  # the check-in it arrives on (sleeps), else the next one
+    # The display's very next check-in. Earlier than ``checkin_at`` when the
+    # push falls after it: a daily frame due to check in tonight gets
+    # tomorrow morning's change tomorrow night (#625).
+    next_checkin_at: float | None = None
     held_until: float | None = None
     held_reason: str | None = None
     held_indefinitely: bool = False
@@ -137,8 +141,10 @@ def compute_next_update(
         push = max(push, held_until)
     floor = now if push is None else push
     checkin: float | None = None
+    next_checkin: float | None = None
     if reach.mode == MODE_SLEEPS:
         checkin = _checkin_at_or_after(reach, floor)
+        next_checkin = checkin if floor <= now else _checkin_at_or_after(reach, now)
     at: float | None
     if indefinite or push is None:
         at = None
@@ -151,6 +157,7 @@ def compute_next_update(
         push_at=push,
         mode=reach.mode,
         checkin_at=checkin,
+        next_checkin_at=next_checkin,
         held_until=held_until,
         held_reason=held_reason,
         held_indefinitely=indefinite,
@@ -216,7 +223,22 @@ def describe(
             else "frame stays awake, arrives on its next poll"
         )
     elif nu.mode == MODE_SLEEPS:
-        if nu.checkin_at is not None:
+        nxt = nu.next_checkin_at
+        if (
+            nu.at is not None
+            and nu.push_at is not None
+            and nu.checkin_at is not None
+            and nxt is not None
+            and nu.checkin_at - nxt >= 1
+        ):
+            # The frame checks in before the change exists, so the change
+            # waits for a later check-in. Name both, or the headline time
+            # reads as the next check-in (#625).
+            parts.append(
+                f"frame sleeps; next check-in ~{_clock(nxt, tz, now, cycle)}, "
+                f"the {_clock(nu.push_at, tz, now, cycle)} change arrives at the check-in after it"
+            )
+        elif nu.checkin_at is not None:
             parts.append(f"frame sleeps; next check-in ~{_clock(nu.checkin_at, tz, now, cycle)}")
         else:
             parts.append("frame sleeps")
@@ -468,6 +490,7 @@ class DeviceTiming:
         self.hold = hold_for_device(device, now=self.now)
         self._push: float | None = None
         self._push_read = False
+        self._queued: bool | None = None
         self._window = _quiet_window(device)
 
     def view(self, push_at: float | None | str = "scheduler") -> dict[str, Any]:
@@ -478,6 +501,12 @@ class DeviceTiming:
                 self._push = scheduled_push_at(self.device, now=self.now)
                 self._push_read = True
             push_at = self._push
+            # A frame already rendered and waiting for the display is the
+            # next update, ahead of whatever the scheduler fires later (#625).
+            if self._queued is None:
+                self._queued = _queued_render(self.device) is not None
+            if self._queued:
+                push_at = self.now
         push = push_at if isinstance(push_at, (int, float)) else None
         hold = self.hold
         if hold is None and push is not None and self._window is not None:
@@ -553,6 +582,34 @@ def tracks_held_frame(push_mgr: Any, device: Any) -> bool:
     return callable(served_fn) and isinstance(served_fn(device.id), dict)
 
 
+def _queued_render(device: Any) -> dict[str, Any] | None:
+    """The newest render for ``device`` when the display has not taken it yet
+    (it differs from the frame last fetched or ACKed), else ``None``. Only a
+    display that reports the frame it holds can be queued; see
+    :func:`pending_delivery`."""
+    from flask import current_app
+
+    push_mgr = current_app.config.get("PUSH_MANAGER")
+    if push_mgr is None or not reports_held_frame(device):
+        return None
+    try:
+        live_entry = push_mgr.latest_render_for(device.id)
+        held_fn = getattr(push_mgr, "held_render_for", None)
+        newest = (held_fn(device.id) if callable(held_fn) else None) or live_entry
+    except Exception:
+        return None
+    if not isinstance(newest, dict) or not newest.get("digest"):
+        return None
+    served = (live_entry or {}).get("last_served_digest")
+    # No fetch or ACK on record means nothing to compare against: the device
+    # may pull /frame.bmp (CrossPoint readers) or a deck or album route,
+    # none of which record one, so it would read as queued for ever. (A sign
+    # that has not ACKed since this server first ran is in the same case.)
+    if not served or newest.get("digest") == served:
+        return None
+    return newest
+
+
 def pending_delivery(device: Any, *, now: float | None = None) -> dict[str, Any]:
     """Whether a newer image is queued for a display, and when it lands.
 
@@ -578,8 +635,6 @@ def pending_delivery(device: Any, *, now: float | None = None) -> dict[str, Any]
 
     Reads the push manager and device timing; changes nothing.
     """
-    from flask import current_app
-
     idle: dict[str, Any] = {
         "queued": False,
         "queued_at": None,
@@ -588,20 +643,8 @@ def pending_delivery(device: Any, *, now: float | None = None) -> dict[str, Any]
         "live": False,
         "mode": MODE_UNKNOWN,
     }
-    push_mgr = current_app.config.get("PUSH_MANAGER")
-    if push_mgr is None or not reports_held_frame(device):
-        return idle
-    live_entry = push_mgr.latest_render_for(device.id)
-    held_fn = getattr(push_mgr, "held_render_for", None)
-    newest = (held_fn(device.id) if callable(held_fn) else None) or live_entry
-    if not newest or not newest.get("digest"):
-        return idle
-    served = (live_entry or {}).get("last_served_digest")
-    # No fetch or ACK on record means nothing to compare against: the device
-    # may pull /frame.bmp (CrossPoint readers) or a deck or album route,
-    # none of which record one, so it would read as queued for ever. (A sign
-    # that has not ACKed since this server first ran is in the same case.)
-    if not served or newest.get("digest") == served:
+    newest = _queued_render(device)
+    if newest is None:
         return idle
     stamp = newest.get("timestamp")
     out = {**idle, "queued": True}
