@@ -653,3 +653,31 @@ def test_a_page_declared_wake_interval_sets_the_checkin_gap(
     monkeypatch.setattr(page_cadence, "page_sleep_interval_s", lambda _d: None)
     with Flask(__name__).app_context():
         assert nu._checkin_gap_s(device, None, {"sleep_interval_s": 900}) == 900.0
+
+
+def test_a_change_after_the_next_checkin_names_both_checkins() -> None:
+    # #625: a daily frame checks in tonight, the lineup fires tomorrow morning,
+    # so the change arrives tomorrow night. The headline is that later
+    # check-in; the detail must not call it the *next* check-in.
+    day = 24 * 60 * MIN
+    reach = nu.Reach(nu.MODE_SLEEPS, next_checkin_at=NOW + 11 * 60 * MIN, gap_s=day)
+    push = NOW + 23 * 60 * MIN
+    r = _compute(push, reach)
+    assert r.next_checkin_at == NOW + 11 * 60 * MIN
+    assert r.checkin_at == r.at == NOW + 11 * 60 * MIN + day
+
+    def clock(t: float) -> str:
+        return nu._clock(t, UTC, NOW)
+
+    said = nu.describe(r, reach, tz=UTC, now=NOW)
+    assert said["when"] == f"~{clock(r.at)}"
+    assert said["detail"] == (
+        f"frame sleeps; next check-in ~{clock(r.next_checkin_at)}, "
+        f"the {clock(push)} change arrives at the check-in after it"
+    )
+    # A change the next check-in does collect keeps the short wording.
+    soon = _compute(NOW + MIN, reach)
+    assert soon.next_checkin_at == soon.checkin_at
+    assert "after it" not in nu.describe(soon, reach, tz=UTC, now=NOW)["detail"]
+    # Nothing scheduled: the next check-in is still the one reported.
+    assert _compute(None, reach).next_checkin_at == NOW + 11 * 60 * MIN

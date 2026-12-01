@@ -267,3 +267,31 @@ def test_render_state_signature_moves_with_push_and_fetch(app: Flask, client) ->
     assert third == "B|A"
     # The same value the rendered thumbnail carries, so the poll can compare.
     assert f'data-render-sig="{third}"' in _devices_html(client)
+
+
+def test_a_queued_frame_is_the_next_update(
+    app: Flask, client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # #625: with a frame already waiting, the Next update is the display's
+    # next check-in, not the first check-in after the scheduler's next fire.
+    now = time.time()
+    checkin = now + 3000
+    monkeypatch.setattr(
+        next_update,
+        "reach_for_device",
+        lambda device, now=None: next_update.Reach(
+            next_update.MODE_SLEEPS, next_checkin_at=checkin, gap_s=86400
+        ),
+    )
+    monkeypatch.setattr(next_update, "scheduled_push_at", lambda device, now=None: now + 40000)
+    device = app.config["DEVICE_REGISTRY"].get(DEVICE)
+
+    def scheduled_view() -> dict[str, Any]:
+        with app.test_request_context():
+            return next_update.DeviceTiming(device, now=now).view()
+
+    _push(app, _render("A", "compA"))
+    _fetch(app)
+    assert scheduled_view()["at"] == pytest.approx(checkin + 86400)
+    _push(app, _render("B", "compB"))
+    assert scheduled_view()["at"] == pytest.approx(checkin)
