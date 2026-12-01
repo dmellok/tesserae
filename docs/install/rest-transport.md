@@ -138,6 +138,8 @@ A Cloudflare Tunnel lets a remote screen reach your home server without forwardi
 
    With it off, images are limited to your LAN or an authenticated session. A remote device won't be able to download them.
 
+   A TRMNL client is identified by its MAC address on your LAN. From the internet it must also send its access token, which it stores when it pairs. Pair it on the LAN first, or register it from **Settings → Devices → Discovered** when it first calls in remotely. A device paired by an older server may hold a stale token; if the server log says its access token is missing, pair it again.
+
 2. If using Cloudflare Access, exclude the device paths below. Access requires interactive login, such as SSO or an email code, which a device can't complete. Add a **Bypass** policy or exclude these paths from your Access policy:
 
    | Path | Why it's safe to exclude from Access |

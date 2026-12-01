@@ -6,6 +6,10 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+### Security
+
+- TRMNL clients reaching the server from outside the local network must present their access token; a MAC address alone is no longer enough there. Without this, anyone who knew or guessed a device's MAC could read its access token from `/api/setup`, poll `/api/display` as that device and, with **Allow REST clients on public networks** on, fetch its dashboard image. A first-time device calling in from a public address is no longer created automatically: it waits under **Settings › Devices › Discovered** for you to register it. Devices on the LAN, and networks listed under Trusted networks, pair and poll exactly as before.
+
 - Documentation: Add HOWTO for an embedded transit-board
 
 ### Added
@@ -33,6 +37,7 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ### Fixed
 
+- TRMNL: when a device polls from a public address and its image fetch is going to be refused, the server log says so and names the setting to turn on. Before, the only sign was the device reporting a 403. (#622)
 - TRMNL clients behind a reverse proxy or tunnel can fetch their frame. `/api/display` handed out a bare `/renders/…` address, which is refused for any client arriving from a public address, so a TRMNL device reaching the server through a Cloudflare Tunnel, nginx, Caddy or Traefik polled successfully and then got 403 on the image. The address is now signed and short-lived, as the REST `/frame` address already was. Turn on **Settings › Server › Network & integrations › Allow REST clients on public networks** for the signature to be accepted; it stays off by default. Devices on the LAN are unaffected. (#622)
 
 - Webpage widget: a scaled page fills its cell again. The page is drawn larger than the cell and scaled down, but it was squeezed back to the cell's height first, so at a scale of 0.64 it covered only the top 64% of the cell and everything below was lost, whatever the render width or scale. A new **Render height** (under the advanced options) says how much of the page to show: with Scale on Fit the page is shrunk until that height fits too, so a page taller than the cell can be shown whole. The Fit choice is labelled for what it does, fitting the width, and the help says the percentages ignore the render width. (#609)

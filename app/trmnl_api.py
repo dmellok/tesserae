@@ -173,6 +173,86 @@ def _device_by_request() -> Device | None:
     return None
 
 
+def _public_render_fetch_allowed() -> bool:
+    """Whether the gate serves a signed ``/renders/`` address to a caller
+    outside the local network (the operator's opt-in)."""
+    from app.auth import _public_rest_clients_enabled
+
+    return _public_rest_clients_enabled()
+
+
+def _caller_is_local() -> bool:
+    """Whether this request comes from the local network (the fixed private
+    ranges plus the operator's trusted networks), as the auth gate judges it.
+
+    The BYOS contract trusts a MAC on its own, which is sound only where the
+    caller has to be on the LAN to send one. From anywhere else a MAC is a
+    guessable public identifier (the instance id even carries its last six
+    digits), so the public paths below ask for the device's access token."""
+    from app.auth import _is_private_client
+
+    return _is_private_client()
+
+
+def _token_matches(device: Device) -> bool:
+    """Whether the request carries ``device``'s own access token."""
+    import secrets
+
+    stored = device.manifest.get("access_token")
+    token = _request_token()
+    if not isinstance(stored, str) or not stored or not token:
+        return False
+    return secrets.compare_digest(stored, token)
+
+
+# A caller that is not on the local network may leave at most this many
+# entries waiting in the Discovered strip. Entries are keyed by the MAC or
+# token the caller chose, so without a bound anyone who can reach the port
+# could fill the strip (and the process's memory) with invented devices.
+_PUBLIC_DISCOVERY_CAP = 32
+
+
+def _record_discovery(token: str) -> None:
+    """Offer the calling client in Settings → Devices → Discovered."""
+    cache = current_app.config.get("DISCOVERY_CACHE")
+    if cache is None:
+        return
+    if not _caller_is_local() and len(cache) >= _PUBLIC_DISCOVERY_CAP:
+        logger.warning(
+            "trmnl: not listing the client at %s under Discovered: %d devices are "
+            "already waiting there. Register or dismiss some first.",
+            request.remote_addr,
+            len(cache),
+        )
+        return
+    record_trmnl_discovery(
+        cache,
+        token=token,
+        headers=_headers_as_dict(),
+        remote_addr=request.remote_addr,
+    )
+
+
+def _refuse_unproven(device: Device, endpoint: str) -> tuple[Response, int]:
+    """403 for a caller outside the local network that named ``device`` by
+    MAC without its access token. Says how to recover in the server log,
+    since the device itself can only show a failure."""
+    logger.warning(
+        "trmnl: refused %s for device=%s from %s: the request came from outside the "
+        "local network and did not carry the device's access token, and a MAC "
+        "address alone is not proof of identity there. Pair the device again on "
+        "the local network, or remove it under Settings → Devices and register it "
+        "again from the Discovered list.",
+        endpoint,
+        device.id,
+        request.remote_addr,
+    )
+    return (
+        jsonify({"status": 403, "error": "Access token required from outside the local network."}),
+        403,
+    )
+
+
 # Known TRMNL hardware models → panel pixel dimensions. The native
 # firmware's ``buildSetupHeaders`` (see
 # https://github.com/usetrmnl/trmnl-firmware/blob/main/lib/trmnl/src/api-client/request_headers.cpp)
@@ -566,10 +646,20 @@ def display() -> Response | tuple[Response, int]:
     # Terminus does the same: any MAC-bearing client polling /api/
     # display can self-register. The device's own stored token
     # doesn't matter on subsequent polls because MAC auth is primary.
-    if device is None:
+    local = _caller_is_local()
+    if device is None and local:
+        # Only for a caller on the local network: creating a device, with a
+        # fresh access token, for whoever sends a MAC is not something to
+        # offer the internet. A remote first-time client lands in the
+        # Discovered strip below and waits for the operator.
         mac = (request.headers.get("Id") or request.headers.get("id") or "").strip()
         if mac:
             device = _auto_provision_by_mac(mac)
+    if device is not None and not local and not _token_matches(device):
+        # Resolved by MAC alone (or by a MAC whose token is someone else's).
+        # Answering would let a stranger who knows the MAC read what the
+        # panel shows, rewrite its reported status and re-shape its panel.
+        return _refuse_unproven(device, "/api/display")
     token = _request_token()  # Still used for the discovery-cache fallback below.
     if device is None:
         logger.info(
@@ -584,14 +674,7 @@ def display() -> Response | tuple[Response, int]:
         # the token preserved (the user already has it on their
         # device; making them re-paste a fresh one would be silly).
         if token:
-            cache = current_app.config.get("DISCOVERY_CACHE")
-            if cache is not None:
-                record_trmnl_discovery(
-                    cache,
-                    token=token,
-                    headers=_headers_as_dict(),
-                    remote_addr=request.remote_addr,
-                )
+            _record_discovery(token)
         # Same status code TRMNL native uses for "unknown device".
         return (
             jsonify(
@@ -658,6 +741,18 @@ def display() -> Response | tuple[Response, int]:
         if sig_query:
             image_url = f"{image_url}?{sig_query}"
         filename = latest["filename"]
+        if not local and not _public_render_fetch_allowed():
+            # The poll is answered, but the image fetch that follows will be
+            # refused, and all the device can report is a 403 (#622).
+            logger.warning(
+                "trmnl: device=%s polled from %s, outside the local network, and its "
+                "image fetch will be refused with 403. Turn on Settings → Server → "
+                "Network & integrations → Allow REST clients on public networks, or "
+                "add its network under Settings → System → Authentication → Trusted "
+                "networks.",
+                device.id,
+                request.remote_addr,
+            )
     else:
         image_url = url_for(
             "trmnl_api.placeholder_png",
@@ -744,10 +839,17 @@ def setup() -> Response:
     flow for the type-the-token-on-the-Kindle case.
     """
     mac = (request.headers.get("Id") or request.headers.get("id") or "").strip()
-    # Known device by MAC? Hand back its existing credentials.
+    local = _caller_is_local()
+    # Known device by MAC? Hand back its existing credentials: to anyone on
+    # the local network, and elsewhere only to a caller that already holds
+    # them, since this response *is* the access token.
     if mac:
         existing = _device_by_mac(mac)
         if existing is not None:
+            if not local and not _token_matches(existing):
+                refusal, status = _refuse_unproven(existing, "/api/setup")
+                refusal.status_code = status
+                return refusal
             api_key = str(existing.manifest.get("access_token") or "")
             manifest_friendly = existing.manifest.get("friendly_id")
             friendly = manifest_friendly if isinstance(manifest_friendly, str) else existing.id
@@ -763,11 +865,12 @@ def setup() -> Response:
             friendly = manifest_friendly if isinstance(manifest_friendly, str) else existing.id
             return _setup_response(api_key, friendly, existing.id)
 
-    # Unknown device. If we have a MAC, auto-create a TRMNL instance.
-    # The device is implicitly trusted (it's on the LAN) and the
-    # admin gets to see + manage it after the fact rather than having
-    # to approve it up front.
-    if mac:
+    # Unknown device. If we have a MAC and the caller is on the local
+    # network, auto-create a TRMNL instance: the device is implicitly
+    # trusted there and the admin gets to see + manage it after the fact
+    # rather than having to approve it up front. A caller from anywhere
+    # else takes the discovery flow below and waits for that approval.
+    if mac and local:
         new_device = _auto_provision_by_mac(mac)
         if new_device is not None:
             api_key = str(new_device.manifest.get("access_token") or "")
@@ -786,14 +889,7 @@ def setup() -> Response:
         friendly = "unpaired"
     else:
         api_key = generate_access_token(registry)
-        cache = current_app.config.get("DISCOVERY_CACHE")
-        if cache is not None:
-            record_trmnl_discovery(
-                cache,
-                token=api_key,
-                headers=_headers_as_dict(),
-                remote_addr=request.remote_addr,
-            )
+        _record_discovery(api_key)
         friendly = "pending"
     return _setup_response(api_key, friendly, friendly)
 
