@@ -216,7 +216,7 @@
         </button>
         {% endif %}
         {% if update_status is defined and update_status.available %}
-        <a href="{{ url_for('auth.settings') }}" class="topbar-chip"
+        <a href="{{ url_for('auth.settings_area', area='system') }}#system-updates" class="topbar-chip"
            title="Tesserae update available{% if update_status.label %} ({{ update_status.label }}{% if update_status.channel in ('edge', 'main') %} on main{% endif %}){% endif %}">
           <i class="ph-bold ph-arrow-circle-up" aria-hidden="true"></i><span>Update</span>
         </a>
@@ -374,10 +374,10 @@
       {% if update_status is defined and update_status.available %}
       {# Update-available badge. Shown only when the background version check
          (app/version_check) found something newer: a release on stable, or
-         new commits on main for an edge / source build. Links to the Settings
-         update section. Hidden entirely when online features are off. #}
+         new commits on main for an edge / source build. Links to the Updates
+         card under Settings > System (#626). Hidden entirely when online features are off. #}
       {% set _upd_main = update_status.channel in ('edge', 'main') %}
-      <a href="{{ url_for('auth.settings') }}"
+      <a href="{{ url_for('auth.settings_area', area='system') }}#system-updates"
          class="topbar-update"
          title="Tesserae update available{% if update_status.label %} ({{ update_status.label }}{% if _upd_main %} on main{% endif %}){% endif %}"
          aria-label="Tesserae update available{% if update_status.label %}: {% if _upd_main %}{{ update_status.label }} on main{% else %}version {{ update_status.latest }}{% endif %}{% endif %}">
@@ -579,7 +579,7 @@
       </div>
       {% endif %}
       {% if _update_due %}
-      <a class="shell-notice" href="{{ url_for('auth.settings') }}">
+      <a class="shell-notice" href="{{ url_for('auth.settings_area', area='system') }}#system-updates">
         <i class="ph-bold ph-arrow-circle-up" aria-hidden="true"></i>
         <span class="shell-notice-text"><b>Update available</b>{% if update_status.label %} <span>{{ update_status.label }}{% if update_status.channel in ('edge', 'main') %} on main{% endif %}</span>{% endif %}</span>
         <i class="ph ph-caret-right" aria-hidden="true"></i>

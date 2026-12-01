@@ -127,6 +127,10 @@ def test_header_shows_update_badge(client: Any, monkeypatch: pytest.MonkeyPatch)
     )
     html = client.get("/settings/about").get_data(as_text=True)
     assert "topbar-update" in html and "v9.9.9" in html
+    # Every update notice lands on the card that explains how to update, not
+    # the settings landing page (#626).
+    assert html.count('href="/settings/system#system-updates"') >= 2
+    assert 'id="system-updates"' in client.get("/settings/system").get_data(as_text=True)
 
 
 _SHA = "31f23cb3b5d53a9d113a9b53ca5ebe8d780212a6"
