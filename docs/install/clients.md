@@ -199,7 +199,7 @@ It uses HTTP and needs no MQTT broker, so it can connect over the internet.
 
 Pairing has two paths:
 
-- TRMNL on Seeed-built hardware: the first `/api/setup` sends its MAC address in the `Id` header. Tesserae creates the device and an access token automatically. Its card appears in **Settings → Devices** within seconds.
+- TRMNL on Seeed-built hardware: the first `/api/setup` sends its MAC address in the `Id` header. Tesserae creates the device and an access token automatically. Its card appears in **Settings → Devices** within seconds. This applies on your local network. A device that first reaches the server from the internet (through a tunnel or reverse proxy) appears under **Settings → Devices → Discovered** instead and starts working once you register it there.
 - KOReader on a Kindle: `trmnl-display` doesn't send a MAC address. Add a **TRMNL client** under **Settings → Devices → Add device** and paste its 5-character token into the plugin config. The next `/api/setup` exchanges it for a permanent device id and access token.
 
 The device then checks `/api/display` using its token.

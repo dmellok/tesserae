@@ -222,3 +222,119 @@ def test_display_poll_from_a_second_client_does_not_rewrite(app_with_trmnl: Flas
     before = _panel_file(app, "trmnl_kindle").read_bytes()
     assert _poll(app, {"Width": "800", "Height": "480"}) == 200
     assert _panel_file(app, "trmnl_kindle").read_bytes() == before
+
+
+# -- callers from outside the local network (#622 follow-up) --------------
+#
+# The BYOS contract trusts a MAC on its own. That holds on a LAN; from a
+# public address a MAC is a guessable identifier, so those callers must hold
+# the device's access token and never get a device created for them.
+
+_PUBLIC = {"REMOTE_ADDR": "203.0.113.10"}  # TEST-NET-3, a non-private address
+_MAC = "AA:BB:CC:58:FF:84"
+
+
+def _paired_on_lan(app: Flask) -> str:
+    """Pair ``_MAC`` from the LAN (auto-provision); return its access token."""
+    resp = app.test_client().get("/api/setup", headers={"Id": _MAC, "Model": "og"})
+    assert resp.status_code == 200
+    key = resp.get_json()["api_key"]
+    assert key
+    return str(key)
+
+
+def _device_count(app: Flask) -> int:
+    return len(list(app.config["DEVICE_REGISTRY"].all()))
+
+
+def test_lan_pairing_and_mac_only_polling_are_unchanged(app_with_trmnl: Flask) -> None:
+    app = app_with_trmnl
+    key = _paired_on_lan(app)
+    c = app.test_client()
+    # Asking again hands the same credentials back, and a MAC is enough to poll.
+    assert c.get("/api/setup", headers={"Id": _MAC}).get_json()["api_key"] == key
+    assert c.get("/api/display", headers={"Id": _MAC}).status_code == 200
+    # A new MAC on the LAN still provisions itself on its first poll.
+    before = _device_count(app)
+    assert c.get("/api/display", headers={"Id": "AA:BB:CC:00:00:01"}).status_code == 200
+    assert _device_count(app) == before + 1
+
+
+def test_public_setup_does_not_hand_out_a_known_devices_token(app_with_trmnl: Flask) -> None:
+    app = app_with_trmnl
+    key = _paired_on_lan(app)
+    c = app.test_client()
+    resp = c.get("/api/setup", headers={"Id": _MAC}, environ_base=_PUBLIC)
+    assert resp.status_code == 403
+    assert key not in resp.get_data(as_text=True)
+    resp = c.get("/api/setup", headers={"Id": _MAC, "Access-Token": "nope"}, environ_base=_PUBLIC)
+    assert resp.status_code == 403
+    # A device that already holds its token may ask again from anywhere.
+    resp = c.get("/api/setup", headers={"Id": _MAC, "Access-Token": key}, environ_base=_PUBLIC)
+    assert resp.status_code == 200 and resp.get_json()["api_key"] == key
+
+
+@pytest.mark.parametrize("path", ["/api/setup", "/api/display"])
+def test_public_caller_with_a_new_mac_creates_no_device(app_with_trmnl: Flask, path: str) -> None:
+    app = app_with_trmnl
+    before = _device_count(app)
+    resp = app.test_client().get(
+        path, headers={"Id": "DE:AD:BE:EF:00:01", "Access-Token": "tok12345"}, environ_base=_PUBLIC
+    )
+    assert _device_count(app) == before
+    # It waits in the Discovered strip for the operator instead.
+    assert len(app.config["DISCOVERY_CACHE"]) == 1
+    assert resp.status_code == (200 if path == "/api/setup" else 404)
+
+
+def test_public_poll_needs_the_devices_own_token(app_with_trmnl: Flask) -> None:
+    app = app_with_trmnl
+    key = _paired_on_lan(app)
+    c = app.test_client()
+    status_before = dict(app.config["DEVICE_STATUS"].get("trmnl_58ff84") or {})
+    for headers in (
+        {"Id": _MAC},
+        {"Id": _MAC, "Access-Token": "nope"},
+        # Another device's valid token does not vouch for this MAC.
+        {"Id": _MAC, "Access-Token": "abcde"},
+    ):
+        resp = c.get(
+            "/api/display", headers={**headers, "Battery-Voltage": "1.0"}, environ_base=_PUBLIC
+        )
+        assert resp.status_code == 403, headers
+        assert "image_url" not in resp.get_json()
+    # A refused caller left no mark on the device's reported status.
+    assert dict(app.config["DEVICE_STATUS"].get("trmnl_58ff84") or {}) == status_before
+    resp = c.get("/api/display", headers={"Id": _MAC, "Access-Token": key}, environ_base=_PUBLIC)
+    assert resp.status_code == 200 and resp.get_json()["image_url"]
+
+
+def test_public_callers_cannot_flood_the_discovered_strip(app_with_trmnl: Flask) -> None:
+    app = app_with_trmnl
+    c = app.test_client()
+    for i in range(trmnl_api._PUBLIC_DISCOVERY_CAP + 8):
+        c.get("/api/setup", headers={"Id": f"DE:AD:BE:EF:{i:02X}:01"}, environ_base=_PUBLIC)
+    assert len(app.config["DISCOVERY_CACHE"]) == trmnl_api._PUBLIC_DISCOVERY_CAP
+    # The LAN is not capped by what strangers left there.
+    c.get("/api/display", headers={"Access-Token": "kindle-typed-token"})
+    assert len(app.config["DISCOVERY_CACHE"]) == trmnl_api._PUBLIC_DISCOVERY_CAP + 1
+
+
+def test_public_poll_says_why_the_image_will_be_refused(
+    app_with_trmnl: Flask, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    app = app_with_trmnl
+    monkeypatch.setattr(
+        app.config["PUSH_MANAGER"], "latest_render_for", lambda device_id: {"filename": "f.png"}
+    )
+    c = app.test_client()
+    poll = {"headers": {"Access-Token": "abcde"}, "environ_base": _PUBLIC}
+    with caplog.at_level("WARNING", logger="app.trmnl_api"):
+        assert c.get("/api/display", **poll).status_code == 200
+    assert "Allow REST clients on public networks" in caplog.text
+    caplog.clear()
+    app.config["SETTINGS_STORE"].patch_section("app", {"public_rest_clients_enabled": True})
+    with caplog.at_level("WARNING", logger="app.trmnl_api"):
+        assert c.get("/api/display", **poll).status_code == 200
+        assert c.get("/api/display", headers={"Access-Token": "abcde"}).status_code == 200
+    assert "Allow REST clients" not in caplog.text
