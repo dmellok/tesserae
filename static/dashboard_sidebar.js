@@ -160,7 +160,7 @@
       panel.dataset.panel = p.id;
       panel.dataset.display = d.id || "";
       const nextMarkup =
-        `<header class="ds-header"><div class="ds-heading"><i class="ds-widget-icon ph ${esc(p.icon || "ph-squares-four")}" aria-hidden="true"></i><div class="ds-heading-copy"><div class="ds-name"><h2 id="ds-title">${esc(p.name)}</h2>${edit ? `<a class="lu-ibtn ds-gear" data-fk="ds-gear" href="${esc(edit)}" data-edit-dashboard="${esc(p.id)}" title="Edit dashboard" aria-label="Edit dashboard ${esc(p.name)}">${ico("gear")}</a>` : ""}</div><div class="ds-soft">${esc(p.subtitle)}</div></div><button type="button" class="lu-ibtn ds-close" data-fk="ds-close" data-ds-close title="Close (Esc)" aria-label="Close ${esc(p.name)} details">${ico("x")}</button></div><div class="ds-status">${pill}<span>${ordinal(s.index + 1)} ${s.position?.endsWith("choice") ? "choice" : "dashboard"} in ${esc(l.name)}</span>${home ? `<span>${ico("star")} Home</span>` : ""}${status ? `<span class="ds-saved" role="status">${status === "Saved" ? ico("check") : ""}${esc(status)}</span>` : ""}</div></header>` +
+        `<header class="ds-header"><div class="ds-heading"><i class="ds-widget-icon ph ${esc(p.icon || "ph-squares-four")}" aria-hidden="true"></i><div class="ds-heading-copy"><div class="ds-name"><h2 id="ds-title">${esc(p.name)}</h2>${edit ? `<a class="lu-ibtn ds-gear" data-fk="ds-gear" href="${esc(edit)}" data-edit-dashboard="${esc(p.id)}" title="Edit dashboard" aria-label="Edit dashboard ${esc(p.name)}">${ico("gear")}</a>` : ""}</div><div class="ds-soft">${esc(p.subtitle)}</div></div><button type="button" class="lu-ibtn ds-close" data-fk="ds-close" data-ds-close title="Close (Esc)" aria-label="Close ${esc(p.name)} details">${ico("x")}</button></div><div class="ds-status">${pill}<span>${ordinal(s.index + 1)} ${s.position?.endsWith("choice") ? "choice" : "dashboard"} in ${esc(l.name)}</span>${home ? `<span>${ico("star")} Home</span>` : ""}${status ? `<span class="ds-saved" role="status">${status === "Saved" ? ico("check") : ""}${esc(status)}</span>` : ""}</div>${reachNotice(s)}</header>` +
         `<div class="ds-body"><div class="ds-preview" style="--ds-arw:${width || 16};--ds-arh:${height || 10}">${R.stepHtml(
           d,
           l,
@@ -227,12 +227,26 @@
     return { render, panel, focus, isMobile: () => phone.matches };
   }
 
-  function conditionBody(id, name, raw, editing, ok) {
+  // A priority lineup's dashboard that an earlier one always beats: why, in
+  // words, and a fix that moves it above that one (the caller handles
+  // [data-reach-fix="from:to"]: the editor stages it, Lineups saves it).
+  function reachNotice(s) {
+    if (!s || !s.never) return "";
+    return `<div class="ds-reach" role="note">${ico("warn")}<p><b>Never shows.</b> ${esc(s.never_title)}</p><button type="button" class="lu-btn-ghost lu-btn-line" data-reach-fix="${s.index}:${s.blocked_by}" data-fk="ds-reach-fix">Move above ${esc(s.blocked_by_name)}</button></div>`;
+  }
+
+  // `reason`: while a priority lineup runs, why this one is not on screen
+  // ("Waiting: …" / "Skipped: …"); it says more than pass or fail.
+  function conditionBody(id, name, raw, editing, ok, reason = "", reasonKind = "") {
+    const why = reason
+      ? `<p class="ds-verdict${reasonKind === "skipped" ? " fail" : ""}">${ico(reasonKind === "skipped" ? "x" : "clock")}${esc(reason)}</p>`
+      : "";
     if (!editing) {
-      return `<p class="ds-soft">Shows whenever the lineup runs.</p><button type="button" class="ds-link" data-add-cond="${esc(id)}" data-fk="addcond-${esc(id)}" aria-label="Add a condition for ${esc(name)}">Add a condition</button>`;
+      return `<p class="ds-soft">Shows whenever the lineup runs.</p>${why}<button type="button" class="ds-link" data-add-cond="${esc(id)}" data-fk="addcond-${esc(id)}" aria-label="Add a condition for ${esc(name)}">Add a condition</button>`;
     }
-    const verdict =
-      ok === true
+    const verdict = reason
+      ? ""
+      : ok === true
         ? "Conditions pass"
         : ok === false
           ? "Conditions fail"
@@ -241,7 +255,7 @@
             : "";
     const verdictIcon = ok === true ? "check" : ok === false ? "x" : "info";
     const verdictClass = ok === true ? "pass" : ok === false ? "fail" : "";
-    return `<p class="ds-soft">Skipped while any condition fails.</p>${verdict ? `<p class="ds-verdict ${verdictClass}">${ico(verdictIcon)}${verdict}</p>` : ""}<div class="condition-picker" data-condition-picker><textarea rows="2" spellcheck="false" data-cond="${esc(id)}" data-fk="cond-${esc(id)}" placeholder="[]" aria-label="Conditions for ${esc(name)}">${esc(raw)}</textarea></div>`;
+    return `<p class="ds-soft">Skipped while any condition fails.</p>${why}${verdict ? `<p class="ds-verdict ${verdictClass}">${ico(verdictIcon)}${verdict}</p>` : ""}<div class="condition-picker" data-condition-picker><textarea rows="2" spellcheck="false" data-cond="${esc(id)}" data-fk="cond-${esc(id)}" placeholder="[]" aria-label="Conditions for ${esc(name)}">${esc(raw)}</textarea></div>`;
   }
 
   function timing(s, context) {

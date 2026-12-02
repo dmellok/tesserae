@@ -1750,6 +1750,125 @@ def test_real_routes_draw_refresh_and_save(real: tuple[str, Flask]) -> None:
         browser.close()
 
 
+def _door_frame(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A priority lineup shaped like the one that hid a dashboard: a printer
+    that is not printing, one that is (Home Assistant unreadable counts as met
+    unless the row says otherwise), Sky with no conditions, then a night
+    window Sky always beats. Conditions read the fixture's midday clock."""
+    import app.deck_routes as deck_routes
+    import app.scheduler_conditions as sc
+    from app.state.deck_model import Deck, DeckPage
+    from app.state.page_store import Page
+
+    monkeypatch.setattr(sc, "datetime", deck_routes.datetime)
+    app.config["PAGE_STORE"].save(Page(id="night", name="Night", device_ids=["panel"]))
+
+    def ha(entity: str, unknown: str) -> dict[str, Any]:
+        return {
+            "source_kind": "ha_entity",
+            "source_id": entity,
+            "operator": "==",
+            "value": "printing",
+            "if_unknown": unknown,
+        }
+
+    night = {
+        "source_kind": "time_window",
+        "operator": "in",
+        "value": {"start_local": "23:00", "end_local": "03:00", "days_of_week": []},
+    }
+    app.config["DECK_STORE"].upsert(
+        Deck(
+            id="door", name="Door Frame", device_ids=["panel"],
+            pages=[
+                DeckPage.model_validate({"page_id": "news", "conditions": [ha("sensor.printer_a", "fail")]}),
+                DeckPage.model_validate({"page_id": "art", "conditions": [ha("sensor.printer_b", "pass")]}),
+                DeckPage(page_id="sky"),
+                DeckPage.model_validate({"page_id": "night", "conditions": [night]}),
+            ],
+            advance="timer", advance_interval_minutes=30, advance_mode="priority",
+            advance_anchor="00:00", advance_days_of_week=[0, 1, 2, 3, 4, 5, 6],
+        )
+    )  # fmt: skip
+
+
+def test_a_priority_lineup_flags_what_never_shows_and_moves_it_up(
+    real: tuple[str, Flask], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from playwright.sync_api import sync_playwright
+
+    base, app = real
+    _door_frame(app, monkeypatch)
+    row = "#lu-row-door"
+    tile = lambda i: f'{row} .lu-step[data-step="{i}"]'  # noqa: E731
+    with sync_playwright() as p:
+        browser = _launch(p)
+        # The server's markup and the client's agree on the new tags.
+        nojs = browser.new_context(java_script_enabled=False).new_page()
+        nojs.goto(base + "/decks", wait_until="load")
+        captions = """els => els.map((e) => [e.className, e.title,
+            e.querySelector('figcaption').innerHTML])"""
+        server = nojs.eval_on_selector_all(f"{row} .lu-step", captions)
+        page = browser.new_page(viewport={"width": 1440, "height": 900})
+        errors: list[str] = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.route(re.compile(r".*/events/stream.*"), lambda r: r.fulfill(status=204, body=""))
+        page.goto(base + "/decks", wait_until="load")
+        page.wait_for_function(
+            "() => document.querySelector('[data-lu]').classList.contains('is-enhanced')"
+        )
+        client = page.eval_on_selector_all(f"{row} .lu-step", captions)
+        assert [(c, t, _shape(f)) for c, t, f in client] == [
+            (c, t, _shape(f)) for c, t, f in server
+        ]
+        if "is-folded" in (page.locator(row).get_attribute("class") or ""):
+            page.locator('[data-fold="door"]').click()
+        # Night can never show: dimmed, said in words, and why.
+        why = "Sky (3rd) has no conditions, so it always wins first."
+        assert "is-never" in page.locator(tile(3)).get_attribute("class")
+        assert page.locator(tile(3)).get_attribute("title") == why
+        never = page.locator(f"{tile(3)} .lu-never")
+        assert never.inner_text() == "Never shows" and never.get_attribute("title") == why
+        assert page.locator(f"{row} .lu-never").count() == 1
+        # Sky has no conditions: a fallback, though not the last.
+        assert page.locator(f"{tile(2)} .lu-cond.fb").inner_text() == "Fallback"
+        # Why each one is not on screen: its conditions fail, or one ahead of it won.
+        conds = [page.locator(f"{tile(i)} .lu-cond").inner_text() for i in range(4)]
+        assert conds == [
+            "Skipped: Printer a is not printing",
+            "Only while Printer b is printing",
+            "Fallback",
+            "Skipped: outside 23:00–03:00",
+        ]
+        assert (
+            page.locator(f"{tile(2)} .lu-cond")
+            .get_attribute("title")
+            .startswith("Waiting: Art is ahead of it. ")
+        )
+        # The sidebar says why and offers the fix beside it.
+        page.locator(f"{tile(3)} [data-ds-open]").click(position={"x": 4, "y": 4})
+        page.locator('[data-panel="night"] .ds-saved').wait_for()
+        notice = page.locator("#dashboard-sidebar .ds-reach")
+        assert notice.inner_text().startswith("Never shows. " + why)
+        page.locator("[data-ds-section=conditions]").click()
+        verdict = page.locator("#dashboard-sidebar .ds-verdict").first
+        verdict.wait_for()
+        assert verdict.inner_text() == "Skipped: outside 23:00–03:00"
+        with page.expect_response(lambda r: "/order" in r.url) as moved:
+            notice.get_by_role("button", name="Move above Sky").click()
+        assert moved.value.status == 200, moved.value.text()
+        page.locator('[data-panel="night"] .ds-saved').wait_for()
+        assert page.locator("#dashboard-sidebar .ds-reach").count() == 0
+        pages = [pg.page_id for pg in app.config["DECK_STORE"].get("door").pages]
+        assert pages == ["news", "art", "night", "sky"]
+        # The flag clears; Sky, last now, stays the fallback.
+        assert page.locator(f"{row} .lu-never").count() == 0
+        assert page.locator(f"{row} .is-never").count() == 0
+        assert page.locator(f"{tile(3)} .lu-cond.fb").inner_text() == "Fallback"
+        assert errors == []
+        browser.close()
+
+
 # -- Timeline: the week grid --------------------------------------------------------
 
 
