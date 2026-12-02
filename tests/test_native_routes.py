@@ -552,3 +552,29 @@ def test_an_api_with_nothing_yet_is_asked_again_soon_but_not_at_once(
     assert len(asked) == 1  # the second look did not ask again
     app.config["NATIVE_HUB"].forget("wait:")  # a minute on
     assert look() == {"weeks": [4, 9]}
+
+
+def test_a_calendar_s_events_carry_what_a_page_about_one_shows(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app import native_pictures
+
+    class Core:
+        def request_json(self, path: str) -> list[dict[str, Any]]:
+            return [
+                {
+                    "summary": "Dentist",
+                    "start": {"dateTime": "2026-12-03T11:15:00+00:00"},
+                    "end": {"dateTime": "2026-12-03T12:00:00+00:00"},
+                    "location": "12 Quay St",
+                    "description": "Check-up",
+                },
+                {"summary": "Bins", "start": {"date": "2026-12-04"}, "end": {"date": "2026-12-05"}},
+            ]
+
+    monkeypatch.setattr(native_pictures, "_ha", lambda app: Core())
+    timed, all_day = native_pictures.calendar_events(app, "calendar.home")
+    assert timed["text"] == timed["title"] == "Dentist"
+    assert (timed["start"], timed["end"], timed["day"]) == ("11:15", "12:00", "Thu 3 Dec")
+    assert (timed["where"], timed["notes"], timed["all_day"]) == ("12 Quay St", "Check-up", False)
+    assert (all_day["start"], all_day["end"], all_day["all_day"]) == ("All day", "", True)

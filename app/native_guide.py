@@ -62,6 +62,11 @@ MORE PARTS
   stepper   bind, action, min, max, step, unit, size: a number with a large key either side
   segments  bind, action, size, options: ["A", "B"] or [{"label", "value", "icon"}]: one in force
   text      a bound number takes "precision", "prefix" and "unit"
+  each      bind (a list), item (a node), max (6), layout ("col" | "row"), gap, empty (a node):
+            the item node drawn once for every item of the list. Inside it "$" is the item:
+            "bind": "$.title", "fill": "@$.color", or "bind": "$" for a list of plain strings.
+            An item in a column needs "h", in a row "w".
+  A key may be a path into a value anywhere a key is taken: "picked.title", "events.2.text".
   key       "label" puts a word under the icon; "hold": true needs a long press (a garage door)
   The chart card takes kind, history2 and range too.
 
@@ -83,6 +88,10 @@ WHOLE CARDS (fixed layout, each takes label and icon)
   image    bind, frame                             bind names a picture key
   button   action | page
   Any node may carry "opens": "<id of a page with detail: true>".
+  To open what was tapped: "put": "picked", "from": "$", "opens": "event" on the item of an
+  each copies the tapped item under "picked" and shows the page, which binds "picked.title" and
+  the rest; the page may carry "title_bind": "picked.title" and a "pad" of its own. A list card
+  takes "put" and "opens" too, for its rows. One detail page then serves every item.
   Icons are Phosphor names from the device's set, e.g. house lightbulb thermometer drop fan lock
   music-notes play pause skip-back skip-forward power sun moon cloud-sun calendar list-checks
   camera garage robot shield-check timer user arrow-up arrow-down plus minus check x.
@@ -95,6 +104,7 @@ VALUES
     {"ha": "light.x", "attribute": "brightness", "percent_of": 255}
     {"ha": "lock.x", "on_state": "locked"}      true while the state is that word
     {"todo": "todo.x"}  {"calendar": "calendar.x", "days": 2}  {"forecast": "weather.x"}
+    A calendar's items are {text, detail, icon, title, start, end, day, where, notes, all_day}.
     {"history": "sensor.x", "hours": 24, "points": 48}   a list of numbers, oldest first, for a graph
     {"widget": "<widget key>", "options": {...}, "field": "current.temp", "every": 300}
         ANY Tesserae widget's own data, as a value: the same data a dashboard's data element binds.

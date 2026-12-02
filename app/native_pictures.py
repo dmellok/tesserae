@@ -93,17 +93,43 @@ def calendar_events(app: Flask, entity_id: str, days: int = 2) -> list[dict[str,
         if not isinstance(event, dict):
             continue
         start = event.get("start") or {}
+        end = event.get("end") or {}
         stamp = start.get("dateTime") or start.get("date") or ""
+        all_day = "dateTime" not in start
+        title = str(event.get("summary") or "")
         rows.append(
             {
-                "text": str(event.get("summary") or ""),
-                "detail": _when(stamp, all_day="dateTime" not in start),
+                "text": title,
+                "detail": _when(stamp, all_day=all_day),
                 "icon": "calendar",
+                # For a page of the scene's own drawing, and the one a tap on an event opens.
+                "title": title,
+                "start": "All day" if all_day else _clock(stamp),
+                "end": "" if all_day else _clock(end.get("dateTime") or ""),
+                "day": _day(stamp),
+                "where": str(event.get("location") or ""),
+                "notes": str(event.get("description") or "")[:400],
+                "all_day": all_day,
                 "_at": stamp,
             }
         )
     rows.sort(key=lambda r: r["_at"])
     return [{k: v for k, v in r.items() if k != "_at"} for r in rows[:8]]
+
+
+def _clock(stamp: str) -> str:
+    try:
+        return datetime.fromisoformat(stamp).strftime("%H:%M")
+    except ValueError:
+        return ""
+
+
+def _day(stamp: str) -> str:
+    try:
+        at = datetime.fromisoformat(stamp)
+    except ValueError:
+        return ""
+    return f"{_WEEKDAYS[at.weekday()]} {at.day} {at.strftime('%b')}"
 
 
 def _when(stamp: str, *, all_day: bool) -> str:
