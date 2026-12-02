@@ -109,6 +109,66 @@ class NativeHub:
         self._local: dict[str, dict[str, Any]] = {}
         self._firmware: dict[str, dict[str, Any]] = {}
         self._cache: dict[str, tuple[float, Any]] = {}
+        # Home Assistant's states as its event stream last said them, while a
+        # session of it is up (None otherwise), the entities each device's
+        # scene reads, and the thread that holds the session.
+        self._live: dict[str, Any] | None = None
+        self._watching: dict[str, set[str]] = {}
+        self._watcher: threading.Thread | None = None
+
+    def has_streams(self) -> bool:
+        with self._lock:
+            return bool(self._streams)
+
+    def watch(self, device_id: str, entities: set[str]) -> None:
+        with self._lock:
+            self._watching[device_id] = entities
+
+    def live_state(self, entity_id: str) -> tuple[bool, Any]:
+        """(live, state): whether the event stream is up, and what it last
+        said of an entity (None for one it has never named)."""
+        with self._lock:
+            if self._live is None:
+                return False, None
+            return True, self._live.get(entity_id)
+
+    def live_snapshot(self, states: list[dict[str, Any]]) -> None:
+        fresh = {str(s.get("entity_id")): s for s in states if isinstance(s, dict)}
+        with self._lock:
+            self._live = fresh
+            devices = list(self._streams)
+        for device_id in devices:
+            self.publish(device_id, "poll", None)
+
+    def live_change(self, entity_id: str, new_state: Any) -> None:
+        """One entity changed. Only the devices whose scene reads it are told
+        to look again: a busy Home Assistant says tens of these a second."""
+        with self._lock:
+            if self._live is None:
+                return
+            if isinstance(new_state, dict):
+                self._live[entity_id] = new_state
+            else:
+                self._live.pop(entity_id, None)
+            devices = [d for d, wanted in self._watching.items() if entity_id in wanted]
+        if not devices:
+            return
+        for kind in _SLOW_TTL_S:  # a list or a calendar is read again, not from its cache
+            self.forget(f"{kind}:{entity_id}")
+        for device_id in devices:
+            self.publish(device_id, "poll", None)
+
+    def live_lost(self) -> None:
+        with self._lock:
+            self._live = None
+
+    def ensure_watcher(self, run: Any) -> None:
+        """Start the thread that holds the event stream, unless one is alive."""
+        with self._lock:
+            if self._watcher is not None and self._watcher.is_alive():
+                return
+            self._watcher = threading.Thread(target=run, name="native-ha-events", daemon=True)
+            self._watcher.start()
 
     def subscribe(self, device_id: str) -> queue.Queue[tuple[str, Any] | None]:
         """A device has one stream: a new one ends the one before it, so a
@@ -125,6 +185,7 @@ class NativeHub:
         with self._lock:
             if self._streams.get(device_id) is q:
                 del self._streams[device_id]
+                self._watching.pop(device_id, None)
 
     def publish(self, device_id: str, event: str, data: Any) -> None:
         with self._lock:
@@ -380,13 +441,57 @@ def _source_value(app: Flask, mod: Any | None, source: dict[str, Any]) -> tuple[
     entity = source.get("ha")
     if not entity or mod is None:
         return False, None
-    value = _from_ha(mod.get_state(str(entity)), source.get("attribute"))
+    # From the event stream while it is up, so a change is on the glass as
+    # soon as Home Assistant says it; otherwise asked for.
+    live, state = hub.live_state(str(entity))
+    value = _from_ha(state if live else mod.get_state(str(entity)), source.get("attribute"))
     if "on_state" in source:  # a lock is on when "locked", a cover when "open"
         value = value == source["on_state"]
     elif source.get("percent_of") and isinstance(value, (int, float)):
         # A light's brightness is 0 to 255; the bar on the glass is 0 to 100.
         value = round(value * 100 / float(source["percent_of"]))
     return True, value
+
+
+def scene_entities(scene: dict[str, Any]) -> set[str]:
+    """Every Home Assistant entity a scene's sources read."""
+    found: set[str] = set()
+    for source in (scene.get("sources") or {}).values():
+        if not isinstance(source, dict):
+            continue
+        picture = source.get("picture")
+        for holder in (source, picture if isinstance(picture, dict) else {}):
+            for kind in ("ha", "todo", "calendar", "forecast"):
+                if isinstance(holder.get(kind), str):
+                    found.add(holder[kind])
+    return found
+
+
+def _watch_home_assistant(app: Flask) -> None:
+    """Hold Home Assistant's event stream open for as long as a device is
+    connected. While it is up, a state reaches a device when it changes; when
+    it is not (no Home Assistant, a proxy that does not pass WebSockets), the
+    streams go on asking every couple of seconds as before."""
+    hub = _hub(app)
+    never = threading.Event()
+    delay = 5.0
+    while hub.has_streams():
+        try:
+            with app.app_context():
+                mod = _ha_module(app)
+                watch = getattr(mod, "watch_state_changes", None)
+                if mod is None or not callable(watch):
+                    return
+                if mod.auth_retry_after() <= 0:
+                    watch(never, hub.live_snapshot, hub.live_change, is_needed=hub.has_streams)
+                    delay = 5.0
+        except Exception as err:
+            app.logger.info("native: Home Assistant events dropped (%s)", type(err).__name__)
+            delay = min(delay * 2, 120.0)
+        finally:
+            hub.live_lost()
+        if hub.has_streams():
+            time.sleep(delay)
 
 
 def resolve_values(app: Flask, device: Device, scene: dict[str, Any]) -> dict[str, Any]:
@@ -479,9 +584,13 @@ def _events(app: Flask, device: Device) -> Iterator[str]:
     q = hub.subscribe(device.id)
     sent: dict[str, str] = {}
 
+    hub.ensure_watcher(lambda: _watch_home_assistant(app))
+
     def changed() -> Iterator[str]:
         with app.app_context():
-            values = resolve_values(app, device, load_scene(device))
+            scene = load_scene(device)
+            hub.watch(device.id, scene_entities(scene))
+            values = resolve_values(app, device, scene)
         for key, value in values.items():
             mark = json.dumps(value, sort_keys=True)
             if sent.get(key) != mark:

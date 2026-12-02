@@ -8,6 +8,7 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ### Fixed
 
+- Native screens: a change in Home Assistant reaches a native screen as it happens. The server holds Home Assistant's event stream open while a native device is connected and tells only the devices whose page reads the changed entity; before, it asked Home Assistant for every value every two seconds, so a change took up to that long to show. Without the event stream (a proxy that does not pass WebSockets) it asks as before.
 - Native screens: an open Native screen editor now follows a page that is saved from somewhere else, such as by an agent over MCP, so the page is seen coming together; with unsaved changes of its own it says so instead of replacing them. And an agent can put what it built on the glass: `set_native_scene` takes `enabled`, where before the screen kept showing its dashboards until the box was ticked in the editor. Needs tesserae-mcp 0.21.0 for the new argument.
 
 ### Added

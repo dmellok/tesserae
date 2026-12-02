@@ -313,3 +313,31 @@ def test_the_daily_heartbeat_says_how_far_native_screens_are_taken_up(app: Flask
         "native": False,
         "native_custom": False,
     }
+
+
+def test_a_change_home_assistant_announces_reaches_only_the_devices_that_read_it() -> None:
+    hub = native_routes.NativeHub()
+    kitchen, hall = hub.subscribe("kitchen"), hub.subscribe("hall")
+    hub.watch("kitchen", {"light.kitchen"})
+    hub.watch("hall", {"light.hall"})
+    assert hub.live_state("light.kitchen") == (False, None)  # no session yet: ask instead
+    hub.live_snapshot([{"entity_id": "light.kitchen", "state": "off"}])
+    assert kitchen.get_nowait() == ("poll", None) and hall.get_nowait() == ("poll", None)
+    hub.live_change("light.kitchen", {"entity_id": "light.kitchen", "state": "on"})
+    assert kitchen.get_nowait() == ("poll", None)
+    assert hall.empty()
+    assert hub.live_state("light.kitchen") == (True, {"entity_id": "light.kitchen", "state": "on"})
+    hub.live_lost()
+    assert hub.live_state("light.kitchen") == (False, None)
+
+
+def test_a_scene_names_the_entities_it_reads() -> None:
+    scene = {
+        "sources": {
+            "a": {"ha": "sensor.a", "attribute": "x"},
+            "b": {"todo": "todo.b"},
+            "c": {"picture": {"ha": "media_player.c"}},
+            "d": {"picture": {"page": "abc"}},
+        }
+    }
+    assert native_routes.scene_entities(scene) == {"sensor.a", "todo.b", "media_player.c"}
