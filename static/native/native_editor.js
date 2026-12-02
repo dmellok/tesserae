@@ -936,6 +936,18 @@ function refresh() {
   if (ok && tn._tnw_page() !== page) tn._tnw_show_page(page);
   if (document.activeElement !== $("json")) $("json").value = JSON.stringify(doc, null, 2);
   $("look").value = doc.look === "os7" ? "os7" : "soft";
+  {
+    // A cadence the list does not have (an agent's, say) is shown as it is.
+    const wake = $("wake");
+    const asked = Number(doc.wake_every) > 0 ? String(Math.round(Number(doc.wake_every))) : "";
+    wake.querySelector("[data-own]")?.remove();
+    if (asked && ![...wake.options].some((o) => o.value === asked)) {
+      const own = new Option(`Every ${asked} s`, asked);
+      own.dataset.own = "";
+      wake.add(own);
+    }
+    wake.value = asked;
+  }
   $("orient").value = doc.orientation === "portrait" ? "portrait" : "landscape";
   $("theme").value = doc.theme_id ?? (doc.theme === "light" ? "=light" : "=dark");
   if (!$("theme").value) $("theme").value = "=dark";
@@ -2693,6 +2705,12 @@ $("theme").addEventListener("change", (e) =>
 $("accent").addEventListener("change", (e) => {
   if (doc.theme_id) applyTheme(doc.theme_id, Number(e.target.value));
 });
+$("wake").addEventListener("change", (e) =>
+  change(() => {
+    if (e.target.value) doc.wake_every = Number(e.target.value);
+    else delete doc.wake_every;
+  })
+);
 $("look").addEventListener("change", (e) =>
   change(() => {
     if (e.target.value === "soft") delete doc.look;

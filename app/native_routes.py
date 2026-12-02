@@ -362,6 +362,37 @@ def status_native(device: Device) -> bool | None:
     return is_on() and device_enabled(device)
 
 
+# -- how often a sleeping screen wakes ---------------------------------------
+
+# A screen drawing a scene wakes to ask for new values, and each wake is a few
+# seconds of Wi-Fi: once a minute through a night took a tenth of a Sticky's
+# battery. A tap wakes it anyway and it reads the values then, so it need not
+# come back often by itself. The scene may say how often ("wake_every",
+# seconds); a scene with a clock on it comes back each minute to keep the time.
+WAKE_DEFAULT_S = 900
+WAKE_CLOCK_S = 60
+WAKE_MIN_S = 30
+WAKE_MAX_S = 24 * 60 * 60
+
+
+def _has_clock(node: Any) -> bool:
+    if isinstance(node, dict):
+        return node.get("type") == "clock" or any(_has_clock(v) for v in node.values())
+    if isinstance(node, list):
+        return any(_has_clock(v) for v in node)
+    return False
+
+
+def wake_every_s(scene: dict[str, Any]) -> int:
+    """Seconds a sleeping screen showing this scene stays asleep between wakes."""
+    asked = scene.get("wake_every")
+    if isinstance(asked, (int, float)) and not isinstance(asked, bool) and asked > 0:
+        return int(min(max(asked, WAKE_MIN_S), WAKE_MAX_S))
+    # The System 7 look has the time in its menu bar on every page.
+    clock = scene.get("look") == "os7" or _has_clock(scene.get("pages"))
+    return WAKE_CLOCK_S if clock else WAKE_DEFAULT_S
+
+
 # -- scenes ----------------------------------------------------------------
 
 

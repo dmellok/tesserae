@@ -1056,6 +1056,10 @@ def _status_config(device: Device) -> dict[str, Any]:
     native = native_routes.status_native(device)
     if native is not None:
         config["native"] = native
+    if native:
+        # The interval set on the device is how often it asks for a dashboard.
+        # Drawing a scene, it wakes as often as the scene needs and no more.
+        config["sleep_interval_s"] = native_routes.wake_every_s(native_routes.load_scene(device))
     if config.get("touch_enabled") is True:
         try:
             if device_poll.quiet_touch_off(device):
