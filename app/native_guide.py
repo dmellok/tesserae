@@ -57,6 +57,8 @@ FREE DRAWING (a fully custom interface: a cassette player, a hi-fi, a console; n
 MORE PARTS
   graph     history (a key holding a list of numbers), history2 (a second series behind it),
             kind ("line" | "bars"), range (true: its highest and lowest written beside it), unit, base
+  heatmap   bind (a list of numbers, or of lists: weeks of days), rows (7), gap, radius, color, empty:
+            a year of days as squares, each as dark as it was busy
   stepper   bind, action, min, max, step, unit, size: a number with a large key either side
   segments  bind, action, size, options: ["A", "B"] or [{"label", "value", "icon"}]: one in force
   text      a bound number takes "precision", "prefix" and "unit"
