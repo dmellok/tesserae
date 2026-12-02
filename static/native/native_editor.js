@@ -1705,6 +1705,37 @@ function showTesserae(node, chosen) {
 
 // ---- values, saving, the rest -------------------------------------------------------
 
+// The page as it was last loaded or saved here, and the server's mark of the
+// saved one. When the mark moves and nothing here is unsaved, somebody else
+// saved the page (an agent, over MCP): the editor takes it, so the page is
+// seen coming together. With unsaved changes it only says so.
+let savedText = null,
+  savedMark = null;
+async function followSaved(got) {
+  if (typeof got.enabled === "boolean" && document.activeElement !== $("enabled"))
+    $("enabled").checked = got.enabled;
+  if (got.scene_mark == null) return false;
+  if (savedMark === null) {
+    savedMark = got.scene_mark;
+    return false;
+  }
+  if (got.scene_mark === savedMark) return false;
+  savedMark = got.scene_mark;
+  if (JSON.stringify(doc) !== savedText) {
+    status("This page was saved from somewhere else. Reload to see it; saving here replaces it.");
+    return false;
+  }
+  doc = await (await fetch(urls.scene, { credentials: "same-origin" })).json();
+  normalise();
+  savedText = JSON.stringify(doc);
+  page = Math.min(page, doc.pages.length - 1);
+  sel = -1;
+  history.length = 0;
+  await reshape();
+  status("Updated: the page was saved from somewhere else.");
+  return true;
+}
+
 async function refreshValues() {
   try {
     // Asked with the document's own sources, so a component shows what it is
@@ -1717,6 +1748,7 @@ async function refreshValues() {
         body: JSON.stringify({ sources: doc.sources ?? {} }),
       })
     ).json();
+    if (await followSaved(got)) return refreshValues();
     for (const [key, value] of Object.entries(got.values ?? {})) setPreview(key, value);
     const device = $("device");
     device.dataset.on = got.connected ? "1" : "0";
@@ -1747,6 +1779,10 @@ async function save() {
     body: JSON.stringify(doc),
   });
   const got = await resp.json().catch(() => ({}));
+  if (resp.ok) {
+    savedText = JSON.stringify(doc);
+    if (got.scene_mark != null) savedMark = got.scene_mark;
+  }
   status(
     !resp.ok
       ? (got.error ?? "Could not save.")
@@ -1942,6 +1978,7 @@ $("glass").value = String(kind);
 doc = await (await fetch(urls.scene, { credentials: "same-origin" })).json();
 await makeGlass();
 normalise();
+savedText = JSON.stringify(doc);
 drawPalette();
 refresh();
 fetch(urls.entities, { credentials: "same-origin" })

@@ -983,5 +983,11 @@ server.""",
 Save a device's native scene (the whole document; see native_scene_guide) and send it to
 the screen at once if it is connected. Start from get_native_scene and keep the keys you
 did not mean to change. A custom layout is composed here from parts (text, icon, key,
-bar, space in rows, cols and cards): it needs no firmware or server release.""",
+bar, space in rows, cols and cards): it needs no firmware or server release.
+
+The screen only draws a native scene while the device is set to; until then it keeps
+showing its dashboards. Pass enabled=True to set it (the result's "enabled" says how it
+stands), and say so to the operator: the device changes over at its next check-in, and
+enabled=False sends it back to dashboards. An open Native screen editor follows each
+save, so the operator watches the page come together.""",
 }

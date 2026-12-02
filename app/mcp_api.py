@@ -2971,6 +2971,11 @@ def native_scene_put(device_id: str) -> Response:
     if problem or not isinstance(doc, dict):
         return _err(422, problem or "the scene must be a JSON object")
     native_routes.save_scene(device, doc)
+    # An agent that builds a page can also put it on the glass: the device
+    # leaves its dashboards for it at its next check-in.
+    enabled = (request.get_json(silent=True) or {}).get("enabled")
+    if isinstance(enabled, bool):
+        native_routes.set_device_enabled(device, enabled)
     hub = native_routes._hub()
     hub.publish(device.id, "scene", {})
     return jsonify(
