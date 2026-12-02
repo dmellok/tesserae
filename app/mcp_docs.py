@@ -968,4 +968,20 @@ the user (or pick a dashboard already on this display). A dashboard bound
 to no display is allowed as before.""",
     "delete_deck": """\
 Delete a deck by id.""",
+    "native_scene_guide": """\
+The scene format of a NATIVE SCREEN (experimental): a touch screen that draws its own
+page on the device from one JSON document instead of showing a rendered dashboard. Read
+this before get_native_scene / set_native_scene: it lists the layout nodes, the parts a
+card is composed from, the whole cards, and how values, Home Assistant sources and
+actions are named.""",
+    "get_native_scene": """\
+Read a device's native scene. Returns {scene, enabled, firmware}: "enabled" says whether
+the screen is set to draw it, "firmware" what the screen's firmware last said of itself
+(native: false means it cannot draw one). 404 when native screens are turned off on this
+server.""",
+    "set_native_scene": """\
+Save a device's native scene (the whole document; see native_scene_guide) and send it to
+the screen at once if it is connected. Start from get_native_scene and keep the keys you
+did not mean to change. A custom layout is composed here from parts (text, icon, key,
+bar, space in rows, cols and cards): it needs no firmware or server release.""",
 }

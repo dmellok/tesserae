@@ -16,6 +16,9 @@
      data-values-url="{{ url_for('native_admin.editor_values', device_id=device_id) }}"
      data-entities-url="{{ url_for('native_admin.editor_entities', device_id=device_id) }}"
      data-enabled-url="{{ url_for('native_admin.editor_set_enabled', device_id=device_id) }}"
+     data-preview-url="{{ url_for('native_admin.editor_preview', device_id=device_id) }}"
+     data-picture-url="{{ url_for('native_admin.editor_picture', device_id=device_id) }}"
+     data-tesserae-url="{{ url_for('native_admin.editor_tesserae', device_id=device_id) }}"
      data-glass-w="{{ glass_w }}" data-glass-h="{{ glass_h }}" data-glass-kind="{{ glass_kind }}">
 
   <header class="ne-head">
@@ -39,8 +42,12 @@
   <div class="ne-bar">
     <div class="ne-pages" data-ne-pages role="tablist" aria-label="Pages"></div>
     <div class="ne-bar-group">
-      <label>Columns <span class="ne-stepper" data-ne-step="cols"></span></label>
-      <label>Rows <span class="ne-stepper" data-ne-step="rows"></span></label>
+      {# Not <label>s: a label hands a click on any of its buttons to its first one. #}
+      <span class="ne-ctl">Columns <span class="ne-stepper" data-ne-step="cols" role="group" aria-label="Columns"></span></span>
+      <span class="ne-ctl">Rows <span class="ne-stepper" data-ne-step="rows" role="group" aria-label="Rows"></span></span>
+      <label>Screen
+        <select data-ne-orient><option value="landscape">Landscape</option><option value="portrait">Portrait</option></select>
+      </label>
       <label>Look
         <select data-ne-look><option value="soft">Soft</option><option value="os7">System 7</option></select>
       </label>
@@ -73,6 +80,7 @@
       <h2>Add</h2>
       <div class="ne-palette-list" data-ne-palette></div>
       <button type="button" class="btn ne-ha-add" data-ne-ha-add><i class="ph-bold ph-house-line"></i> From Home Assistant</button>
+      <button type="button" class="btn ne-ha-add" data-ne-tess-add><i class="ph-bold ph-squares-four"></i> A dashboard or widget</button>
       <p class="ne-hint">Click to add, or drag onto the screen.</p>
     </aside>
 
@@ -92,6 +100,20 @@
     <textarea data-ne-json spellcheck="false" aria-label="Scene JSON"></textarea>
     <div class="ne-error" data-ne-error role="status"></div>
   </details>
+
+  <dialog class="ne-dialog ne-ha" data-ne-ha>
+    <form method="dialog">
+      <header>
+        <h2 data-ne-ha-title>Home Assistant</h2>
+        <button class="btn" value="cancel" aria-label="Close"><i class="ph-bold ph-x"></i></button>
+      </header>
+      <div class="ne-ha-search"><i class="ph-bold ph-magnifying-glass"></i><input type="search" data-ne-ha-search placeholder="Search by name or entity" autocomplete="off"></div>
+      <div class="ne-ha-body">
+        <nav class="ne-ha-rail" data-ne-ha-rail aria-label="Kinds"></nav>
+        <div class="ne-ha-list" data-ne-ha-list></div>
+      </div>
+    </form>
+  </dialog>
 
   <dialog class="ne-dialog" data-ne-dialog>
     <form method="dialog">

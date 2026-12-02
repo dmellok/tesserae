@@ -58,6 +58,9 @@ def test_tools_register() -> None:
         "suggest_decks",
         "create_deck",
         "delete_deck",
+        "native_scene_guide",
+        "get_native_scene",
+        "set_native_scene",
     }
     set_canvas = next(t for t in tools if t.name == "set_canvas")
     assert "canvas document is JSON" in (set_canvas.description or "")

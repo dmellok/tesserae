@@ -8,6 +8,7 @@ asks for. This module is the server's side of that:
 Device endpoints, with the device's bearer token::
 
     GET  /api/v1/device/<id>/native/scene    the scene document
+    GET  /api/v1/device/<id>/native/image/<key>?w=&h=&inks=   a picture's pixels
     GET  /api/v1/device/<id>/native/events   Server-Sent Events: ``value``
                                              ({"key", "value"}) and ``scene``
                                              (the scene changed, fetch it again)
@@ -25,7 +26,10 @@ The scene carries two sections the device ignores and the server reads:
     Where a value comes from: ``{"living_temp": {"ha": "sensor.living_room"}}``,
     with an optional ``"attribute"``, and an optional ``"on_state"`` that makes
     the value true when the state is that word (``"locked"``, ``"open"``). A key without a source is a value this
-    server holds itself (set from the editor, or by an action).
+    server holds itself (set from the editor, or by an action). Other sources:
+    ``{"todo": entity}``, ``{"calendar": entity}``, ``{"forecast": entity}``,
+    and ``{"picture": ...}`` for an album's cover, a camera's still, or a
+    Tesserae dashboard or widget rendered as a picture (app/native_pictures.py).
 ``actions``
     What an action does: ``{"lamp.toggle": {"ha": "light.toggle",
     "entity_id": "light.floor_lamp"}}``, with optional ``"on"`` / ``"off"``
@@ -52,7 +56,7 @@ from typing import Any
 from flask import Blueprint, Flask, abort, current_app, jsonify, render_template, request
 from werkzeug.wrappers import Response
 
-from app import experiments
+from app import experiments, native_pictures
 from app.device_loader import Device, DeviceRegistry
 
 bp_device = Blueprint("native_device", __name__, url_prefix="/api/v1/device")
@@ -104,6 +108,7 @@ class NativeHub:
         self._streams: dict[str, queue.Queue[tuple[str, Any] | None]] = {}
         self._local: dict[str, dict[str, Any]] = {}
         self._firmware: dict[str, dict[str, Any]] = {}
+        self._cache: dict[str, tuple[float, Any]] = {}
 
     def subscribe(self, device_id: str) -> queue.Queue[tuple[str, Any] | None]:
         """A device has one stream: a new one ends the one before it, so a
@@ -144,6 +149,27 @@ class NativeHub:
     def local(self, device_id: str) -> dict[str, Any]:
         with self._lock:
             return dict(self._local.get(device_id, {}))
+
+    def cached(self, name: str, ttl_s: float, make: Any) -> Any:
+        """A value that takes a call of its own to read, read at most once
+        every `ttl_s`. What `make` raises is the caller's to handle; nothing is
+        kept then."""
+        now = time.monotonic()
+        with self._lock:
+            hit = self._cache.get(name)
+            if hit is not None and hit[0] > now:
+                return hit[1]
+        value = make()
+        with self._lock:
+            self._cache[name] = (now + ttl_s, value)
+            while len(self._cache) > 200:
+                self._cache.pop(next(iter(self._cache)))
+        return value
+
+    def forget(self, prefix: str) -> None:
+        with self._lock:
+            for name in [n for n in self._cache if n.startswith(prefix)]:
+                del self._cache[name]
 
     def set_local(self, device_id: str, key: str, value: Any) -> None:
         with self._lock:
@@ -296,28 +322,80 @@ def _from_ha(state: dict[str, Any] | None, attribute: str | None) -> Any:
     return int(number) if number.is_integer() and "." not in text else number
 
 
+# How long the sources that take a call of their own are good for.
+_SLOW_TTL_S = {"todo": 20.0, "calendar": 300.0, "forecast": 900.0}
+
+
+def _source_value(app: Flask, mod: Any | None, source: dict[str, Any]) -> tuple[bool, Any]:
+    """One source's value now: (known, value). Not known means "leave the
+    device with what it shows"."""
+    hub = _hub(app)
+    if "picture" in source:
+        word = native_pictures.picture_word(app, source)
+        return word is not None, word
+    days = int(source.get("days") or 2)
+    readers = {
+        "todo": lambda e: native_pictures.todo_items(app, e),
+        "calendar": lambda e: native_pictures.calendar_events(app, e, days),
+        "forecast": lambda e: native_pictures.forecast_days(app, e),
+    }
+    for kind, read in readers.items():
+        entity = source.get(kind)
+        if entity:
+            if mod is None:
+                return False, None
+            name = f"{kind}:{entity}"
+            return True, hub.cached(name, _SLOW_TTL_S[kind], lambda e=str(entity), r=read: r(e))
+    entity = source.get("ha")
+    if not entity or mod is None:
+        return False, None
+    value = _from_ha(mod.get_state(str(entity)), source.get("attribute"))
+    if "on_state" in source:  # a lock is on when "locked", a cover when "open"
+        value = value == source["on_state"]
+    elif source.get("percent_of") and isinstance(value, (int, float)):
+        # A light's brightness is 0 to 255; the bar on the glass is 0 to 100.
+        value = round(value * 100 / float(source["percent_of"]))
+    return True, value
+
+
 def resolve_values(app: Flask, device: Device, scene: dict[str, Any]) -> dict[str, Any]:
-    """Every value the server can say for a scene right now: its Home
-    Assistant sources, and the values held here. A source that cannot be read
-    is left out, so the device keeps what it shows."""
+    """Every value the server can say for a scene right now: its sources, and
+    the values held here. A source that cannot be read is left out, so the
+    device keeps what it shows."""
     values: dict[str, Any] = {}
     sources = scene.get("sources") or {}
-    mod = _ha_module(app) if any("ha" in (s or {}) for s in sources.values()) else None
+    mod = _ha_module(app) if sources else None
     for key, source in sources.items():
-        entity = (source or {}).get("ha")
-        if not entity or mod is None:
+        if not isinstance(source, dict):
             continue
         try:
-            value = _from_ha(mod.get_state(str(entity)), source.get("attribute"))
-            if "on_state" in source:  # a lock is on when "locked", a cover when "open"
-                value = value == source["on_state"]
-            values[key] = value
+            known, value = _source_value(app, mod, source)
         except Exception:
-            app.logger.debug("native: reading %s failed", entity, exc_info=True)
+            app.logger.debug("native: reading source %s failed", key, exc_info=True)
+            continue
+        if known:
+            values[key] = value
     for key, value in _hub(app).local(device.id).items():
         if key not in sources:
             values[key] = value
     return values
+
+
+def picture(app: Flask, device: Device, key: str, w: int, h: int, inks: int) -> bytes | None:
+    """The picture a scene's key names, for a glass of `inks` (0 for a lit
+    one). Kept until the key's word changes, so a device and the editor's
+    preview asking for the same picture share one render."""
+    source = (load_scene(device).get("sources") or {}).get(key)
+    if not isinstance(source, dict) or "picture" not in source:
+        return None
+    word = native_pictures.picture_word(app, source)
+    if word is None:
+        return None
+    name = f"picture:{device.id}:{key}:{w}x{h}:{inks}:{word}"
+    made: bytes | None = _hub(app).cached(
+        name, 3600.0, lambda: native_pictures.picture_bytes(app, source, w, h, inks)
+    )
+    return made
 
 
 def run_action(app: Flask, device: Device, action_id: str, value: Any) -> str | None:
@@ -326,8 +404,13 @@ def run_action(app: Flask, device: Device, action_id: str, value: Any) -> str | 
     if not isinstance(spec, dict):
         return f"the scene names no action {action_id!r}"
     if "set" in spec:
-        _hub(app).set_local(device.id, str(spec["set"]), value)
+        # A key that only says "this one" names what it sets the value to.
+        _hub(app).set_local(device.id, str(spec["set"]), spec.get("to", value))
         return None
+    if "todo" in spec:
+        problem = native_pictures.tick_todo(app, str(spec["todo"]), value)
+        _hub(app).forget(f"todo:{spec['todo']}")
+        return problem
     service = spec.get("ha")
     if isinstance(value, bool) and spec.get("on") and spec.get("off"):
         service = spec["on"] if value else spec["off"]
@@ -447,6 +530,35 @@ def get_events(device_id: str) -> Response:
     resp.headers["Cache-Control"] = "no-cache"
     resp.headers["X-Accel-Buffering"] = "no"
     return resp
+
+
+def _picture_response(device: Device, key: str) -> Response:
+    """`?w=&h=&inks=`: the size the picture is drawn at, and the inks of the
+    glass (4, 2, or 0 for a lit one). The body is the raw pixels."""
+    try:
+        w, h = int(request.args["w"]), int(request.args["h"])
+        inks = int(request.args.get("inks", 0))
+    except (KeyError, ValueError):
+        return jsonify({"ok": False, "error": "w and h are needed"}), 400  # type: ignore[return-value]
+    app_obj: Flask = current_app._get_current_object()  # type: ignore[attr-defined]
+    try:
+        body = picture(app_obj, device, key, w, h, inks if inks in (2, 4) else 0)
+    except Exception:
+        current_app.logger.info("native: picture %s for %s failed", key, device.id, exc_info=True)
+        body = None
+    if body is None:
+        return jsonify({"ok": False, "error": "there is no such picture"}), 404  # type: ignore[return-value]
+    resp = Response(body, mimetype="application/octet-stream")
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@bp_device.get("/<device_id>/native/image/<key>")
+def get_image(device_id: str, key: str) -> Response:
+    device, err = _device(device_id)
+    if err is not None or device is None:
+        return err  # type: ignore[return-value]
+    return _picture_response(device, key)
 
 
 def _poll_soon(app: Flask, device_id: str) -> None:
@@ -578,6 +690,84 @@ def editor_set_values(device_id: str) -> Response:
     return jsonify({"ok": True, "connected": hub.connected(device.id)})
 
 
+@bp_admin.get("/<device_id>/image/<key>")
+def editor_image(device_id: str, key: str) -> Response:
+    """The same picture a device gets, for the editor's preview."""
+    return _picture_response(_instance(device_id), key)
+
+
+@bp_admin.post("/<device_id>/preview.json")
+def editor_preview(device_id: str) -> Response:
+    """The values of a scene that is still being edited: its sources are in
+    the body, so a component shows what it is bound to before it is saved."""
+    device = _instance(device_id)
+    body = request.get_json(silent=True) or {}
+    sources = body.get("sources")
+    app_obj: Flask = current_app._get_current_object()  # type: ignore[attr-defined]
+    scene = {"sources": sources} if isinstance(sources, dict) else load_scene(device)
+    resp = jsonify(
+        {
+            "values": resolve_values(app_obj, device, scene),
+            "connected": _hub().connected(device.id),
+            "firmware": _hub().firmware(device.id),
+        }
+    )
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@bp_admin.post("/<device_id>/picture")
+def editor_picture(device_id: str) -> Response:
+    """A picture for the editor's preview, of a source given in the body
+    (`{"source": {...}, "w":, "h":, "inks":}`), saved in the scene or not."""
+    device = _instance(device_id)
+    body = request.get_json(silent=True) or {}
+    source = body.get("source")
+    try:
+        w, h, inks = int(body["w"]), int(body["h"]), int(body.get("inks") or 0)
+    except (KeyError, TypeError, ValueError):
+        return jsonify({"ok": False, "error": "w and h are needed"}), 400  # type: ignore[return-value]
+    if not isinstance(source, dict) or "picture" not in source:
+        return jsonify({"ok": False, "error": "the source names no picture"}), 400  # type: ignore[return-value]
+    app_obj: Flask = current_app._get_current_object()  # type: ignore[attr-defined]
+    inks = inks if inks in (2, 4) else 0
+    made: bytes | None = None
+    try:
+        word = native_pictures.picture_word(app_obj, source)
+        if word is not None:
+            mark = json.dumps(source, sort_keys=True)
+            name = f"picture:{device.id}:{mark}:{w}x{h}:{inks}:{word}"
+            made = _hub(app_obj).cached(
+                name, 3600.0, lambda: native_pictures.picture_bytes(app_obj, source, w, h, inks)
+            )
+    except Exception:
+        current_app.logger.info("native: preview picture for %s failed", device.id, exc_info=True)
+    if made is None:
+        return jsonify({"ok": False, "error": "there is no such picture"}), 404  # type: ignore[return-value]
+    resp = Response(made, mimetype="application/octet-stream")
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@bp_admin.get("/<device_id>/tesserae.json")
+def editor_tesserae(device_id: str) -> Response:
+    """What of Tesserae's own can be shown as a picture: its dashboards, and
+    its widgets one at a time."""
+    from app.widget_picker import picker_entries
+
+    _instance(device_id)
+    store = current_app.config.get("PAGE_STORE")
+    pages = [
+        {"id": p.id, "name": p.name or p.id, "kind": p.layout_kind or "grid"}
+        for p in (store.list_active() if store is not None else [])
+    ]
+    registry = current_app.config.get("PLUGIN_REGISTRY")
+    widgets = sorted(registry.widgets(), key=lambda w: w.name.lower()) if registry else []
+    resp = jsonify({"pages": pages, "widgets": picker_entries(widgets)})
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
 @bp_admin.post("/<device_id>/enabled.json")
 def editor_set_enabled(device_id: str) -> Response:
     """Turn this device's native screen on or off. It hears of it on its next
@@ -617,6 +807,7 @@ def editor_entities(device_id: str) -> Response:
                     "state": state.get("state"),
                     "unit": attrs.get("unit_of_measurement"),
                     "device_class": attrs.get("device_class"),
+                    "picture": bool(attrs.get("entity_picture")),
                 }
             )
         entities.sort(key=lambda e: (e["domain"], e["name"].lower()))

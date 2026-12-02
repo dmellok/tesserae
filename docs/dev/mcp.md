@@ -209,6 +209,8 @@ changes. You'll get a "changed externally" reload prompt instead.
 | `probe_widget_data` | A widget's data + `data_source` (live/sample/error) + bindable field paths |
 | `list_devices` | Registered panels: dimensions + colour capability (palette, `mono` flag) |
 | `list_pages` | Existing canvas dashboards |
+| `native_scene_guide` | The scene format of a native screen (experimental): nodes, parts, values, sources, actions |
+| `get_native_scene` / `set_native_scene` | Read and write a device's native scene; saving sends it to a connected screen |
 | `create_canvas_page` | Create an empty canvas (size it to your panel) |
 | `delete_canvas_page` | Delete a canvas dashboard (refused while a lineup uses it) |
 | `get_canvas` | Read a canvas document (returns a `rev` for concurrency-safe writes) |

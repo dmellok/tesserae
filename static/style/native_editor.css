@@ -75,7 +75,8 @@
   gap: 8px 16px;
   align-items: center;
 }
-.ne-bar label {
+.ne-bar label,
+.ne-ctl {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -435,6 +436,225 @@
 }
 .ne-dialog-list .ne-empty {
   padding: 12px;
+  color: var(--t-muted);
+  font-size: 13px;
+}
+
+/* A portrait glass is not left to fill the column. */
+.ne-glass[data-upright="1"] {
+  max-width: 430px;
+  margin: 0 auto;
+}
+.ne-palette-head {
+  grid-column: 1 / -1;
+  margin: 6px 0 0;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--t-muted);
+}
+.ne-palette-head:first-child {
+  margin-top: 0;
+}
+.ne-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--t-fg-soft);
+}
+
+/* The Home Assistant picker: kinds down the side, entities with their state. */
+.ne-ha {
+  width: min(760px, 94vw);
+}
+.ne-ha form {
+  height: min(620px, 80vh);
+}
+.ne-ha-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  border: 1px solid var(--t-border);
+  border-radius: 8px;
+  background: var(--t-inset);
+  color: var(--t-muted);
+}
+.ne-ha-search:focus-within {
+  border-color: var(--t-accent);
+}
+.ne .ne-ha-search input {
+  flex: 1;
+  padding: 9px 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font-size: 14px;
+}
+.ne-ha-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 190px minmax(0, 1fr);
+  gap: 12px;
+}
+@media (max-width: 620px) {
+  .ne-ha-body {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .ne-ha-rail {
+    flex-direction: row;
+    overflow-x: auto;
+  }
+}
+.ne-ha-rail {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow: auto;
+  padding-right: 4px;
+}
+.ne-ha-rail button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  padding: 6px 8px;
+  cursor: pointer;
+  text-align: left;
+  white-space: nowrap;
+  font: inherit;
+  font-size: 13px;
+  color: var(--t-fg-soft);
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+}
+.ne-ha-rail button span {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ne-ha-rail button small {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--t-muted);
+}
+.ne-ha-rail button[data-suits="1"] {
+  color: var(--t-fg);
+  font-weight: 600;
+}
+.ne-ha-rail button:hover {
+  background: var(--t-surface-sunk);
+}
+.ne-ha-rail button[aria-current="true"] {
+  color: var(--t-accent-fg);
+  background: var(--t-accent);
+}
+.ne-ha-rail button[aria-current="true"] small {
+  color: inherit;
+  opacity: 0.8;
+}
+.ne-ha-list {
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ne-ha-list h3 {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin: 0;
+  padding: 8px 8px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--t-muted);
+  background: var(--t-surface);
+}
+.ne-ha-list h3 small {
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.ne-ha-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+  padding: 7px 8px;
+  cursor: pointer;
+  text-align: left;
+  font: inherit;
+  font-size: 13px;
+  color: var(--t-fg);
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+}
+.ne-ha-row:hover,
+.ne-ha-row:focus-visible {
+  background: var(--t-surface-sunk);
+}
+.ne-ha-ico {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  font-size: 16px;
+  color: var(--t-fg-soft);
+  background: var(--t-inset);
+  border-radius: 8px;
+}
+.ne-ha-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ne-ha-name small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font:
+    11px ui-monospace,
+    Menlo,
+    monospace;
+  color: var(--t-muted);
+}
+.ne-ha-state {
+  flex: none;
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 2px 8px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--t-fg-soft);
+  border: 1px solid var(--t-border);
+  border-radius: 999px;
+}
+.ne-ha-state:empty {
+  display: none;
+}
+.ne-ha-state[data-lit="1"] {
+  color: var(--t-accent-fg);
+  background: var(--t-accent);
+  border-color: var(--t-accent);
+}
+.ne-ha-list .ne-empty {
+  padding: 16px 8px;
   color: var(--t-muted);
   font-size: 13px;
 }
