@@ -2918,5 +2918,69 @@ def instructions() -> Response:
     )
 
 
+# -- native screens (experimental) ---------------------------------------------
+
+
+def _native_device(device_id: str) -> Any:
+    """The device a native-scene call names, or a Response saying why not."""
+    from app import native_routes
+
+    if not native_routes.is_on():
+        return _err(404, "native screens are off: Settings, System, Features")
+    registry = current_app.config.get("DEVICE_REGISTRY")
+    device = registry.get(device_id) if registry is not None else None
+    if device is None or device.kind_of is None:
+        return _err(404, f"no device {device_id!r}")
+    return device
+
+
+@bp.get("/native/guide")
+def native_guide() -> Response:
+    """The native scene format: nodes, values, sources and actions."""
+    from app import native_guide as guide
+
+    return jsonify({"guide": guide.GUIDE})
+
+
+@bp.get("/native/<device_id>/scene")
+def native_scene_get(device_id: str) -> Response:
+    from app import native_routes
+
+    device = _native_device(device_id)
+    if isinstance(device, Response):
+        return device
+    return jsonify(
+        {
+            "scene": native_routes.load_scene(device),
+            "enabled": native_routes.device_enabled(device),
+            "firmware": native_routes._hub().firmware(device.id),
+        }
+    )
+
+
+@bp.put("/native/<device_id>/scene")
+def native_scene_put(device_id: str) -> Response:
+    """Save a device's scene and send it to the screen if it is connected."""
+    from app import native_routes
+
+    device = _native_device(device_id)
+    if isinstance(device, Response):
+        return device
+    doc = (request.get_json(silent=True) or {}).get("scene")
+    problem = native_routes.scene_problem(doc)
+    if problem or not isinstance(doc, dict):
+        return _err(422, problem or "the scene must be a JSON object")
+    native_routes.save_scene(device, doc)
+    hub = native_routes._hub()
+    hub.publish(device.id, "scene", {})
+    return jsonify(
+        {
+            "ok": True,
+            "connected": hub.connected(device.id),
+            "enabled": native_routes.device_enabled(device),
+        }
+    )
+
+
 def register(app: Flask) -> None:
     app.register_blueprint(bp)

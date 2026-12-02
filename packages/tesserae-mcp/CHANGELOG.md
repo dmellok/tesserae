@@ -16,6 +16,12 @@ main [CHANGELOG](../../CHANGELOG.md) for the server side of each change.
 
 ## [Unreleased]
 
+## [0.20.0]
+
+### Added
+
+- `native_scene_guide`, `get_native_scene` and `set_native_scene`: read and write the scene of a native screen (experimental on the server), so an agent can compose a device-drawn page, custom card layouts included.
+
 ## [0.19.0]
 
 ### Added

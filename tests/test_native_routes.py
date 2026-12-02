@@ -206,3 +206,76 @@ def test_editor_hears_what_the_firmware_can_do(app: Flask) -> None:
         "/api/v1/device/sticky/status", headers=auth, json={"native": 0, "native_store": False}
     )
     assert firmware() == {"native": True, "store": False}  # it can draw, but cannot keep its page
+
+
+def test_pictures_come_out_in_the_glass_s_own_form() -> None:
+    import io
+
+    from PIL import Image
+
+    from app import native_pictures
+
+    shade = Image.linear_gradient("L").resize((40, 20)).convert("RGB")
+    png = io.BytesIO()
+    shade.save(png, "PNG")
+
+    four = native_pictures.to_glass(png.getvalue(), 40, 20, 4, cover=False)
+    assert len(four) == 40 * 20 and set(four) <= {0, 85, 170, 255} and len(set(four)) == 4
+    two = native_pictures.to_glass(png.getvalue(), 40, 20, 2, cover=False)
+    assert set(two) == {0, 255}
+    lit = native_pictures.to_glass(png.getvalue(), 16, 16, 0, cover=True)  # cropped to fill
+    assert len(lit) == 16 * 16 * 2
+
+
+def test_a_picture_needs_a_source_and_a_size(app: Flask) -> None:
+    client = app.test_client()
+    auth = _register(app, client)
+    scene = {**SCENE, "sources": {"week": {"picture": {"page": "nope"}}}}
+    client.put("/devices/native/sticky/scene.json", json=scene)
+    assert client.get("/api/v1/device/sticky/native/image/week", headers=auth).status_code == 400
+    missing = client.get("/api/v1/device/sticky/native/image/lamp?w=64&h=64", headers=auth)
+    assert missing.status_code == 404
+    # The word a device is sent for a rendered picture changes with the clock.
+    values = client.get("/devices/native/sticky/values.json").get_json()["values"]
+    assert str(values["week"]).startswith("t")
+    listing = client.get("/devices/native/sticky/tesserae.json").get_json()
+    assert isinstance(listing["pages"], list) and len(listing["widgets"]) > 0
+
+
+def test_a_key_can_say_what_it_sets(app: Flask) -> None:
+    client = app.test_client()
+    auth = _register(app, client)
+    scene = {**SCENE, "actions": {"blind.up": {"set": "blind", "to": "open"}}}
+    client.put("/devices/native/sticky/scene.json", json=scene)
+    ok = client.post(
+        "/api/v1/device/sticky/native/action", headers=auth, json={"id": "blind.up", "value": None}
+    )
+    assert ok.status_code == 200
+    assert app.config["NATIVE_HUB"].local("sticky") == {"blind": "open"}
+
+
+def test_preview_reads_the_sources_it_is_given(app: Flask) -> None:
+    client = app.test_client()
+    _register(app, client)
+    # No Home Assistant here: a source cannot be read, and is left out.
+    got = client.post(
+        "/devices/native/sticky/preview.json", json={"sources": {"t": {"ha": "sensor.t"}}}
+    )
+    assert got.status_code == 200
+    assert got.get_json()["values"] == {}
+    bad = client.post("/devices/native/sticky/picture", json={"source": {"ha": "x"}, "w": 8})
+    assert bad.status_code == 400
+
+
+def test_an_agent_reads_and_writes_a_scene(app: Flask) -> None:
+    client = app.test_client()
+    _register(app, client)
+    app.config["SETTINGS_STORE"].patch_section("experiments", {"mcp": True})
+    guide = client.get("/api/mcp/native/guide")
+    assert guide.status_code == 200
+    assert "PARTS" in guide.get_json()["guide"]
+    saved = client.put("/api/mcp/native/sticky/scene", json={"scene": SCENE})
+    assert saved.status_code == 200
+    assert client.get("/api/mcp/native/sticky/scene").get_json()["scene"] == SCENE
+    assert client.put("/api/mcp/native/sticky/scene", json={"scene": {}}).status_code == 422
+    assert client.get("/api/mcp/native/nobody/scene").status_code == 404

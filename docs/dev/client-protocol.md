@@ -1500,7 +1500,7 @@ renderer, whose `docs/SCENE.md` describes the scene. The reference client is
 the device firmware's native UI (`src/native_net.c`).
 
 The whole feature is behind the `native_screens` switch (Settings, System,
-Features). With it off, the three endpoints below answer `404`.
+Features). With it off, the endpoints below answer `404`.
 
 ### Which way a device runs
 
@@ -1531,7 +1531,7 @@ firmware update.
 
 ### Endpoints
 
-All three take the device's bearer token, like the rest of this API.
+All of them take the device's bearer token, like the rest of this API.
 
 - `GET /api/v1/device/<id>/native/scene` returns the scene document
   (`application/json`), exactly as it was saved. A device with no saved
@@ -1556,6 +1556,20 @@ All three take the device's bearer token, like the rest of this API.
   no such action or it could not be done. The stream then reads its sources
   again at once, and a moment later, so the result arrives as `value`
   events.
+- `GET /api/v1/device/<id>/native/image/<key>?w=&h=&inks=` returns the
+  picture a key names, as raw pixels `w` wide and `h` high
+  (`application/octet-stream`): with `inks=4` or `inks=2`, one byte a pixel,
+  already cut to four greys or to black and white with the rest dithered;
+  with `inks=0`, RGB565 with the low byte first. `404` when the key names no
+  picture. A dashboard or a widget is rendered when it is asked for, which
+  can take some seconds. The key's value on the stream is a word for which
+  picture it is: when the word changes, ask again.
+
+### Which way round
+
+A scene with `"orientation": "portrait"` is drawn with the glass's short
+side as its width; otherwise the long side is. The reference firmware turns
+the page when a scene with the other orientation arrives.
 
 ### Where values come from
 
@@ -1566,14 +1580,27 @@ Two sections of the scene are for the server and ignored by the device:
   reads an attribute instead of the state; optional `on_state` makes the
   value `true` when the state is that word (`"locked"`, `"open"`). A numeric
   state is sent as a number, `unavailable` and `unknown` as `null`.
-  Sources are polled every 2 s while a stream is open.
+  Optional `percent_of` scales a number to a percentage of that full value
+  (a light's brightness of 255). Sources are polled every 2 s while a stream
+  is open. A source can also be a to-do list (`{"todo": "todo.shopping"}`,
+  items as `{text, id, done}`), a calendar (`{"calendar": "calendar.family",
+  "days": 2}`, events as `{text, detail, icon}`), a daily forecast
+  (`{"forecast": "weather.home"}`, days as `{day, condition, high}`), or a
+  picture: `{"picture": {"ha": "media_player.kitchen"}}` for an entity's
+  picture (a cover, a camera's still), `{"picture": {"page": "<dashboard
+  id>"}}` for a Tesserae dashboard and `{"picture": {"widget": "<widget
+  id>", "options": {...}}}` for one widget, each rendered by the server at
+  the size the device draws it. Optional `every` is how many seconds a
+  rendered picture or a camera's still is good for.
 - `actions` maps an action id to what it does:
   `{"lamp.tap": {"ha": "light.toggle", "entity_id": "light.floor_lamp",
   "on": "light.turn_on", "off": "light.turn_off"}}`. With `on` and `off`, a
   boolean value picks the service. Optional `data` is passed to the service,
   and optional `value_key` names the data field the action's value goes in
   (`"brightness"`, `"temperature"`). `{"set": "<key>"}` instead stores the
-  value under a key the server holds itself.
+  value under a key the server holds itself, or the value of `to` when the
+  action gives one. `{"todo": "todo.shopping"}` ticks the item a list's row
+  names (`{"id", "done"}`).
 
 A key without a source is held by the server: set from the editor or by a
 `set` action, and lost when the server restarts.

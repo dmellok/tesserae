@@ -26,7 +26,7 @@ import urllib.parse
 import urllib.request
 from typing import Any
 
-__version__ = "0.19.0"
+__version__ = "0.20.0"
 
 _BASE = os.environ.get("TESSERAE_URL", "http://127.0.0.1:8765").rstrip("/")
 _TOKEN = os.environ.get("TESSERAE_MCP_TOKEN", "").strip()
@@ -1203,6 +1203,31 @@ def build_server() -> Any:
         this after wiring inter-page navigation to offer the user a deck."""
         return _json("GET", "/decks/suggest")
 
+    def native_scene_guide() -> Any:
+        """The scene format of a NATIVE SCREEN (experimental): a touch screen that
+        draws its own page on the device from one JSON document instead of showing a
+        rendered dashboard. Read this before get_native_scene / set_native_scene: it
+        lists the layout nodes, the parts a card is composed from, the whole cards,
+        and how values, Home Assistant sources and actions are named."""
+        return _json("GET", "/native/guide")
+
+    def get_native_scene(device_id: str) -> Any:
+        """Read a device's native scene. Returns {scene, enabled, firmware}:
+        "enabled" says whether the screen is set to draw it, "firmware" what the
+        screen's firmware last said of itself (native: false means it cannot draw
+        one). 404 when native screens are turned off on this server."""
+        return _json("GET", f"/native/{urllib.parse.quote(device_id, safe='')}/scene")
+
+    def set_native_scene(device_id: str, scene: dict[str, Any]) -> Any:
+        """Save a device's native scene (the whole document; see native_scene_guide)
+        and send it to the screen at once if it is connected. Start from
+        get_native_scene and keep the keys you did not mean to change. A custom
+        layout is composed here from parts (text, icon, key, bar, space in rows,
+        cols and cards): it needs no firmware or server release."""
+        return _json(
+            "PUT", f"/native/{urllib.parse.quote(device_id, safe='')}/scene", {"scene": scene}
+        )
+
     def create_deck(deck: dict[str, Any]) -> Any:
         """Create or replace a deck. 'deck' is a full object: {id, name,
         device_ids, pages:[{page_id, refresh_interval_minutes? (per-page
@@ -1271,6 +1296,9 @@ def build_server() -> Any:
         suggest_decks,
         create_deck,
         delete_deck,
+        native_scene_guide,
+        get_native_scene,
+        set_native_scene,
     ):
         # The server's copy wins when it has one, so a description fix reaches an
         # installed bridge the same way an instructions fix already does; this
