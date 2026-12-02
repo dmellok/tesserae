@@ -557,6 +557,9 @@
         <div class="dx-grp" id="button-map" data-devsub>
           <div class="dx-grp-head">
             <h3 class="dx-grp-title">{{ 'Button map' if section.button_map_capable else 'Touch' }}</h3>
+            {% if section.native_editor_url %}
+            <a class="dx-btn is-sm" href="{{ section.native_editor_url }}" title="Experimental: design a page this screen draws itself, so a tap answers at once."><i class="ph ph-monitor" aria-hidden="true"></i><span>Native screen</span></a>
+            {% endif %}
             {% if section.touch_monitor_url %}
             <a class="dx-btn is-sm dx-grp-end" href="{{ section.touch_monitor_url }}" title="Watch taps, swipes and sliders land on this display in real time."><i class="ph ph-hand-tap" aria-hidden="true"></i><span>Touch monitor</span></a>
             {% endif %}

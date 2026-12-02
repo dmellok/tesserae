@@ -1,0 +1,105 @@
+{% extends "_base.html" %}
+{% block title %}Native screen · {{ device_name }}, Tesserae{% endblock %}
+
+{% block head_extra %}
+{# Tesserae's themes, so the editor can read a theme's colours off a probe and
+   hand them to the screen as a palette. #}
+<link rel="stylesheet" href="{{ url_for('static', filename='style/spectra-tokens.css') }}">
+<link rel="stylesheet" href="{{ url_for('themes.user_css') }}">
+<link rel="stylesheet" href="{{ url_for('themes.community_css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='style/native_editor.css') }}">
+{% endblock %}
+
+{% block main %}
+<div class="page-wrap ne" data-ne
+     data-scene-url="{{ url_for('native_admin.editor_scene', device_id=device_id) }}"
+     data-values-url="{{ url_for('native_admin.editor_values', device_id=device_id) }}"
+     data-entities-url="{{ url_for('native_admin.editor_entities', device_id=device_id) }}"
+     data-enabled-url="{{ url_for('native_admin.editor_set_enabled', device_id=device_id) }}"
+     data-glass-w="{{ glass_w }}" data-glass-h="{{ glass_h }}" data-glass-kind="{{ glass_kind }}">
+
+  <header class="ne-head">
+    <div>
+      <h1>{{ device_name }}</h1>
+      <p>Native screen, experimental. The screen draws this itself, and the preview is its own renderer.</p>
+    </div>
+    <div class="ne-head-actions">
+      <label class="ne-enable" title="On: the screen draws this page itself. Off: it shows dashboards like any other screen. It changes over on its next check-in.">
+        <input type="checkbox" data-ne-enabled {% if enabled %}checked{% endif %}> Use on this screen
+      </label>
+      <span class="ne-device" data-ne-device></span>
+      <span class="ne-status" data-ne-status role="status"></span>
+      <button type="button" class="btn" data-ne-undo title="Undo (⌘Z)"><i class="ph-bold ph-arrow-counter-clockwise"></i></button>
+      <button type="button" class="btn btn-primary" data-ne-save>Save and send to the screen</button>
+    </div>
+  </header>
+
+  <p class="ne-notice" data-ne-notice role="status" hidden></p>
+
+  <div class="ne-bar">
+    <div class="ne-pages" data-ne-pages role="tablist" aria-label="Pages"></div>
+    <div class="ne-bar-group">
+      <label>Columns <span class="ne-stepper" data-ne-step="cols"></span></label>
+      <label>Rows <span class="ne-stepper" data-ne-step="rows"></span></label>
+      <label>Look
+        <select data-ne-look><option value="soft">Soft</option><option value="os7">System 7</option></select>
+      </label>
+      <label data-ne-theme-wrap>Theme
+        <select data-ne-theme>
+          <optgroup label="Built in"><option value="=dark">Dark</option><option value="=light">Light</option></optgroup>
+          {% for group, items in themes|groupby('group') %}
+          <optgroup label="{{ group }}">
+            {% for t in items %}<option value="{{ t.value }}">{{ t.label }}</option>{% endfor %}
+          </optgroup>
+          {% endfor %}
+        </select>
+      </label>
+      <label data-ne-accent-wrap hidden>Accent
+        <select data-ne-accent>{% for n in range(1, 7) %}<option value="{{ n }}">{{ n }}</option>{% endfor %}</select>
+      </label>
+      <label>Preview as
+        <select data-ne-glass>
+          <option value="0">Lit screen</option>
+          <option value="1">E-paper, four greys</option>
+          <option value="2">E-paper, black and white</option>
+        </select>
+      </label>
+      <label class="ne-try"><input type="checkbox" data-ne-try> Try it</label>
+    </div>
+  </div>
+
+  <div class="ne-work">
+    <aside class="ne-palette" aria-label="Components">
+      <h2>Add</h2>
+      <div class="ne-palette-list" data-ne-palette></div>
+      <button type="button" class="btn ne-ha-add" data-ne-ha-add><i class="ph-bold ph-house-line"></i> From Home Assistant</button>
+      <p class="ne-hint">Click to add, or drag onto the screen.</p>
+    </aside>
+
+    <div class="ne-stage">
+      <div class="ne-glass" data-ne-glassbox>
+        <canvas data-ne-canvas width="{{ glass_w }}" height="{{ glass_h }}"></canvas>
+        <div class="ne-overlay" data-ne-overlay></div>
+      </div>
+      <p class="ne-hint" data-ne-stage-hint></p>
+    </div>
+
+    <aside class="ne-inspector" data-ne-inspector aria-label="Properties"></aside>
+  </div>
+
+  <details class="ne-json">
+    <summary>Scene JSON</summary>
+    <textarea data-ne-json spellcheck="false" aria-label="Scene JSON"></textarea>
+    <div class="ne-error" data-ne-error role="status"></div>
+  </details>
+
+  <dialog class="ne-dialog" data-ne-dialog>
+    <form method="dialog">
+      <header><h2 data-ne-dialog-title></h2><button class="btn" value="cancel" aria-label="Close"><i class="ph-bold ph-x"></i></button></header>
+      <input type="search" data-ne-dialog-search placeholder="Search" autocomplete="off">
+      <div class="ne-dialog-list" data-ne-dialog-list></div>
+    </form>
+  </dialog>
+</div>
+<script type="module" src="{{ url_for('static', filename='native/native_editor.js') }}"></script>
+{% endblock %}

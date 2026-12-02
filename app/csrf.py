@@ -23,7 +23,9 @@ _UNSAFE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 # pairing codes). Only cookie-free calls bypass provenance checks.
 # Never exempt /api/* by path: some API routes
 # are admin/session actions, including REST device pairing-code issuance.
-_COOKIE_FREE_BLUEPRINTS = frozenset({"webhook", "companion_api", "trmnl_api", "bloomin8_api"})
+_COOKIE_FREE_BLUEPRINTS = frozenset(
+    {"webhook", "companion_api", "trmnl_api", "bloomin8_api", "native_device"}
+)
 _COOKIE_FREE_ENDPOINTS = frozenset(
     {
         "rest_api.post_tap",

@@ -1582,6 +1582,14 @@ def _build_device_section(store: Any, device: Device) -> dict[str, Any] | None:
     section["touch_monitor_url"] = (
         url_for("touch_monitor.monitor", device_id=device.id) if section["touch"] else None
     )
+    # Experimental: the editor of a touch device's own screen (native_routes).
+    from app import native_routes
+
+    section["native_editor_url"] = (
+        url_for("native_admin.editor", device_id=device.id)
+        if section["touch"] and native_routes.is_on()
+        else None
+    )
     # The Controls section (button map, touch monitor) only for a device
     # that has one of them.
     section["has_controls"] = bool(section["button_map_capable"] or section["touch_monitor_url"])
