@@ -748,3 +748,41 @@
   border-radius: 6px;
   padding: 6px;
 }
+
+.ne-hover {
+  position: absolute;
+  pointer-events: none;
+  outline: 1px dashed var(--t-accent);
+  outline-offset: 1px;
+}
+.ne-palette h2 + .ne-tree,
+.ne-tree {
+  display: flex;
+  flex-direction: column;
+  max-height: 320px;
+  overflow: auto;
+}
+.ne-palette h2:not(:first-child) {
+  margin-top: 14px;
+}
+.ne-tree button {
+  padding: 4px 6px;
+  cursor: pointer;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font: inherit;
+  font-size: 12px;
+  color: var(--t-fg-soft);
+  background: none;
+  border: 0;
+  border-radius: 4px;
+}
+.ne-tree button:hover {
+  background: var(--t-surface-sunk);
+}
+.ne-tree button[aria-current="true"] {
+  color: var(--t-accent-fg);
+  background: var(--t-accent);
+}
