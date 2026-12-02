@@ -65,6 +65,17 @@
       <label data-ne-accent-wrap hidden>Accent
         <select data-ne-accent>{% for n in range(1, 7) %}<option value="{{ n }}">{{ n }}</option>{% endfor %}</select>
       </label>
+      <label title="How often the screen wakes by itself to read new values. A tap always wakes it. Waking more often uses more battery.">Wakes
+        <select data-ne-wake>
+          <option value="">Auto</option>
+          <option value="60">Every minute</option>
+          <option value="300">Every 5 minutes</option>
+          <option value="900">Every 15 minutes</option>
+          <option value="1800">Every 30 minutes</option>
+          <option value="3600">Every hour</option>
+          <option value="10800">Every 3 hours</option>
+        </select>
+      </label>
       <label>Preview as
         <select data-ne-glass>
           <option value="0">Lit screen</option>

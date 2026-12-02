@@ -17,6 +17,11 @@ DOCUMENT
   Sizes are design pixels: one is a glass pixel on a glass 480 on its short side.
   A paper glass draws in four greys or black and white and ignores theme and palette.
 
+BATTERY
+  A sleeping screen wakes every 15 minutes to read new values (every minute if the scene has a
+  clock on it or the os7 look, whose menu bar shows the time), and at once on a tap. "wake_every": <seconds> on the document sets it: 60 for a
+  page that must stay current, 3600 for one that is only tapped. Each wake costs battery.
+
 LAYOUT NODES
   grid   cols, rows, gap, children. A child carries "at": [col, row] and "span": [cols, rows].
   row / col   gap, align, cross, children. A child may carry "grow".

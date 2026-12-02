@@ -180,9 +180,14 @@ def test_off_by_default_and_each_device_is_turned_on_by_itself(app: Flask) -> No
         client.post("/devices/native/sticky/enabled.json", json={"enabled": True}).status_code
         == 200
     )
-    assert heartbeat_config()["native"] is True
+    on = heartbeat_config()
+    assert on["native"] is True
+    # Drawing a scene, it is told how long that scene lets it sleep.
+    assert on["sleep_interval_s"] == native_routes.wake_every_s(native_routes.DEFAULT_SCENE)
     client.post("/devices/native/sticky/enabled.json", json={"enabled": False})
-    assert heartbeat_config()["native"] is False
+    off = heartbeat_config()
+    assert off["native"] is False
+    assert off.get("sleep_interval_s") != native_routes.WAKE_DEFAULT_S
 
     # The experiment off: the routes are gone, and a device that was on is told to stop.
     client.post("/devices/native/sticky/enabled.json", json={"enabled": True})
@@ -578,3 +583,15 @@ def test_a_calendar_s_events_carry_what_a_page_about_one_shows(
     assert (timed["start"], timed["end"], timed["day"]) == ("11:15", "12:00", "Thu 3 Dec")
     assert (timed["where"], timed["notes"], timed["all_day"]) == ("12 Quay St", "Check-up", False)
     assert (all_day["start"], all_day["end"], all_day["all_day"]) == ("All day", "", True)
+
+
+def test_a_sleeping_screen_wakes_as_often_as_its_scene_needs(app: Flask) -> None:
+    page = {"id": "a", "root": {"type": "grid", "children": [{"type": "value", "bind": "t"}]}}
+    clock = {"id": "b", "root": {"type": "col", "children": [{"type": "clock"}]}}
+    assert native_routes.wake_every_s({"pages": [page]}) == 900
+    assert native_routes.wake_every_s({"pages": [page, clock]}) == 60
+    assert native_routes.wake_every_s({"pages": [page, clock], "wake_every": 3600}) == 3600
+    assert native_routes.wake_every_s({"pages": [page], "wake_every": 5}) == 30
+    assert native_routes.wake_every_s({"pages": [page], "look": "os7"}) == 60
+    assert native_routes.wake_every_s({"pages": [page], "look": "os7", "wake_every": 900}) == 900
+    assert native_routes.wake_every_s({"pages": [page], "wake_every": True}) == 900
