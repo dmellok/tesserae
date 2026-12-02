@@ -447,6 +447,18 @@ def _source_value(app: Flask, mod: Any | None, source: dict[str, Any]) -> tuple[
     if "picture" in source:
         word = native_pictures.picture_word(app, source)
         return word is not None, word
+    if "widget" in source:
+        # What one of Tesserae's widgets fetches: its data, not a picture of it.
+        key = str(source.get("widget") or "")
+        options = source.get("options") if isinstance(source.get("options"), dict) else {}
+        every = max(30.0, float(source.get("every") or 300))
+        name = f"widget:{key}:{json.dumps(options, sort_keys=True)}"
+        data, state, _ = hub.cached(
+            name, every, lambda: native_pictures.widget_probe(app, key, options)
+        )
+        if state == "error":
+            return False, None
+        return True, native_pictures.widget_value(data, source)
     if "palette" in source:
         # The colours of an cover_entity's picture, worked out once a picture: the
         # word that names the picture names its palette too.
@@ -957,6 +969,33 @@ def editor_tesserae(device_id: str) -> Response:
     registry = current_app.config.get("PLUGIN_REGISTRY")
     widgets = sorted(registry.widgets(), key=lambda w: w.name.lower()) if registry else []
     resp = jsonify({"pages": pages, "widgets": picker_entries(widgets)})
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@bp_admin.post("/<device_id>/widget-data.json")
+def editor_widget_data(device_id: str) -> Response:
+    """A widget's data and the paths into it, for the editor to offer as
+    values: `{"widget": key, "options": {...}}`."""
+    from app.mcp_api import _flatten_fields
+
+    _instance(device_id)
+    body = request.get_json(silent=True) or {}
+    key = str(body.get("widget") or "")
+    registry = current_app.config.get("PLUGIN_REGISTRY")
+    if not key or registry is None or registry.get(key) is None:
+        return jsonify({"ok": False, "error": "no such widget"}), 404  # type: ignore[return-value]
+    app_obj: Flask = current_app._get_current_object()  # type: ignore[attr-defined]
+    options = body.get("options") if isinstance(body.get("options"), dict) else {}
+    data, state, reason = native_pictures.widget_probe(app_obj, key, options)
+    resp = jsonify(
+        {
+            "ok": True,
+            "data_source": state,
+            "reason": reason,
+            "fields": _flatten_fields(data) if isinstance(data, dict) else [],
+        }
+    )
     resp.headers["Cache-Control"] = "no-store"
     return resp
 

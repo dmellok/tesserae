@@ -8,6 +8,8 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ### Added
 
+- Native screens: a widget's own data feeds a native page, not only a picture of the widget. A source can be `{"widget": "<key>", "options": {...}, "field": "current.temp"}`: any Tesserae widget's fetched data, by the same paths the canvas's data elements take, with a pluck (`hourly[].temp`) for a graph and `rows` to turn a list of things into a list on the glass. One fetch feeds every value that reads the widget. In the editor, **A widget's data** picks a widget, lists its values and adds a component bound to the one chosen; a value, state, gauge, list or chart can also be pointed at one from its panel. The MCP guide tells an agent to find the paths with `probe_widget_data`.
+
 - Native screens: an agent can see what it built. `render_native_preview` (tesserae-mcp 0.22.0) returns a picture of a native scene drawn by the device's own renderer, for the saved scene or a draft, with the values its sources say now and its pictures, on the device's kind of screen or another. The server takes it with the browser it renders dashboards with.
 - Native screens: colours can be values. Any colour in a scene may be `"@key"` or `"@key.field"` and follows that value, fading on a lit screen; a new source, `{"palette": {"ha": "media_player.x"}}`, samples a readable theme from an entity's picture, so a player takes the colours of each album's cover.
 

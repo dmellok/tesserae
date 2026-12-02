@@ -196,6 +196,92 @@ def tick_todo(app: Flask, entity_id: str, value: Any) -> str | None:
 # -- pictures ------------------------------------------------------------------
 
 
+# -- a widget's own data ---------------------------------------------------------
+
+
+def widget_probe(
+    app: Flask, key: str, options: dict[str, Any] | None
+) -> tuple[Any, str, str | None]:
+    """What a widget's fetch returns, as a dashboard would get it: (data,
+    "live" | "sample" | "error", why not live). A widget that has nothing
+    configured gives its demo sample, said to be one."""
+    from flask import has_request_context
+
+    from app.composer import _fetch_plugin_data, _location_configured, _resolved_options
+    from app.widget_samples import get_sample
+
+    opts_in = options if isinstance(options, dict) else {}
+
+    def fetch() -> Any:
+        opts = _resolved_options(key, opts_in)
+        return _fetch_plugin_data(key, opts, 600, 400, preview=False, cell_w=600, cell_h=400)
+
+    try:
+        # A stream's thread has no request; the composer's helpers expect one.
+        if has_request_context():
+            live = fetch()
+        else:
+            with app.test_request_context():
+                live = fetch()
+    except Exception as err:
+        live = {"error": f"{type(err).__name__}: {err}"}
+    if isinstance(live, dict) and not live.get("error"):
+        return live, "live", None
+    reason = (live.get("error") if isinstance(live, dict) else None) or "widget returned no data"
+    sample = get_sample(key) if not _location_configured(opts_in) else None
+    if isinstance(sample, dict):
+        return sample, "sample", str(reason)
+    return None, "error", str(reason)
+
+
+def field_of(data: Any, path: str) -> Any:
+    """One value out of a widget's data by its path: "current.temp", an index
+    "days[0].high", or a pluck through a list, "hourly[].temp", which gives the
+    list of that field. The same paths the canvas's data elements take."""
+    here: Any = data
+    for part in [p for p in path.split(".") if p]:
+        name, _, rest = part.partition("[")
+        if name:
+            if not isinstance(here, dict):
+                return None
+            here = here.get(name)
+        if not rest:
+            continue
+        index = rest.rstrip("]")
+        if not isinstance(here, list):
+            return None
+        if index == "":
+            remaining = path.split(part + ".", 1)[1] if (part + ".") in path else ""
+            return [field_of(item, remaining) for item in here] if remaining else here
+        try:
+            here = here[int(index)]
+        except (ValueError, IndexError):
+            return None
+    return here
+
+
+def widget_value(data: Any, source: dict[str, Any]) -> Any:
+    """A source's value out of a widget's data: its field, and for a list of
+    things, each as the row a list on the glass takes ("rows" says which of
+    its fields are the text, the detail and the icon)."""
+    value = field_of(data, str(source.get("field") or "")) if source.get("field") else data
+    rows = source.get("rows")
+    if isinstance(rows, dict) and isinstance(value, list):
+        out = []
+        for item in value[:12]:
+            if not isinstance(item, dict):
+                out.append({"text": str(item)})
+                continue
+            row = {
+                name: str(field_of(item, str(path)) or "") for name, path in rows.items() if path
+            }
+            out.append(row)
+        return out
+    if isinstance(value, list):
+        return value[:200]
+    return value
+
+
 def _hls(c: tuple[int, int, int]) -> tuple[float, float, float]:
     return colorsys.rgb_to_hls(c[0] / 255, c[1] / 255, c[2] / 255)
 

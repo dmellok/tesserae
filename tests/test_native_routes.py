@@ -425,3 +425,47 @@ def test_the_preview_page_is_good_for_its_ticket_alone(app: Flask) -> None:
     hub.drop_job(ticket)
     assert client.get(f"/compose/_native/{ticket}").status_code == 404
     assert client.get("/compose/_native/nonsense/job.json").status_code == 404
+
+
+def test_a_widget_s_data_is_read_by_path() -> None:
+    from app import native_pictures
+
+    data = {
+        "current": {"temp": 18.4, "summary": "Cloudy"},
+        "hourly": [{"t": "09", "temp": 17}, {"t": "12", "temp": 21}],
+        "days": [{"name": "Tue", "high": 22}],
+    }
+    assert native_pictures.field_of(data, "current.temp") == 18.4
+    assert native_pictures.field_of(data, "hourly[].temp") == [17, 21]
+    assert native_pictures.field_of(data, "days[0].high") == 22
+    assert native_pictures.field_of(data, "nothing.here") is None
+    rows = native_pictures.widget_value(
+        data, {"field": "hourly", "rows": {"text": "t", "detail": "temp"}}
+    )
+    assert rows == [{"text": "09", "detail": "17"}, {"text": "12", "detail": "21"}]
+    assert native_pictures.widget_value(data, {"field": "current.summary"}) == "Cloudy"
+
+
+def test_a_widget_feeds_a_scene_its_data(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+    from app import native_pictures
+
+    client = app.test_client()
+    _register(app, client)
+    calls = []
+
+    def probe(app_: Flask, key: str, options: Any) -> tuple[Any, str, str | None]:
+        calls.append(key)
+        return {"current": {"temp": 18.4}}, "live", None
+
+    monkeypatch.setattr(native_pictures, "widget_probe", probe)
+    got = client.post(
+        "/devices/native/sticky/preview.json",
+        json={
+            "sources": {
+                "out": {"widget": "weather", "field": "current.temp"},
+                "out2": {"widget": "weather", "field": "current.temp"},
+            }
+        },
+    )
+    assert got.get_json()["values"] == {"out": 18.4, "out2": 18.4}
+    assert calls == ["weather"]  # one fetch feeds every key that reads the widget

@@ -94,6 +94,13 @@ VALUES
     {"ha": "lock.x", "on_state": "locked"}      true while the state is that word
     {"todo": "todo.x"}  {"calendar": "calendar.x", "days": 2}  {"forecast": "weather.x"}
     {"history": "sensor.x", "hours": 24, "points": 48}   a list of numbers, oldest first, for a graph
+    {"widget": "<widget key>", "options": {...}, "field": "current.temp", "every": 300}
+        ANY Tesserae widget's own data, as a value: the same data a dashboard's data element binds.
+        Find the key with list_widgets, its options with get_widget_options, and the paths with
+        probe_widget_data(key, options) (it also says live | sample | error: never ship a sample).
+        "field" takes "a.b", "days[0].high", and a pluck "hourly[].temp" (a list of numbers, for a
+        graph). For a list component give the list's path and "rows": {"text": "title",
+        "detail": "time", "icon": ""} naming which field of each item is which.
     {"picture": {"ha": "media_player.x" | "camera.x"}, "every": 30}
     {"picture": {"page": "<dashboard id>"}, "every": 300}     a Tesserae dashboard as a picture
     {"picture": {"widget": "<widget id>", "options": {...}}}  one Tesserae widget as a picture
