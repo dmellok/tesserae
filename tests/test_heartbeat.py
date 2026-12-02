@@ -271,7 +271,15 @@ def test_build_payload_kinds_objects_carry_firmware_and_panel_facts(
     ]
     # Legacy shape still present for older API builds.
     assert p["fw_by_kind"] == {"esp32_client": ["1.2.0", "1.3.1"]}
-    assert p["features"] == {"relay": False, "touch": True, "mcp": False, "quiet_hours": False}
+    assert p["features"] == {
+        "relay": False,
+        "touch": True,
+        "mcp": False,
+        "quiet_hours": False,
+        "native_on": False,
+        "native": False,
+        "native_custom": False,
+    }
     assert p["lineups"] == "0"
     assert p["ota"] == {"offered": "0", "applied": "0", "failed": "0"}
     assert p["age"] == "unknown"  # no install-id metadata file in the fixture

@@ -289,6 +289,28 @@ def set_device_enabled(device: Device, enabled: bool) -> None:
     path.write_text(json.dumps({"enabled": bool(enabled)}), encoding="utf-8")
 
 
+def usage(settings: Any, instances: list[Any]) -> dict[str, bool]:
+    """What the anonymous daily heartbeat says of native screens, three yes or
+    no facts and nothing of what a page shows: the switch is on, a device is
+    set to draw a native screen, and such a device's page is drawn freely
+    (a page whose root is not the editor's grid)."""
+    on = bool(experiments.resolve(settings, EXPERIMENT))
+    used = custom = False
+    for device in instances if on else []:
+        try:
+            if not device_enabled(device):
+                continue
+            used = True
+            pages = load_scene(device).get("pages") or []
+            if any(
+                isinstance(p, dict) and (p.get("root") or {}).get("type") != "grid" for p in pages
+            ):
+                custom = True
+        except Exception:
+            continue
+    return {"native_on": on, "native": used, "native_custom": custom}
+
+
 def note_heartbeat(device_id: str, body: Any) -> None:
     """Remember what a heartbeat says of the device's firmware: whether it can
     draw its own screen (``native``, the scene format it reads) and whether it

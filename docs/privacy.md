@@ -153,6 +153,7 @@ The heartbeat also includes:
 | Touch | Whether it is used |
 | MCP agent | Whether one is connected |
 | Quiet hours | Whether they are set |
+| Native screens | Three true/false flags: whether the experimental feature is switched on, whether a device is set to draw its own screen, and whether such a page is drawn freely and not on the editor's grid. Nothing of what a page shows |
 | Admin design | `classic` or `paper` (the default) |
 | Design choice | `ui_chosen`: whether someone chose the design or it was the default |
 | Firmware rollout | Count ranges for devices offered a release, already on it, or whose last report failed |

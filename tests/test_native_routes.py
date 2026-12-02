@@ -289,6 +289,32 @@ def test_an_agent_reads_and_writes_a_scene(app: Flask) -> None:
     assert client.get("/api/mcp/native/nobody/scene").status_code == 404
 
 
+def test_the_daily_heartbeat_says_how_far_native_screens_are_taken_up(app: Flask) -> None:
+    client = app.test_client()
+    _register(app, client)
+    settings = app.config["SETTINGS_STORE"]
+    device = app.config["DEVICE_REGISTRY"].get("sticky")
+    assert native_routes.usage(settings, [device]) == {
+        "native_on": True,
+        "native": False,
+        "native_custom": False,
+    }
+    grid = {"scene": 0, "pages": [{"id": "p", "root": {"type": "grid", "children": []}}]}
+    client.put("/devices/native/sticky/scene.json", json=grid)
+    client.post("/devices/native/sticky/enabled.json", json={"enabled": True})
+    assert native_routes.usage(settings, [device])["native"] is True
+    assert native_routes.usage(settings, [device])["native_custom"] is False
+    drawn = {"scene": 0, "pages": [{"id": "p", "root": {"type": "box", "children": []}}]}
+    client.put("/devices/native/sticky/scene.json", json=drawn)
+    assert native_routes.usage(settings, [device])["native_custom"] is True
+    settings.patch_section("experiments", {"native_screens": False})
+    assert native_routes.usage(settings, [device]) == {
+        "native_on": False,
+        "native": False,
+        "native_custom": False,
+    }
+
+
 def test_a_change_home_assistant_announces_reaches_only_the_devices_that_read_it() -> None:
     hub = native_routes.NativeHub()
     kitchen, hall = hub.subscribe("kitchen"), hub.subscribe("hall")
