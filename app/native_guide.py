@@ -110,6 +110,8 @@ EXAMPLE: a music card with centred controls and a progress bar, from parts
 
 WORKFLOW
   list_devices -> get_native_scene(device_id) -> edit -> set_native_scene(device_id, scene).
-  Saving sends the scene to a connected screen at once. A type the device's firmware does not
+  set_native_scene(device_id, scene, enabled=True) also sets the device to draw it: without that it
+  keeps showing its dashboards (the result's "enabled" says how it stands). It changes over at its
+  next check-in. Saving sends the scene to a connected screen at once. A type the device's firmware does not
   know is left out, so the rest still draws. Keep get_native_scene's keys you did not mean to change.
 """

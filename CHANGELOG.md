@@ -6,6 +6,10 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Native screens: an open Native screen editor now follows a page that is saved from somewhere else, such as by an agent over MCP, so the page is seen coming together; with unsaved changes of its own it says so instead of replacing them. And an agent can put what it built on the glass: `set_native_scene` takes `enabled`, where before the screen kept showing its dashboards until the box was ticked in the editor. Needs tesserae-mcp 0.21.0 for the new argument.
+
 ### Added
 
 - The anonymous daily heartbeat (sent only with Online features on) says three more true/false things: whether native screens are switched on, whether a device draws one, and whether such a page is drawn freely. Nothing of what a page shows is sent. The privacy page lists them.
