@@ -118,8 +118,20 @@ EXAMPLE: a music card with centred controls and a progress bar, from parts
       {"type": "key", "icon": "play", "icon_on": "pause", "bind": "playing", "size": 60, "action": "m.toggle"},
       {"type": "key", "icon": "skip-forward", "action": "m.next"}]}]}
 
+COLOURS THAT ARE VALUES
+  Any colour may be "@key" or "@key.field": the colour held under that value key, followed as it
+  changes with a short fade on a lit screen. A bar takes "color" and "track" for this.
+    sources: {"cover": {"palette": {"ha": "media_player.x"}}}
+  gives a readable dark theme sampled from the entity's picture (an album's cover), as an object:
+  page, card, card_down, accent, accent2, on_accent, text, muted, line, glow. Use them as
+  "fill": "@cover.page", "color": "@cover.text", "fill": "@cover.accent" and so on, and the page
+  takes the colours of each record as it starts. "palette_bind": "cover" on the document also puts
+  that palette under the built-in cards. Give "data" a first palette so the page has colours
+  before the first one arrives. Paper ignores all of this.
+
 WORKFLOW
-  list_devices -> get_native_scene(device_id) -> edit -> set_native_scene(device_id, scene).
+  list_devices -> get_native_scene(device_id) -> edit -> render_native_preview(device_id, scene)
+  -> LOOK and fix -> set_native_scene(device_id, scene). Always look before you save.
   set_native_scene(device_id, scene, enabled=True) also sets the device to draw it: without that it
   keeps showing its dashboards (the result's "enabled" says how it stands). It changes over at its
   next check-in. Saving sends the scene to a connected screen at once. A type the device's firmware does not

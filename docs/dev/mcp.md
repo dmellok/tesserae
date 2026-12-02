@@ -210,6 +210,7 @@ changes. You'll get a "changed externally" reload prompt instead.
 | `list_devices` | Registered panels: dimensions + colour capability (palette, `mono` flag) |
 | `list_pages` | Existing canvas dashboards |
 | `native_scene_guide` | The scene format of a native screen (experimental): nodes, parts, values, sources, actions |
+| `render_native_preview` | A picture of a native scene as the device would draw it, saved or draft, on its own kind of screen or another |
 | `get_native_scene` / `set_native_scene` | Read and write a device's native scene; saving sends it to a connected screen |
 | `create_canvas_page` | Create an empty canvas (size it to your panel) |
 | `delete_canvas_page` | Delete a canvas dashboard (refused while a lineup uses it) |

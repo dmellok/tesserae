@@ -366,3 +366,62 @@ def test_history_is_evenly_spaced_and_holds_the_last_reading(
     points = native_pictures.history_points(Flask(__name__), "sensor.t", hours=24, points=5)
     assert points == [10.0, 10.0, 20.0, 20.0, 30.5]
     assert native_routes.scene_entities({"sources": {"h": {"history": "sensor.t"}}}) == {"sensor.t"}
+
+
+def test_a_palette_from_a_picture_reads_on_itself() -> None:
+    import io
+
+    from PIL import Image
+
+    from app import native_pictures
+
+    def cover(colours: list[tuple[tuple[int, int, int], tuple[int, int, int, int]]]) -> bytes:
+        img = Image.new("RGB", (64, 64), colours[0][0])
+        for colour, box in colours[1:]:
+            img.paste(colour, box)
+        out = io.BytesIO()
+        img.save(out, "PNG")
+        return out.getvalue()
+
+    # A dark cover with a small orange detail: the detail is the accent.
+    vivid = native_pictures.palette_of(
+        cover([((40, 30, 60), (0, 0, 0, 0)), ((255, 120, 20), (4, 4, 14, 14))])
+    )
+    red, green, blue = (int(vivid["accent"][i : i + 2], 16) for i in (1, 3, 5))
+    assert red > green > blue
+    # Black and white: nothing is invented, the accent stays close to grey.
+    plain = native_pictures.palette_of(
+        cover([((250, 250, 245), (0, 0, 0, 0)), ((10, 10, 10), (0, 0, 32, 64))])
+    )
+    r, g, b = (int(plain["accent"][i : i + 2], 16) for i in (1, 3, 5))
+    assert max(r, g, b) - min(r, g, b) < 40
+    for made in (vivid, plain):
+        assert set(made) >= {"page", "card", "accent", "on_accent", "text", "muted", "line"}
+        assert (
+            native_pictures._contrast(
+                tuple(int(made["text"][i : i + 2], 16) for i in (1, 3, 5)),  # type: ignore[arg-type]
+                tuple(int(made["card"][i : i + 2], 16) for i in (1, 3, 5)),  # type: ignore[arg-type]
+            )
+            > 7
+        )
+
+
+def test_the_preview_page_is_good_for_its_ticket_alone(app: Flask) -> None:
+    client = app.test_client()
+    _register(app, client)
+    hub = app.config["NATIVE_HUB"]
+    ticket = hub.put_job(
+        {"scene": SCENE, "values": {}, "w": 800, "h": 480, "kind": 1, "page": 0, "ready": False}
+    )
+    assert client.get(f"/compose/_native/{ticket}").status_code == 200
+    job = client.get(f"/compose/_native/{ticket}/job.json").get_json()
+    assert job["scene"] == SCENE and job["ready"] is False
+    asked = client.get(
+        f"/compose/_native/{ticket}/asks", query_string={"list": '[["bg","800","480"]]'}
+    )
+    assert asked.status_code == 204
+    assert hub.job(ticket)["asks"] == [["bg", "800", "480"]]
+    assert client.get(f"/compose/_native/{ticket}/picture/bg?w=800&h=480").status_code == 404
+    hub.drop_job(ticket)
+    assert client.get(f"/compose/_native/{ticket}").status_code == 404
+    assert client.get("/compose/_native/nonsense/job.json").status_code == 404

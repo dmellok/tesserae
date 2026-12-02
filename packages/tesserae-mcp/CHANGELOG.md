@@ -16,6 +16,12 @@ main [CHANGELOG](../../CHANGELOG.md) for the server side of each change.
 
 ## [Unreleased]
 
+## [0.22.0]
+
+### Added
+
+- `render_native_preview`: a picture of a native scene as the device would draw it, for the saved scene or for a draft, on the device's own kind of screen or another. The see-and-fix loop `render_preview` gives a dashboard, for a native page.
+
 ## [0.21.0]
 
 ### Added
