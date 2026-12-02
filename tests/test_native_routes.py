@@ -228,6 +228,9 @@ def test_pictures_come_out_in_the_glass_s_own_form() -> None:
     assert len(four) == 40 * 20 and set(four) <= {0, 85, 170, 255} and len(set(four)) == 4
     two = native_pictures.to_glass(png.getvalue(), 40, 20, 2, cover=False)
     assert set(two) == {0, 255}
+    # A panel of sixteen greys gets all of them, each a multiple of 17.
+    sixteen = native_pictures.to_glass(png.getvalue(), 40, 20, 16, cover=False)
+    assert len(sixteen) == 40 * 20 and set(sixteen) == {17 * i for i in range(16)}
     lit = native_pictures.to_glass(png.getvalue(), 16, 16, 0, cover=True)  # cropped to fill
     assert len(lit) == 16 * 16 * 2
 

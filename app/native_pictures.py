@@ -561,6 +561,10 @@ def _source_png(app: Flask, of: dict[str, Any], w: int, h: int) -> bytes | None:
     return None
 
 
+# The greys a paper glass may print a picture in. Anything else asks for a lit glass.
+PAPER_INKS = (2, 4, 16)
+
+
 def to_glass(png: bytes, w: int, h: int, inks: int, *, cover: bool) -> bytes:
     """A picture as the renderer takes it: w x h pixels, one byte of luma a
     pixel for a paper glass (already cut to its inks, with the rest handed on
@@ -579,8 +583,9 @@ def to_glass(png: bytes, w: int, h: int, inks: int, *, cover: bool) -> bytes:
     img = img.convert("RGB")
     if img.size != (w, h):
         img = ImageOps.fit(img, (w, h), Image.Resampling.LANCZOS) if cover else img.resize((w, h))
-    if inks in (2, 4):
-        levels = [0, 255] if inks == 2 else [0, 85, 170, 255]
+    if inks in PAPER_INKS:
+        # Two, four, or the sixteen even greys of a panel that prints them.
+        levels = [round(255 * i / (inks - 1)) for i in range(inks)]
         palette = Image.new("P", (1, 1))
         flat_palette: list[int] = []
         for level in levels:

@@ -797,7 +797,9 @@ def _picture_response(device: Device, key: str) -> Response:
         return jsonify({"ok": False, "error": "w and h are needed"}), 400  # type: ignore[return-value]
     app_obj: Flask = current_app._get_current_object()  # type: ignore[attr-defined]
     try:
-        body = picture(app_obj, device, key, w, h, inks if inks in (2, 4) else 0)
+        body = picture(
+            app_obj, device, key, w, h, inks if inks in native_pictures.PAPER_INKS else 0
+        )
     except Exception:
         current_app.logger.info("native: picture %s for %s failed", key, device.id, exc_info=True)
         body = None
@@ -991,7 +993,7 @@ def editor_picture(device_id: str) -> Response:
     if not isinstance(source, dict) or "picture" not in source:
         return jsonify({"ok": False, "error": "the source names no picture"}), 400  # type: ignore[return-value]
     app_obj: Flask = current_app._get_current_object()  # type: ignore[attr-defined]
-    inks = inks if inks in (2, 4) else 0
+    inks = inks if inks in native_pictures.PAPER_INKS else 0
     made: bytes | None = None
     try:
         word = native_pictures.picture_word(app_obj, source)
