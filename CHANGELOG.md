@@ -6,6 +6,11 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+### Added
+
+- Native screens: every element on a page can be picked and worked on in the editor, not only the cards on the grid. A click picks what is under the pointer on a freely drawn page (a double-click reaches inside a card on a grid page), with the way back up shown as a trail; in a free box an element is dragged to move it, sized by its corner, nudged with the arrow keys and snapped with Shift; and the panel edits its place, look and bindings, with the rest as JSON. A page can be started blank for free drawing, boxes, text, icons, keys, bars, rings, graphs, steppers and segments are added from the panel, and a component from the palette or from Home Assistant can be dropped into a free box.
+- Native screens: graphs of real history. A source can be an entity's history (`{"history": "sensor.x", "hours": 24}`), and a chart picked from Home Assistant in the editor is given its last day. The renderer build adds graphs as bars or with a second series and their range written beside them, a stepper with large keys, a segmented control, keys with a word under the icon, keys that need a long press, numbers with a unit in any text, and boxes that act as switches.
+
 ### Fixed
 
 - Native screens: a change in Home Assistant reaches a native screen as it happens. The server holds Home Assistant's event stream open while a native device is connected and tells only the devices whose page reads the changed entity; before, it asked Home Assistant for every value every two seconds, so a change took up to that long to show. Without the event stream (a proxy that does not pass WebSockets) it asks as before.

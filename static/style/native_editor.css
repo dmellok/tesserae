@@ -658,3 +658,93 @@
   color: var(--t-muted);
   font-size: 13px;
 }
+
+/* Any node picked, wherever it is on the page. */
+.ne-pick {
+  position: absolute;
+  outline: 2px solid var(--t-accent);
+  outline-offset: 1px;
+  border-radius: 2px;
+  pointer-events: auto;
+}
+.ne-pick[data-free="1"] {
+  cursor: move;
+}
+.ne-crumbs {
+  font-size: 12px;
+  color: var(--t-muted);
+}
+.ne-crumbs button {
+  padding: 0;
+  font: inherit;
+  color: var(--t-accent);
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.ne-crumbs button:disabled {
+  color: var(--t-fg);
+  cursor: default;
+}
+.ne-adders {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+.ne-adders button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 8px 2px;
+  cursor: pointer;
+  font: inherit;
+  font-size: 11px;
+  color: var(--t-fg);
+  background: var(--t-inset);
+  border: 1px solid var(--t-inset-border);
+  border-radius: 8px;
+}
+.ne-adders button:hover {
+  border-color: var(--t-accent);
+}
+.ne-adders i {
+  font-size: 18px;
+  color: var(--t-fg-soft);
+}
+.ne-colour {
+  display: flex;
+  gap: 6px;
+}
+.ne-colour input[type="color"] {
+  flex: none;
+  width: 34px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid var(--t-border);
+  border-radius: 6px;
+  background: none;
+}
+.ne-colour input[type="text"] {
+  flex: 1;
+}
+.ne-rawbox summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--t-fg-soft);
+}
+.ne-raw {
+  width: 100%;
+  height: 160px;
+  margin-top: 6px;
+  resize: vertical;
+  font:
+    11px/1.45 ui-monospace,
+    Menlo,
+    monospace;
+  color: var(--t-fg);
+  background: var(--t-inset);
+  border: 1px solid var(--t-border);
+  border-radius: 6px;
+  padding: 6px;
+}

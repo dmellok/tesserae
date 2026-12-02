@@ -341,3 +341,28 @@ def test_a_scene_names_the_entities_it_reads() -> None:
         }
     }
     assert native_routes.scene_entities(scene) == {"sensor.a", "todo.b", "media_player.c"}
+
+
+def test_history_is_evenly_spaced_and_holds_the_last_reading(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from datetime import UTC, datetime, timedelta
+
+    from app import native_pictures
+
+    now = datetime.now(UTC)
+    rows = [
+        {"state": "10", "last_changed": (now - timedelta(hours=30)).isoformat()},
+        {"state": "unavailable", "last_changed": (now - timedelta(hours=20)).isoformat()},
+        {"state": "20", "last_changed": (now - timedelta(hours=12)).isoformat()},
+        {"state": "30.5", "last_changed": (now - timedelta(hours=1)).isoformat()},
+    ]
+
+    class Core:
+        def history(self, entity_id: str, hours: int = 24) -> list[dict[str, str]]:
+            return rows
+
+    monkeypatch.setattr(native_pictures, "_ha", lambda app: Core())
+    points = native_pictures.history_points(Flask(__name__), "sensor.t", hours=24, points=5)
+    assert points == [10.0, 10.0, 20.0, 20.0, 30.5]
+    assert native_routes.scene_entities({"sources": {"h": {"history": "sensor.t"}}}) == {"sensor.t"}
