@@ -19,6 +19,7 @@
      data-preview-url="{{ url_for('native_admin.editor_preview', device_id=device_id) }}"
      data-picture-url="{{ url_for('native_admin.editor_picture', device_id=device_id) }}"
      data-tesserae-url="{{ url_for('native_admin.editor_tesserae', device_id=device_id) }}"
+     data-widget-data-url="{{ url_for('native_admin.editor_widget_data', device_id=device_id) }}"
      data-glass-w="{{ glass_w }}" data-glass-h="{{ glass_h }}" data-glass-kind="{{ glass_kind }}">
 
   <header class="ne-head">
@@ -80,6 +81,7 @@
       <h2>Add</h2>
       <div class="ne-palette-list" data-ne-palette></div>
       <button type="button" class="btn ne-ha-add" data-ne-ha-add><i class="ph-bold ph-house-line"></i> From Home Assistant</button>
+      <button type="button" class="btn ne-ha-add" data-ne-widget-add><i class="ph-bold ph-plugs-connected"></i> A widget's data</button>
       <button type="button" class="btn ne-ha-add" data-ne-tess-add><i class="ph-bold ph-squares-four"></i> A dashboard or widget</button>
       <p class="ne-hint">Click to add, or drag onto the screen.</p>
     </aside>

@@ -57,9 +57,16 @@ FREE DRAWING (a fully custom interface: a cassette player, a hi-fi, a console; n
 MORE PARTS
   graph     history (a key holding a list of numbers), history2 (a second series behind it),
             kind ("line" | "bars"), range (true: its highest and lowest written beside it), unit, base
+  heatmap   bind (a list of numbers, or of lists: weeks of days), rows (7), gap, radius, color, empty:
+            a year of days as squares, each as dark as it was busy
   stepper   bind, action, min, max, step, unit, size: a number with a large key either side
   segments  bind, action, size, options: ["A", "B"] or [{"label", "value", "icon"}]: one in force
   text      a bound number takes "precision", "prefix" and "unit"
+  each      bind (a list), item (a node), max (6), layout ("col" | "row"), gap, empty (a node):
+            the item node drawn once for every item of the list. Inside it "$" is the item:
+            "bind": "$.title", "fill": "@$.color", or "bind": "$" for a list of plain strings.
+            An item in a column needs "h", in a row "w".
+  A key may be a path into a value anywhere a key is taken: "picked.title", "events.2.text".
   key       "label" puts a word under the icon; "hold": true needs a long press (a garage door)
   The chart card takes kind, history2 and range too.
 
@@ -81,6 +88,10 @@ WHOLE CARDS (fixed layout, each takes label and icon)
   image    bind, frame                             bind names a picture key
   button   action | page
   Any node may carry "opens": "<id of a page with detail: true>".
+  To open what was tapped: "put": "picked", "from": "$", "opens": "event" on the item of an
+  each copies the tapped item under "picked" and shows the page, which binds "picked.title" and
+  the rest; the page may carry "title_bind": "picked.title" and a "pad" of its own. A list card
+  takes "put" and "opens" too, for its rows. One detail page then serves every item.
   Icons are Phosphor names from the device's set, e.g. house lightbulb thermometer drop fan lock
   music-notes play pause skip-back skip-forward power sun moon cloud-sun calendar list-checks
   camera garage robot shield-check timer user arrow-up arrow-down plus minus check x.
@@ -93,10 +104,25 @@ VALUES
     {"ha": "light.x", "attribute": "brightness", "percent_of": 255}
     {"ha": "lock.x", "on_state": "locked"}      true while the state is that word
     {"todo": "todo.x"}  {"calendar": "calendar.x", "days": 2}  {"forecast": "weather.x"}
+    A calendar's items are {text, detail, icon, title, start, end, day, where, notes, all_day}.
     {"history": "sensor.x", "hours": 24, "points": 48}   a list of numbers, oldest first, for a graph
+    {"widget": "<widget key>", "options": {...}, "field": "current.temp", "every": 300}
+        ANY Tesserae widget's own data, as a value: the same data a dashboard's data element binds.
+        Find the key with list_widgets, its options with get_widget_options, and the paths with
+        probe_widget_data(key, options) (it also says live | sample | error: never ship a sample).
+        "field" takes "a.b", "days[0].high", and a pluck "hourly[].temp" (a list of numbers, for a
+        graph). For a list component give the list's path and "rows": {"text": "title",
+        "detail": "time", "icon": ""} naming which field of each item is which.
+    {"json": "https://api.example.org/thing", "field": "a.b", "every": 600}
+        a public web API that answers JSON and needs no key, read by the same paths ("count": true
+        gives how many items a list has; "rows" as above). One fetch feeds every key on that address.
+        Mind the API's rate limit when choosing "every" (seconds, 60 at the least).
     {"picture": {"ha": "media_player.x" | "camera.x"}, "every": 30}
     {"picture": {"page": "<dashboard id>"}, "every": 300}     a Tesserae dashboard as a picture
     {"picture": {"widget": "<widget id>", "options": {...}}}  one Tesserae widget as a picture
+    {"picture": {"widget": "<key>", "options": {...}, "field": "items[0].thumb"}}
+        a picture whose web address is IN a widget's data (a story's thumbnail, the day's photograph)
+    {"picture": {"url": "https://..."}}                        a picture on the public web
 
 ACTIONS
   A node's action is an id in "actions":

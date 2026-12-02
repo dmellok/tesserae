@@ -28,6 +28,7 @@ import colorsys
 import hashlib
 import io
 import json
+import threading
 import time
 import urllib.parse
 import urllib.request
@@ -92,17 +93,43 @@ def calendar_events(app: Flask, entity_id: str, days: int = 2) -> list[dict[str,
         if not isinstance(event, dict):
             continue
         start = event.get("start") or {}
+        end = event.get("end") or {}
         stamp = start.get("dateTime") or start.get("date") or ""
+        all_day = "dateTime" not in start
+        title = str(event.get("summary") or "")
         rows.append(
             {
-                "text": str(event.get("summary") or ""),
-                "detail": _when(stamp, all_day="dateTime" not in start),
+                "text": title,
+                "detail": _when(stamp, all_day=all_day),
                 "icon": "calendar",
+                # For a page of the scene's own drawing, and the one a tap on an event opens.
+                "title": title,
+                "start": "All day" if all_day else _clock(stamp),
+                "end": "" if all_day else _clock(end.get("dateTime") or ""),
+                "day": _day(stamp),
+                "where": str(event.get("location") or ""),
+                "notes": str(event.get("description") or "")[:400],
+                "all_day": all_day,
                 "_at": stamp,
             }
         )
     rows.sort(key=lambda r: r["_at"])
     return [{k: v for k, v in r.items() if k != "_at"} for r in rows[:8]]
+
+
+def _clock(stamp: str) -> str:
+    try:
+        return datetime.fromisoformat(stamp).strftime("%H:%M")
+    except ValueError:
+        return ""
+
+
+def _day(stamp: str) -> str:
+    try:
+        at = datetime.fromisoformat(stamp)
+    except ValueError:
+        return ""
+    return f"{_WEEKDAYS[at.weekday()]} {at.day} {at.strftime('%b')}"
 
 
 def _when(stamp: str, *, all_day: bool) -> str:
@@ -194,6 +221,108 @@ def tick_todo(app: Flask, entity_id: str, value: Any) -> str | None:
 
 
 # -- pictures ------------------------------------------------------------------
+
+
+# -- a widget's own data ---------------------------------------------------------
+
+
+def widget_probe(
+    app: Flask, key: str, options: dict[str, Any] | None
+) -> tuple[Any, str, str | None]:
+    """What a widget's fetch returns, as a dashboard would get it: (data,
+    "live" | "sample" | "error", why not live). A widget that has nothing
+    configured gives its demo sample, said to be one."""
+    from flask import has_request_context
+
+    from app.composer import _fetch_plugin_data, _location_configured, _resolved_options
+    from app.widget_samples import get_sample
+
+    opts_in = options if isinstance(options, dict) else {}
+
+    def fetch() -> Any:
+        opts = _resolved_options(key, opts_in)
+        return _fetch_plugin_data(key, opts, 600, 400, preview=False, cell_w=600, cell_h=400)
+
+    try:
+        # A stream's thread has no request; the composer's helpers expect one.
+        if has_request_context():
+            live = fetch()
+        else:
+            with app.test_request_context():
+                live = fetch()
+    except Exception as err:
+        live = {"error": f"{type(err).__name__}: {err}"}
+    if isinstance(live, dict) and not live.get("error"):
+        return live, "live", None
+    reason = (live.get("error") if isinstance(live, dict) else None) or "widget returned no data"
+    sample = get_sample(key) if not _location_configured(opts_in) else None
+    if isinstance(sample, dict):
+        return sample, "sample", str(reason)
+    return None, "error", str(reason)
+
+
+def json_from(url: str) -> Any:
+    """What a public web address answers, as JSON, through the guard every
+    outside fetch of the server's goes through. For an API that needs no
+    key: a repository's figures, a status page, a price."""
+    from app import net_guard
+
+    return net_guard.fetch_json(
+        url, timeout=12, headers={"Accept": "application/json", "User-Agent": "tesserae-native"}
+    )
+
+
+def field_of(data: Any, path: str) -> Any:
+    """One value out of a widget's data by its path: "current.temp", an index
+    "days[0].high", or a pluck through a list, "hourly[].temp", which gives the
+    list of that field. The same paths the canvas's data elements take."""
+    here: Any = data
+    for part in [p for p in path.split(".") if p]:
+        name, _, rest = part.partition("[")
+        if name:
+            if not isinstance(here, dict):
+                return None
+            here = here.get(name)
+        if not rest:
+            continue
+        index = rest.rstrip("]")
+        if not isinstance(here, list):
+            return None
+        if index == "":
+            remaining = path.split(part + ".", 1)[1] if (part + ".") in path else ""
+            return [field_of(item, remaining) for item in here] if remaining else here
+        try:
+            here = here[int(index)]
+        except (ValueError, IndexError):
+            return None
+    return here
+
+
+def widget_value(data: Any, source: dict[str, Any]) -> Any:
+    """A source's value out of a widget's data: its field, and for a list of
+    things, each as the row a list on the glass takes ("rows" says which of
+    its fields are the text, the detail and the icon)."""
+    value = field_of(data, str(source.get("field") or "")) if source.get("field") else data
+    if source.get("count"):  # how many, not which
+        return len(value) if isinstance(value, (list, dict)) else 0
+    rows = source.get("rows")
+    if isinstance(rows, dict) and isinstance(value, list):
+        out = []
+        for item in value[:12]:
+            if not isinstance(item, dict):
+                out.append({"text": str(item)})
+                continue
+            # A row is one line: a commit's message is its first.
+            row = {
+                name: str(field_of(item, str(path)) or "").split("\n", 1)[0]
+                for name, path in rows.items()
+                if path
+            }
+            out.append(row)
+        return out
+    if isinstance(value, list):
+        return value[:200]
+    return value
 
 
 def _hls(c: tuple[int, int, int]) -> tuple[float, float, float]:
@@ -313,6 +442,10 @@ def picture_word(app: Flask, source: dict[str, Any]) -> str | None:
     every = max(5, int(source.get("every") or _DEFAULT_EVERY_S))
     tick = f"t{int(time.time() // every)}"
     entity = of.get("ha")
+    if of.get("url") or (of.get("widget") and of.get("field")):
+        # A picture on the web: another one when its address is another.
+        address = picture_address(app, of)
+        return "u" + hashlib.sha256(address.encode()).hexdigest()[:10] if address else None
     if not entity:
         return tick if of.get("page") or of.get("widget") else None
     if str(entity).startswith("camera."):
@@ -342,6 +475,55 @@ def _fetch_ha_picture(app: Flask, entity_id: str) -> bytes | None:
         return bytes(resp.read(8 * 1024 * 1024))
 
 
+# A widget's data, kept a few minutes: a picture's word is asked for every
+# couple of seconds while a stream is open, and must not fetch each time.
+_probe_lock = threading.Lock()
+_probe_kept: dict[str, tuple[float, Any]] = {}
+
+
+def _kept_widget_data(
+    app: Flask, key: str, options: dict[str, Any] | None, ttl_s: float = 300.0
+) -> Any:
+    name = f"{key}:{json.dumps(options or {}, sort_keys=True)}"
+    now = time.monotonic()
+    with _probe_lock:
+        hit = _probe_kept.get(name)
+        if hit is not None and hit[0] > now:
+            return hit[1]
+    data, state, _ = widget_probe(app, key, options)
+    if state == "error":
+        data = None
+    with _probe_lock:
+        _probe_kept[name] = (now + ttl_s, data)
+        while len(_probe_kept) > 100:
+            _probe_kept.pop(next(iter(_probe_kept)))
+    return data
+
+
+def picture_address(app: Flask, of: dict[str, Any]) -> str | None:
+    """The web address of a picture a source names: one given outright
+    ("url"), or one found in a widget's data ("widget" with a "field", a news
+    item's thumbnail, say). None when the source is of another kind, or the
+    widget has no address there now."""
+    if isinstance(of.get("url"), str):
+        return str(of["url"])
+    if of.get("widget") and of.get("field"):
+        options = of.get("options") if isinstance(of.get("options"), dict) else None
+        found = field_of(_kept_widget_data(app, str(of["widget"]), options), str(of["field"]))
+        if isinstance(found, str) and found.startswith(("http://", "https://")):
+            return found
+    return None
+
+
+def _fetch_address(url: str) -> bytes | None:
+    """A picture from the web, through the guard every outside fetch of the
+    server's goes through: no private or loopback hosts."""
+    from app import net_guard
+
+    raw, _ = net_guard.fetch_bytes(url, timeout=15, max_bytes=12 * 1024 * 1024)
+    return bytes(raw) if raw else None
+
+
 def _render(app: Flask, path: str, w: int, h: int) -> bytes:
     """Screenshot one of this server's own compose pages at exactly w x h."""
     from app.push import resolve_render_timezone_id
@@ -360,6 +542,11 @@ def _render(app: Flask, path: str, w: int, h: int) -> bytes:
 def _source_png(app: Flask, of: dict[str, Any], w: int, h: int) -> bytes | None:
     if of.get("ha"):
         return _fetch_ha_picture(app, str(of["ha"]))
+    address = picture_address(app, of)
+    if address:
+        return _fetch_address(address)
+    if of.get("url") or of.get("field"):
+        return None
     if of.get("page"):
         page = urllib.parse.quote(str(of["page"]))
         return _render(app, f"/compose/{page}?w={w}&h={h}", w, h)
@@ -421,4 +608,5 @@ def picture_bytes(app: Flask, source: dict[str, Any], w: int, h: int, inks: int)
     if not png:
         return None
     # A photo fills its place; something Tesserae rendered is already the size.
-    return to_glass(png, w, h, inks, cover=bool(of.get("ha")))
+    photo = bool(of.get("ha") or of.get("url") or of.get("field"))
+    return to_glass(png, w, h, inks, cover=photo)

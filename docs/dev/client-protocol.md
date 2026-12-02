@@ -1588,14 +1588,24 @@ Two sections of the scene are for the server and ignored by the device:
   (`{"forecast": "weather.home"}`, days as `{day, condition, high}`), an
   entity's history for a graph (`{"history": "sensor.power", "hours": 24,
   "points": 48}`, evenly spaced numbers, oldest first, read every five
-  minutes), a palette sampled from an entity's picture (`{"palette":
+  minutes), a Tesserae widget's own data (`{"widget": "<key>", "options":
+  {...}, "field": "current.temp", "every": 300}`: `field` is a path into what
+  the widget fetches, `"hourly[].temp"` plucks a list, and `"rows": {"text":
+  ..., "detail": ...}` turns a list of things into rows), a public web API
+  that answers JSON without a key (`{"json": "https://...", "field": "a.b",
+  "every": 600}`, with `"count": true` for how many items a list has), a
+  palette sampled from an entity's picture (`{"palette":
   {"ha": "media_player.kitchen"}}`, an object of `"#RRGGBB"` colours: `page`,
   `card`, `card_down`, `accent`, `accent2`, `on_accent`, `text`, `muted`,
   `line`, `glow`), or a
   picture: `{"picture": {"ha": "media_player.kitchen"}}` for an entity's
   picture (a cover, a camera's still), `{"picture": {"page": "<dashboard
   id>"}}` for a Tesserae dashboard and `{"picture": {"widget": "<widget
-  id>", "options": {...}}}` for one widget, each rendered by the server at
+  id>", "options": {...}}}` for one widget, `{"picture": {"widget":
+  "<key>", "field": "items[0].thumb"}}` for a picture whose web address is
+  in a widget's data and `{"picture": {"url": "https://..."}}` for one on the
+  public web (both fetched through the server's guard against private
+  hosts), each made by the server at
   the size the device draws it. Optional `every` is how many seconds a
   rendered picture or a camera's still is good for.
 - `actions` maps an action id to what it does:

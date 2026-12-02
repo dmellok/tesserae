@@ -24,6 +24,7 @@ const urls = {
   preview: root.dataset.previewUrl,
   picture: root.dataset.pictureUrl,
   tesserae: root.dataset.tesseraeUrl,
+  widgetData: root.dataset.widgetDataUrl,
 };
 // The glass's long and short sides. Which of them is the width is the scene's
 // to say ("orientation"), so W and H follow the document.
@@ -568,7 +569,15 @@ function wire(node, entity) {
     node[prop] = id + suffix;
     if (!(node[prop] in doc.data)) doc.data[node[prop]] = held;
   }
-  for (const prop of ["action", "action_next", "action_previous", "action_level", "entity", "art"])
+  for (const prop of [
+    "action",
+    "action_next",
+    "action_previous",
+    "action_level",
+    "entity",
+    "art",
+    "widget",
+  ])
     delete node[prop];
   const eid = entity?.entity_id,
     d = entity?.domain;
@@ -1963,6 +1972,125 @@ async function pickTesserae(title = "A dashboard or widget") {
   ];
   return pick(title, items);
 }
+// A widget's own data, as a value: choose the widget, then one of the paths
+// into what it fetches. Returns { widget, name, field, type, sub } or null.
+async function pickWidgetField() {
+  try {
+    tesserae ??= await (await fetch(urls.tesserae, { credentials: "same-origin" })).json();
+  } catch {
+    status("Could not list the widgets.");
+    return null;
+  }
+  const widget = await pick(
+    "A widget's data",
+    (tesserae.widgets ?? []).map((w) => {
+      const label = [w.family, w.item].filter(Boolean).join(" · ");
+      return {
+        value: { id: w.id, name: w.item || w.family },
+        label,
+        sub: w.desc || "Widget",
+        icon: String(w.icon ?? "").replace(/^ph-/, "") || "squares-four",
+        search: `${label} ${w.desc ?? ""}`.toLowerCase(),
+      };
+    })
+  );
+  if (!widget) return null;
+  status("Asking the widget for its data…");
+  let got;
+  try {
+    got = await (
+      await fetch(urls.widgetData, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ widget: widget.id }),
+      })
+    ).json();
+  } catch {
+    got = null;
+  }
+  if (!got?.ok || !got.fields?.length) {
+    status(
+      got?.reason ? `The widget has no data: ${got.reason}` : "The widget has no data to offer."
+    );
+    return null;
+  }
+  status(
+    got.data_source === "sample"
+      ? "This widget is not set up, so these are its sample values."
+      : got.data_source === "error"
+        ? `The widget reports a problem: ${got.reason ?? ""}`
+        : ""
+  );
+  // A list of things is offered once, as a list; its items' own fields say what a row shows.
+  const lists = got.fields.filter((f) => f.type === "object[]").map((f) => f.path);
+  const fields = got.fields.filter((f) => !lists.some((l) => f.path.startsWith(l + "[]")));
+  const icons = {
+    int: "hash",
+    float: "hash",
+    str: "text-t",
+    bool: "toggle-right",
+    array: "chart-line",
+  };
+  const field = await pick(
+    `${widget.name}: which value`,
+    fields.map((f) => ({
+      value: f,
+      label: f.path,
+      sub:
+        f.type === "object[]"
+          ? `a list of ${f.len}`
+          : f.type === "array"
+            ? `${f.len} values: ${JSON.stringify(f.sample ?? []).slice(0, 40)}`
+            : `${f.type} · ${String(f.sample ?? "").slice(0, 44)}`,
+      icon: f.type === "object[]" ? "list-bullets" : (icons[f.type] ?? "circle-dashed"),
+      search: f.path.toLowerCase(),
+    }))
+  );
+  if (!field) return null;
+  const sub = got.fields
+    .filter((f) => f.path.startsWith(field.path + "[]."))
+    .map((f) => ({ ...f, name: f.path.slice(field.path.length + 3) }));
+  return { widget: widget.id, name: widget.name, field: field.path, type: field.type, sub };
+}
+
+// The component a value of that kind is best shown as.
+const typeForField = (chosen) =>
+  chosen.type === "object[]"
+    ? "list"
+    : chosen.type === "array"
+      ? "chart"
+      : ["int", "float"].includes(chosen.type)
+        ? "value"
+        : "state";
+
+// Have a component show a widget's value.
+function showWidget(node, chosen) {
+  wire(node, null);
+  const source = { widget: chosen.widget, field: chosen.field, every: 300 };
+  const words = chosen.field.split(/[.[\]]+/).filter(Boolean);
+  if (!node.label || node.label === TYPES[node.type]?.node.label)
+    node.label = `${chosen.name} ${words[words.length - 1] ?? ""}`.trim();
+  if (node.type === "list") {
+    // The row's text is the item's most title-like field, its detail the next.
+    const strings = chosen.sub.filter((f) => f.type === "str"),
+      rank = (f) => {
+        const at = ["title", "text", "name", "summary", "headline"].indexOf(f.name);
+        return at < 0 ? 9 : at;
+      };
+    const text = [...strings].sort((a, b) => rank(a) - rank(b))[0] ?? chosen.sub[0];
+    const detail = chosen.sub.find((f) => f !== text && !/url|id|thumb|image/.test(f.name));
+    if (text) source.rows = { text: text.name, ...(detail ? { detail: detail.name } : {}) };
+    doc.sources[node.bind] = source;
+  } else if (node.type === "chart") {
+    // A row of numbers is the line itself; there is no single figure over it.
+    doc.sources[node.history] = source;
+    delete doc.data[node.bind];
+    delete node.bind;
+  } else doc.sources[node.bind] = source;
+  node.widget = chosen.widget;
+}
+
 const pictureName = (of) =>
   !of
     ? null
@@ -2248,6 +2376,41 @@ function drawInspector() {
           onclick: () => change(() => wire(node, null)),
         })
       );
+    if (["value", "gauge", "state", "list", "chart"].includes(node.type)) {
+      const from = doc.sources[node.bind ?? node.history] ?? doc.sources[node.history];
+      parts.push(
+        el(
+          "button",
+          {
+            type: "button",
+            className: "ne-entity",
+            onclick: async () => {
+              const chosen = await pickWidgetField();
+              if (!chosen) return;
+              if (
+                typeForField(chosen) !== node.type &&
+                !(node.type === "gauge" && typeForField(chosen) === "value")
+              )
+                status(
+                  `That value suits a ${TYPES[typeForField(chosen)].name.toLowerCase()} better; it is shown here as it can be.`
+                );
+              change(() => showWidget(node, chosen));
+            },
+          },
+          phIcon("plugs-connected"),
+          el(
+            "span",
+            {},
+            from?.widget ? `${from.widget} · ${from.field ?? ""}` : "A widget's data",
+            el("small", {
+              textContent: from?.widget
+                ? "read from the widget every few minutes"
+                : "any Tesserae widget's own values",
+            })
+          )
+        )
+      );
+    }
     if (node.type === "image") {
       const of = node.entity ? null : doc.sources[node.bind]?.picture;
       parts.push(
@@ -2545,6 +2708,10 @@ $("glass").addEventListener("change", async (e) => {
 $("ha-add").addEventListener("click", async () => {
   const entity = await pickEntity();
   if (entity) addNode(typeFor(entity), null, entity);
+});
+$("widget-add").addEventListener("click", async () => {
+  const chosen = await pickWidgetField();
+  if (chosen) addNode(typeForField(chosen), null, null, (node) => showWidget(node, chosen));
 });
 $("tess-add").addEventListener("click", async () => {
   const chosen = await pickTesserae();

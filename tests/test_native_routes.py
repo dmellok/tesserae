@@ -425,3 +425,156 @@ def test_the_preview_page_is_good_for_its_ticket_alone(app: Flask) -> None:
     hub.drop_job(ticket)
     assert client.get(f"/compose/_native/{ticket}").status_code == 404
     assert client.get("/compose/_native/nonsense/job.json").status_code == 404
+
+
+def test_a_widget_s_data_is_read_by_path() -> None:
+    from app import native_pictures
+
+    data = {
+        "current": {"temp": 18.4, "summary": "Cloudy"},
+        "hourly": [{"t": "09", "temp": 17}, {"t": "12", "temp": 21}],
+        "days": [{"name": "Tue", "high": 22}],
+    }
+    assert native_pictures.field_of(data, "current.temp") == 18.4
+    assert native_pictures.field_of(data, "hourly[].temp") == [17, 21]
+    assert native_pictures.field_of(data, "days[0].high") == 22
+    assert native_pictures.field_of(data, "nothing.here") is None
+    rows = native_pictures.widget_value(
+        data, {"field": "hourly", "rows": {"text": "t", "detail": "temp"}}
+    )
+    assert rows == [{"text": "09", "detail": "17"}, {"text": "12", "detail": "21"}]
+    assert native_pictures.widget_value(data, {"field": "current.summary"}) == "Cloudy"
+
+
+def test_a_widget_feeds_a_scene_its_data(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+    from app import native_pictures
+
+    client = app.test_client()
+    _register(app, client)
+    calls = []
+
+    def probe(app_: Flask, key: str, options: Any) -> tuple[Any, str, str | None]:
+        calls.append(key)
+        return {"current": {"temp": 18.4}}, "live", None
+
+    monkeypatch.setattr(native_pictures, "widget_probe", probe)
+    got = client.post(
+        "/devices/native/sticky/preview.json",
+        json={
+            "sources": {
+                "out": {"widget": "weather", "field": "current.temp"},
+                "out2": {"widget": "weather", "field": "current.temp"},
+            }
+        },
+    )
+    assert got.get_json()["values"] == {"out": 18.4, "out2": 18.4}
+    assert calls == ["weather"]  # one fetch feeds every key that reads the widget
+
+
+def test_a_picture_can_be_named_by_an_address_in_a_widget_s_data(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app import native_pictures
+
+    native_pictures._probe_kept.clear()
+    data = {"items": [{"thumb": "https://example.org/a.jpg"}, {"thumb": ""}]}
+    monkeypatch.setattr(native_pictures, "widget_probe", lambda a, k, o: (data, "live", None))
+    of = {"widget": "news", "field": "items[0].thumb"}
+    assert native_pictures.picture_address(app, of) == "https://example.org/a.jpg"
+    first = native_pictures.picture_word(app, {"picture": of})
+    assert first and first.startswith("u")
+    # No address there: no picture, and nothing is fetched.
+    assert (
+        native_pictures.picture_word(
+            app, {"picture": {"widget": "news", "field": "items[1].thumb"}}
+        )
+        is None
+    )
+    # Another address is another picture.
+    other = native_pictures.picture_word(app, {"picture": {"url": "https://example.org/b.jpg"}})
+    assert other and other != first
+    # A widget shown whole is still a render of it, on a timer.
+    assert str(native_pictures.picture_word(app, {"picture": {"widget": "news"}})).startswith("t")
+
+
+def test_a_public_api_feeds_values_from_one_fetch(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app import native_pictures
+
+    client = app.test_client()
+    _register(app, client)
+    asked: list[str] = []
+
+    def answer(url: str) -> Any:
+        asked.append(url)
+        if url.endswith("/pulls"):
+            return [{"n": 1}, {"n": 2}, {"n": 3}]
+        return {"stargazers_count": 1343, "owner": {"login": "someone"}}
+
+    monkeypatch.setattr(native_pictures, "json_from", answer)
+    repo = "https://api.example.org/repos/a/b"
+    got = client.post(
+        "/devices/native/sticky/preview.json",
+        json={
+            "sources": {
+                "stars": {"json": repo, "field": "stargazers_count"},
+                "who": {"json": repo, "field": "owner.login"},
+                "prs": {"json": repo + "/pulls", "count": True},
+            }
+        },
+    ).get_json()["values"]
+    assert got == {"stars": 1343, "who": "someone", "prs": 3}
+    assert sorted(asked) == [repo, repo + "/pulls"]  # each address once, whatever the order
+
+
+def test_an_api_with_nothing_yet_is_asked_again_soon_but_not_at_once(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app import native_pictures
+
+    client = app.test_client()
+    _register(app, client)
+    answers: list[Any] = [{}, [{"total": 4}, {"total": 9}]]
+    asked = []
+
+    def answer(url: str) -> Any:
+        asked.append(url)
+        return answers[min(len(asked), len(answers)) - 1]
+
+    monkeypatch.setattr(native_pictures, "json_from", answer)
+    body = {"sources": {"weeks": {"json": "https://api.example.org/stats", "field": "[].total"}}}
+
+    def look() -> Any:
+        return client.post("/devices/native/sticky/preview.json", json=body).get_json()["values"]
+
+    assert look() == {} and look() == {}
+    assert len(asked) == 1  # the second look did not ask again
+    app.config["NATIVE_HUB"].forget("wait:")  # a minute on
+    assert look() == {"weeks": [4, 9]}
+
+
+def test_a_calendar_s_events_carry_what_a_page_about_one_shows(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app import native_pictures
+
+    class Core:
+        def request_json(self, path: str) -> list[dict[str, Any]]:
+            return [
+                {
+                    "summary": "Dentist",
+                    "start": {"dateTime": "2026-12-03T11:15:00+00:00"},
+                    "end": {"dateTime": "2026-12-03T12:00:00+00:00"},
+                    "location": "12 Quay St",
+                    "description": "Check-up",
+                },
+                {"summary": "Bins", "start": {"date": "2026-12-04"}, "end": {"date": "2026-12-05"}},
+            ]
+
+    monkeypatch.setattr(native_pictures, "_ha", lambda app: Core())
+    timed, all_day = native_pictures.calendar_events(app, "calendar.home")
+    assert timed["text"] == timed["title"] == "Dentist"
+    assert (timed["start"], timed["end"], timed["day"]) == ("11:15", "12:00", "Thu 3 Dec")
+    assert (timed["where"], timed["notes"], timed["all_day"]) == ("12 Quay St", "Check-up", False)
+    assert (all_day["start"], all_day["end"], all_day["all_day"]) == ("All day", "", True)
