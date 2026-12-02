@@ -12,6 +12,8 @@ export default [
     ignores: [
       "static/vendor/**",
       "static/icons/**",
+      // The native renderer as WebAssembly: a build output of tesserae-native.
+      "static/native/tn.js",
       "site/**",
       "node_modules/**",
     ],
@@ -42,6 +44,7 @@ export default [
       "static/spectra-chart.js",
       "static/pages/json-highlight.js",
       "static/widget-i18n.js",
+      "static/native/native_editor.js",
     ],
     languageOptions: {
       sourceType: "module",

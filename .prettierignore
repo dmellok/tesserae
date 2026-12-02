@@ -7,3 +7,5 @@ node_modules/
 # the theme editor verbatim. Prettier lowercases hex colours, which would change
 # what users see there, so this file keeps its hand formatting.
 static/style/spectra-tokens.css
+# The native renderer as WebAssembly: a build output of tesserae-native.
+static/native/tn.js
