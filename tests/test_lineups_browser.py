@@ -1750,6 +1750,115 @@ def test_real_routes_draw_refresh_and_save(real: tuple[str, Flask]) -> None:
         browser.close()
 
 
+def test_editing_a_sidebar_condition_keeps_one_picker_and_saves(real: tuple[str, Flask]) -> None:
+    """Each condition edit saves at once and redraws the sidebar; the picker
+    must not be built again on top of itself (it used to stack copies)."""
+    from playwright.sync_api import sync_playwright
+
+    from app.state.deck_model import Deck, DeckPage
+
+    base, app = real
+    window = {
+        "source_kind": "time_window",
+        "operator": "in",
+        "value": {"start_local": "00:00", "end_local": "06:00", "days_of_week": []},
+    }
+    app.config["DECK_STORE"].upsert(
+        Deck(
+            id="noon", name="Noon", device_ids=["panel"],
+            pages=[DeckPage.model_validate({"page_id": "sky", "conditions": [window]})],
+            advance="timer", advance_interval_minutes=30,
+            advance_anchor="11:00", advance_end_at="14:00", advance_days_of_week=[0, 1, 2, 3, 4, 5, 6],
+        )
+    )  # fmt: skip
+
+    def one_picker() -> None:
+        counts = page.evaluate(
+            """() => {
+                const panel = document.getElementById('dashboard-sidebar');
+                return ['[data-condition-picker]', '.cp-rows', '.cp-actions', '.cp-advanced']
+                    .map((s) => panel.querySelectorAll(s).length);
+            }"""
+        )
+        assert counts == [1, 1, 1, 1], counts
+
+    def saved(want: Any) -> None:
+        got = None
+        for _ in range(50):
+            got = [c.value for c in app.config["DECK_STORE"].get("noon").pages[0].conditions]
+            if got == want:
+                break
+            page.wait_for_timeout(50)
+        assert got == want
+        page.wait_for_function("() => document.querySelector('.ds-saved')?.textContent === 'Saved'")
+
+    with sync_playwright() as p:
+        browser = _launch(p)
+        page = browser.new_page(viewport={"width": 1440, "height": 900}, locale="en-US")
+        errors: list[str] = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.route(re.compile(r".*/events/stream.*"), lambda r: r.fulfill(status=204, body=""))
+        page.goto(base + "/decks", wait_until="load")
+        page.wait_for_function(
+            "() => document.querySelector('[data-lu]').classList.contains('is-enhanced')"
+        )
+        if "is-folded" in (page.locator("#lu-row-noon").get_attribute("class") or ""):
+            page.locator('[data-fold="noon"]').click()
+        page.locator('#lu-row-noon .lu-step[data-step="0"] [data-ds-open]').click(
+            position={"x": 4, "y": 4}
+        )
+        page.locator('[data-panel="sky"] .ds-saved').wait_for()
+        page.locator("[data-ds-section=conditions]").click()
+        picker = page.locator("#dashboard-sidebar [data-condition-picker]")
+        start = picker.locator(".cp-row input[type=time]").first
+        start.wait_for()
+        focused = (
+            "() => document.activeElement === document.querySelector("
+            "'#dashboard-sidebar .cp-row input[type=time]')"
+        )
+        for value in ("23:00", "22:00", "21:00"):
+            start.fill(value)
+            saved([{"start_local": value, "end_local": "06:00", "days_of_week": []}])
+            one_picker()
+            assert start.input_value() == value and page.evaluate(focused)
+        start.press("Home")
+        page.keyboard.type("1130P")
+        saved([{"start_local": "23:30", "end_local": "06:00", "days_of_week": []}])
+        one_picker()
+        assert page.evaluate(focused)
+        picker.locator(".dow-chip").first.click()
+        saved([{"start_local": "23:30", "end_local": "06:00", "days_of_week": [0]}])
+        one_picker()
+        picker.get_by_role("button", name="Add condition").click()
+        one_picker()
+        assert picker.locator(".cp-row").count() == 2
+        # A new Home Assistant row saves once it names an entity.
+        entity = picker.locator('.cp-row[data-row-idx="1"] input[type=text]').first
+        entity.fill("sun.sun")
+        saved(
+            [
+                {"start_local": "23:30", "end_local": "06:00", "days_of_week": [0]},
+                "",
+            ]
+        )
+        one_picker()
+        assert entity.evaluate("e => e === document.activeElement")
+        picker.get_by_role("button", name="Remove condition").last.click()
+        saved([{"start_local": "23:30", "end_local": "06:00", "days_of_week": [0]}])
+        one_picker()
+        picker.locator("summary").click()
+        raw = picker.locator("textarea")
+        rows = json.loads(raw.input_value())
+        rows[0]["value"]["end_local"] = "07:00"
+        raw.fill(json.dumps(rows))
+        raw.dispatch_event("change")
+        saved([{"start_local": "23:30", "end_local": "07:00", "days_of_week": [0]}])
+        one_picker()
+        assert picker.locator(".cp-row input[type=time]").last.input_value() == "07:00"
+        assert errors == []
+        browser.close()
+
+
 # -- Timeline: the week grid --------------------------------------------------------
 
 
