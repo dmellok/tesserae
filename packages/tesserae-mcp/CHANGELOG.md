@@ -16,6 +16,12 @@ main [CHANGELOG](../../CHANGELOG.md) for the server side of each change.
 
 ## [Unreleased]
 
+## [0.21.0]
+
+### Added
+
+- `set_native_scene` takes `enabled`: an agent that builds a native page can set the device to draw it, where before the screen kept showing its dashboards until someone ticked the box in the editor.
+
 ## [0.20.0]
 
 ### Added

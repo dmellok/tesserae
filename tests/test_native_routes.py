@@ -73,7 +73,7 @@ def test_editor_saves_a_scene_and_refuses_one_without_pages(app: Flask) -> None:
     assert "no pages" in bad.get_json()["error"]
     ok = client.put("/devices/native/sticky/scene.json", json=SCENE)
     assert ok.status_code == 200
-    assert ok.get_json() == {"ok": True, "connected": False}
+    assert ok.get_json()["ok"] is True and ok.get_json()["connected"] is False
     assert client.get("/api/v1/device/sticky/native/scene", headers=auth).get_json() == SCENE
     assert client.get("/devices/native/sticky").status_code == 200
 
@@ -277,5 +277,13 @@ def test_an_agent_reads_and_writes_a_scene(app: Flask) -> None:
     saved = client.put("/api/mcp/native/sticky/scene", json={"scene": SCENE})
     assert saved.status_code == 200
     assert client.get("/api/mcp/native/sticky/scene").get_json()["scene"] == SCENE
+    assert saved.get_json()["enabled"] is False  # saving alone leaves it on dashboards
+    on = client.put("/api/mcp/native/sticky/scene", json={"scene": SCENE, "enabled": True})
+    assert on.get_json()["enabled"] is True
+    # An open editor sees the save: the mark it watches has moved.
+    before = client.get("/devices/native/sticky/values.json").get_json()["scene_mark"]
+    changed = {**SCENE, "data": {"lamp": True}}
+    client.put("/api/mcp/native/sticky/scene", json={"scene": changed})
+    assert client.get("/devices/native/sticky/values.json").get_json()["scene_mark"] != before
     assert client.put("/api/mcp/native/sticky/scene", json={"scene": {}}).status_code == 422
     assert client.get("/api/mcp/native/nobody/scene").status_code == 404

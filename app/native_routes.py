@@ -266,6 +266,15 @@ def load_scene(device: Device) -> dict[str, Any]:
     return doc if isinstance(doc, dict) else DEFAULT_SCENE
 
 
+def scene_mark(device: Device) -> int:
+    """A number that changes whenever the saved scene does, whoever saved it:
+    an open editor watches it to follow a page an agent is writing."""
+    try:
+        return _scene_path(device).stat().st_mtime_ns
+    except OSError:
+        return 0
+
+
 def scene_problem(doc: Any) -> str | None:
     """Why a document is not a scene, or None. The renderer is lenient about
     the rest (a type it does not know is left out), so this checks only what
@@ -656,7 +665,9 @@ def editor_save(device_id: str) -> Response:
     save_scene(device, doc)
     hub = _hub()
     hub.publish(device.id, "scene", {})
-    return jsonify({"ok": True, "connected": hub.connected(device.id)})
+    return jsonify(
+        {"ok": True, "connected": hub.connected(device.id), "scene_mark": scene_mark(device)}
+    )
 
 
 @bp_admin.get("/<device_id>/values.json")
@@ -668,6 +679,8 @@ def editor_values(device_id: str) -> Response:
             "values": resolve_values(app_obj, device, load_scene(device)),
             "connected": _hub().connected(device.id),
             "firmware": _hub().firmware(device.id),
+            "scene_mark": scene_mark(device),
+            "enabled": device_enabled(device),
         }
     )
     resp.headers["Cache-Control"] = "no-store"
@@ -710,6 +723,8 @@ def editor_preview(device_id: str) -> Response:
             "values": resolve_values(app_obj, device, scene),
             "connected": _hub().connected(device.id),
             "firmware": _hub().firmware(device.id),
+            "scene_mark": scene_mark(device),
+            "enabled": device_enabled(device),
         }
     )
     resp.headers["Cache-Control"] = "no-store"
