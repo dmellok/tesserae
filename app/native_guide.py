@@ -30,6 +30,30 @@ PARTS (lay these out yourself inside a card, a row or a col: any layout is a sce
   bar    bind, min, max, size; with action (+ step) it can be dragged and sends the number
   space  takes the room that is left
 
+FREE DRAWING (a fully custom interface: a cassette player, a hi-fi, a console; nothing built in shows)
+  Set "pad": 0 on the document and make the page's root a box.
+  box    children, pad, clip, layout ("free" default | "row" | "col"), and a look:
+         fill, fill_to + grad ("v"|"h"), fill_opa, border + border_width, radius (number | "full"),
+         color (text and icons inside), shadow (a colour) + shadow_x, shadow_y, shadow_blur, shadow_opa.
+         A circle is a box with radius "full". With "action" (and optional "value") it is a key;
+         with an action and no fill it is an invisible place to tap over a picture.
+         "down": {look...} while pressed, "on": {look...} while "bind" is on (or equals "is");
+         both take "move": [x, y] so a key travels. Give the box "color" and leave it off the icon
+         inside, so the icon follows the box's state.
+  line   points [[x, y], ...], width, color, rounded
+  arc    start, end (degrees, 0 = right, clockwise), width, color, rounded, track; bind + min, max fills it
+  In a free box every child takes x, y, w, h: numbers are design pixels, "40%" a share of the box,
+  "content" its own size; "anchor" (top-left top top-right left center right bottom-left bottom
+  bottom-right) says what x and y are measured from. A landscape 800x480 glass is 800x480 design pixels.
+  ANY node takes: font (regular semibold display outfit pixel pixel-bold dot), font_size, letter_space,
+  color; and "when": key / "unless": key (+ "is") to be there only while a value is on, or is not.
+  "spin": {"bind": key, "period": ms, "origin": [x, y], "reverse": false} on a line or an arc turns it
+  while the value is on (a tape reel is a round box with three lines that spin). Nothing moves on paper.
+  The whole cards, parts and pictures below can stand inside a box too. An image node or a page
+  "background" shows server-rendered artwork (any HTML/CSS/SVG as a dashboard); lay boxes with actions over it.
+  PAPER prints four inks only: #000000 #555555 #AAAAAA #FFFFFF (two on some). list_devices says which
+  glass a device has. Design a paper page in those four, with no gradients; text smaller than 14 breaks up.
+
 WHOLE CARDS (fixed layout, each takes label and icon)
   value    bind, unit, precision, caption | caption_bind, history
   gauge    bind, unit, min, max, precision
