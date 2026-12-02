@@ -178,7 +178,7 @@ def picture_word(app: Flask, source: dict[str, Any]) -> str | None:
         return None
     picture = ((mod.get_state(str(entity)) or {}).get("attributes") or {}).get("entity_picture")
     # A cover changes with the track, and its address with it.
-    return "p" + hashlib.sha1(str(picture).encode()).hexdigest()[:10] if picture else None
+    return "p" + hashlib.sha256(str(picture).encode()).hexdigest()[:10] if picture else None
 
 
 def _fetch_ha_picture(app: Flask, entity_id: str) -> bytes | None:
