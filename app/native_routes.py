@@ -153,7 +153,7 @@ class NativeHub:
             devices = [d for d, wanted in self._watching.items() if entity_id in wanted]
         if not devices:
             return
-        for kind in _SLOW_TTL_S:  # a list or a calendar is read again, not from its cache
+        for kind in ("todo", "calendar", "forecast"):  # read again, not from the cache
             self.forget(f"{kind}:{entity_id}")
         for device_id in devices:
             self.publish(device_id, "poll", None)
@@ -415,7 +415,7 @@ def _from_ha(state: dict[str, Any] | None, attribute: str | None) -> Any:
 
 
 # How long the sources that take a call of their own are good for.
-_SLOW_TTL_S = {"todo": 20.0, "calendar": 300.0, "forecast": 900.0}
+_SLOW_TTL_S = {"todo": 20.0, "calendar": 300.0, "forecast": 900.0, "history": 300.0}
 
 
 def _source_value(app: Flask, mod: Any | None, source: dict[str, Any]) -> tuple[bool, Any]:
@@ -430,13 +430,16 @@ def _source_value(app: Flask, mod: Any | None, source: dict[str, Any]) -> tuple[
         "todo": lambda e: native_pictures.todo_items(app, e),
         "calendar": lambda e: native_pictures.calendar_events(app, e, days),
         "forecast": lambda e: native_pictures.forecast_days(app, e),
+        "history": lambda e: native_pictures.history_points(
+            app, e, int(source.get("hours") or 24), int(source.get("points") or 48)
+        ),
     }
     for kind, read in readers.items():
         entity = source.get(kind)
         if entity:
             if mod is None:
                 return False, None
-            name = f"{kind}:{entity}"
+            name = f"{kind}:{entity}:{source.get('hours')}:{source.get('points')}"
             return True, hub.cached(name, _SLOW_TTL_S[kind], lambda e=str(entity), r=read: r(e))
     entity = source.get("ha")
     if not entity or mod is None:
@@ -461,7 +464,7 @@ def scene_entities(scene: dict[str, Any]) -> set[str]:
             continue
         picture = source.get("picture")
         for holder in (source, picture if isinstance(picture, dict) else {}):
-            for kind in ("ha", "todo", "calendar", "forecast"):
+            for kind in ("ha", "todo", "calendar", "forecast", "history"):
                 if isinstance(holder.get(kind), str):
                     found.add(holder[kind])
     return found

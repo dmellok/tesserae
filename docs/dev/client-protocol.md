@@ -1585,7 +1585,10 @@ Two sections of the scene are for the server and ignored by the device:
   is open. A source can also be a to-do list (`{"todo": "todo.shopping"}`,
   items as `{text, id, done}`), a calendar (`{"calendar": "calendar.family",
   "days": 2}`, events as `{text, detail, icon}`), a daily forecast
-  (`{"forecast": "weather.home"}`, days as `{day, condition, high}`), or a
+  (`{"forecast": "weather.home"}`, days as `{day, condition, high}`), an
+  entity's history for a graph (`{"history": "sensor.power", "hours": 24,
+  "points": 48}`, evenly spaced numbers, oldest first, read every five
+  minutes), or a
   picture: `{"picture": {"ha": "media_player.kitchen"}}` for an entity's
   picture (a cover, a camera's still), `{"picture": {"page": "<dashboard
   id>"}}` for a Tesserae dashboard and `{"picture": {"widget": "<widget

@@ -90,7 +90,6 @@ const TYPES = {
     group: "show",
     span: [2, 1],
     node: { label: "Chart", icon: "chart-line" },
-    entity: false,
     keys: { bind: ["", 6], history: ["_history", [3, 4, 3, 5, 6, 5, 7, 6]] },
     fields: [text("unit", "Unit")],
   },
@@ -307,6 +306,7 @@ const ACCEPTS = {
   toggle: ["switch", "input_boolean", "light", "fan", "lock", "siren", "humidifier", "automation"],
   light: ["light", "fan", "humidifier"],
   value: ["sensor", "counter", "number", "input_number"],
+  chart: ["sensor", "number", "input_number"],
   gauge: ["sensor", "number", "input_number"],
   state: ["binary_sensor", "person", "device_tracker", "sun", "update", "sensor"],
   slider: ["number", "input_number", "light", "fan", "cover", "humidifier"],
@@ -419,6 +419,12 @@ let doc = null,
   ghost = null;
 let ha = { configured: false, entities: [] };
 const history = [];
+// A node anywhere on the page, by its path of child indexes from the page's
+// root ([2, 0]: the root's third child's first). `sel` stays the index of a
+// component on a grid page; `deep` is for everything else: what is inside a
+// card, and anything on a page that is drawn freely.
+let deep = null,
+  freeDrag = null;
 
 // ---- the renderer ----------------------------------------------------------
 
@@ -600,6 +606,13 @@ function wire(node, entity) {
       break;
     case "state":
       if (entity) src("", {});
+      break;
+    case "chart":
+      if (entity) {
+        src("", {});
+        doc.sources[id + "_history"] = { history: eid, hours: 24, points: 48 };
+        if (entity.unit) node.unit = entity.unit;
+      }
       break;
     case "toggle":
       if (!entity) {
@@ -785,7 +798,21 @@ function wire(node, entity) {
 function addNode(type, at, entity = null, tweak = null) {
   const T = TYPES[type],
     g = grid();
-  if (!g) return status("This page was written by hand: edit it under Scene JSON.");
+  if (!g) {
+    // On a page drawn freely a component goes into the box picked, or the page's own.
+    const into = deep && isFree(nodeAt(deep)) ? deep : [];
+    const box = nodeAt(into);
+    if (!isFree(box)) return status("Pick a box to put it in.");
+    return change(() => {
+      const node = { type, id: newId(), x: 24, y: 24, w: 240, h: 170, ...structuredClone(T.node) };
+      wire(node, entity);
+      tweak?.(node);
+      box.children ??= [];
+      box.children.push(node);
+      sel = -1;
+      deep = [...into, box.children.length - 1];
+    });
+  }
   let span = [Math.min(T.span[0], g.cols), Math.min(T.span[1], g.rows)];
   let where = at && fits(at[0], at[1], span[0], span[1]) ? at : null;
   if (at && !where && fits(at[0], at[1], 1, 1)) {
@@ -809,11 +836,21 @@ function addNode(type, at, entity = null, tweak = null) {
 }
 
 function removeSelected() {
+  if (deep) {
+    const path = deep;
+    return change(() => {
+      const [gone] = nodeAt(path.slice(0, -1)).children.splice(path[path.length - 1], 1);
+      if (gone?.id) forget(gone.id);
+      sel = -1;
+      deep = null;
+    });
+  }
   if (sel < 0) return;
   change(() => {
     const [gone] = kids().splice(sel, 1);
     if (gone.id) forget(gone.id);
     sel = -1;
+    deep = null;
   });
 }
 
@@ -830,6 +867,7 @@ function undo() {
   doc = JSON.parse(last);
   page = Math.min(page, doc.pages.length - 1);
   sel = -1;
+  deep = null;
   reshape();
 }
 
@@ -910,6 +948,7 @@ function drawPages() {
         onclick: () => {
           page = i;
           sel = -1;
+          deep = null;
           refresh();
         },
       });
@@ -926,9 +965,24 @@ function drawPages() {
             doc.pages.push(blankPage());
             page = doc.pages.length - 1;
             sel = -1;
+            deep = null;
           }),
       },
       phIcon("plus")
+    ),
+    el(
+      "button",
+      {
+        type: "button",
+        title: "Add a page to draw on freely",
+        onclick: () =>
+          change(() => {
+            doc.pages.push({ id: "page" + newId(), root: { type: "box", children: [] } });
+            page = doc.pages.length - 1;
+            sel = -1;
+          }),
+      },
+      phIcon("pencil-simple")
     )
   );
 }
@@ -1000,9 +1054,11 @@ function drawOverlay() {
   $("stage-hint").textContent = tryIt
     ? "Taps go to the preview. Untick Try it to arrange."
     : g
-      ? "Drag a component to move it, drag its corner to size it. Delete removes it."
-      : "This page was written by hand: edit it under Scene JSON.";
-  if (!g || !geo) return;
+      ? "Drag a component to move it, drag its corner to size it. Double-click to pick what is inside it."
+      : isFree(rootNode())
+        ? "Click anything to pick it, drag to move it, drag its corner to size it. Shift snaps, arrows nudge."
+        : "Click to pick a part of this page. Its layout is edited under Scene JSON.";
+  if (!g || !geo) return drawPick();
   for (let r = 0; r < g.rows; r++)
     for (let c = 0; c < g.cols; c++)
       if (fits(c, r, 1, 1)) {
@@ -1019,6 +1075,7 @@ function drawOverlay() {
     if (i === sel) node.append(el("div", { className: "ne-handle" }));
     overlay.append(node);
   });
+  drawPick();
 }
 
 function showGhost(box, bad) {
@@ -1031,6 +1088,435 @@ const dropGhost = () => {
   ghost = null;
 };
 
+// ---- any node, wherever it is -------------------------------------------------
+
+const rootNode = () => doc.pages[page]?.root;
+const nodeAt = (path) => path.reduce((n, i) => n?.children?.[i], rootNode());
+const isFree = (n) => n?.type === "box" && (!n.layout || n.layout === "free");
+const designPx = (glassPx) => Math.round((glassPx * 100) / tn._tnw_scale_pct());
+
+function rectAt(path) {
+  const p = withString(path.join("/"), (text) => tn._tnw_node_rect(text));
+  if (!p) return null;
+  const [x, y, w, h] = tn.HEAP32.subarray(p >> 2, (p >> 2) + 4);
+  return { x, y, w, h };
+}
+
+// The innermost node under a point of the overlay.
+function hitPath(e) {
+  const [x, y] = local(e),
+    s = W / overlay.clientWidth;
+  const p = tn._tnw_node_at(Math.round(x * s), Math.round(y * s));
+  if (!p) return null;
+  const text = tn.UTF8ToString(p);
+  return text === "" ? [] : text.split("/").map(Number);
+}
+
+function pickDeep(path) {
+  sel = -1;
+  deep = path && path.length ? path : null;
+  drawOverlay();
+  drawInspector();
+}
+
+// The frame round the node picked, with a corner to size it by when it stands
+// in a box that places its children freely.
+function drawPick() {
+  if (!deep || tryIt) return;
+  const r = rectAt(deep);
+  if (!r) return;
+  const s = overlay.clientWidth / W;
+  const pick = el("div", { className: "ne-pick" });
+  place(pick, { left: r.x * s, top: r.y * s, width: r.w * s, height: r.h * s });
+  if (isFree(nodeAt(deep.slice(0, -1)))) {
+    pick.dataset.free = "1";
+    pick.append(el("div", { className: "ne-handle" }));
+  }
+  overlay.append(pick);
+}
+
+// Where a node stands in its box, in design pixels, whatever it is anchored to.
+function placeOf(path) {
+  const r = rectAt(path),
+    pr = rectAt(path.slice(0, -1)),
+    parent = nodeAt(path.slice(0, -1));
+  if (!r || !pr) return null;
+  const pad = Number(parent.pad) || 0;
+  return {
+    x: designPx(r.x - pr.x) - pad,
+    y: designPx(r.y - pr.y) - pad,
+    w: designPx(r.w),
+    h: designPx(r.h),
+  };
+}
+
+function startFreeDrag(e, sizing) {
+  const at = placeOf(deep);
+  if (!at) return;
+  freeDrag = { sizing, from: local(e), at, now: { ...at }, moved: false };
+  try {
+    overlay.setPointerCapture(e.pointerId);
+  } catch {
+    /* a pointer that is already gone */
+  }
+  e.preventDefault();
+}
+
+function moveFreeDrag(e) {
+  const d = freeDrag,
+    [x, y] = local(e),
+    s = W / overlay.clientWidth;
+  const dx = designPx((x - d.from[0]) * s),
+    dy = designPx((y - d.from[1]) * s);
+  // Shift holds it to steps of eight, the grid most pages are drawn on.
+  const snap = (v) => (e.shiftKey ? Math.round(v / 8) * 8 : v);
+  d.now = d.sizing
+    ? { ...d.at, w: Math.max(8, snap(d.at.w + dx)), h: Math.max(8, snap(d.at.h + dy)) }
+    : { ...d.at, x: snap(d.at.x + dx), y: snap(d.at.y + dy) };
+  d.moved = dx !== 0 || dy !== 0;
+  const r = rectAt(deep),
+    k = overlay.clientWidth / W,
+    px = (v) => (v * tn._tnw_scale_pct()) / 100;
+  if (r)
+    showGhost(
+      {
+        left: (r.x + px(d.now.x - d.at.x)) * k,
+        top: (r.y + px(d.now.y - d.at.y)) * k,
+        width: px(d.now.w) * k,
+        height: px(d.now.h) * k,
+      },
+      false
+    );
+}
+
+function endFreeDrag() {
+  const d = freeDrag;
+  freeDrag = null;
+  dropGhost();
+  if (!d?.moved) return;
+  change(() => {
+    const node = nodeAt(deep);
+    if (d.sizing) {
+      node.w = d.now.w;
+      node.h = d.now.h;
+    } else {
+      // Its place is now said from the box's top left corner, in pixels.
+      delete node.anchor;
+      node.x = d.now.x;
+      node.y = d.now.y;
+    }
+  });
+}
+
+// What can be put in a box that is drawn freely, and what each starts as.
+const FREE_PARTS = {
+  box: ["Box", "square", { w: 160, h: 100, radius: 12, border: "#000000", border_width: 2 }],
+  text: ["Text", "text-t", { text: "Text", font: "semibold", font_size: 24 }],
+  icon: ["Icon", "star", { icon: "star", size: 32 }],
+  key: ["Key", "hand-tap", { icon: "power", size: 64 }],
+  bar: ["Bar", "minus", { w: 200, bind: "", size: 12 }],
+  arc: ["Ring", "circle-notch", { w: 90, h: 90, start: 135, end: 45, width: 8 }],
+  graph: ["Graph", "chart-line", { w: 260, h: 120, history: "" }],
+  stepper: ["Stepper", "plus-minus", { w: 240, bind: "", min: 0, max: 100, step: 1 }],
+  segments: ["Segments", "rows", { w: 300, options: ["One", "Two", "Three"], bind: "" }],
+  line: [
+    "Line",
+    "line-segment",
+    {
+      points: [
+        [0, 0],
+        [120, 0],
+      ],
+      width: 3,
+    },
+  ],
+};
+
+function addFree(type, into) {
+  const box = nodeAt(into);
+  if (!isFree(box)) return;
+  change(() => {
+    box.children ??= [];
+    box.children.push({ type, x: 24, y: 24, ...structuredClone(FREE_PARTS[type][2]) });
+    sel = -1;
+    deep = [...into, box.children.length - 1];
+  });
+}
+
+const freeAdders = (into) => [
+  el("h2", { textContent: "Add here" }),
+  el(
+    "div",
+    { className: "ne-adders" },
+    ...Object.entries(FREE_PARTS).map(([type, [name, ui]]) =>
+      el(
+        "button",
+        { type: "button", title: name, onclick: () => addFree(type, into) },
+        phIcon(ui),
+        name
+      )
+    )
+  ),
+];
+
+// The fields a part is edited by. "color" is a colour of the scene: a hex, or a
+// name from the theme (text, card, accent ...).
+const colour = (prop, label) => ({ prop, label, kind: "color" });
+const FONTS = ["regular", "semibold", "display", "outfit", "pixel", "pixel-bold", "dot"].map(
+  (f) => [f, f]
+);
+const LOOK = [
+  colour("fill", "Fill"),
+  colour("border", "Border"),
+  number("border_width", "Border width", 2),
+  text("radius", "Radius", "0, or full"),
+  colour("color", "Text colour"),
+];
+const PART_FIELDS = {
+  text: [
+    text("text", "Text"),
+    text("bind", "Shows value"),
+    choice("font", "Face", [["", "As the page"], ...FONTS]),
+    number("font_size", "Size"),
+    colour("color", "Colour"),
+    choice("align", "Sits", [
+      ["left", "Left"],
+      ["center", "Centre"],
+      ["right", "Right"],
+    ]),
+    text("unit", "Unit after a number"),
+  ],
+  icon: [text("icon", "Icon"), number("size", "Size", 24), colour("color", "Colour")],
+  key: [
+    text("icon", "Icon"),
+    text("label", "Word under it"),
+    number("size", "Size", 44),
+    text("action", "Action"),
+    flag("hold", "Needs a long press", false),
+  ],
+  box: [
+    ...LOOK,
+    text("action", "Action"),
+    text("bind", "Follows value"),
+    flag("toggle", "Is a switch", false),
+    flag("hold", "Needs a long press", false),
+    choice("layout", "Lays out", [
+      ["", "Freely"],
+      ["row", "In a row"],
+      ["col", "In a column"],
+    ]),
+  ],
+  bar: [
+    text("bind", "Shows value"),
+    number("min", "From", 0),
+    number("max", "To", 100),
+    number("size", "Thickness", 8),
+    text("action", "Action when dragged"),
+  ],
+  arc: [
+    text("bind", "Fills to value"),
+    number("start", "From angle", 0),
+    number("end", "To angle", 360),
+    number("width", "Thickness", 4),
+    colour("color", "Colour"),
+    colour("track", "Track"),
+  ],
+  graph: [
+    text("history", "History value"),
+    text("history2", "Second history"),
+    choice("kind", "Drawn as", [
+      ["line", "A line"],
+      ["bars", "Bars"],
+    ]),
+    flag("range", "Show its range", false),
+    text("unit", "Unit"),
+  ],
+  stepper: [
+    text("bind", "Value"),
+    text("action", "Action"),
+    number("min", "From", 0),
+    number("max", "To", 100),
+    number("step", "Step", 1),
+    text("unit", "Unit"),
+    number("size", "Key size", 64),
+  ],
+  segments: [text("bind", "Value"), text("action", "Action"), number("size", "Height", 56)],
+  line: [number("width", "Thickness", 2), colour("color", "Colour")],
+};
+
+function drawDeep() {
+  const box = $("inspector"),
+    path = deep,
+    node = nodeAt(path);
+  if (!node) {
+    deep = null;
+    return drawInspector();
+  }
+  const parent = nodeAt(path.slice(0, -1)),
+    free = isFree(parent);
+  const set = (prop, value) =>
+    change(() => {
+      if (value === "" || value === undefined || Number.isNaN(value)) delete node[prop];
+      else node[prop] = value;
+    });
+  const nameOf = (n) => FREE_PARTS[n.type]?.[0] ?? TYPES[n.type]?.name ?? n.type;
+  // The way back out: the page, and every box this one is in.
+  const crumbs = el("div", { className: "ne-crumbs" });
+  crumbs.append(
+    el("button", { type: "button", textContent: "Page", onclick: () => pickDeep(null) })
+  );
+  path.forEach((_, i) => {
+    const upTo = path.slice(0, i + 1);
+    crumbs.append(
+      " › ",
+      el("button", {
+        type: "button",
+        textContent: nameOf(nodeAt(upTo)),
+        disabled: i === path.length - 1,
+        onclick: () => pickDeep(upTo),
+      })
+    );
+  });
+  const parts = [crumbs, el("h2", { textContent: nameOf(node) })];
+  const numberInput = (prop, fallback) =>
+    el("input", {
+      type: "number",
+      step: "any",
+      value: typeof node[prop] === "number" ? node[prop] : "",
+      placeholder: node[prop] ?? fallback ?? "",
+      onchange: (e) => set(prop, e.target.value === "" ? "" : Number(e.target.value)),
+    });
+  if (free) {
+    const at = placeOf(path) ?? {};
+    const row = (a, b) =>
+      el(
+        "div",
+        { className: "ne-field-row" },
+        field(a.toUpperCase(), numberInput(a, at[a])),
+        field(b.toUpperCase(), numberInput(b, at[b]))
+      );
+    parts.push(row("x", "y"), row("w", "h"));
+  }
+  for (const f of PART_FIELDS[node.type] ?? []) {
+    let control;
+    if (f.kind === "flag") {
+      parts.push(
+        el(
+          "label",
+          { className: "ne-check" },
+          el("input", {
+            type: "checkbox",
+            checked: node[f.prop] ?? f.fallback,
+            onchange: (e) => set(f.prop, e.target.checked === f.fallback ? "" : e.target.checked),
+          }),
+          " " + f.label
+        )
+      );
+      continue;
+    }
+    if (f.kind === "choice") {
+      control = el(
+        "select",
+        { onchange: (e) => set(f.prop, e.target.value) },
+        ...f.options.map(([value, label]) => el("option", { value, textContent: label }))
+      );
+      control.value = node[f.prop] ?? f.options[0][0];
+    } else if (f.kind === "number") control = numberInput(f.prop, f.fallback);
+    else if (f.kind === "color") {
+      const hex = /^#[0-9a-f]{6}$/i.test(node[f.prop] ?? "") ? node[f.prop] : "#000000";
+      control = el(
+        "span",
+        { className: "ne-colour" },
+        el("input", { type: "color", value: hex, onchange: (e) => set(f.prop, e.target.value) }),
+        el("input", {
+          type: "text",
+          value: node[f.prop] ?? "",
+          placeholder: "none",
+          onchange: (e) => set(f.prop, e.target.value.trim()),
+        })
+      );
+    } else {
+      const raw = node[f.prop];
+      control = el("input", {
+        type: "text",
+        value: raw ?? "",
+        placeholder: f.placeholder ?? "",
+        onchange: (e) => {
+          const v = e.target.value;
+          set(f.prop, f.prop === "radius" && v !== "" && !Number.isNaN(Number(v)) ? Number(v) : v);
+        },
+      });
+    }
+    parts.push(field(f.label, control));
+  }
+  // Everything else a node can say, as it is written.
+  const own = Object.fromEntries(Object.entries(node).filter(([k]) => k !== "children"));
+  const raw = el("textarea", {
+    className: "ne-raw",
+    spellcheck: false,
+    value: JSON.stringify(own, null, 1),
+  });
+  raw.onchange = () => {
+    let parsed;
+    try {
+      parsed = JSON.parse(raw.value);
+    } catch (err) {
+      return status("Not JSON: " + err.message);
+    }
+    status("");
+    change(() => {
+      for (const k of Object.keys(node)) if (k !== "children") delete node[k];
+      Object.assign(node, parsed);
+    });
+  };
+  parts.push(
+    el("details", { className: "ne-rawbox" }, el("summary", { textContent: "As JSON" }), raw)
+  );
+  if (isFree(node)) parts.push(el("hr"), ...freeAdders(path));
+  const siblings = parent.children,
+    index = path[path.length - 1];
+  const shift = (by) => () =>
+    change(() => {
+      const to = index + by;
+      if (to < 0 || to >= siblings.length) return;
+      siblings.splice(to, 0, siblings.splice(index, 1)[0]);
+      deep = [...path.slice(0, -1), to];
+    });
+  parts.push(
+    el("hr"),
+    el(
+      "div",
+      { className: "ne-field-row" },
+      el("button", { type: "button", className: "btn", onclick: shift(1) }, "Forward"),
+      el("button", { type: "button", className: "btn", onclick: shift(-1) }, "Back")
+    ),
+    el(
+      "button",
+      {
+        type: "button",
+        className: "btn",
+        onclick: () =>
+          change(() => {
+            const copy = structuredClone(node);
+            if (typeof copy.x === "number") copy.x += 16;
+            if (typeof copy.y === "number") copy.y += 16;
+            delete copy.id;
+            siblings.splice(index + 1, 0, copy);
+            deep = [...path.slice(0, -1), index + 1];
+          }),
+      },
+      "Duplicate"
+    ),
+    el(
+      "button",
+      { type: "button", className: "btn ne-remove", onclick: removeSelected },
+      phIcon("trash"),
+      " Remove"
+    )
+  );
+  box.replaceChildren(...parts);
+}
+
 // ---- moving and sizing --------------------------------------------------------
 
 const local = (e) => {
@@ -1039,10 +1525,24 @@ const local = (e) => {
 };
 
 overlay.addEventListener("pointerdown", (e) => {
+  if (e.target.closest(".ne-pick") && deep) {
+    // The node already picked: drag it, or size it by its corner, in a free box.
+    if (isFree(nodeAt(deep.slice(0, -1))))
+      startFreeDrag(e, e.target.classList.contains("ne-handle"));
+    return;
+  }
+  if (!grid()) {
+    // A page drawn freely: a click picks what is under it, and can drag it at once.
+    const path = hitPath(e);
+    pickDeep(path);
+    if (deep && isFree(nodeAt(deep.slice(0, -1)))) startFreeDrag(e, false);
+    return;
+  }
   const target = e.target.closest(".ne-node");
   if (!target) {
     if (sel !== -1) {
       sel = -1;
+      deep = null;
       drawOverlay();
       drawInspector();
     }
@@ -1075,6 +1575,7 @@ overlay.addEventListener("pointerdown", (e) => {
 });
 
 overlay.addEventListener("pointermove", (e) => {
+  if (freeDrag) return moveFreeDrag(e);
   if (!drag) return;
   const geo = cells(),
     g = grid(),
@@ -1098,6 +1599,7 @@ overlay.addEventListener("pointermove", (e) => {
 });
 
 function endDrag() {
+  if (freeDrag) return endFreeDrag();
   const d = drag;
   drag = null;
   if (d?.moved && d.ok)
@@ -1109,6 +1611,11 @@ function endDrag() {
   else if (d) dropGhost();
 }
 overlay.addEventListener("pointerup", endDrag);
+overlay.addEventListener("dblclick", (e) => {
+  if (!grid()) return;
+  const path = hitPath(e);
+  if (path && path.length > 1) pickDeep(path);
+});
 overlay.addEventListener("pointercancel", endDrag);
 
 // From the palette: a click adds at the first free cells, a drag at the cell it is dropped on.
@@ -1405,6 +1912,7 @@ function heldInput(key) {
 }
 
 function drawInspector() {
+  if (deep) return drawDeep();
   const box = $("inspector"),
     node = kids()[sel];
   if (!node) {
@@ -1520,6 +2028,7 @@ function drawInspector() {
             }),
         })
       );
+    if (isFree(rootNode())) parts.push(el("hr"), ...freeAdders([]));
     box.replaceChildren(...parts);
     return;
   }
@@ -1730,6 +2239,7 @@ async function followSaved(got) {
   savedText = JSON.stringify(doc);
   page = Math.min(page, doc.pages.length - 1);
   sel = -1;
+  deep = null;
   history.length = 0;
   await reshape();
   status("Updated: the page was saved from somewhere else.");
@@ -1835,6 +2345,7 @@ canvas.addEventListener("pointercancel", (e) => point(e, false));
 $("try").addEventListener("change", (e) => {
   tryIt = e.target.checked;
   sel = -1;
+  deep = null;
   drawOverlay();
   drawInspector();
 });
@@ -1937,6 +2448,7 @@ $("orient").addEventListener("change", (e) => {
   else delete doc.orientation;
   turnPages();
   sel = -1;
+  deep = null;
   reshape();
 });
 
@@ -1955,6 +2467,7 @@ $("json").addEventListener("input", () => {
     doc = parsed;
     normalise();
     sel = -1;
+    deep = null;
     reshape();
   }, 400);
 });
@@ -1965,10 +2478,26 @@ document.addEventListener("keydown", (e) => {
     e.preventDefault();
     undo();
   }
-  if ((e.key === "Delete" || e.key === "Backspace") && !typing && sel >= 0) {
+  if ((e.key === "Delete" || e.key === "Backspace") && !typing && (sel >= 0 || deep)) {
     e.preventDefault();
     removeSelected();
   }
+  const nudge = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[
+    e.key
+  ];
+  if (nudge && deep && !typing && isFree(nodeAt(deep.slice(0, -1)))) {
+    e.preventDefault();
+    const at = placeOf(deep),
+      by = e.shiftKey ? 8 : 1;
+    if (at)
+      change(() => {
+        const node = nodeAt(deep);
+        delete node.anchor;
+        node.x = at.x + nudge[0] * by;
+        node.y = at.y + nudge[1] * by;
+      });
+  }
+  if (e.key === "Escape" && deep && !typing) pickDeep(deep.slice(0, -1));
 });
 new ResizeObserver(() => {
   if (doc && tn && !drag) drawOverlay();

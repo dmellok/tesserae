@@ -54,6 +54,15 @@ FREE DRAWING (a fully custom interface: a cassette player, a hi-fi, a console; n
   PAPER prints four inks only: #000000 #555555 #AAAAAA #FFFFFF (two on some). list_devices says which
   glass a device has. Design a paper page in those four, with no gradients; text smaller than 14 breaks up.
 
+MORE PARTS
+  graph     history (a key holding a list of numbers), history2 (a second series behind it),
+            kind ("line" | "bars"), range (true: its highest and lowest written beside it), unit, base
+  stepper   bind, action, min, max, step, unit, size: a number with a large key either side
+  segments  bind, action, size, options: ["A", "B"] or [{"label", "value", "icon"}]: one in force
+  text      a bound number takes "precision", "prefix" and "unit"
+  key       "label" puts a word under the icon; "hold": true needs a long press (a garage door)
+  The chart card takes kind, history2 and range too.
+
 WHOLE CARDS (fixed layout, each takes label and icon)
   value    bind, unit, precision, caption | caption_bind, history
   gauge    bind, unit, min, max, precision
@@ -84,6 +93,7 @@ VALUES
     {"ha": "light.x", "attribute": "brightness", "percent_of": 255}
     {"ha": "lock.x", "on_state": "locked"}      true while the state is that word
     {"todo": "todo.x"}  {"calendar": "calendar.x", "days": 2}  {"forecast": "weather.x"}
+    {"history": "sensor.x", "hours": 24, "points": 48}   a list of numbers, oldest first, for a graph
     {"picture": {"ha": "media_player.x" | "camera.x"}, "every": 30}
     {"picture": {"page": "<dashboard id>"}, "every": 300}     a Tesserae dashboard as a picture
     {"picture": {"widget": "<widget id>", "options": {...}}}  one Tesserae widget as a picture

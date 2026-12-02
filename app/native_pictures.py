@@ -137,6 +137,39 @@ def forecast_days(app: Flask, entity_id: str) -> list[dict[str, Any]]:
     return rows
 
 
+def history_points(app: Flask, entity_id: str, hours: int = 24, points: int = 48) -> list[float]:
+    """An entity's recent history as evenly spaced numbers, oldest first, for
+    a graph: each point is the last reading at or before its moment, so a
+    sensor that reports rarely still draws a line and not a few dots."""
+    mod = _ha(app)
+    if mod is None:
+        return []
+    hours = max(1, min(24 * 14, int(hours)))
+    points = max(2, min(200, int(points)))
+    samples: list[tuple[float, float]] = []
+    for row in mod.history(entity_id, hours=hours) or []:
+        try:
+            at = datetime.fromisoformat(str(row.get("last_changed")).replace("Z", "+00:00"))
+            samples.append((at.timestamp(), float(row.get("state"))))
+        except (TypeError, ValueError):
+            continue  # "unavailable", "unknown", or a state that is not a number
+    if not samples:
+        return []
+    samples.sort()
+    end = time.time()
+    start = end - hours * 3600
+    out: list[float] = []
+    index = 0
+    last = samples[0][1]
+    for step in range(points):
+        moment = start + (end - start) * step / (points - 1)
+        while index < len(samples) and samples[index][0] <= moment:
+            last = samples[index][1]
+            index += 1
+        out.append(round(last, 2))
+    return out
+
+
 def tick_todo(app: Flask, entity_id: str, value: Any) -> str | None:
     """Tick a to-do item off, or back on. Returns why it could not, or None."""
     mod = _ha(app)
