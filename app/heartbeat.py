@@ -258,7 +258,14 @@ def _features(app: Flask, settings: Any, instances: list[Any]) -> dict[str, bool
             from app import mcp_bridge
 
             mcp = bool(mcp_bridge.status(settings)["seen"])
-    return {"relay": relay, "touch": touch, "mcp": mcp, "quiet_hours": quiet}
+    # Native screens (experimental): whether the switch is on, a device draws
+    # one, and one is drawn freely. Says how far the experiment is taken up.
+    native = {"native_on": False, "native": False, "native_custom": False}
+    with contextlib.suppress(Exception):
+        from app import native_routes
+
+        native = native_routes.usage(settings, instances)
+    return {"relay": relay, "touch": touch, "mcp": mcp, "quiet_hours": quiet, **native}
 
 
 def _lineups_bucket(app: Flask) -> str:
