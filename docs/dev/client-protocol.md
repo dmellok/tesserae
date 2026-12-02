@@ -1490,6 +1490,102 @@ itself, adds three more routes (same Bearer auth):
   defaults to `tap`). The server resolves the primitive's action and
   dispatches it; the answer is always `200` with an `outcome`.
 
+## Native screens (experimental)
+
+A native device draws its own screen. Instead of a rendered frame it takes a
+*scene*, a JSON document that says what is on each page and which values it
+shows, and a stream of those values, and it reports the actions a tap asks
+for. It draws with the [tesserae-native](https://github.com/dmellok/tesserae-native)
+renderer, whose `docs/SCENE.md` describes the scene. The reference client is
+the device firmware's native UI (`src/native_net.c`).
+
+The whole feature is behind the `native_screens` switch (Settings, System,
+Features). With it off, the three endpoints below answer `404`.
+
+### Which way a device runs
+
+A firmware that can draw its own screen says so on every heartbeat, with
+`"native": <scene format>` (currently `0`) in the body of
+`POST /api/v1/device/<id>/status`, and `"native_store": true|false` for
+whether it can keep its scene over a restart. The editor shows a notice for
+a device that reports neither, or that cannot keep its scene.
+
+The server answers in the heartbeat's `config` object:
+
+| `config.native` | Meaning |
+|---|---|
+| absent | Nothing has ever been asked of this device. Keep running as you are. |
+| `true` | Draw your own screen: fetch the scene, hold the stream. |
+| `false` | Show rendered frames, as every other client does. |
+
+It is `true` only while the switch is on and the device has been turned on
+in its Native screen editor. The reference firmware stores the answer and
+restarts into the other way of running when it changes; until it has been
+told `true` once, it is an ordinary frame client, so setup and pairing are
+the same as for any device.
+
+In native mode a client still sends the heartbeat, on its own cadence while
+awake and on each wake otherwise. Everything a heartbeat does for a frame
+client it does here too: config, `server_time`, a log upload request and a
+firmware update.
+
+### Endpoints
+
+All three take the device's bearer token, like the rest of this API.
+
+- `GET /api/v1/device/<id>/native/scene` returns the scene document
+  (`application/json`), exactly as it was saved. A device with no saved
+  scene gets a small default one.
+- `GET /api/v1/device/<id>/native/events` is a Server-Sent Events stream.
+  It opens with a comment line (`:ok`), so the response's headers arrive at
+  once, then:
+
+  | Event | Data | Meaning |
+  |---|---|---|
+  | `value` | `{"key", "value"}` | A bound value. Each key is said once when the stream opens, and again whenever it changes. |
+  | `ready` | `{}` | Every value has been said once. A client that woke to catch up can sleep after this. Sent after the opening values and after those that follow a `scene` event. |
+  | `scene` | `{}` | The scene was saved again. Fetch it; the values follow, then `ready`. |
+
+  A comment line (`:ka`) is written every 15 s of silence. A device has one
+  stream: opening a second ends the first. Each open stream holds one of the
+  server's request threads.
+- `POST /api/v1/device/<id>/native/action` with `{"id", "value"}` asks for
+  an action the scene names. `value` is the new state for a toggle, the
+  number for a slider or a setpoint, `null` for a button. `200` with
+  `{"ok": true}`, or `422` with `{"ok": false, "error"}` when the scene has
+  no such action or it could not be done. The stream then reads its sources
+  again at once, and a moment later, so the result arrives as `value`
+  events.
+
+### Where values come from
+
+Two sections of the scene are for the server and ignored by the device:
+
+- `sources` maps a key to a Home Assistant entity:
+  `{"living_temp": {"ha": "sensor.living_room"}}`. Optional `attribute`
+  reads an attribute instead of the state; optional `on_state` makes the
+  value `true` when the state is that word (`"locked"`, `"open"`). A numeric
+  state is sent as a number, `unavailable` and `unknown` as `null`.
+  Sources are polled every 2 s while a stream is open.
+- `actions` maps an action id to what it does:
+  `{"lamp.tap": {"ha": "light.toggle", "entity_id": "light.floor_lamp",
+  "on": "light.turn_on", "off": "light.turn_off"}}`. With `on` and `off`, a
+  boolean value picks the service. Optional `data` is passed to the service,
+  and optional `value_key` names the data field the action's value goes in
+  (`"brightness"`, `"temperature"`). `{"set": "<key>"}` instead stores the
+  value under a key the server holds itself.
+
+A key without a source is held by the server: set from the editor or by a
+`set` action, and lost when the server restarts.
+
+### Sleeping clients
+
+A client that sleeps should keep the scene and its last values, redraw from
+them on a wake, and open the stream to catch up: the opening `value` events
+bring it up to date and `ready` says when. The reference firmware does this
+on the heartbeat's `sleep_interval_s`, wakes on a tap or a key, and stays
+awake instead while `config.always_on` is set.
+
 ## MQTT topics
 
 All topics are namespaced under `tesserae/<device_id>/`.

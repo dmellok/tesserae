@@ -1051,6 +1051,11 @@ def _status_config(device: Device) -> dict[str, Any]:
     the per-wake reply: the stored config, the registration responses and
     the relay config mailbox keep the operator's own setting."""
     config = _current_config(device)
+    from app import native_routes
+
+    native = native_routes.status_native(device)
+    if native is not None:
+        config["native"] = native
     if config.get("touch_enabled") is True:
         try:
             if device_poll.quiet_touch_off(device):
@@ -1846,6 +1851,10 @@ def post_status(device_id: str) -> Response:
     device, err = _auth_device(device_id)
     if err is not None or device is None:
         return err  # type: ignore[return-value]
+
+    from app import native_routes
+
+    native_routes.note_heartbeat(device.id, request.get_json(silent=True))
 
     # Shared with the MQTT subscriber so the side effects don't drift.
     # Pre-v0.53.1 this path wrote a flat dict with a ``last_seen``

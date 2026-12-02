@@ -6,6 +6,10 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+### Added
+
+- Native screens (experimental, off until turned on under Settings, System, Features): a touch screen can draw its own page instead of showing a rendered dashboard, so a tap answers in a fraction of a second. A device's **Native screen** editor arranges components on a grid by drag and drop (value, gauge, switch, slider, heating, player, weather, clock, list, chart, button, text), picks Home Assistant entities for what they show and do, and previews the page with the device's own renderer, compiled to WebAssembly, so the preview and the screen draw the same pixels. Two looks, Soft and System 7, and any Tesserae theme on a colour screen. Needs firmware with the native screen built in (the reTerminal Sticky's `seeed-reterminal-sticky-native` build); each device is turned on from its editor and goes back to dashboards when turned off. The client side is in `docs/dev/client-protocol.md`, "Native screens".
+
 ## [0.515.0], 2026-12-01
 
 ### Security

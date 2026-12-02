@@ -61,6 +61,7 @@ from app import (
     genai,
     history_routes,
     logs_routes,
+    native_routes,
     onboarding,
     online,
     page_routes,
@@ -1369,6 +1370,7 @@ def create_app(
     events_routes.register(app)
     logs_routes.register(app)
     touch_monitor_routes.register(app)
+    native_routes.register(app)
     page_routes.register(app)
     onboarding.register(app)
     themes_routes.register(app)

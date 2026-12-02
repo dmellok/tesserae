@@ -50,6 +50,10 @@ _DEFAULTS: dict[str, bool] = {
     # and applies fresh widget data in place. For displays driven by a computer
     # (an e-ink monitor, a kiosk tablet) rather than sent a rendered frame.
     "live": False,
+    # Native screens: a device that draws its own screen from a scene (the
+    # tesserae-native renderer) instead of taking rendered frames. Off, the
+    # device endpoints and the editor answer 404 and no device is told to.
+    "native_screens": False,
 }
 
 
@@ -88,6 +92,16 @@ CATALOG: tuple[dict[str, str], ...] = (
             "driven by a computer such as an e-ink monitor. Open the dashboard's "
             "compose address with ?live=1 added; data updates without a reload. "
             "New and off until you turn it on."
+        ),
+    },
+    {
+        "name": "native_screens",
+        "label": "Native screens",
+        "description": (
+            "Let a touch screen draw its own page instead of showing a rendered "
+            "dashboard, so a tap answers at once. Needs firmware with the native "
+            "screen built in; design the page from the device's Native screen "
+            "editor. New and off until you turn it on."
         ),
     },
 )
