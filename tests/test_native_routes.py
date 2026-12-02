@@ -544,9 +544,10 @@ def test_an_api_with_nothing_yet_is_asked_again_soon_but_not_at_once(
 
     monkeypatch.setattr(native_pictures, "json_from", answer)
     body = {"sources": {"weeks": {"json": "https://api.example.org/stats", "field": "[].total"}}}
-    look = lambda: client.post("/devices/native/sticky/preview.json", json=body).get_json()[
-        "values"
-    ]
+
+    def look() -> Any:
+        return client.post("/devices/native/sticky/preview.json", json=body).get_json()["values"]
+
     assert look() == {} and look() == {}
     assert len(asked) == 1  # the second look did not ask again
     app.config["NATIVE_HUB"].forget("wait:")  # a minute on
