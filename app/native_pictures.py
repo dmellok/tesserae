@@ -235,6 +235,17 @@ def widget_probe(
     return None, "error", str(reason)
 
 
+def json_from(url: str) -> Any:
+    """What a public web address answers, as JSON, through the guard every
+    outside fetch of the server's goes through. For an API that needs no
+    key: a repository's figures, a status page, a price."""
+    from app import net_guard
+
+    return net_guard.fetch_json(
+        url, timeout=12, headers={"Accept": "application/json", "User-Agent": "tesserae-native"}
+    )
+
+
 def field_of(data: Any, path: str) -> Any:
     """One value out of a widget's data by its path: "current.temp", an index
     "days[0].high", or a pluck through a list, "hourly[].temp", which gives the
@@ -266,6 +277,8 @@ def widget_value(data: Any, source: dict[str, Any]) -> Any:
     things, each as the row a list on the glass takes ("rows" says which of
     its fields are the text, the detail and the icon)."""
     value = field_of(data, str(source.get("field") or "")) if source.get("field") else data
+    if source.get("count"):  # how many, not which
+        return len(value) if isinstance(value, (list, dict)) else 0
     rows = source.get("rows")
     if isinstance(rows, dict) and isinstance(value, list):
         out = []
@@ -273,8 +286,11 @@ def widget_value(data: Any, source: dict[str, Any]) -> Any:
             if not isinstance(item, dict):
                 out.append({"text": str(item)})
                 continue
+            # A row is one line: a commit's message is its first.
             row = {
-                name: str(field_of(item, str(path)) or "") for name, path in rows.items() if path
+                name: str(field_of(item, str(path)) or "").split("\n", 1)[0]
+                for name, path in rows.items()
+                if path
             }
             out.append(row)
         return out

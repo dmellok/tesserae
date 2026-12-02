@@ -1591,7 +1591,10 @@ Two sections of the scene are for the server and ignored by the device:
   minutes), a Tesserae widget's own data (`{"widget": "<key>", "options":
   {...}, "field": "current.temp", "every": 300}`: `field` is a path into what
   the widget fetches, `"hourly[].temp"` plucks a list, and `"rows": {"text":
-  ..., "detail": ...}` turns a list of things into rows), a palette sampled from an entity's picture (`{"palette":
+  ..., "detail": ...}` turns a list of things into rows), a public web API
+  that answers JSON without a key (`{"json": "https://...", "field": "a.b",
+  "every": 600}`, with `"count": true` for how many items a list has), a
+  palette sampled from an entity's picture (`{"palette":
   {"ha": "media_player.kitchen"}}`, an object of `"#RRGGBB"` colours: `page`,
   `card`, `card_down`, `accent`, `accent2`, `on_accent`, `text`, `muted`,
   `line`, `glow`), or a

@@ -101,6 +101,10 @@ VALUES
         "field" takes "a.b", "days[0].high", and a pluck "hourly[].temp" (a list of numbers, for a
         graph). For a list component give the list's path and "rows": {"text": "title",
         "detail": "time", "icon": ""} naming which field of each item is which.
+    {"json": "https://api.example.org/thing", "field": "a.b", "every": 600}
+        a public web API that answers JSON and needs no key, read by the same paths ("count": true
+        gives how many items a list has; "rows" as above). One fetch feeds every key on that address.
+        Mind the API's rate limit when choosing "every" (seconds, 60 at the least).
     {"picture": {"ha": "media_player.x" | "camera.x"}, "every": 30}
     {"picture": {"page": "<dashboard id>"}, "every": 300}     a Tesserae dashboard as a picture
     {"picture": {"widget": "<widget id>", "options": {...}}}  one Tesserae widget as a picture

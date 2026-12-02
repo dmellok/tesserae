@@ -495,3 +495,59 @@ def test_a_picture_can_be_named_by_an_address_in_a_widget_s_data(
     assert other and other != first
     # A widget shown whole is still a render of it, on a timer.
     assert str(native_pictures.picture_word(app, {"picture": {"widget": "news"}})).startswith("t")
+
+
+def test_a_public_api_feeds_values_from_one_fetch(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app import native_pictures
+
+    client = app.test_client()
+    _register(app, client)
+    asked: list[str] = []
+
+    def answer(url: str) -> Any:
+        asked.append(url)
+        if url.endswith("/pulls"):
+            return [{"n": 1}, {"n": 2}, {"n": 3}]
+        return {"stargazers_count": 1343, "owner": {"login": "someone"}}
+
+    monkeypatch.setattr(native_pictures, "json_from", answer)
+    repo = "https://api.example.org/repos/a/b"
+    got = client.post(
+        "/devices/native/sticky/preview.json",
+        json={
+            "sources": {
+                "stars": {"json": repo, "field": "stargazers_count"},
+                "who": {"json": repo, "field": "owner.login"},
+                "prs": {"json": repo + "/pulls", "count": True},
+            }
+        },
+    ).get_json()["values"]
+    assert got == {"stars": 1343, "who": "someone", "prs": 3}
+    assert sorted(asked) == [repo, repo + "/pulls"]  # each address once, whatever the order
+
+
+def test_an_api_with_nothing_yet_is_asked_again_soon_but_not_at_once(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app import native_pictures
+
+    client = app.test_client()
+    _register(app, client)
+    answers: list[Any] = [{}, [{"total": 4}, {"total": 9}]]
+    asked = []
+
+    def answer(url: str) -> Any:
+        asked.append(url)
+        return answers[min(len(asked), len(answers)) - 1]
+
+    monkeypatch.setattr(native_pictures, "json_from", answer)
+    body = {"sources": {"weeks": {"json": "https://api.example.org/stats", "field": "[].total"}}}
+    look = lambda: client.post("/devices/native/sticky/preview.json", json=body).get_json()[
+        "values"
+    ]
+    assert look() == {} and look() == {}
+    assert len(asked) == 1  # the second look did not ask again
+    app.config["NATIVE_HUB"].forget("wait:")  # a minute on
+    assert look() == {"weeks": [4, 9]}

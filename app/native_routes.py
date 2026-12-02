@@ -249,6 +249,12 @@ class NativeHub:
                 self._cache.pop(next(iter(self._cache)))
         return value
 
+    def kept(self, name: str) -> bool:
+        """True while something is kept under a name and has not run out."""
+        with self._lock:
+            hit = self._cache.get(name)
+            return hit is not None and hit[0] > time.monotonic()
+
     def forget(self, prefix: str) -> None:
         with self._lock:
             for name in [n for n in self._cache if n.startswith(prefix)]:
@@ -459,6 +465,25 @@ def _source_value(app: Flask, mod: Any | None, source: dict[str, Any]) -> tuple[
         if state == "error":
             return False, None
         return True, native_pictures.widget_value(data, source)
+    if "json" in source:
+        # A public web API's answer: one fetch feeds every key that reads the address.
+        url = str(source.get("json") or "")
+        every = max(60.0, float(source.get("every") or 600))
+        if hub.kept(f"wait:{url}"):
+            return False, None
+        try:
+            answer = hub.cached(f"json:{url}", every, lambda: native_pictures.json_from(url))
+            if answer in ({}, [], None):
+                # Nothing yet (an API still working its figures out says so with
+                # an empty answer): ask again in a minute, not after the full
+                # wait, and not on every look in between either.
+                hub.forget(f"json:{url}")
+                hub.cached(f"wait:{url}", 60.0, lambda: True)
+                return False, None
+        except Exception:
+            app.logger.info("native: %s did not answer", url.split("?")[0], exc_info=True)
+            return False, None
+        return True, native_pictures.widget_value(answer, source)
     if "palette" in source:
         # The colours of an cover_entity's picture, worked out once a picture: the
         # word that names the picture names its palette too.
