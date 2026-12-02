@@ -990,4 +990,15 @@ showing its dashboards. Pass enabled=True to set it (the result's "enabled" says
 stands), and say so to the operator: the device changes over at its next check-in, and
 enabled=False sends it back to dashboards. An open Native screen editor follows each
 save, so the operator watches the page come together.""",
+    "render_native_preview": """\
+A picture of a native scene exactly as the device would draw it: the same renderer,
+the values its sources say right now, its pictures. This is the feedback loop for a
+native page: set or draft a scene, render_native_preview, LOOK at it, fix what is off
+(clipped text, overlaps, weak contrast, a blank where an icon name was wrong), and
+render again. Do this after every meaningful change; do not hand a page over unseen.
+
+Pass "scene" to see a draft before saving it (nothing is saved or sent to the screen);
+leave it out for the saved scene. "page" is the page's index. "glass" overrides the
+device's own: "lcd" (lit, colour), "ink4" (four greys), "ink2" (black and white), so a
+page can be checked for another kind of screen.""",
 }

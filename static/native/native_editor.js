@@ -936,6 +936,7 @@ function refresh() {
   drawSteppers();
   drawOverlay();
   drawInspector();
+  drawTree();
 }
 
 function drawPages() {
@@ -1054,7 +1055,7 @@ function drawOverlay() {
   $("stage-hint").textContent = tryIt
     ? "Taps go to the preview. Untick Try it to arrange."
     : g
-      ? "Drag a component to move it, drag its corner to size it. Double-click to pick what is inside it."
+      ? "Drag a component to move it, drag its corner to size it. Click it again to pick what is inside it."
       : isFree(rootNode())
         ? "Click anything to pick it, drag to move it, drag its corner to size it. Shift snaps, arrows nudge."
         : "Click to pick a part of this page. Its layout is edited under Scene JSON.";
@@ -1113,8 +1114,13 @@ function hitPath(e) {
 }
 
 function pickDeep(path) {
+  queueMicrotask(drawTree);
   sel = -1;
   deep = path && path.length ? path : null;
+  if (deep && deep.length === 1 && grid()) {
+    sel = deep[0];
+    deep = null;
+  }
   drawOverlay();
   drawInspector();
 }
@@ -1205,6 +1211,92 @@ function endFreeDrag() {
       node.x = d.now.x;
       node.y = d.now.y;
     }
+  });
+}
+
+// A thin outline of whatever is under the pointer, so it can be seen what a
+// click would pick before it is made.
+let hover = null;
+function showHover(e) {
+  if (tryIt || drag || freeDrag) return;
+  const path = hitPath(e);
+  const r = path && path.length ? rectAt(path) : null;
+  if (!r) {
+    hover?.remove();
+    hover = null;
+    return;
+  }
+  if (!hover?.isConnected) hover = overlay.appendChild(el("div", { className: "ne-hover" }));
+  const s = overlay.clientWidth / W;
+  place(hover, { left: r.x * s, top: r.y * s, width: r.w * s, height: r.h * s });
+}
+overlay.addEventListener("pointerleave", () => {
+  hover?.remove();
+  hover = null;
+});
+
+const LAYOUT_NAMES = { card: "Card", row: "Row", col: "Column", grid: "Grid", space: "Space" };
+const describe = (n) =>
+  (FREE_PARTS[n.type]?.[0] ?? TYPES[n.type]?.name ?? LAYOUT_NAMES[n.type] ?? n.type) +
+  (n.label || n.text || n.icon ? " · " + String(n.label || n.text || n.icon).slice(0, 18) : "");
+
+// Every element of the page as a list, each a click away.
+function drawTree() {
+  let tree = root.querySelector(".ne-tree");
+  if (!tree) {
+    tree = el("div", { className: "ne-tree" });
+    $("palette").parentElement.append(el("h2", { textContent: "On this page" }), tree);
+  }
+  const rows = [];
+  const walk = (node, path) => {
+    (node.children ?? []).forEach((child, i) => {
+      const at = [...path, i];
+      const picked = deep ? deep.join() === at.join() : at.length === 1 && grid() && sel === i;
+      const row = el("button", {
+        type: "button",
+        textContent: describe(child),
+        onclick: () => pickDeep(at),
+      });
+      row.style.paddingLeft = 6 + (at.length - 1) * 12 + "px";
+      if (picked) row.setAttribute("aria-current", "true");
+      rows.push(row);
+      walk(child, at);
+    });
+  };
+  if (rootNode()) walk(rootNode(), []);
+  tree.replaceChildren(
+    ...(rows.length ? rows : [el("p", { className: "ne-hint", textContent: "Nothing yet." })])
+  );
+}
+
+// A grid page becomes one drawn freely: every component stays where it is, now
+// placed by its own pixels, so it can be dragged and sized without the cells.
+function freeThePage() {
+  const g = grid(),
+    pr = rectAt([]);
+  if (!g || !pr) return;
+  const placed = g.children.map((_, i) => rectAt([i]));
+  change(() => {
+    const here = doc.pages[page];
+    here.root = {
+      type: "box",
+      children: g.children.map((child, i) => {
+        const r = placed[i];
+        const next = { ...child };
+        delete next.at;
+        delete next.span;
+        return r
+          ? {
+              ...next,
+              x: designPx(r.x - pr.x),
+              y: designPx(r.y - pr.y),
+              w: designPx(r.w),
+              h: designPx(r.h),
+            }
+          : next;
+      }),
+    };
+    sel = -1;
   });
 }
 
@@ -1359,7 +1451,8 @@ function drawDeep() {
       if (value === "" || value === undefined || Number.isNaN(value)) delete node[prop];
       else node[prop] = value;
     });
-  const nameOf = (n) => FREE_PARTS[n.type]?.[0] ?? TYPES[n.type]?.name ?? n.type;
+  const nameOf = (n) =>
+    FREE_PARTS[n.type]?.[0] ?? TYPES[n.type]?.name ?? LAYOUT_NAMES[n.type] ?? n.type;
   // The way back out: the page, and every box this one is in.
   const crumbs = el("div", { className: "ne-crumbs" });
   crumbs.append(
@@ -1560,6 +1653,8 @@ overlay.addEventListener("pointerdown", (e) => {
     span: spanOf(n),
     ok: false,
     moved: false,
+    again: sel === index,
+    path: hitPath(e),
   };
   if (sel !== index) {
     sel = index;
@@ -1576,7 +1671,7 @@ overlay.addEventListener("pointerdown", (e) => {
 
 overlay.addEventListener("pointermove", (e) => {
   if (freeDrag) return moveFreeDrag(e);
-  if (!drag) return;
+  if (!drag) return showHover(e);
   const geo = cells(),
     g = grid(),
     n = kids()[drag.index],
@@ -1609,6 +1704,8 @@ function endDrag() {
       n.span = d.span;
     });
   else if (d) dropGhost();
+  // A click on a component that was already picked picks what is under it.
+  if (d && !d.moved && d.again && d.path && d.path.length > 1) pickDeep(d.path);
 }
 overlay.addEventListener("pointerup", endDrag);
 overlay.addEventListener("dblclick", (e) => {
@@ -2027,6 +2124,21 @@ function drawInspector() {
               page = Math.max(0, page - 1);
             }),
         })
+      );
+    if (grid())
+      parts.push(
+        el(
+          "button",
+          {
+            type: "button",
+            className: "btn",
+            title:
+              "Every component keeps its place, and can then be dragged and sized freely, by the pixel. The columns and rows no longer apply to this page.",
+            onclick: freeThePage,
+          },
+          phIcon("arrows-out-cardinal"),
+          " Arrange this page freely"
+        )
       );
     if (isFree(rootNode())) parts.push(el("hr"), ...freeAdders([]));
     box.replaceChildren(...parts);

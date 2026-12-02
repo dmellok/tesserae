@@ -26,7 +26,7 @@ import urllib.parse
 import urllib.request
 from typing import Any
 
-__version__ = "0.21.0"
+__version__ = "0.22.0"
 
 _BASE = os.environ.get("TESSERAE_URL", "http://127.0.0.1:8765").rstrip("/")
 _TOKEN = os.environ.get("TESSERAE_MCP_TOKEN", "").strip()
@@ -1234,6 +1234,33 @@ def build_server() -> Any:
             body["enabled"] = enabled
         return _json("PUT", f"/native/{urllib.parse.quote(device_id, safe='')}/scene", body)
 
+    def render_native_preview(
+        device_id: str, scene: dict[str, Any] | None = None, page: int = 0, glass: str = ""
+    ) -> Any:
+        """A picture of a native scene exactly as the device would draw it: the same renderer,
+        the values its sources say right now, its pictures. This is the feedback loop for a
+        native page: set or draft a scene, render_native_preview, LOOK at it, fix what is off
+        (clipped text, overlaps, weak contrast, a blank where an icon name was wrong), and
+        render again. Do this after every meaningful change; do not hand a page over unseen.
+
+        Pass "scene" to see a draft before saving it (nothing is saved or sent to the screen);
+        leave it out for the saved scene. "page" is the page's index. "glass" overrides the
+        device's own: "lcd" (lit, colour), "ink4" (four greys), "ink2" (black and white), so a
+        page can be checked for another kind of screen."""
+        body: dict[str, Any] = {"page": page}
+        if scene is not None:
+            body["scene"] = scene
+        if glass:
+            body["glass"] = glass
+        status, raw, ctype = _request(
+            "POST", f"/native/{urllib.parse.quote(device_id, safe='')}/preview.png", body
+        )
+        if status >= 400 or not ctype.startswith("image/"):
+            raise RuntimeError(
+                f"preview failed (HTTP {status}): {raw.decode('utf-8', 'replace')[:300]}"
+            )
+        return Image(data=raw, format="png")
+
     def create_deck(deck: dict[str, Any]) -> Any:
         """Create or replace a deck. 'deck' is a full object: {id, name,
         device_ids, pages:[{page_id, refresh_interval_minutes? (per-page
@@ -1305,6 +1332,7 @@ def build_server() -> Any:
         native_scene_guide,
         get_native_scene,
         set_native_scene,
+        render_native_preview,
     ):
         # The server's copy wins when it has one, so a description fix reaches an
         # installed bridge the same way an instructions fix already does; this

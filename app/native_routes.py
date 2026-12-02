@@ -47,6 +47,7 @@ from __future__ import annotations
 import contextlib
 import json
 import queue
+import secrets
 import threading
 import time
 from collections.abc import Iterator
@@ -61,6 +62,11 @@ from app.device_loader import Device, DeviceRegistry
 
 bp_device = Blueprint("native_device", __name__, url_prefix="/api/v1/device")
 bp_admin = Blueprint("native_admin", __name__, url_prefix="/devices/native")
+# The page the server's own browser opens to take a picture of a scene. Under
+# /compose/ so the in-process renderer reaches it over loopback without a
+# session, as it does a dashboard; each address also carries a ticket that is
+# good for one render.
+bp_preview = Blueprint("native_preview", __name__, url_prefix="/compose/_native")
 
 EXPERIMENT = "native_screens"
 _SCENE_FILE = "native_scene.json"
@@ -115,6 +121,22 @@ class NativeHub:
         self._live: dict[str, Any] | None = None
         self._watching: dict[str, set[str]] = {}
         self._watcher: threading.Thread | None = None
+        # Scenes waiting to have their picture taken, by ticket.
+        self._jobs: dict[str, dict[str, Any]] = {}
+
+    def put_job(self, job: dict[str, Any]) -> str:
+        ticket = secrets.token_urlsafe(18)
+        with self._lock:
+            self._jobs[ticket] = job
+        return ticket
+
+    def job(self, ticket: str) -> dict[str, Any] | None:
+        with self._lock:
+            return self._jobs.get(ticket)
+
+    def drop_job(self, ticket: str) -> None:
+        with self._lock:
+            self._jobs.pop(ticket, None)
 
     def has_streams(self) -> bool:
         with self._lock:
@@ -425,6 +447,24 @@ def _source_value(app: Flask, mod: Any | None, source: dict[str, Any]) -> tuple[
     if "picture" in source:
         word = native_pictures.picture_word(app, source)
         return word is not None, word
+    if "palette" in source:
+        # The colours of an cover_entity's picture, worked out once a picture: the
+        # word that names the picture names its palette too.
+        of = source.get("palette") or {}
+        cover_entity = str(of.get("ha") or "")
+        word = (
+            native_pictures.picture_word(app, {"picture": {"ha": cover_entity}})
+            if cover_entity
+            else None
+        )
+        if word is None:
+            return False, None
+        made = hub.cached(
+            f"palette:{cover_entity}:{word}",
+            3600.0,
+            lambda: native_pictures.cover_palette(app, cover_entity),
+        )
+        return made is not None, made
     days = int(source.get("days") or 2)
     readers = {
         "todo": lambda e: native_pictures.todo_items(app, e),
@@ -462,8 +502,12 @@ def scene_entities(scene: dict[str, Any]) -> set[str]:
     for source in (scene.get("sources") or {}).values():
         if not isinstance(source, dict):
             continue
-        picture = source.get("picture")
-        for holder in (source, picture if isinstance(picture, dict) else {}):
+        picture, palette = source.get("picture"), source.get("palette")
+        for holder in (
+            source,
+            picture if isinstance(picture, dict) else {},
+            palette if isinstance(palette, dict) else {},
+        ):
             for kind in ("ha", "todo", "calendar", "forecast", "history"):
                 if isinstance(holder.get(kind), str):
                     found.add(holder[kind])
@@ -965,7 +1009,179 @@ def editor_entities(device_id: str) -> Response:
     return resp
 
 
+# -- a picture of a scene, taken by the server ----------------------------------
+
+_GLASS_KINDS = {"lcd": 0, "ink4": 1, "ink2": 2}
+
+# The page runs the device's own renderer (the WebAssembly build the editor
+# previews with), gives it the scene, the values and the pictures, lets its
+# animations run out, and paints the result for the screenshot.
+_PREVIEW_PAGE = """<!doctype html><meta charset="utf-8">
+<style>html,body{margin:0;background:#000;overflow:hidden}canvas{display:block}</style>
+<canvas id="c"></canvas>
+<script type="module">
+import createTn from "/static/native/tn.js";
+const here = location.pathname.replace(/\\/$/, "");
+try {
+  const job = await (await fetch(here + "/job.json")).json();
+  const tn = await createTn({ locateFile: (f) => "/static/native/" + f });
+  const str = (s) => tn.stringToNewUTF8(s);
+  const c = document.getElementById("c");
+  c.width = job.w; c.height = job.h;
+  if (!tn._tnw_create(job.w, job.h, job.kind)) throw new Error("the renderer could not start");
+  if (!tn._tnw_load(str(JSON.stringify(job.scene)))) throw new Error(tn.UTF8ToString(tn._tnw_error()));
+  for (const [k, v] of Object.entries(job.values)) tn._tnw_set(str(k), str(JSON.stringify(v)));
+  if (job.page) tn._tnw_show_page(job.page);
+  const step = (ms) => { for (let t = 0; t < ms; t += 16) tn._tnw_step(16); };
+  const inks = [0, 4, 2][job.kind];
+  for (let round = 0; round < 3; round++) {
+    step(400);
+    const asks = [];
+    for (let q; (q = tn._tnw_take_image_request()); ) asks.push(tn.UTF8ToString(q).split("\\n"));
+    if (!asks.length) break;
+    if (!job.ready) {
+      // The pictures are not made yet, and making one may need this very
+      // browser: say which are wanted and stop, and the server asks again.
+      await fetch(here + "/asks?list=" + encodeURIComponent(JSON.stringify(asks)));
+      break;
+    }
+    await Promise.all(asks.map(async ([key, w, h]) => {
+      const r = await fetch(`${here}/picture/${encodeURIComponent(key)}?w=${w}&h=${h}&inks=${inks}`);
+      if (!r.ok) return;
+      const b = new Uint8Array(await r.arrayBuffer());
+      if (b.length !== w * h * tn._tnw_image_bpp()) return;
+      const p = tn._malloc(b.length);
+      tn.HEAPU8.set(b, p);
+      tn._tnw_set_image(str(key), Number(w), Number(h), p);
+      tn._free(p);
+    }));
+  }
+  step(2600);
+  const at = tn._tnw_pixels();
+  const px = new Uint8ClampedArray(tn.HEAPU8.buffer, at, job.w * job.h * 4).slice();
+  c.getContext("2d").putImageData(new ImageData(px, job.w, job.h), 0, 0);
+} catch (err) {
+  document.body.dataset.error = String(err);
+  document.body.append(String(err));
+}
+window.__tesseraeComposed = true;
+</script>"""
+
+
+def render_preview(
+    app: Flask, device: Device, scene: dict[str, Any], *, page: int = 0, glass: str | None = None
+) -> bytes:
+    """A PNG of a scene as the device would draw it: the same renderer, the
+    values its sources say now, its pictures. `glass` overrides the device's
+    own ("lcd", "ink4", "ink2")."""
+    from app.renderer import RenderRequest, render_to_png, to_loopback_url
+
+    long_side, short_side, kind = _glass(device)
+    w, h = (
+        (short_side, long_side)
+        if scene.get("orientation") == "portrait"
+        else (long_side, short_side)
+    )
+    if glass in _GLASS_KINDS:
+        kind = _GLASS_KINDS[glass]
+    hub = _hub(app)
+    ticket = hub.put_job(
+        {
+            "scene": scene,
+            "values": resolve_values(app, device, scene),
+            "w": w,
+            "h": h,
+            "kind": kind,
+            "page": max(0, int(page)),
+            "ready": False,
+        }
+    )
+    job = hub.job(ticket) or {}
+    try:
+        base = app.config["BASE_URL_FN"]().rstrip("/")
+        request_ = RenderRequest(
+            url=to_loopback_url(f"{base}/compose/_native/{ticket}"), viewport_w=w, viewport_h=h
+        )
+        pool = app.config.get("BROWSER_POOL")
+        png = bytes(render_to_png(request_, pool=pool))
+        asks = job.get("asks") or []
+        if not asks:
+            return png
+        # The page wanted pictures. They are made now, with the browser free
+        # again (a dashboard shown as a picture is itself a render), and the
+        # scene is drawn a second time with them to hand.
+        inks = {0: 0, 1: 4, 2: 2}[kind]
+        made: dict[str, bytes] = {}
+        sources = scene.get("sources") or {}
+        for key, pw, ph in asks[:12]:
+            source = sources.get(key)
+            if not isinstance(source, dict) or "picture" not in source:
+                continue
+            try:
+                body = native_pictures.picture_bytes(app, source, int(pw), int(ph), inks)
+            except Exception:
+                app.logger.info("native: preview picture %s failed", key, exc_info=True)
+                continue
+            if body is not None:
+                made[f"{key}:{int(pw)}x{int(ph)}"] = body
+        job["pictures"] = made
+        job["ready"] = True
+        return bytes(render_to_png(request_, pool=pool))
+    finally:
+        hub.drop_job(ticket)
+
+
+def _preview_job(ticket: str) -> dict[str, Any]:
+    job = _hub().job(ticket) if is_on() else None
+    if job is None:
+        abort(404)
+    return job
+
+
+@bp_preview.get("/<ticket>")
+def preview_page(ticket: str) -> Response:
+    _preview_job(ticket)
+    resp = Response(_PREVIEW_PAGE, mimetype="text/html")
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@bp_preview.get("/<ticket>/job.json")
+def preview_job(ticket: str) -> Response:
+    job = _preview_job(ticket)
+    told = {k: job[k] for k in ("scene", "values", "w", "h", "kind", "page", "ready")}
+    resp = Response(json.dumps(told), mimetype="application/json")
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@bp_preview.get("/<ticket>/asks")
+def preview_asks(ticket: str) -> Response:
+    """The page says which pictures its scene wants, each as [key, w, h]."""
+    job = _preview_job(ticket)
+    try:
+        asked = json.loads(request.args.get("list") or "[]")
+    except ValueError:
+        asked = []
+    job["asks"] = [a for a in asked if isinstance(a, list) and len(a) == 3]
+    return Response("", status=204)
+
+
+@bp_preview.get("/<ticket>/picture/<key>")
+def preview_picture(ticket: str, key: str) -> Response:
+    job = _preview_job(ticket)
+    try:
+        name = f"{key}:{int(request.args['w'])}x{int(request.args['h'])}"
+    except (KeyError, ValueError):
+        abort(400)
+    body = (job.get("pictures") or {}).get(name)
+    if body is None:
+        abort(404)
+    return Response(body, mimetype="application/octet-stream")
+
+
 def register(app: Flask) -> None:
     app.config["NATIVE_HUB"] = NativeHub()
     app.register_blueprint(bp_device)
     app.register_blueprint(bp_admin)
+    app.register_blueprint(bp_preview)

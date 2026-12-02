@@ -2987,5 +2987,35 @@ def native_scene_put(device_id: str) -> Response:
     )
 
 
+@bp.post("/native/<device_id>/preview.png")
+def native_scene_preview(device_id: str) -> Response:
+    """A picture of a native scene as the device would draw it: the saved one,
+    or the one in the body before it is saved."""
+    from app import native_routes
+
+    device = _native_device(device_id)
+    if isinstance(device, Response):
+        return device
+    body = request.get_json(silent=True) or {}
+    scene = body.get("scene")
+    if scene is None:
+        scene = native_routes.load_scene(device)
+    problem = native_routes.scene_problem(scene)
+    if problem or not isinstance(scene, dict):
+        return _err(422, problem or "the scene must be a JSON object")
+    glass = body.get("glass") if body.get("glass") in ("lcd", "ink4", "ink2") else None
+    try:
+        page = int(body.get("page") or 0)
+    except (TypeError, ValueError):
+        page = 0
+    app_obj = current_app._get_current_object()  # type: ignore[attr-defined]
+    try:
+        png = native_routes.render_preview(app_obj, device, scene, page=page, glass=glass)
+    except Exception as exc:
+        current_app.logger.info("native: preview of %s failed", device.id, exc_info=True)
+        return _err(502, f"the preview could not be rendered: {type(exc).__name__}")
+    return current_app.response_class(png, mimetype="image/png")
+
+
 def register(app: Flask) -> None:
     app.register_blueprint(bp)

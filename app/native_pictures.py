@@ -24,6 +24,7 @@ their own rather than a state: a to-do list, a calendar and a forecast.
 
 from __future__ import annotations
 
+import colorsys
 import hashlib
 import io
 import json
@@ -193,6 +194,116 @@ def tick_todo(app: Flask, entity_id: str, value: Any) -> str | None:
 
 
 # -- pictures ------------------------------------------------------------------
+
+
+def _hls(c: tuple[int, int, int]) -> tuple[float, float, float]:
+    return colorsys.rgb_to_hls(c[0] / 255, c[1] / 255, c[2] / 255)
+
+
+def _rgb(h: float, lightness: float, s: float) -> tuple[int, int, int]:
+    r, g, b = colorsys.hls_to_rgb(h, max(0.0, min(1.0, lightness)), max(0.0, min(1.0, s)))
+    return round(r * 255), round(g * 255), round(b * 255)
+
+
+def _luminance(c: tuple[int, int, int]) -> float:
+    def channel(v: int) -> float:
+        x = v / 255
+        return x / 12.92 if x <= 0.03928 else ((x + 0.055) / 1.055) ** 2.4
+
+    return 0.2126 * channel(c[0]) + 0.7152 * channel(c[1]) + 0.0722 * channel(c[2])
+
+
+def _contrast(a: tuple[int, int, int], b: tuple[int, int, int]) -> float:
+    hi, lo = sorted((_luminance(a), _luminance(b)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def palette_of(png: bytes) -> dict[str, str]:
+    """A readable dark theme from a picture, a cover as a rule.
+
+    The ground takes the hue the picture has most of, and only as much colour
+    as the picture has: a black and white cover gets a near-neutral page. The
+    accent is the most vivid hue that stands apart from the ground, even when
+    it is a small detail, no more saturated than it was, and lightened until
+    it reads on a card. A picture with no vivid colour gets its own light tone
+    as the accent rather than an invented bright one."""
+    from PIL import Image
+
+    img: Any = Image.open(io.BytesIO(png)).convert("RGB").resize((128, 128))
+    px: list[tuple[int, int, int]] = [img.getpixel((x, y)) for y in range(128) for x in range(128)]
+    n = len(px)
+
+    def chroma(c: tuple[int, int, int]) -> float:
+        return (max(c) - min(c)) / 255
+
+    def gap(a: float, b: float) -> float:
+        d = abs(a - b)
+        return min(d, 1 - d)
+
+    chromas = sorted(chroma(c) for c in px)
+    mean_chroma = sum(chromas) / n
+    peak = chromas[int(n * 0.996)]
+    hues = [0.0] * 24
+    for c in px:
+        hues[int(_hls(c)[0] * 24) % 24] += chroma(c)
+    ground_hue = (max(range(24), key=hues.__getitem__) + 0.5) / 24
+    mono = peak < 0.2
+    ground_sat = 0.05 if mono else min(0.42, mean_chroma * 1.7 + 0.06)
+    page, card = _rgb(ground_hue, 0.08, ground_sat), _rgb(ground_hue, 0.145, ground_sat * 0.9)
+
+    floor = max(0.16, peak * 0.55)
+    by_hue: list[list[tuple[int, int, int]]] = [[] for _ in range(36)]
+    for c in px:
+        if chroma(c) > floor and 0.2 < _hls(c)[1] < 0.85:
+            by_hue[int(_hls(c)[0] * 36) % 36].append(c)
+
+    def score(b: int) -> float:
+        group = by_hue[b]
+        if len(group) < n * 0.0015:
+            return 0.0
+        strength = sum(chroma(c) ** 2 for c in group) / len(group)
+        return float(
+            (len(group) / n) ** 0.35 * strength * (0.45 + 2.2 * gap((b + 0.5) / 36, ground_hue))
+        )
+
+    best = max(range(36), key=score)
+    if not mono and score(best) > 0:
+        accent_hue = (best + 0.5) / 36
+        sats = sorted(_hls(c)[2] for c in by_hue[best])
+        accent_sat, accent_light = min(1.0, max(0.42, sats[len(sats) // 2] * 1.05)), 0.62
+    else:
+        lightest = max(px[:: max(1, n // 400)], key=lambda c: _hls(c)[1])
+        accent_hue, _, own = _hls(lightest)
+        accent_sat, accent_light = min(0.32, own), 0.86
+    accent = _rgb(accent_hue, accent_light, accent_sat)
+    while _contrast(accent, card) < 3.4 and _hls(accent)[1] < 0.95:
+        accent = _rgb(accent_hue, _hls(accent)[1] + 0.03, accent_sat)
+    dark = (20, 16, 24)
+    on_accent = (
+        dark if _contrast(accent, dark) >= _contrast(accent, (255, 255, 255)) else (255, 255, 255)
+    )
+
+    def hexa(c: tuple[int, int, int]) -> str:
+        return f"#{c[0]:02X}{c[1]:02X}{c[2]:02X}"
+
+    return {
+        "page": hexa(page),
+        "card": hexa(card),
+        "card_down": hexa(_rgb(ground_hue, 0.19, ground_sat * 0.9)),
+        "accent": hexa(accent),
+        "accent2": hexa(_rgb((accent_hue + 0.035) % 1, _hls(accent)[1] - 0.07, accent_sat)),
+        "on_accent": hexa(on_accent),
+        "text": "#FAF6F0",
+        "muted": hexa(_rgb(ground_hue, 0.70, min(0.14, ground_sat))),
+        "line": hexa(_rgb(ground_hue, 0.24, ground_sat * 0.8)),
+        "glow": hexa(_rgb(accent_hue, 0.5, min(0.7, accent_sat))),
+    }
+
+
+def cover_palette(app: Flask, entity_id: str) -> dict[str, str] | None:
+    """The palette of an entity's picture, or None when it has none."""
+    png = _fetch_ha_picture(app, entity_id)
+    return palette_of(png) if png else None
 
 
 def picture_word(app: Flask, source: dict[str, Any]) -> str | None:
