@@ -469,3 +469,29 @@ def test_a_widget_feeds_a_scene_its_data(app: Flask, monkeypatch: pytest.MonkeyP
     )
     assert got.get_json()["values"] == {"out": 18.4, "out2": 18.4}
     assert calls == ["weather"]  # one fetch feeds every key that reads the widget
+
+
+def test_a_picture_can_be_named_by_an_address_in_a_widget_s_data(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app import native_pictures
+
+    native_pictures._probe_kept.clear()
+    data = {"items": [{"thumb": "https://example.org/a.jpg"}, {"thumb": ""}]}
+    monkeypatch.setattr(native_pictures, "widget_probe", lambda a, k, o: (data, "live", None))
+    of = {"widget": "news", "field": "items[0].thumb"}
+    assert native_pictures.picture_address(app, of) == "https://example.org/a.jpg"
+    first = native_pictures.picture_word(app, {"picture": of})
+    assert first and first.startswith("u")
+    # No address there: no picture, and nothing is fetched.
+    assert (
+        native_pictures.picture_word(
+            app, {"picture": {"widget": "news", "field": "items[1].thumb"}}
+        )
+        is None
+    )
+    # Another address is another picture.
+    other = native_pictures.picture_word(app, {"picture": {"url": "https://example.org/b.jpg"}})
+    assert other and other != first
+    # A widget shown whole is still a render of it, on a timer.
+    assert str(native_pictures.picture_word(app, {"picture": {"widget": "news"}})).startswith("t")

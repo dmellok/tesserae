@@ -1598,7 +1598,11 @@ Two sections of the scene are for the server and ignored by the device:
   picture: `{"picture": {"ha": "media_player.kitchen"}}` for an entity's
   picture (a cover, a camera's still), `{"picture": {"page": "<dashboard
   id>"}}` for a Tesserae dashboard and `{"picture": {"widget": "<widget
-  id>", "options": {...}}}` for one widget, each rendered by the server at
+  id>", "options": {...}}}` for one widget, `{"picture": {"widget":
+  "<key>", "field": "items[0].thumb"}}` for a picture whose web address is
+  in a widget's data and `{"picture": {"url": "https://..."}}` for one on the
+  public web (both fetched through the server's guard against private
+  hosts), each made by the server at
   the size the device draws it. Optional `every` is how many seconds a
   rendered picture or a camera's still is good for.
 - `actions` maps an action id to what it does:

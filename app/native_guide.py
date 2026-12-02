@@ -104,6 +104,9 @@ VALUES
     {"picture": {"ha": "media_player.x" | "camera.x"}, "every": 30}
     {"picture": {"page": "<dashboard id>"}, "every": 300}     a Tesserae dashboard as a picture
     {"picture": {"widget": "<widget id>", "options": {...}}}  one Tesserae widget as a picture
+    {"picture": {"widget": "<key>", "options": {...}, "field": "items[0].thumb"}}
+        a picture whose web address is IN a widget's data (a story's thumbnail, the day's photograph)
+    {"picture": {"url": "https://..."}}                        a picture on the public web
 
 ACTIONS
   A node's action is an id in "actions":

@@ -28,6 +28,7 @@ import colorsys
 import hashlib
 import io
 import json
+import threading
 import time
 import urllib.parse
 import urllib.request
@@ -399,6 +400,10 @@ def picture_word(app: Flask, source: dict[str, Any]) -> str | None:
     every = max(5, int(source.get("every") or _DEFAULT_EVERY_S))
     tick = f"t{int(time.time() // every)}"
     entity = of.get("ha")
+    if of.get("url") or (of.get("widget") and of.get("field")):
+        # A picture on the web: another one when its address is another.
+        address = picture_address(app, of)
+        return "u" + hashlib.sha256(address.encode()).hexdigest()[:10] if address else None
     if not entity:
         return tick if of.get("page") or of.get("widget") else None
     if str(entity).startswith("camera."):
@@ -428,6 +433,55 @@ def _fetch_ha_picture(app: Flask, entity_id: str) -> bytes | None:
         return bytes(resp.read(8 * 1024 * 1024))
 
 
+# A widget's data, kept a few minutes: a picture's word is asked for every
+# couple of seconds while a stream is open, and must not fetch each time.
+_probe_lock = threading.Lock()
+_probe_kept: dict[str, tuple[float, Any]] = {}
+
+
+def _kept_widget_data(
+    app: Flask, key: str, options: dict[str, Any] | None, ttl_s: float = 300.0
+) -> Any:
+    name = f"{key}:{json.dumps(options or {}, sort_keys=True)}"
+    now = time.monotonic()
+    with _probe_lock:
+        hit = _probe_kept.get(name)
+        if hit is not None and hit[0] > now:
+            return hit[1]
+    data, state, _ = widget_probe(app, key, options)
+    if state == "error":
+        data = None
+    with _probe_lock:
+        _probe_kept[name] = (now + ttl_s, data)
+        while len(_probe_kept) > 100:
+            _probe_kept.pop(next(iter(_probe_kept)))
+    return data
+
+
+def picture_address(app: Flask, of: dict[str, Any]) -> str | None:
+    """The web address of a picture a source names: one given outright
+    ("url"), or one found in a widget's data ("widget" with a "field", a news
+    item's thumbnail, say). None when the source is of another kind, or the
+    widget has no address there now."""
+    if isinstance(of.get("url"), str):
+        return str(of["url"])
+    if of.get("widget") and of.get("field"):
+        options = of.get("options") if isinstance(of.get("options"), dict) else None
+        found = field_of(_kept_widget_data(app, str(of["widget"]), options), str(of["field"]))
+        if isinstance(found, str) and found.startswith(("http://", "https://")):
+            return found
+    return None
+
+
+def _fetch_address(url: str) -> bytes | None:
+    """A picture from the web, through the guard every outside fetch of the
+    server's goes through: no private or loopback hosts."""
+    from app import net_guard
+
+    raw, _ = net_guard.fetch_bytes(url, timeout=15, max_bytes=12 * 1024 * 1024)
+    return bytes(raw) if raw else None
+
+
 def _render(app: Flask, path: str, w: int, h: int) -> bytes:
     """Screenshot one of this server's own compose pages at exactly w x h."""
     from app.push import resolve_render_timezone_id
@@ -446,6 +500,11 @@ def _render(app: Flask, path: str, w: int, h: int) -> bytes:
 def _source_png(app: Flask, of: dict[str, Any], w: int, h: int) -> bytes | None:
     if of.get("ha"):
         return _fetch_ha_picture(app, str(of["ha"]))
+    address = picture_address(app, of)
+    if address:
+        return _fetch_address(address)
+    if of.get("url") or of.get("field"):
+        return None
     if of.get("page"):
         page = urllib.parse.quote(str(of["page"]))
         return _render(app, f"/compose/{page}?w={w}&h={h}", w, h)
@@ -507,4 +566,5 @@ def picture_bytes(app: Flask, source: dict[str, Any], w: int, h: int, inks: int)
     if not png:
         return None
     # A photo fills its place; something Tesserae rendered is already the size.
-    return to_glass(png, w, h, inks, cover=bool(of.get("ha")))
+    photo = bool(of.get("ha") or of.get("url") or of.get("field"))
+    return to_glass(png, w, h, inks, cover=photo)
