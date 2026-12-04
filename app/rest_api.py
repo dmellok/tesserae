@@ -861,9 +861,14 @@ def _collection_frames(album: Any) -> list[tuple[str, str]]:
     return ordered_frames(album, files)
 
 
-def _collection_image_loader(album: Any) -> Any:
-    """A ``filename -> bytes | None`` loader for the album's source folder."""
+def _collection_image_loader(album: Any, *, detached: bool = False) -> Any:
+    """A ``filename -> bytes | None`` loader for the album's source folder.
+
+    ``detached`` makes the loader usable off the request thread (the background
+    album warm): the gallery resolves paths through ``current_app``, so each
+    call then runs inside this app's context."""
     gallery = _gallery_module()
+    app_obj = current_app._get_current_object()  # type: ignore[attr-defined]
 
     def load(filename: str) -> bytes | None:
         if gallery is None:
@@ -876,7 +881,24 @@ def _collection_image_loader(album: Any) -> Any:
         except OSError:
             return None
 
-    return load
+    if not detached:
+        return load
+
+    def load_detached(filename: str) -> bytes | None:
+        with app_obj.app_context():
+            return load(filename)
+
+    return load_detached
+
+
+def _collection_warmer() -> Any:
+    """This app's background album warmer (one per app, made on first use)."""
+    from app.collection_sync import AlbumWarmer
+
+    warmer = current_app.config.get("COLLECTION_WARMER")
+    if warmer is None:
+        warmer = current_app.config.setdefault("COLLECTION_WARMER", AlbumWarmer())
+    return warmer
 
 
 def _collection_resync_token(device_id: str) -> str | None:
@@ -2182,8 +2204,11 @@ def get_collection_manifest(device_id: str) -> Response:
     locally. Contract in docs/dev/frame-cache.md.
 
     The first producer is the offline photo album (#177). Cold frames are
-    rendered on demand so the manifest ships complete; expect a few seconds on
-    the first call after an album edit. 204 when nothing is bound.
+    rendered on demand, in the background, and the request waits a bounded
+    time for them (``collection_sync.MANIFEST_WARM_BUDGET_S``). If they are
+    ready in time the manifest ships complete; otherwise the answer is 503
+    with ``Retry-After`` while the rendering carries on, so a later request
+    finds it done. 204 when nothing is bound.
 
     Responses are paged (``?cursor=<next_cursor>`` continues) so a large album
     stays inside constrained firmware receive buffers; every ``cache: true``
@@ -2198,7 +2223,55 @@ def get_collection_manifest(device_id: str) -> Response:
     if album is None or push_mgr is None or renders_dir is None:
         return _error(204, "no collection bound to this device")
 
+    from app import collection_sync
     from app.collection_sync import build_manifest, paged_manifest
+
+    began = time.monotonic()
+    frames = _collection_frames(album)
+    resync_token = _collection_resync_token(device.id)
+
+    # Render what is missing off this thread and wait a bounded time for it.
+    # Rendering here, inline, made the first request for a cold album take as
+    # long as rendering every frame; a device gives up after 15 s, so on a
+    # slow server it never saw an answer (#247, firmware #88).
+    budget = current_app.config.get(
+        "COLLECTION_WARM_BUDGET_S", collection_sync.MANIFEST_WARM_BUDGET_S
+    )
+    pending, cold = collection_sync.warm_for_manifest(
+        _collection_warmer(),
+        album,
+        device.id,
+        push_mgr=push_mgr,
+        frames=frames,
+        image_loader=_collection_image_loader(album, detached=True),
+        budget_s=float(budget),
+    )
+    if pending is not None:
+        # Not ready, and the version rule forbids answering with what is: the
+        # version does not move with render state (#247), so a device that
+        # synced a partial manifest would never be told to fetch the rest.
+        retry_after = pending.retry_after_s()
+        ready = sum(1 for fid, _f in frames if push_mgr.album_render_for(device.id, fid))
+        logger.info(
+            "rest /collection/manifest: device=%s album=%s still rendering: %d of %d "
+            "frame(s) ready (%d were unrendered) after %d ms; answered 503 retry_after=%ds",
+            device.id,
+            getattr(album, "id", "?"),
+            ready,
+            len(frames),
+            cold,
+            round((time.monotonic() - began) * 1000),
+            retry_after,
+        )
+        resp = _error(
+            503,
+            "collection frames are still rendering; retry shortly",
+            retry_after_s=retry_after,
+            rendered=ready,
+            total_frames=len(frames),
+        )
+        resp.headers["Retry-After"] = str(retry_after)
+        return resp
 
     # The device's advertised card capacity + frame cap; frames beyond either
     # get cache=false. Read through the same helper the /status envelope uses,
@@ -2210,25 +2283,30 @@ def get_collection_manifest(device_id: str) -> Response:
         device.id,
         push_mgr=push_mgr,
         renders_dir=renders_dir,
-        frames=_collection_frames(album),
+        frames=frames,
         image_loader=_collection_image_loader(album),
         device_id_for_url=device.id,
-        warm_missing=True,
+        # Already rendered above; a frame still missing was tried and failed.
+        warm_missing=False,
         capacity_bytes=capacity,
         max_frames=max_frames,
-        resync_token=_collection_resync_token(device.id),
+        resync_token=resync_token,
     )
     manifest = paged_manifest(manifest, request.args.get("cursor"))
     # The album path was previously silent on success, so a device that
     # never asked and a device that asked and got nothing looked
-    # identical in the journal (#247).
+    # identical in the journal (#247). ``to_render`` and ``took_ms`` say
+    # whether this request paid for rendering and how long it was held.
     logger.info(
-        "rest /collection/manifest: device=%s album=%s version=%s frames=%d cursor=%s",
+        "rest /collection/manifest: device=%s album=%s version=%s frames=%d cursor=%s "
+        "to_render=%d took_ms=%d",
         device.id,
         getattr(album, "id", "?"),
         manifest.get("version"),
         len(manifest.get("frames") or []),
         request.args.get("cursor") or "-",
+        cold,
+        round((time.monotonic() - began) * 1000),
     )
     return jsonify({"status": 200, **manifest})
 

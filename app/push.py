@@ -1397,10 +1397,16 @@ class PushManager:
         (``{digest, ext, filename, ...}``, same shape as
         :meth:`latest_render_for`), or None when not warmed. Used by the
         device-facing collection manifest / frame endpoints
-        (``app.collection_sync``)."""
-        with self._lock:
-            info = self._album_renders.get(device_id, {}).get(frame_id)
-            return dict(info) if info is not None else None
+        (``app.collection_sync``).
+
+        Read without ``_lock``, as :meth:`latest_render_for` is: that lock is
+        the render lock and is held for whole renders, so taking it here made
+        a lookup wait behind every render in progress, the album's own
+        background warm included. An entry is stored whole and never edited
+        in place, so a plain read sees either the old state or the new."""
+        per = self._album_renders.get(device_id)
+        info = per.get(frame_id) if per is not None else None
+        return dict(info) if info is not None else None
 
     def clear_album_cache(self, device_id: str, *, keep_frames: set[str] | None = None) -> None:
         """Drop warmed album frames for a device: all of them, or all except
