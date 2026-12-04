@@ -65,6 +65,26 @@ class RotationStep(BaseModel):
     conditions: list[Condition] = Field(default_factory=list)
 
 
+def paced_minutes(dwell_minutes: int, min_hold_minutes: int, *, mode: str, step_count: int) -> int:
+    """How long one step of a cycle holds the display: its dwell, stretched
+    to the minimum hold when the hold is longer.
+
+    The minimum hold means "a dashboard stays up at least this long, then the
+    lineup moves on to the next one". A step shorter than the hold therefore
+    takes the hold as its length, and the whole clock grid is laid out from
+    those lengths, so every step still gets its turn, in order. Gating a
+    fixed grid of shorter windows instead swallowed whole windows, and on an
+    even step count always the same steps' (#632).
+
+    Only where steps are taken in turn: a priority-mode cycle picks by
+    conditions and is held from its last paint, and a single step re-firing
+    onto itself is a refresh on its own dwell, which the hold never gated.
+    One rule for the scheduler, the projection and the Lineups page."""
+    if mode != "scheduled" or step_count < 2:
+        return dwell_minutes
+    return max(dwell_minutes, min_hold_minutes)
+
+
 class Rotation(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -167,5 +187,22 @@ class Rotation(BaseModel):
 
     @property
     def cycle_minutes(self) -> int:
-        """Sum of all step dwell times (defines the cycle length)."""
+        """Sum of all step dwell times: the cycle as configured. What the
+        clock runs on is ``paced_cycle_minutes``."""
         return sum(s.dwell_minutes for s in self.steps)
+
+    def step_minutes(self, index: int) -> int:
+        """How long step ``index`` holds the display on the clock grid: its
+        dwell, or the minimum hold where that is longer (see
+        ``paced_minutes``)."""
+        return paced_minutes(
+            self.steps[index].dwell_minutes,
+            self.min_hold_minutes,
+            mode=self.mode,
+            step_count=len(self.steps),
+        )
+
+    @property
+    def paced_cycle_minutes(self) -> int:
+        """The cycle length the clock grid actually runs on."""
+        return sum(self.step_minutes(i) for i in range(len(self.steps)))

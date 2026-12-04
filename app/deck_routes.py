@@ -73,6 +73,7 @@ from app.redirects import local_return_path
 from app.state.deck_model import Deck, DeckPage
 from app.state.deck_store import DeckStore
 from app.state.page_store import PageStore
+from app.state.rotation_model import paced_minutes
 from app.step_items import step_draw_count as _step_draw_count
 from app.step_items import step_draws as _step_draws
 from app.step_items import step_empty as _step_empty
@@ -747,12 +748,12 @@ def _cycle_fires_on(rotation: Any, day_start: datetime) -> list[datetime]:
         end = min(end, day_end)
         t = start
         while t < end and len(fires) < MAX_PROJECTED_FIRES:
-            for step in rotation.steps:
+            for index in range(len(rotation.steps)):
                 if t >= end:
                     break
                 if t >= day_start:
                     fires.append(t)
-                t += timedelta(minutes=step.dwell_minutes)
+                t += timedelta(minutes=rotation.step_minutes(index))
     return fires
 
 
@@ -1090,7 +1091,7 @@ def _design_cards(
                 "device_names": [device_names.get(d, d) for d in rot_device_ids],
                 "meta": (
                     f"{n} dashboard{'s' if n != 1 else ''}"
-                    f" · cycle {r.cycle_minutes} min · from {r.anchor}"
+                    f" · cycle {r.paced_cycle_minutes} min · from {r.anchor}"
                     + (f" to {r.end_at}" if r.end_at else "")
                 ),
                 "screens": [
@@ -1316,7 +1317,18 @@ def _lineup_input(
     steps = tuple(
         StepInput(
             dashboard_id=p.page_id,
-            dwell_minutes=p.effective_dwell_minutes(deck.advance_interval_minutes),
+            # As long as the clock grid makes it: a rotation's dashboard
+            # shorter than the minimum hold stays up for the hold (#632).
+            dwell_minutes=(
+                paced_minutes(
+                    p.effective_dwell_minutes(deck.advance_interval_minutes),
+                    deck.advance_min_hold_minutes,
+                    mode=deck.advance_mode,
+                    step_count=len(deck.pages),
+                )
+                if kind == "cycle"
+                else p.effective_dwell_minutes(deck.advance_interval_minutes)
+            ),
             conditional=bool(p.conditions),
             cond_label=(chip := _condition_chip(p.conditions, evaluator))[0],
             cond_title=chip[1],

@@ -16,8 +16,9 @@ holds (last fired, last step, last dwell window, manual overrides) and walks
 the same decisions the tick would make, in the same order:
 
 * cycle records advance on the dwell grid, gated by minimum hold exactly as
-  ``find_due_rotations`` gates them, including the window-to-window base that
-  makes a hold equal to the dwell stop swallowing every other window;
+  ``find_due_rotations`` gates them, on the same grid: a step shorter than
+  the hold takes the hold as its length, the hold is measured window to
+  window, and a same-step refresh leaves its base alone;
 * interval records fire on their cooldown inside their day-of-week mask and
   time-of-day window, and resume at the window edge when a candidate falls
   outside it;
@@ -326,7 +327,7 @@ def _cycle_windows(record: CycleRecord, inputs: ProjectionInputs) -> list[tuple[
         window_start, step_index = state
         if not windows or windows[-1][0] != window_start:
             windows.append((window_start, step_index))
-        dwell = rotation.steps[step_index].dwell_minutes
+        dwell = rotation.step_minutes(step_index)
         nxt = window_start + timedelta(minutes=dwell)
         if nxt <= cursor:
             break  # zero-length dwell; the model forbids it, but don't spin
@@ -406,9 +407,12 @@ def _project_cycle(record: CycleRecord, inputs: ProjectionInputs) -> list[_Candi
                 continue
         # The fire happens either way; whether this panel sees it doesn't
         # change the record's own state, so the gates advance regardless.
+        # A same-step re-fire is a refresh: the hold keeps counting from the
+        # window in which the step went up.
+        if prev_step != step_index or base_ts is None:
+            base_ts = window_start.timestamp()
         prev_step = step_index
         prev_fire_ts = fire_at.timestamp()
-        base_ts = window_start.timestamp()
         step_page = rotation.steps[step_index].page_id
         if record.device_pages is not None and step_page not in record.device_pages:
             continue

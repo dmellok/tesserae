@@ -181,7 +181,13 @@
   }
   // An interval has one cadence, "Sent again every"; a dashboard's own dwell only counts in a cycle.
   const dwellOf = (s) => (s.dwell && kind() !== "interval" ? s.dwell : st.interval);
-  const loopMinutes = () => st.steps.reduce((t, s) => t + dwellOf(s), 0);
+  // How long a dashboard really stays up in a rotation: its time, or the
+  // minimum hold where that is longer (rotation_model.paced_minutes).
+  const shownOf = (s) =>
+    kind() === "cycle" && st.mode !== "priority" && st.steps.length > 1
+      ? Math.max(dwellOf(s), st.minHold || 0)
+      : dwellOf(s);
+  const loopMinutes = () => st.steps.reduce((t, s) => t + shownOf(s), 0);
   const window_ = () => {
     const s = T(st.when.start);
     let e = st.when.mode === "between" ? (st.when.end === "24:00" ? DAY_MIN : T(st.when.end)) : s;
@@ -763,7 +769,7 @@
           steps: st.steps.map((s) => ({
             dashboard_id: s.id,
             name: pageOf(s.id).name,
-            dwell_minutes: dwellOf(s),
+            dwell_minutes: shownOf(s),
           })),
           step_minutes: st.interval,
         };
@@ -1708,8 +1714,25 @@
     if (overlaps().known.length) out.push("another lineup");
     return out;
   }
-  const showMinHold = () => kind() === "cycle" && interrupters().length > 0;
-  const holdWhy = (list) => `Stays at least ${mins(st.minHold)} before ${list} can replace it.`;
+  // It also holds the lineup's own advance: a dashboard set for less than
+  // the hold stays up for the hold, then the next one follows (shownOf).
+  // Say so, and keep the field up once it has been shown for that, so a
+  // lower number typed there is the one saved (#632).
+  const holdOverruns = () =>
+    kind() === "cycle" &&
+    st.mode !== "priority" &&
+    st.steps.length > 1 &&
+    st.steps.some((s) => dwellOf(s) < st.minHold);
+  let holdOverran = false;
+  const showMinHold = () => {
+    holdOverran = holdOverran || holdOverruns();
+    return kind() === "cycle" && (holdOverran || interrupters().length > 0);
+  };
+  const holdWhy = (list) =>
+    `Stays at least ${mins(st.minHold)} before ${list ? `${list} can replace` : "the next dashboard replaces"} it.` +
+    (holdOverruns()
+      ? ` A dashboard set for less stays up ${mins(st.minHold)}, then the next one follows.`
+      : "");
 
   // "Ready for button presses": a warm frame for each flip by hand.
   function readyLabel() {
@@ -3274,8 +3297,9 @@
     if (d.modeSel !== undefined) return change(() => (st.mode = t.value));
     // Nothing else is drawn from these: the footer alone, so tabbing on
     // keeps the next field in place.
-    if (d.lead !== undefined || d.priority !== undefined || d.hold !== undefined)
-      return drawFooter();
+    // Min hold can lengthen the dashboards on the day bar, so that follows.
+    if (d.hold !== undefined) return draw();
+    if (d.lead !== undefined || d.priority !== undefined) return drawFooter();
   });
 
   root.addEventListener(
