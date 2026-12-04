@@ -12,6 +12,8 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -705,3 +707,137 @@ def test_a_device_with_smaller_caps_still_agrees_on_the_version(app: Flask) -> N
     assert manifest["version"] == announced
     # The cap still binds on the served plan, it just doesn't move the version.
     assert sum(1 for f in manifest["frames"] if f["cache"]) <= 2
+
+
+# -- #247 / firmware #88: the manifest request must not wait for a slow render --
+
+
+def _gate_album_warms(app: Flask, monkeypatch: pytest.MonkeyPatch) -> tuple[threading.Event, list]:
+    """Make every album render wait for the returned gate, as on a server
+    where a frame takes longer than a client will wait. Also returns the list
+    of frame ids rendered, in order."""
+    push_mgr = app.config["PUSH_MANAGER"]
+    real = push_mgr.warm_album_frame
+    gate = threading.Event()
+    calls: list[str] = []
+
+    def slow(frame_id: str, device_id: str, image_bytes: bytes, *, fit: str) -> bool:
+        assert gate.wait(20), "test never opened the gate"
+        calls.append(frame_id)
+        return bool(real(frame_id, device_id, image_bytes, fit=fit))
+
+    monkeypatch.setattr(push_mgr, "warm_album_frame", slow)
+    return gate, calls
+
+
+def test_a_slow_cold_album_answers_503_within_the_budget_then_the_manifest(
+    app: Flask, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A reTerminal E1003 timed out after 15 s on the first manifest request
+    for a five-photo album, every time the album was new: the request rendered
+    all five frames before it answered. It now waits a bounded time and says
+    "still rendering", and the rendering carries on without the request."""
+    import logging
+
+    client = app.test_client()
+    token = _register_esp32(app, client, "frame01")
+    names = ["a.png", "b.png", "c.png", "d.png", "e.png"]
+    _seed_real_images(app, names)
+    _bind_album(app, "frame01")
+    app.config["COLLECTION_WARM_BUDGET_S"] = 0.2
+    gate, calls = _gate_album_warms(app, monkeypatch)
+    announced = _status_collection(app, client, token)["version"]
+
+    began = time.monotonic()
+    with caplog.at_level(logging.INFO, logger="app.rest_api"):
+        resp = client.get("/api/v1/device/frame01/collection", headers=_auth(token))
+    took = time.monotonic() - began
+
+    assert resp.status_code == 503
+    assert took < 3.0, f"held for {took:.1f}s; the budget was 0.2s"
+    body = resp.get_json()
+    assert body["status"] == 503
+    assert body["total_frames"] == 5
+    assert body["rendered"] == 0
+    assert 2 <= int(resp.headers["Retry-After"]) <= 60
+    assert body["retry_after_s"] == int(resp.headers["Retry-After"])
+    assert "frames" not in body, "a partial manifest would be synced as the whole album"
+    assert "still rendering: 0 of 5 frame(s) ready (5 were unrendered)" in caplog.text
+    assert "answered 503 retry_after=" in caplog.text
+
+    # Render state must not move the version (#247).
+    assert _status_collection(app, client, token)["version"] == announced
+
+    # The rendering outlives the request; once it is done the same request
+    # gets the whole manifest, under the version that was announced.
+    gate.set()
+    job = app.config["COLLECTION_WARMER"].running("frame01")
+    assert job is None or job.wait(30)
+    caplog.clear()
+    with caplog.at_level(logging.INFO, logger="app.rest_api"):
+        manifest = client.get("/api/v1/device/frame01/collection", headers=_auth(token))
+    assert manifest.status_code == 200
+    body = manifest.get_json()
+    assert body["version"] == announced
+    assert [f["cache"] for f in body["frames"]] == [True] * 5
+    assert all(f["digest"] for f in body["frames"])
+    assert len(calls) == 5, "each frame is rendered once, whatever the number of requests"
+    assert "to_render=0 took_ms=" in caplog.text
+
+
+def test_requests_during_a_slow_warm_share_one_render_pass(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = app.test_client()
+    token = _register_esp32(app, client, "frame01")
+    _seed_real_images(app, ["a.png", "b.png"])
+    _bind_album(app, "frame01")
+    app.config["COLLECTION_WARM_BUDGET_S"] = 0.05
+    gate, calls = _gate_album_warms(app, monkeypatch)
+
+    for _ in range(3):
+        assert (
+            client.get("/api/v1/device/frame01/collection", headers=_auth(token)).status_code == 503
+        )
+    gate.set()
+    job = app.config["COLLECTION_WARMER"].running("frame01")
+    assert job is None or job.wait(30)
+
+    assert len(calls) == 2
+
+
+def test_a_cold_album_rendered_in_time_logs_what_it_cost(
+    app: Flask, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The log has to say whether a manifest request paid for rendering and
+    how long it was held, or a slow one cannot be told from a lost one."""
+    import logging
+    import re
+
+    client = app.test_client()
+    token = _register_esp32(app, client, "frame01")
+    _seed_real_images(app, ["a.png", "b.png", "c.png"])
+    _bind_album(app, "frame01")
+
+    with caplog.at_level(logging.INFO):
+        resp = client.get("/api/v1/device/frame01/collection", headers=_auth(token))
+
+    assert resp.status_code == 200
+    assert re.search(
+        r"rest /collection/manifest: .* frames=3 cursor=- to_render=3 took_ms=\d+", caplog.text
+    )
+    assert re.search(
+        r"collection warm: album=holidays device=frame01 rendered=3 failed=0 of 3 in ", caplog.text
+    )
+
+
+def test_a_frame_lookup_does_not_wait_for_a_render_in_progress(app: Flask) -> None:
+    """The render lock is held for whole renders. A manifest or frame request
+    that takes it to read the album cache waits behind every render running."""
+    push_mgr = app.config["PUSH_MANAGER"]
+    done: list[object] = []
+    with push_mgr._lock:
+        reader = threading.Thread(target=lambda: done.append(push_mgr.album_render_for("x", "y")))
+        reader.start()
+        reader.join(5)
+        assert done == [None], "album_render_for blocked on the render lock"

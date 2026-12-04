@@ -6,6 +6,8 @@ tests/test_rest_collection.py."""
 from __future__ import annotations
 
 import hashlib
+import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -439,3 +441,116 @@ def test_a_healthy_manifest_still_says_it_ran(tmp_path, caplog) -> None:
     with caplog.at_level(logging.INFO, logger="app.collection_sync"):
         _manifest_with(FakeRenderSource(tmp_path), tmp_path, ["a.jpg"])
     assert "frames=1 cacheable=1 unrendered=0" in caplog.text
+
+
+# -- bounded warm for the manifest request (#247, firmware #88) ----------
+
+
+class _GatedRenderSource(FakeRenderSource):
+    """A render source whose renders wait for ``gate``, standing in for a
+    server on which a frame takes longer than a client will wait."""
+
+    def __init__(self, renders_dir: Path) -> None:
+        super().__init__(renders_dir)
+        self.gate = threading.Event()
+
+    def warm_album_frame(
+        self, frame_id: str, device_id: str, image_bytes: bytes, *, fit: str
+    ) -> bool:
+        assert self.gate.wait(10), "test never opened the gate"
+        return super().warm_album_frame(frame_id, device_id, image_bytes, fit=fit)
+
+
+def _warm(
+    src: Any, frames: list[tuple[str, str]], warmer: collection_sync.AlbumWarmer, budget_s: float
+) -> tuple[collection_sync.WarmJob | None, int]:
+    return collection_sync.warm_for_manifest(
+        warmer,
+        _album(),
+        "frame01",
+        push_mgr=src,
+        frames=frames,
+        image_loader=lambda f: f.encode(),
+        budget_s=budget_s,
+    )
+
+
+def test_a_quick_warm_finishes_inside_the_request(tmp_path: Path) -> None:
+    src = FakeRenderSource(tmp_path)
+    frames = collection_sync.ordered_frames(_album(), ["a.jpg", "b.jpg"])
+
+    pending, cold = _warm(src, frames, collection_sync.AlbumWarmer(), 5.0)
+
+    assert pending is None
+    assert cold == 2
+    assert all(src.album_render_for("frame01", fid) for fid, _f in frames)
+
+
+def test_a_warm_album_starts_no_pass(tmp_path: Path) -> None:
+    src = FakeRenderSource(tmp_path)
+    frames = collection_sync.ordered_frames(_album(), ["a.jpg"])
+    warmer = collection_sync.AlbumWarmer()
+    _warm(src, frames, warmer, 5.0)
+    src.warmed.clear()
+
+    pending, cold = _warm(src, frames, warmer, 5.0)
+
+    assert (pending, cold) == (None, 0)
+    assert src.warmed == []
+
+
+def test_a_slow_warm_does_not_hold_the_request_past_its_budget(tmp_path: Path) -> None:
+    """The fault: the request rendered every missing frame before answering,
+    so it took as long as the album was large and the server was slow, and a
+    device with a 15 s timeout saw only a dropped connection."""
+    src = _GatedRenderSource(tmp_path)
+    frames = collection_sync.ordered_frames(_album(), ["a.jpg", "b.jpg", "c.jpg"])
+    warmer = collection_sync.AlbumWarmer()
+
+    began = time.monotonic()
+    pending, cold = _warm(src, frames, warmer, 0.1)
+    took = time.monotonic() - began
+
+    assert pending is not None, "the pass is still rendering"
+    assert cold == 3
+    assert took < 2.0, "the request must come back at its budget, not at the render's end"
+    assert 2 <= pending.retry_after_s() <= 60
+
+    # A second request while the pass runs joins it: no frame is rendered twice.
+    again, _cold = _warm(src, frames, warmer, 0.1)
+    assert again is pending
+
+    # The rendering carries on after the request has gone, so the next one
+    # finds it done.
+    src.gate.set()
+    assert pending.wait(10)
+    assert (pending.rendered, pending.failed) == (3, 0)
+    done, cold_after = _warm(src, frames, warmer, 0.1)
+    assert (done, cold_after) == (None, 0)
+    assert sorted(src.warmed) == sorted(("frame01", fid) for fid, _f in frames)
+
+
+def test_a_frame_that_cannot_render_is_tried_once_and_is_not_pending(tmp_path: Path) -> None:
+    """ "Still rendering" must end. A frame that fails is settled for this
+    request; the manifest then lists it with no digest, as before."""
+    src = _FailingRenderSource(tmp_path)
+    frames = collection_sync.ordered_frames(_album(), ["a.jpg", "b.jpg"])
+    warmer = collection_sync.AlbumWarmer()
+
+    pending, cold = _warm(src, frames, warmer, 5.0)
+
+    assert pending is None
+    assert cold == 2
+    assert warmer.running("frame01") is None
+
+
+def test_the_warm_pass_says_how_many_frames_it_rendered_and_how_long(tmp_path, caplog) -> None:
+    import logging
+
+    src = FakeRenderSource(tmp_path)
+    frames = collection_sync.ordered_frames(_album(), ["a.jpg", "b.jpg"])
+    with caplog.at_level(logging.INFO, logger="app.collection_sync"):
+        _warm(src, frames, collection_sync.AlbumWarmer(), 5.0)
+    assert "collection warm: album=holidays device=frame01 rendered=2 failed=0 of 2 in " in (
+        caplog.text
+    )

@@ -1093,6 +1093,11 @@ get the latest. Returns `404` if no frame has rendered yet.
 > [Frame-cache collections](frame-cache.md) lets decks and offline photo
 > albums share one content-addressed cache. The deck-cache capability
 > and endpoints below stay unchanged for compatibility.
+>
+> `GET /collection` can answer `503` with `Retry-After` while an album's
+> frames are still being rendered; see
+> [Still rendering](frame-cache.md#still-rendering-503). Treating it as a
+> failed fetch and asking again on the next wake is correct.
 
 Decks are linked, pre-rendered pages in Settings → Decks. Normally,
 the server handles a button or touch event and serves the target frame
