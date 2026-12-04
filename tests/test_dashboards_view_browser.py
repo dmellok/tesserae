@@ -55,7 +55,8 @@ def _serve(tmp_path: Path, design: str) -> Iterator[str]:
     for did, name in (("lounge", "Lounge"), ("study", "Study")):
         client.post("/settings/devices/add", data={"id": did, "kind": "esp32_client", "name": name})
     pages = app.config["PAGE_STORE"]
-    pages.save(Page(id="both", name="Both", device_ids=["lounge", "study"]))
+    store.patch_section("devices", {"lounge": {"sleep_interval_s": 3600, "always_on": False}})
+    pages.save(Page(id="both", name="Both", device_ids=["lounge", "study"], refresh_minutes=5))
     pages.save(Page(id="alpha", name="alpha", device_ids=["study"]))
     pages.save(Page(id="loose", name="Loose"))
     server = make_server("127.0.0.1", 0, app, threaded=True)
@@ -154,4 +155,53 @@ def test_all_view_has_no_sideways_scroll(live: str, width: int) -> None:
         page.goto(f"{live}/pages?view=all")
         assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
         assert page.locator(".dx-dashtb-view").is_visible()
+        browser.close()
+
+
+def test_opened_dashboard_lists_its_displays_sleep_interval_read_only(live: str) -> None:
+    """#629: where the dashboard's own "Device wake-up interval" was, the
+    opened row lists each display it is bound to with how often that display
+    wakes and a link to its settings, and nothing there can be edited. A
+    dashboard that updates more often than a display wakes says so under that
+    display, in the Lineups editor's words."""
+    from playwright.sync_api import sync_playwright
+
+    with sync_playwright() as p:
+        browser = _launch(p)
+        page = browser.new_page(viewport={"width": 1440, "height": 900})
+        page.goto(f"{live}/pages?view=all&opened=both")
+        field = page.locator("#dashq-both [data-wake-displays]")
+        assert field.is_visible()
+        assert "Display sleep interval" in field.inner_text()
+        rows = field.locator("[data-wake-display]")
+        assert rows.locator(".dx-wake-name").all_inner_texts() == ["Lounge", "Study"]
+        # Lounge is set to an hour, Study left on the kind's one-minute default.
+        assert rows.locator("[data-wake-every]").all_inner_texts() == [
+            "every 60 min",
+            "every 1 min",
+        ]
+        assert field.locator("input, select, button, textarea").count() == 0
+        assert page.locator('[name="sleep_interval_s"]').count() == 0
+        assert "Device wake-up interval" not in page.content()
+
+        # "both" updates every 5 minutes: wasted on Lounge, fine on Study.
+        warns = rows.locator("[data-wake-warn]")
+        assert warns.nth(0).is_visible()
+        assert warns.nth(0).inner_text() == (
+            "Both updates every 5 min while shown. The Lounge wakes every 60 min, "
+            "so only the last of every 12 updates is ever shown."
+        )
+        assert warns.nth(1).is_hidden()
+
+        # The link is to that display's own settings, where the interval is set.
+        link = rows.nth(0).get_by_role("link", name="Display settings")
+        assert link.get_attribute("href") == "/settings/devices/lounge#timing"
+        link.click()
+        page.wait_for_url("**/settings/devices/lounge#timing")
+
+        # A dashboard on no display has nothing to list.
+        page.goto(f"{live}/pages?view=all&opened=loose")
+        empty = page.locator("#dashq-loose [data-wake-displays]")
+        assert "Not on a display yet" in empty.inner_text()
+        assert empty.locator("[data-wake-display]").count() == 0
         browser.close()

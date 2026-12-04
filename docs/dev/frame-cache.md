@@ -72,7 +72,7 @@ collection (new path), and slice 1 is **one active producer per device**.
 
 ```
 GET /api/v1/device/<device_id>/collection      (Bearer device token)
-→ 200 manifest   ·   204 no collection bound
+→ 200 manifest   ·   204 no collection bound   ·   503 still rendering, retry
 ```
 
 ```json
@@ -117,6 +117,37 @@ Per-frame fields (the shared primitive):
 - `cache`: `false` when the frame overflowed the capacity budget; firmware
   fetches it on demand instead of caching it.
 - `url`: content-addressed fetch path (below).
+
+### Still rendering (`503`)
+
+The server renders an album's frames the first time a manifest is asked for:
+after the album is made or edited, and after a server restart. That takes from
+a fraction of a second to several seconds a frame, depending on the server and
+the panel. The request waits up to **8 seconds** for it. If the frames are
+ready by then, the answer is the `200` manifest above. If not:
+
+```
+HTTP/1.1 503 Service Unavailable
+Retry-After: 12
+
+{ "status": 503, "error": "collection frames are still rendering; retry shortly",
+  "retry_after_s": 12, "rendered": 2, "total_frames": 5 }
+```
+
+- Rendering carries on after the answer, so a later request finds it done.
+- `Retry-After` (and `retry_after_s`, the same number) is the server's estimate
+  of the seconds left, between 2 and 60. A client may retry in the same wake or
+  leave it to its next one; asking again early does no harm and starts no
+  second render.
+- A client that treats any non-`200` as "manifest fetch failed, try again next
+  wake" needs no change: that is the right handling.
+- The server never answers `200` with only the frames that are ready. `version`
+  does not move as frames are rendered, so a client that synced a partial
+  manifest would not be told to fetch the rest.
+- Use a request timeout of at least 15 seconds. A server older than this
+  section holds the request until every frame is rendered, however long that
+  takes, and keeps rendering if the client gives up, so there too the next
+  attempt succeeds.
 
 ### Paging
 

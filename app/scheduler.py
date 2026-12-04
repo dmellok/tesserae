@@ -2265,12 +2265,11 @@ class Scheduler:
             with self._lock:
                 prev_step = self._rotation_last_step.get(rotation.id)
             self._fire_rotation(rotation, step_index, now, respect_quiet_hours=True, paused=paused)
-            # Record which window that fire belonged to. ``_fire_rotation``
-            # only stamps the moment, which is right for the off-grid callers
-            # (Play, a restart) where the paint is the reference. Here the
-            # clock chose it, so the min-hold gate measures from the window
-            # and a tick landing seconds late can't swallow the next one
-            # (#167).
+            # Record which window that fire belonged to, so the min-hold
+            # gate measures from the window and a tick landing seconds late
+            # can't swallow the next one (#167). ``_fire_rotation`` records
+            # it for a sent step; this also covers the fires it only stamps
+            # the moment for (every display held or paused).
             scheduled_state = self.compute_step_state(rotation, now)
             if scheduled_state is not None:
                 with self._lock:
@@ -2980,11 +2979,12 @@ class Scheduler:
                 # making windows longer, not by skipping them. Skipping is
                 # what stranded dashboards: 3-minute steps under a 5-minute
                 # hold advanced every other window, which on two or four
-                # steps is always the same ones (#632). What is left for
-                # this branch is a fire that was not on the grid (a
-                # restart, a catch-up, a re-enable): the first boundary
-                # after it can still fall inside the hold, and waits for
-                # the next.
+                # steps is always the same ones (#632). A fire that was not
+                # on the grid (a restart, a catch-up, a re-enable, Fire now)
+                # is recorded against the window it landed in, so the
+                # boundary after it clears the hold as well and no
+                # dashboard's turn is passed over. The moment of the last
+                # fire is only the base when no window is on record.
                 #
                 # Measuring from the fire itself is what broke: a fire
                 # lands a few seconds INTO its window (the tick that
@@ -3389,12 +3389,29 @@ class Scheduler:
         # stable never recorded itself, so every tick re-fired it and paid a
         # full render to rediscover the same digest, instead of once per dwell.
         if result.status in ("sent", "quiet", "no_change"):
+            # The dwell window this fire landed in, for the min-hold gate.
+            # Read before taking the lock (``compute_step_state`` takes it).
+            fired_state = self.compute_step_state(rotation, now)
             with self._lock:
+                prev_step = self._rotation_last_step.get(rotation.id)
                 self._rotation_last_step[rotation.id] = step_index
                 # v0.48: arm the minimum-hold gate so a flapping
                 # condition input can't immediately re-trigger a
                 # step transition.
                 self._rotation_last_pushed_at[rotation.id] = now.timestamp()
+                # And give the gate its window. Fire now reaches here
+                # without the tick's bookkeeping; with no window on record
+                # the gate fell back to the moment of the click, so the next
+                # boundary sat inside the hold and that dashboard's turn was
+                # passed over (A, then C). A window already on record for
+                # the same step is kept: the click is a refresh (#632).
+                if fired_state is not None:
+                    self._note_cycle_window_locked(
+                        rotation.id,
+                        prev_step,
+                        step_index,
+                        fired_state.step_started_at.timestamp(),
+                    )
         with self._lock:
             self._rotation_last_status[rotation.id] = result.status
             if result.status == "failed":

@@ -213,6 +213,11 @@ def test_partial_save_preserves_layout_and_changes_preview(app: Flask, canvas: b
     for field in ("canvas", "cells", "custom_css", "gap", "icon", "theme", "style", "font"):
         assert after[field] == before[field]
     assert after["name"] == "Updated"
+    # The retired wake interval rode along in that PATCH (an app released
+    # before #629 sends it): accepted, not stored, and read back as null.
+    assert updated.sleep_interval_s is None
+    assert updated.refresh_minutes == 15
+    assert result.get_json()["settings"]["sleep_interval_s"] is None
     assert after["updated_by"] == "companion"
     assert page_preview_token(original, (600, 400)) != page_preview_token(updated, (600, 400))
     assert result.get_json()["revision"] != detail["revision"]
@@ -290,7 +295,6 @@ def test_typed_inputs_secret_preservation_replacement_clear_and_appearance(app: 
         {"settings": {"device_ids": ["missing"]}},
         {"settings": {"refresh_minutes": True}},
         {"settings": {"refresh_minutes": -1}},
-        {"settings": {"sleep_interval_s": 0}},
         {"settings": {"theme": "missing"}},
         {"settings": {"canvas": {}}},
         {"inputs": {"missing": "hi"}},
@@ -549,3 +553,36 @@ def test_icon_is_stored_bare(app: Flask, sent: str | None, stored: str | None) -
     result = c.patch(URL, headers=h, json={"revision": revision, "settings": {"icon": sent}})
     assert result.status_code == 200, result.get_json()
     assert app.config["PAGE_STORE"].get("pantry").icon == stored
+
+
+@pytest.mark.parametrize("sent", [300, None, 0, -5, "daily", True, 10**9])
+def test_the_retired_wake_interval_is_accepted_ignored_and_read_as_null(
+    app: Flask, sent: Any
+) -> None:
+    """#629: the wake interval is the display's. An app released before that
+    still reads ``settings.sleep_interval_s`` (the 1.x contract lists it as
+    required) and may send it back with the rest of the form. The key stays in
+    every response, always null; a PATCH carrying it, whatever the value,
+    saves its other settings and stores nothing for it. A dashboard that
+    still has a value stored from before reads as null too."""
+    page = _seed(app)
+    app.config["PAGE_STORE"].save(page.model_copy(update={"sleep_interval_s": 3600}))
+    c, h = app.test_client(), _headers(app)
+    detail = _get(c, h)
+    assert "sleep_interval_s" in detail["settings"]
+    assert detail["settings"]["sleep_interval_s"] is None
+
+    result = c.patch(
+        URL,
+        headers=h,
+        json={
+            "revision": detail["revision"],
+            "settings": {"sleep_interval_s": sent, "refresh_minutes": 45},
+        },
+    )
+    assert result.status_code == 200, result.get_json()
+    assert result.get_json()["settings"]["sleep_interval_s"] is None
+    stored = app.config["PAGE_STORE"].get("pantry")
+    assert stored.refresh_minutes == 45
+    # What was stored before the upgrade is neither applied nor cleared.
+    assert stored.sleep_interval_s == 3600

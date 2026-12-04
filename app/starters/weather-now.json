@@ -1,0 +1,88 @@
+{
+  "tesserae_bundle": 1,
+  "starter": {
+    "title": "Weather Now",
+    "description": "Current conditions with feels-like, humidity, wind, UV and sun times, under a status bar.",
+    "order": 1,
+    "author": {
+      "name": "Bernhard Bablok",
+      "github": "bablokb"
+    },
+    "source": "https://github.com/dmellok/tesserae/issues/541",
+    "designed_for": "600 × 448",
+    "setup": [
+      "Open the dashboard and pick a location for the weather cell."
+    ]
+  },
+  "exported_from": "0.514.0",
+  "exported_at": "2026-11-21T10:23:42+00:00",
+  "requires": [
+    "tesserae_status",
+    "weather_now"
+  ],
+  "dashboards": [
+    {
+      "page": {
+        "id": "78d7d2e5960d",
+        "name": "Weather Now",
+        "layout_kind": "grid",
+        "refresh_minutes": 0,
+        "cells": [
+          {
+            "id": "47414bc3",
+            "plugin": "tesserae_status",
+            "x": 0,
+            "y": 0,
+            "w": 600,
+            "h": 48,
+            "options": {
+              "broker_label": "HA",
+              "check_for_updates": false,
+              "chipMode": "text-only",
+              "dashboardName": "Weather now",
+              "leadingIcon": false,
+              "mode": "bar",
+              "panelBg": "#ffffff",
+              "show_battery": true,
+              "show_broker": false,
+              "show_firmware_updates": false,
+              "show_humidity": false,
+              "show_temperature": false,
+              "show_time": true,
+              "show_wifi": false,
+              "time_format": "24h",
+              "units": "metric"
+            },
+            "update_on_change": false,
+            "zoom": 1.0
+          },
+          {
+            "id": "8e458c4d",
+            "plugin": "weather_now",
+            "x": 0,
+            "y": 48,
+            "w": 600,
+            "h": 400,
+            "options": {
+              "location": {},
+              "label": "",
+              "units": "metric"
+            },
+            "update_on_change": false,
+            "zoom": 1.0,
+            "dither": "none"
+          }
+        ],
+        "theme": "ink-primary",
+        "style": "standard",
+        "gap": 11,
+        "corner_radius": 7,
+        "custom_css": "",
+        "bleed_color": "#ffffff",
+        "status_bar_enabled": true,
+        "status_bar_cell_id": "47414bc3"
+      }
+    }
+  ],
+  "lineups": []
+}

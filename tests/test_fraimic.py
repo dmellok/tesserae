@@ -628,9 +628,12 @@ def test_plan_aims_at_the_next_changes() -> None:
     assert len(_plan({"wake_mode": "changes"}).wakes) >= 1
 
 
-def test_plan_follows_a_page_that_declares_its_interval() -> None:
-    plan = _plan({}, page_interval_s=60)
-    assert plan.chained and plan.wakes[1] - plan.wakes[0] == fraimic_wakes.PAGE_MIN_INTERVAL_S
+def test_plan_takes_no_interval_from_a_dashboard() -> None:
+    """#629: the frame's interval is its own setting. The planner no longer
+    accepts one from the dashboard on its glass."""
+    import inspect
+
+    assert "page_interval_s" not in inspect.signature(fraimic_wakes.plan_wakes).parameters
 
 
 def test_schedule_clock_tells_a_scheduled_wake_from_a_tap() -> None:

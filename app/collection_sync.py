@@ -20,6 +20,9 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import math
+import threading
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Protocol
@@ -42,6 +45,19 @@ DEFAULT_MAX_FRAMES = 32
 # reads a single page still syncs its whole cacheable set; firmware advertising
 # max_frames > 64 must walk ``next_cursor``.
 PAGE_MAX_FRAMES = 64
+# How long the manifest endpoint waits for unrendered frames before it answers
+# "still rendering, come back" (503 + Retry-After) instead of holding the
+# request open. Rendering a photo to a large panel takes from a few hundred
+# milliseconds to several seconds a frame depending on the server, and it is
+# serialised with every other render, so an unbounded wait is as long as the
+# album is large. The clients that fetch this give up after 15 s
+# (tesserae-device-firmware, tesserae-device-pi), and a request that outlives
+# its client is work the client never sees (#247, firmware #88). 8 s leaves
+# room for a slow link under that.
+MANIFEST_WARM_BUDGET_S = 8.0
+# Bounds on the Retry-After a "still rendering" answer carries.
+_RETRY_AFTER_MIN_S = 2
+_RETRY_AFTER_MAX_S = 60
 
 
 class _AlbumRenderSource(Protocol):
@@ -167,6 +183,182 @@ def ordered_frames(album: Album, folder_files: list[str]) -> list[tuple[str, str
     seen = set(ordered)
     ordered.extend(f for f in folder_files if f not in seen)
     return [(frame_id_for(f), f) for f in ordered]
+
+
+class WarmJob:
+    """One background pass rendering an album's missing frames for a device.
+
+    ``attempted`` holds the frame ids the pass has finished with, rendered or
+    not, so a caller can tell "not rendered yet" from "tried and failed"."""
+
+    def __init__(self, device_id: str, album_id: str, frames: list[tuple[str, str]]) -> None:
+        self.device_id = device_id
+        self.album_id = album_id
+        self.frames = list(frames)
+        self.attempted: set[str] = set()
+        self.rendered = 0
+        self.failed = 0
+        self.render_seconds = 0.0
+        self.started = time.monotonic()
+        self._done = threading.Event()
+
+    @property
+    def done(self) -> bool:
+        return self._done.is_set()
+
+    def wait(self, timeout_s: float) -> bool:
+        """Block until the pass ends or ``timeout_s`` passes; True when it ended."""
+        return self._done.wait(max(0.0, timeout_s))
+
+    def retry_after_s(self) -> int:
+        """Seconds a client should wait before asking again: the frames left
+        times what a frame has cost so far (render plus any wait for the
+        render lock), bounded so a bad estimate cannot park a device."""
+        finished = len(self.attempted)
+        left = max(1, len(self.frames) - finished)
+        elapsed = time.monotonic() - self.started
+        per_frame = elapsed / finished if finished else max(elapsed, 1.0)
+        return int(min(_RETRY_AFTER_MAX_S, max(_RETRY_AFTER_MIN_S, math.ceil(left * per_frame))))
+
+
+class AlbumWarmer:
+    """Renders an album's missing frames off the request thread.
+
+    The manifest endpoint used to render them inline, so the first request for
+    a cold album took as long as rendering every frame, and a device with a
+    15 s timeout saw nothing but a dropped connection (#247, firmware #88).
+    The endpoint now starts a pass here, waits a bounded time for it, and
+    answers either the complete manifest or "still rendering".
+
+    One pass per device at a time: a second request while one runs joins it
+    rather than rendering the same frames twice."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._jobs: dict[str, WarmJob] = {}
+
+    def running(self, device_id: str) -> WarmJob | None:
+        with self._lock:
+            job = self._jobs.get(device_id)
+            return job if job is not None and not job.done else None
+
+    def ensure(
+        self,
+        device_id: str,
+        album_id: str,
+        frames: list[tuple[str, str]],
+        *,
+        push_mgr: _AlbumRenderSource,
+        image_loader: Callable[[str], bytes | None],
+        fit: str,
+    ) -> WarmJob:
+        """The pass rendering for ``device_id``: the one already running, or a
+        new one over ``frames`` (``(frame_id, filename)`` pairs)."""
+        with self._lock:
+            job = self._jobs.get(device_id)
+            if job is not None and not job.done:
+                return job
+            job = WarmJob(device_id, album_id, frames)
+            self._jobs[device_id] = job
+        threading.Thread(
+            target=self._run,
+            args=(job, push_mgr, image_loader, fit),
+            name=f"album-warm-{device_id}",
+            daemon=True,
+        ).start()
+        return job
+
+    def _run(
+        self,
+        job: WarmJob,
+        push_mgr: _AlbumRenderSource,
+        image_loader: Callable[[str], bytes | None],
+        fit: str,
+    ) -> None:
+        try:
+            for frame_id, filename in job.frames:
+                began = time.monotonic()
+                ok = False
+                try:
+                    if push_mgr.album_render_for(job.device_id, frame_id) is not None:
+                        ok = True
+                    else:
+                        image_bytes = image_loader(filename)
+                        ok = image_bytes is not None and push_mgr.warm_album_frame(
+                            frame_id, job.device_id, image_bytes, fit=fit
+                        )
+                except Exception:
+                    logger.exception(
+                        "collection warm: frame raised album=%s frame=%s device=%s",
+                        job.album_id,
+                        filename,
+                        job.device_id,
+                    )
+                job.render_seconds += time.monotonic() - began
+                if ok:
+                    job.rendered += 1
+                else:
+                    job.failed += 1
+                    logger.warning(
+                        "collection manifest: warm failed album=%s frame=%s device=%s",
+                        job.album_id,
+                        filename,
+                        job.device_id,
+                    )
+                job.attempted.add(frame_id)
+        finally:
+            logger.info(
+                "collection warm: album=%s device=%s rendered=%d failed=%d of %d in %.1fs",
+                job.album_id,
+                job.device_id,
+                job.rendered,
+                job.failed,
+                len(job.frames),
+                time.monotonic() - job.started,
+            )
+            job._done.set()
+
+
+def warm_for_manifest(
+    warmer: AlbumWarmer,
+    album: Album,
+    device_id: str,
+    *,
+    push_mgr: _AlbumRenderSource,
+    frames: list[tuple[str, str]],
+    image_loader: Callable[[str], bytes | None],
+    budget_s: float,
+) -> tuple[WarmJob | None, int]:
+    """Render the album's missing frames for a manifest request, waiting at
+    most ``budget_s``. Returns ``(pending, started_cold)``: ``pending`` is the
+    pass still running when the budget ran out (None when every frame has been
+    rendered or tried), ``started_cold`` how many frames had no render when the
+    request arrived.
+
+    A frame that was tried and could not be rendered is not tried again within
+    the request; the manifest then lists it ``cache: false`` with no digest, as
+    it always has, and the next request tries it once more."""
+    deadline = time.monotonic() + max(0.0, budget_s)
+    tried: set[str] = set()
+    started_cold: int | None = None
+    while True:
+        missing = [f for f in frames if push_mgr.album_render_for(device_id, f[0]) is None]
+        if started_cold is None:
+            started_cold = len(missing)
+        todo = [f for f in missing if f[0] not in tried]
+        if not todo:
+            return None, started_cold
+        job = warmer.ensure(
+            device_id, album.id, todo, push_mgr=push_mgr, image_loader=image_loader, fit=album.fit
+        )
+        if not job.wait(deadline - time.monotonic()):
+            return job, started_cold
+        # A pass this request joined may have covered other frames (the album
+        # changed under it); only what it tried is settled.
+        tried |= job.attempted
+        if not job.attempted:
+            # A pass that ended having tried nothing cannot make progress.
+            return None, started_cold
 
 
 def _artifact_size(renders_dir: Path, filename: str) -> int:

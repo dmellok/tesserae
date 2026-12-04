@@ -158,6 +158,12 @@
    "licence": "Contributed",
    "url": "https://github.com/varanu5",
    "used_for": "The measured black, white, red and yellow palette for PicPak panels"
+  },
+  {
+   "name": "Bernhard Bablok, starter dashboards",
+   "licence": "Contributed",
+   "url": "https://github.com/bablokb",
+   "used_for": "The six starter dashboards offered on the Dashboards page"
   }
  ],
  "services": [

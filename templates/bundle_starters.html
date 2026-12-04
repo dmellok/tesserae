@@ -1,0 +1,49 @@
+{% extends "_base.html" %}
+{% block title %}Starter dashboards, Tesserae{% endblock %}
+{% block main %}
+{# Dashboards shipped with the server (#541, app/starters.py). Choosing one
+   posts to the same preview an uploaded export gets; nothing is added here. #}
+<header class="page-head">
+  <div>
+    <h1><i class="ph ph-shapes" aria-hidden="true"></i> Starter dashboards</h1>
+    <p class="lede">Ready-made dashboards that come with Tesserae. Choose one to see what it adds; nothing changes until you confirm. A starter is an ordinary dashboard once imported, so edit it freely and add it to a display.</p>
+  </div>
+  <div class="page-head-cta">
+    <a class="dx-btn" href="{{ url_for('pages.index') }}"><i class="ph ph-arrow-left" aria-hidden="true"></i><span>Dashboards</span></a>
+  </div>
+</header>
+
+{% if rows %}
+<section class="card">
+  <table class="dx-table" data-starters>
+    <thead><tr><th>Starter</th><th></th></tr></thead>
+    <tbody>
+    {% for row in rows %}
+      {% set s = row.starter %}
+      <tr data-starter="{{ s.slug }}">
+        <td>
+          <strong>{{ s.title }}</strong><br>
+          {{ s.description }}
+          {% if s.author or s.designed_for %}<br><span class="field-help">{% if s.author %}By {% if s.author_url %}<a href="{{ s.author_url }}" target="_blank" rel="noopener noreferrer">{{ s.author }}</a>{% else %}{{ s.author }}{% endif %}{% endif %}{% if s.author and s.designed_for %} · {% endif %}{% if s.designed_for %}designed for {{ s.designed_for }}{% endif %}</span>{% endif %}
+          {% if row.missing %}<br><span class="field-help" data-starter-missing><i class="ph ph-warning" aria-hidden="true"></i> Needs {{ 'a widget' if row.missing|length == 1 else 'widgets' }} from the catalog, or its cell stays empty:
+            {% for w in row.missing %}<a href="{{ url_for('marketplace.browse', q=w.query) }}">{{ w.name }}</a>{{ ', ' if not loop.last }}{% endfor %}</span>{% endif %}
+        </td>
+        <td>
+          <form method="post" action="{{ url_for('bundles.starters_read', slug=s.slug) }}">
+            <button type="submit" class="dx-btn"><i class="ph ph-magnifying-glass" aria-hidden="true"></i><span>Preview</span></button>
+          </form>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="field-help">A starter scales to the display it is shown on. On a panel with a different shape, open it in the editor to adjust the cells.</p>
+</section>
+{% else %}
+<div class="dx-empty">
+  <div class="dx-empty-icon"><i class="ph ph-shapes" aria-hidden="true"></i></div>
+  <p class="dx-empty-title">No starter dashboards</p>
+  <p class="dx-empty-help">This install has none. <a href="{{ url_for('bundles.import_form') }}">Import</a> an export file instead.</p>
+</div>
+{% endif %}
+{% endblock %}

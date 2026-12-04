@@ -1,0 +1,42 @@
+{# One-time notice after the #629 migration: a dashboard's "Device wake-up
+   interval" is retired and what dashboards had asked for was carried onto
+   the displays (app/wake_interval_migration.py). Shown on the Dashboards
+   page until dismissed; the record it is drawn from stays in settings.app. #}
+{% if wake_interval_notice %}
+<div class="migration-notice dx-wake-notice" role="status" data-wake-interval-notice>
+  <i class="ph-fill ph-info migration-notice-icon" aria-hidden="true"></i>
+  <div class="migration-notice-body">
+    <strong>How often a display wakes is now set on the display only.</strong>
+    A dashboard's <em>Device wake-up interval</em> is gone. So that no display
+    wakes more often than it did, each display that showed
+    {% if wake_interval_notice.dashboards|length == 1 %}the dashboard{% else %}one of the {{ wake_interval_notice.dashboards|length }} dashboards{% endif %}
+    that set one
+    ({% for d in wake_interval_notice.dashboards %}{{ d.name }}, {{ d.text }}{{ '; ' if not loop.last }}{% endfor %})
+    was given the longest interval it had been sleeping on.
+    {% if wake_interval_notice.devices %}
+    <ul class="dx-wake-notice-list">
+      {% for d in wake_interval_notice.devices %}
+      <li data-wake-notice-device="{{ d.id }}" data-wake-notice-action="{{ d.action }}">
+        {% if d.url %}<a href="{{ d.url }}">{{ d.name }}</a>{% else %}{{ d.name }}{% endif %}
+        {% if d.action in ('raised', 'lowered') %}
+        now wakes {{ d.to_text }} (was {{ d.from_text }}{{ ', its default' if d.was_default else ', which you had set' }}), as it did while showing {{ d.dashboard_names|join(', ') }}.
+        {% elif d.action == 'failed' %}
+        could not be set to wake {{ d.wanted_text }} ({{ d.error }}). It stays on {{ d.from_text }} and may wake more often than before: set it by hand.
+        {% else %}
+        stays on {{ d.from_text }}.
+        {% endif %}
+        {% if d.short %}It cannot sleep as long as {{ d.dashboard_names|join(', ') }} asked, so it may wake more often than before.{% endif %}
+        {% if d.less_fresh_names %}It woke more often than that while showing {{ d.less_fresh_names|join(', ') }}; shorten its interval if those need it.{% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    No display needed a change.
+    {% endif %}
+    A display's interval is under <em>Timing</em> on its page. The dashboards' old values are kept in the data folder.
+  </div>
+  <form method="post" action="{{ url_for('pages.dismiss_wake_interval_notice') }}">
+    <button type="submit" class="ghost">Got it</button>
+  </form>
+</div>
+{% endif %}

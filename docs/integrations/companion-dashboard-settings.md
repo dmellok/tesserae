@@ -73,8 +73,11 @@ includes them.
 ```
 
 `refresh_minutes` is the server content update interval (0 means on demand,
-maximum 1440). `sleep_interval_s` is the display wake interval (1–604800 seconds,
-subject to the display's existing limits); null inherits the display's setting.
+maximum 1440). `sleep_interval_s` is retired: how often a display wakes is set on
+the display, not on the dashboard. `GET` still returns the key, always `null`, so
+an app that decodes it keeps working. `PATCH` accepts it with any value and
+ignores it, and the rest of the request is saved. New clients should neither
+show nor send it.
 Theme/style/font choices come from the same registries as the web editor. A null
 font uses the default. Existing unavailable appearance values remain untouched
 when other fields are saved.

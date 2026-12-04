@@ -1093,6 +1093,11 @@ get the latest. Returns `404` if no frame has rendered yet.
 > [Frame-cache collections](frame-cache.md) lets decks and offline photo
 > albums share one content-addressed cache. The deck-cache capability
 > and endpoints below stay unchanged for compatibility.
+>
+> `GET /collection` can answer `503` with `Retry-After` while an album's
+> frames are still being rendered; see
+> [Still rendering](frame-cache.md#still-rendering-503). Treating it as a
+> failed fetch and asking again on the next wake is correct.
 
 Decks are linked, pre-rendered pages in Settings → Decks. Normally,
 the server handles a button or touch event and serves the target frame
@@ -1877,18 +1882,22 @@ next poll forward. It cannot wake a sleeping device.
 - The interval is chosen in this order:
 
     1. Always-on polling interval, for a device that never sleeps.
-    2. `sleep_interval_s` on the displayed dashboard.
-    3. Device-instance setting.
-    4. Kind-schema default.
-    5. 60 s.
+    2. Device-instance setting.
+    3. Kind-schema default.
+    4. 60 s.
 
-    A dashboard can therefore sleep longer for slow-changing content.
-    A daily agenda on a five-minute panel would otherwise wake about
-    288 times a day and receive 287 `304`s.
+    The interval belongs to the device. The dashboard on its glass has
+    no say in it. Earlier versions let a dashboard carry its own
+    `sleep_interval_s`, which took the second place in this list
+    while that dashboard was displayed. It was retired because one
+    dashboard can be on several devices, each with its own interval and
+    limits. A client never saw the field itself, only its effect on
+    `next_poll_s`, so nothing changes on the wire.
 
-    Dashboard values are clamped to the kind's `min`/`max` and apply
-    only to sleeping devices. Set them in Dashboards → Wake or over MCP
-    (`PATCH /api/mcp/pages/<id>/canvas`).
+    A slow-changing dashboard is served by a long device interval:
+    lineup changes still bring the wake forward (below), so a daily
+    agenda on a panel set to sleep a day wakes once per change instead
+    of collecting `304`s.
 
 - The configured interval remains the ceiling. Manual Send, webhooks,
     Home Assistant events and data-change refreshes cannot be predicted.

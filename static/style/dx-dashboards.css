@@ -546,6 +546,50 @@
   line-height: 1.35;
   color: var(--t-fg-soft);
 }
+/* The displays a dashboard is on and how often each wakes: read-only, the
+   interval is set on the display (#629). */
+.dx-wake-list {
+  display: grid;
+  gap: 6px;
+  align-self: start;
+  margin: 0 0 0 28px;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+.dx-wake-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: baseline;
+  gap: 4px 12px;
+  min-width: 0;
+}
+.dx-wake-row.is-empty {
+  display: block;
+  color: var(--t-fg-soft);
+}
+.dx-wake-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dx-wake-link {
+  font-size: 12px;
+}
+.dx-wake-warn {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 2px;
+  padding: 6px 8px;
+  border-radius: var(--t-radius-sm);
+  background: color-mix(in srgb, var(--t-warn, #b7791f) 14%, transparent);
+  font-size: 12px;
+  line-height: 1.35;
+}
+.dx-wake-notice-list {
+  margin: 6px 0;
+  padding-left: 18px;
+}
 .dx-refresh-inputs {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

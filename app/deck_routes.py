@@ -699,13 +699,31 @@ def _nav_badge(deck: Deck) -> str:
     the deck is idle when it is not."""
     if deck.advance == "manual":
         return "By hand"
-    dwells = {p.effective_dwell_minutes(deck.advance_interval_minutes) for p in deck.pages}
-    if len(dwells) <= 1:
-        every = max(1, int(next(iter(dwells), deck.advance_interval_minutes) or 0))
+    # The pace the lineup really runs at: on the clock grid a dashboard
+    # shorter than the minimum hold stays up for the hold (#632), so the
+    # nominal time would badge a cadence the display never keeps.
+    lengths = [_paced_page_minutes(deck, p) for p in deck.pages]
+    if len(set(lengths)) <= 1:
+        every = max(1, int((lengths[0] if lengths else deck.advance_interval_minutes) or 0))
         return f"Every {every} min + tap"
     # Mixed per-page dwells: the fallback interval describes nothing the
     # cycle actually does, so badge the full loop instead (#266).
-    return f"Loop {max(1, int(deck.advance_cycle_minutes or 0))} min + tap"
+    return f"Loop {max(1, sum(lengths))} min + tap"
+
+
+def _paced_page_minutes(deck: Deck, page: DeckPage) -> int:
+    """How long ``page`` holds the display when the deck's timer runs: its
+    time, or the minimum hold where that is longer and the deck rides the
+    clock grid (the ``cycle`` trigger; see ``rotation_model.paced_minutes``)."""
+    dwell = page.effective_dwell_minutes(deck.advance_interval_minutes)
+    if _lineup_kind(deck) != "cycle":
+        return dwell
+    return paced_minutes(
+        dwell,
+        deck.advance_min_hold_minutes,
+        mode=deck.advance_mode,
+        step_count=len(deck.pages),
+    )
 
 
 def _nav_meta(deck: Deck) -> str:
@@ -1319,16 +1337,7 @@ def _lineup_input(
             dashboard_id=p.page_id,
             # As long as the clock grid makes it: a rotation's dashboard
             # shorter than the minimum hold stays up for the hold (#632).
-            dwell_minutes=(
-                paced_minutes(
-                    p.effective_dwell_minutes(deck.advance_interval_minutes),
-                    deck.advance_min_hold_minutes,
-                    mode=deck.advance_mode,
-                    step_count=len(deck.pages),
-                )
-                if kind == "cycle"
-                else p.effective_dwell_minutes(deck.advance_interval_minutes)
-            ),
+            dwell_minutes=_paced_page_minutes(deck, p),
             conditional=bool(p.conditions),
             cond_label=(chip := _condition_chip(p.conditions, evaluator))[0],
             cond_title=chip[1],

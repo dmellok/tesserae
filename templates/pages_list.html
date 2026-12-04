@@ -20,10 +20,8 @@
 {%- macro updates_text(m) -%}
 {%- if m == 0 -%}when pushed{%- elif m == 1 -%}every minute{%- elif m == 60 -%}hourly{%- elif m == 1440 -%}daily{%- elif m % 60 == 0 -%}every {{ m // 60 }} h{%- else -%}every {{ m }} min{%- endif -%}
 {%- endmacro -%}
-{%- macro wake_text(s) -%}
-{%- if s is none -%}panel's own{%- elif s == 86400 -%}daily{%- elif s % 86400 == 0 -%}every {{ s // 86400 }} days{%- elif s == 3600 -%}hourly{%- elif s % 3600 == 0 -%}every {{ s // 3600 }} h{%- elif s % 60 == 0 -%}every {{ s // 60 }} min{%- else -%}every {{ s }} s{%- endif -%}
-{%- endmacro -%}
 
+{% include "_wake_interval_notice.html" %}
 <header class="page-head dx-dash-head">
   <div class="dx-dash-head-text">
     <h1><i class="ph ph-squares-four"></i> Dashboards</h1>
@@ -35,6 +33,9 @@
     </a>
     <a class="dx-btn" href="{{ url_for('bundles.import_form') }}" title="Bring in dashboards and lineups exported from another Tesserae">
       <i class="ph ph-upload-simple" aria-hidden="true"></i><span>Import</span>
+    </a>
+    <a class="dx-btn" href="{{ url_for('bundles.starters_list') }}" title="Ready-made dashboards that come with Tesserae. You see what one adds before anything changes">
+      <i class="ph ph-shapes" aria-hidden="true"></i><span>Starter dashboards</span>
     </a>
     {% if pages %}
     <a class="dx-btn" href="{{ url_for('bundles.export', all=1) }}" download title="Download every active dashboard and every lineup as one file">
@@ -160,7 +161,7 @@
   <div class="dx-empty">
     <div class="dx-empty-icon"><i class="ph ph-cube" aria-hidden="true"></i></div>
     <p class="dx-empty-title">No dashboards yet</p>
-    <p class="dx-empty-help">Type a name above and Tesserae will create an empty dashboard for you to lay out.</p>
+    <p class="dx-empty-help">Type a name above and Tesserae will create an empty dashboard for you to lay out, or pick a ready-made one from the <a href="{{ url_for('bundles.starters_list') }}">starter dashboards</a>.</p>
   </div>
   {% else %}
   <div class="dx-dashtable-head">
@@ -168,7 +169,7 @@
     <span class="dx-dc dx-dc-name" data-lf-sort-key="name">Dashboard</span>
     <span class="dx-dc dx-dc-size" data-lf-sort-key="size" data-lf-sort-type="num">Size</span>
     <span class="dx-dc dx-dc-updates" data-lf-sort-key="updates" data-lf-sort-type="num">Updates</span>
-    <span class="dx-dc dx-dc-wake" data-lf-sort-key="wake" data-lf-sort-type="num">Wake</span>
+    <span class="dx-dc dx-dc-wake" data-lf-sort-key="wake" data-lf-sort-type="num" title="How often the displays a dashboard is on wake. Set on each display.">Wake</span>
     <span class="dx-dc dx-dc-pushed" data-lf-sort-key="pushed" data-lf-sort-type="num">Last pushed</span>
     <span class="dx-dc dx-dc-state" data-lf-sort-key="state" data-lf-sort-type="num">State</span>
     <span class="dx-dc dx-dc-chev" aria-hidden="true"></span>
@@ -231,6 +232,10 @@
   {% set _names = page_devices.get(page.id) or [] %}
   {% set _live = page_live.get(page.id) or [] %}
   {% set _lineups = page_lineups.get(page.id) or [] %}
+  {# How often the displays this dashboard is bound to wake (#629): theirs
+     to set, shown here read-only. #}
+  {% set _displays = page_displays.get(page.id) or [] %}
+  {% set _wake = page_wake.get(page.id) or {'text': '-', 'sort': ''} %}
   {% set _open = _first and _opened == page.id %}
   {# On a display's group, "on the panel" means that display shows it. #}
   {% set _live_here = (page.id in page_live_ids and g.key in page_live_ids[page.id]) if g.device else (_live if g.flat else (_live and not _names)) %}
@@ -249,7 +254,7 @@
        data-sort-name="{{ page.name }}"
        data-sort-size="{{ (_dw * _dh) if _dw and _dh else '' }}"
        data-sort-updates="{{ page.refresh_minutes if page.refresh_minutes else 1000000 }}"
-       data-sort-wake="{{ page.sleep_interval_s if page.sleep_interval_s is not none else '' }}"
+       data-sort-wake="{{ _wake.sort }}"
        data-sort-pushed="{{ page_last_pushed.get(page.id, '') }}"
        data-sort-state="{{ {'live': 0, 'lineup': 1, 'idle': 2, 'nopanel': 3, 'archived': 4}[_state] }}"
        {% if pv_w and pv_h %}data-preview-src="{{ url_for('composer.compose', page_id=page.id, device_id=g.key if _shot else None) }}" data-preview-png="{{ _png }}" data-preview-w="{{ pv_w }}" data-preview-h="{{ pv_h }}"{% endif %}>
@@ -280,7 +285,7 @@
     <span class="dx-dc-meta">
       <span class="dx-dc dx-dc-size dx-dash-mono">{% if _dw and _dh %}{{ _dw }}×{{ _dh }}{% else %}-{% endif %}</span>
       <span class="dx-dc dx-dc-updates">{{ updates_text(page.refresh_minutes) }}</span>
-      <span class="dx-dc dx-dc-wake">{{ wake_text(page.sleep_interval_s) }}</span>
+      <span class="dx-dc dx-dc-wake">{{ _wake.text }}</span>
       <span class="dx-dc dx-dc-pushed dx-dash-mono dx-dash-muted">{{ page_last_pushed_rel.get(page.id, 'never') }}</span>
       <span class="dx-dc dx-dc-state">
         {% if _state == 'archived' %}<span class="tg tg--sm" title="Archived: not offered in pickers and not refreshed in the background"><i class="ph ph-archive" aria-hidden="true"></i>Archived</span>
@@ -340,7 +345,7 @@
         <div class="dx-qtile">
           <span class="dx-qtile-label">Updates</span>
           <span class="dx-qtile-value">{{ updates_text(page.refresh_minutes) }}</span>
-          <span class="dx-qtile-sub">wake: {{ wake_text(page.sleep_interval_s) }}</span>
+          <span class="dx-qtile-sub">{% if _displays %}wake: {{ _wake.text }}{% else %}not on a display{% endif %}</span>
         </div>
         <div class="dx-qtile">
           <span class="dx-qtile-label">Lineups</span>
@@ -388,44 +393,31 @@
           <noscript><button type="submit" class="ghost">Set</button></noscript>
           </div>
         </form>
-        <form method="post" action="{{ url_for('pages.update', page_id=page.id) }}"
-              class="dx-refresh-field" title="How often a panel showing this dashboard wakes to collect a new frame. Leave on the device's own interval unless this dashboard changes on its own schedule.">
-          <label class="dx-refresh-lead" for="sleep_interval_s-{{ _rid }}">
+        {# The wake interval is the display's (#629). A dashboard used to
+           override it here; one dashboard can be on several displays, each
+           with its own interval and limits, so the dashboard shows what its
+           displays are set to and links to where that is changed. The warning
+           under a row is filled in by static/dashboard_wake.js when the
+           dashboard is sent or redrawn there more often than the display
+           wakes. #}
+        <div class="dx-refresh-field dx-wake-field" data-wake-displays>
+          <div class="dx-refresh-lead">
             <i class="ph ph-power" aria-hidden="true"></i>
-            <span><strong>Device wake-up interval</strong><span class="dx-refresh-help" id="sleep_interval_s-help-{{ _rid }}">Replaces a display's own sleep interval while this dashboard is on it.</span></span>
-          </label>
-          <input type="hidden" name="return_to" value="list">
-          <div class="dx-refresh-inputs">
-          {# The other half of "Updates": that one is how often the frame is
-             re-rendered, this is how often a panel comes to fetch it. They are
-             independent: a page that re-renders hourly and is polled daily
-             shows yesterday's frame for most of the day; and the presets here
-             are seconds because that is the unit the device config uses.
-             Clamped per device kind on the way out, since only the device
-             knows what its firmware accepts. #}
-          {% set wake_presets = [120, 900, 1800, 3600, 21600, 43200, 86400] %}
-          {% set wake_custom = page.sleep_interval_s is not none and page.sleep_interval_s not in wake_presets %}
-          <select name="sleep_interval_s" id="sleep_interval_s-{{ _rid }}" data-updates-preset aria-describedby="sleep_interval_s-help-{{ _rid }}">
-            <option value="" {% if page.sleep_interval_s is none %}selected{% endif %}>device's own interval</option>
-            <option value="120" {% if page.sleep_interval_s == 120 %}selected{% endif %}>every 2 min</option>
-            <option value="900" {% if page.sleep_interval_s == 900 %}selected{% endif %}>every 15 min</option>
-            <option value="1800" {% if page.sleep_interval_s == 1800 %}selected{% endif %}>every 30 min</option>
-            <option value="3600" {% if page.sleep_interval_s == 3600 %}selected{% endif %}>hourly</option>
-            <option value="21600" {% if page.sleep_interval_s == 21600 %}selected{% endif %}>every 6 h</option>
-            <option value="43200" {% if page.sleep_interval_s == 43200 %}selected{% endif %}>every 12 h</option>
-            <option value="86400" {% if page.sleep_interval_s == 86400 %}selected{% endif %}>daily</option>
-            <option value="custom" {% if wake_custom %}selected{% endif %}>custom…</option>
-          </select>
-          <input type="number" name="sleep_interval_s_custom" min="1" max="604800" step="1"
-                 value="{{ page.sleep_interval_s or '' }}" data-updates-custom
-                 aria-label="Wake interval in seconds"
-                 {% if not wake_custom %}hidden{% endif %}>
-          <span class="dx-refresh-unit" data-updates-unit {% if not wake_custom %}hidden{% endif %}>seconds</span>
-          <button type="submit" class="ghost dx-refresh-set" data-updates-set
-                  {% if not wake_custom %}hidden{% endif %}>Set</button>
-          <noscript><button type="submit" class="ghost">Set</button></noscript>
+            <span><strong>Display sleep interval</strong><span class="dx-refresh-help">How often each display this dashboard is on wakes to collect a new frame. Set on the display.</span></span>
           </div>
-        </form>
+          <ul class="dx-wake-list">
+            {% for d in _displays %}
+            <li class="dx-wake-row" data-wake-display='{{ d|tojson }}' data-wake-page="{{ page.name }}">
+              <span class="dx-wake-name">{{ d.name }}</span>
+              <span class="dx-wake-every dx-dash-mono" data-wake-every>{{ d.text }}</span>
+              <a class="dx-wake-link" href="{{ d.url }}" title="Open {{ d.name }}'s settings to change how often it wakes">Display settings</a>
+              <span class="dx-wake-warn" data-wake-warn role="note" hidden></span>
+            </li>
+            {% else %}
+            <li class="dx-wake-row is-empty">Not on a display yet. A display's sleep interval is set in its own settings.</li>
+            {% endfor %}
+          </ul>
+        </div>
       </section>
       {% endif %}
       <div class="dx-devquick-actions dx-discovered-actions dx-dashquick-actions">
@@ -522,6 +514,8 @@
 </script>
 
 <script type="application/json" id="dx-lineup-members">{{ lineup_members|tojson }}</script>
+<script src="{{ url_for('static', filename='lineup_wake.js') }}" defer></script>
+<script src="{{ url_for('static', filename='dashboard_wake.js') }}" defer></script>
 
 {# Bulk action bar: floats in once >=1 dashboard is checked. The push /
    delete forms live here (not nested in the per-row action forms) and are
