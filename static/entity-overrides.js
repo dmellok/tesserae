@@ -71,7 +71,9 @@
     if (field.dataset.entityOverridesBound) return;
     field.dataset.entityOverridesBound = "1";
 
-    const fieldset = field.closest("fieldset, .form-group") || field.parentElement;
+    // The guided editor has no fieldset around a cell's options, only the
+    // cell's form, and wraps each field in a box of its own.
+    const fieldset = field.closest("fieldset, .form-group, form") || field.parentElement;
     if (!fieldset) return;
     const multiselect = fieldset.querySelector("[data-multiselect]");
     const textarea = field.querySelector("[data-overrides-storage]");
