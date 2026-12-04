@@ -259,6 +259,42 @@ def test_fit_cells_matches_python(
     assert [(c["x"], c["y"], c["w"], c["h"]) for c in got] == [tuple(t) for t in expected]
 
 
+# #639: the status bar as a column down the left or right edge, and the bar
+# drawn over the cells (overlay), on the same and on a turned display.
+_LEFT_BAR = [(0, 0, 56, 272), (56, 0, 368, 272), (424, 0, 368, 136), (424, 136, 368, 136)]
+_RIGHT_BAR = [(752, 0, 40, 272), (0, 0, 376, 272), (376, 0, 376, 272)]
+_TOP_BAR = [(0, 0, 800, 48), (0, 48, 400, 432), (400, 48, 400, 432)]
+
+
+@pytest.mark.parametrize("overlay", [False, True])
+@pytest.mark.parametrize("target", [(792, 272), (296, 128), (1600, 1200), (480, 800)])
+@pytest.mark.parametrize("cells", [_LEFT_BAR, _RIGHT_BAR, _TOP_BAR, [(0, 0, 40, 128)]])
+def test_fit_cells_matches_python_for_side_bars_and_overlays(
+    geom: Any, cells: list[tuple[int, int, int, int]], target: tuple[int, int], overlay: bool
+) -> None:
+    expected = fit_cells_to_panel(
+        cells, target[0], target[1], top_strip_index=0, strip_overlay=overlay
+    )
+    js_cells = json.dumps(
+        [{"id": f"c{i}", "x": x, "y": y, "w": w, "h": h} for i, (x, y, w, h) in enumerate(cells)]
+    )
+    flag = json.dumps(overlay)
+    got = geom(f'G.fitCells({js_cells}, {target[0]}, {target[1]}, "c0", {flag})')
+    assert [(c["x"], c["y"], c["w"], c["h"]) for c in got] == [tuple(t) for t in expected]
+    if len(cells) == 1:
+        return
+    # The axis map carries a stored line between two cells to where the
+    # composer draws it, so a drag lands on the pixel it was dropped at.
+    ax = geom(f'G.axisMap({js_cells}, {target[0]}, {target[1]}, "c0", {flag})')
+    if ax["rotated"]:
+        return
+    for (x, y, w, h), (fx, fy, fw, fh) in zip(cells[1:], expected[1:], strict=True):
+        assert abs(geom(f"G.toFitted({json.dumps(ax['x'])}, {x})") - fx) <= 1
+        assert abs(geom(f"G.toFitted({json.dumps(ax['x'])}, {x + w})") - (fx + fw)) <= 1
+        assert abs(geom(f"G.toFitted({json.dumps(ax['y'])}, {y})") - fy) <= 1
+        assert abs(geom(f"G.toFitted({json.dumps(ax['y'])}, {y + h})") - (fy + fh)) <= 1
+
+
 def test_axis_map_flags_rotated_displays(geom: Any) -> None:
     assert geom(f"G.axisMap({TEE}, 800, 480, null).rotated") is False
     assert geom(f"G.axisMap({TEE}, 1200, 825, null).rotated") is False
@@ -339,6 +375,30 @@ def server(tmp_path: Path) -> Iterator[tuple[str, Flask]]:
         )
     )
 
+    # #639: a status bar down the left side, beside two columns.
+    store.save(
+        Page(
+            id="side",
+            name="Side",
+            panel=Panel(w=PANEL_W, h=PANEL_H),
+            status_bar_enabled=True,
+            status_bar_cell_id="bar",
+            cells=[
+                Cell(
+                    id="bar",
+                    plugin="tesserae_status",
+                    x=0,
+                    y=0,
+                    w=56,
+                    h=480,
+                    options={"orientation": "vertical", "bar_width": "compact"},
+                ),
+                Cell(id="l", x=56, y=0, w=300, h=480),
+                Cell(id="r", x=356, y=0, w=444, h=480),
+            ],
+        )
+    )
+
     from app.page_routes import _editor_context
 
     def harness(page_id: str) -> str:
@@ -406,6 +466,109 @@ def test_dragging_a_shared_line_moves_every_cell_on_it(server: tuple[str, Flask]
         "top": (400, 0, 400, 240),
         "bottom": (400, 240, 400, 240),
     }
+
+
+def _boxes(page: Any) -> dict[str, tuple[int, int, int, int]]:
+    """Each cell button's rectangle in panel pixels."""
+    raw = page.evaluate(
+        """() => Object.fromEntries(Array.from(document.querySelectorAll('.ev2pv-cell')).map(
+             (b) => [b.dataset.cellId, [b.style.left, b.style.top, b.style.width, b.style.height]
+               .map(parseFloat)]))"""
+    )
+    return {
+        k: (
+            round(v[0] * PANEL_W / 100),
+            round(v[1] * PANEL_H / 100),
+            round(v[2] * PANEL_W / 100),
+            round(v[3] * PANEL_H / 100),
+        )
+        for k, v in raw.items()
+    }
+
+
+def test_vertical_status_bar_keeps_its_side_and_lines_drag_beside_it(
+    server: tuple[str, Flask], pw: Any
+) -> None:
+    """#639: with the status bar down the left side, the cells are drawn in
+    the band beside it, the bar is not a line that can be dragged, and a
+    line dropped at half the band saves at half the band."""
+    base, app = server
+    browser, page, errors = _open(pw, base, "side")
+    assert _boxes(page) == {
+        "bar": (0, 0, 56, 480),
+        "l": (56, 0, 300, 480),
+        "r": (356, 0, 444, 480),
+    }
+    assert page.locator(".ev2pv-cell.is-statusbar").get_attribute("data-cell-id") == "bar"
+    line = page.locator(".ev2pv-edge--v")
+    assert line.count() == 1  # between l and r; none between the bar and l
+    lb = line.bounding_box()
+    ob = page.locator(".ev2pv-overlay").bounding_box()
+    assert lb and ob
+    x0 = lb["x"] + lb["width"] / 2
+    y = lb["y"] + lb["height"] / 2
+    target = ob["x"] + ob["width"] * 428 / PANEL_W  # ½ of the band 56..800
+    with page.expect_response(lambda r: r.url.endswith("/cells/batch")):
+        page.mouse.move(x0, y)
+        page.mouse.down()
+        for k in range(1, 11):
+            page.mouse.move(x0 + (target - x0 + 3) * k / 10, y)
+        page.wait_for_function(
+            "() => document.querySelector('.ev2pv-edge.is-active .ev2pv-px').textContent === '428 px · ½'"
+        )
+        page.mouse.up()
+    page.wait_for_function("() => window.__events.some(e => e[0] === 'ev2:layout-changed')")
+    assert not errors
+    browser.close()
+    assert _geometry(app, "side") == {
+        "bar": (0, 0, 56, 480),
+        "l": (56, 0, 372, 480),
+        "r": (428, 0, 372, 480),
+    }
+
+
+def test_overlaid_status_bar_lies_on_cells_that_take_the_whole_display(
+    server: tuple[str, Flask], pw: Any
+) -> None:
+    """#639: drawn over the dashboard, the bar keeps its rectangle and stays
+    clickable on top; the cells are outlined over the whole display, where
+    the composer draws them. The saved layout is untouched."""
+    base, app = server
+    store = app.config["PAGE_STORE"]
+    saved = store.get("side")
+    bar = saved.cells[0]
+    store.save(
+        saved.model_copy(
+            update={
+                "cells": [
+                    bar.model_copy(update={"options": {**bar.options, "overlay": True}}),
+                    *saved.cells[1:],
+                ]
+            }
+        )
+    )
+    browser, page, errors = _open(pw, base, "side")
+    # 744 px of cells stretched over 800: the line at 300 of 744 lands at 323.
+    assert _boxes(page) == {
+        "bar": (0, 0, 56, 480),
+        "l": (0, 0, 323, 480),
+        "r": (323, 0, 477, 480),
+    }
+    assert "is-overlay" in (page.locator(".ev2pv-cell.is-statusbar").get_attribute("class") or "")
+    # The bar is the one hit where it lies on the left cell.
+    hit = page.evaluate(
+        """() => {
+             const o = document.querySelector('.ev2pv-overlay').getBoundingClientRect();
+             const el = document.elementFromPoint(o.left + o.width * 20 / 800, o.top + o.height / 2);
+             return el.closest('.ev2pv-cell').dataset.cellId;
+           }"""
+    )
+    assert hit == "bar"
+    page.locator('.ev2pv-cell[data-cell-id="bar"]').click(position={"x": 5, "y": 40})
+    assert _events(page, "ev2:cell-select") == [{"cellId": "bar"}]
+    assert not errors
+    browser.close()
+    assert _geometry(app, "side")["l"] == (56, 0, 300, 480)
 
 
 def test_click_selects_and_focus_outlines(server: tuple[str, Flask], pw: Any) -> None:

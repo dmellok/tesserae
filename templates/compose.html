@@ -106,6 +106,10 @@
       transform-origin: top left;
       container-type: size;
     }
+    /* #639: a status bar drawn over the dashboard. Cells paint in list
+       order and the bar is first, so it is lifted above the rest; what
+       its plate does not cover lets the cell underneath show through. */
+    .cell.cell--overlay { z-index: 2; background: transparent; }
     .cell.error { outline: 2px solid var(--accent-1); outline-offset: -2px; }
     .cell--empty {
       background: repeating-linear-gradient(
@@ -135,7 +139,7 @@
 <body data-for-push="{{ '1' if for_push else '0' }}" data-theme="{{ page.theme|default('light') }}" data-style="{{ page.style|default('standard') }}"{% if page.font %} style="--font-family: '{{ page.font_family }}', system-ui, sans-serif;"{% endif %}>
   <div class="panel">
     {% for cell in page.cells %}
-    <div class="cell{% if cell.full_bleed %} full-bleed{% endif %}{% if not cell.plugin %} cell--empty{% endif %}"
+    <div class="cell{% if cell.full_bleed %} full-bleed{% endif %}{% if cell.overlay %} cell--overlay{% endif %}{% if not cell.plugin %} cell--empty{% endif %}"
          data-cell-id="{{ cell.id }}"
          data-cell-index="{{ loop.index }}"
          data-plugin="{{ cell.plugin }}"
@@ -232,6 +236,8 @@
       user-select: none;
       -webkit-user-select: none;
     }
+    /* An overlaid status bar lies on the cell it covers; keep it clickable. */
+    .cell-click-shim.is-overlay { z-index: 9; }
     .cell-click-shim.is-dragging {
       cursor: grabbing;
       background: rgba(13, 140, 126, 0.28);
@@ -265,7 +271,7 @@
     </div>
     {# The auto-managed status bar is pinned; the server refuses to swap it, so
        it never becomes a drag source or a drop target. #}
-    <button class="cell-click-shim{% if cell.id != page.status_bar_cell_id %} is-draggable{% endif %}"
+    <button class="cell-click-shim{% if cell.id != page.status_bar_cell_id %} is-draggable{% endif %}{% if cell.overlay %} is-overlay{% endif %}"
             type="button"
             data-cell-id="{{ cell.id }}"
             data-cell-index="{{ loop.index }}"

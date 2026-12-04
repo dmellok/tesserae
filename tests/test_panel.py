@@ -408,3 +408,79 @@ def test_fit_cells_to_panel_top_strip_only_cell():
     x, y, w, h = fitted[0]
     assert (x, y, w) == (0, 0, 480)
     assert h > 0
+
+
+# -- #639: a status bar down one side, and one drawn over the cells ----
+
+
+def test_strip_side_reads_the_edge_from_the_shape_of_the_bar():
+    from app.panel import strip_side
+
+    assert strip_side((0, 0, 800, 48)) == "top"
+    assert strip_side((0, 0, 40, 128)) == "left"
+    assert strip_side((256, 0, 40, 128)) == "right"
+
+
+def test_fit_cells_to_panel_left_strip_keeps_its_edge_and_the_cells_the_rest():
+    cells = [(0, 0, 40, 128), (40, 0, 128, 128), (168, 0, 128, 128)]
+    assert fit_cells_to_panel(cells, 296, 128, top_strip_index=0) == cells
+    # Twice the size: the column doubles with the short side.
+    fitted = fit_cells_to_panel(cells, 592, 256, top_strip_index=0)
+    assert fitted == [(0, 0, 80, 256), (80, 0, 256, 256), (336, 0, 256, 256)]
+
+
+def test_fit_cells_to_panel_right_strip_keeps_its_edge():
+    cells = [(256, 0, 40, 128), (0, 0, 128, 128), (128, 0, 128, 128)]
+    assert fit_cells_to_panel(cells, 296, 128, top_strip_index=0) == cells
+    fitted = fit_cells_to_panel(cells, 592, 256, top_strip_index=0)
+    assert fitted == [(512, 0, 80, 256), (0, 0, 256, 256), (256, 0, 256, 256)]
+
+
+def test_fit_cells_to_panel_side_strip_stays_on_its_side_of_a_turned_panel():
+    """A landscape layout on a portrait panel turns the cells, never the
+    column: it stays on the left at full height."""
+    cells = [(0, 0, 56, 480), (56, 0, 372, 480), (428, 0, 372, 480)]
+    fitted = fit_cells_to_panel(cells, 480, 800, top_strip_index=0)
+    bar = fitted[0]
+    assert (bar[0], bar[1], bar[3]) == (0, 0, 800)
+    assert bar[2] == 56
+    for x, _y, w, _h in fitted[1:]:
+        assert x >= bar[2]
+        assert x + w <= 480
+    # The two side-by-side cells are stacked after the turn.
+    assert fitted[1][1] != fitted[2][1]
+
+
+@pytest.mark.parametrize(
+    "cells",
+    [
+        [(0, 0, 792, 48), (0, 48, 792, 224)],
+        [(0, 0, 56, 272), (56, 0, 736, 272)],
+        [(736, 0, 56, 272), (0, 0, 736, 272)],
+    ],
+)
+def test_fit_cells_to_panel_overlay_gives_the_cells_the_whole_panel(cells):
+    """An overlaid bar keeps the rectangle it had; the cell it was beside
+    is fitted to the full panel underneath it."""
+    beside = fit_cells_to_panel(cells, 792, 272, top_strip_index=0)
+    over = fit_cells_to_panel(cells, 792, 272, top_strip_index=0, strip_overlay=True)
+    assert beside == cells
+    assert over[0] == cells[0]
+    assert over[1] == (0, 0, 792, 272)
+
+
+def test_fit_cells_to_panel_overlay_keeps_cells_meeting_on_a_line():
+    cells = [(0, 0, 800, 48), (0, 48, 400, 432), (400, 48, 400, 432)]
+    over = fit_cells_to_panel(cells, 800, 480, top_strip_index=0, strip_overlay=True)
+    assert over == [(0, 0, 800, 48), (0, 0, 400, 480), (400, 0, 400, 480)]
+
+
+def test_strip_overlay_from_options_is_only_for_the_thin_bar():
+    from app.panel import strip_overlay_from_options
+
+    assert strip_overlay_from_options({"overlay": True}) is True
+    assert strip_overlay_from_options({"overlay": True, "mode": "bar"}) is True
+    assert strip_overlay_from_options({"overlay": True, "mode": "block"}) is False
+    assert strip_overlay_from_options({"overlay": False}) is False
+    assert strip_overlay_from_options({}) is False
+    assert strip_overlay_from_options(None) is False

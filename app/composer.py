@@ -1044,13 +1044,17 @@ def _hydrate_page(
     # Auto-rotate/scale cells if the saved layout doesn't match the
     # current panel orientation (e.g. dashboard designed for landscape
     # is being rendered for a flipped-to-portrait panel).
-    from app.panel import fit_cells_to_panel  # local import: avoid cycle
+    from app.panel import (  # local import: avoid cycle
+        fit_cells_to_panel,
+        strip_overlay_from_options,
+        strip_side,
+    )
 
     raw_coords = [(int(c["x"]), int(c["y"]), int(c["w"]), int(c["h"])) for c in page_dict["cells"]]
     # v0.71.1: the auto-managed status bar cell is orientation-fixed
-    # (always at the top of the target). Without this hint,
-    # fit_cells_to_panel's 90° rotation puts it on the right edge of a
-    # portrait panel.
+    # (always on its own edge of the target). Without this hint,
+    # fit_cells_to_panel's 90° rotation puts a top bar on the right edge
+    # of a portrait panel.
     status_bar_id = page_dict.get("status_bar_cell_id")
     top_strip_index: int | None = None
     if status_bar_id:
@@ -1058,7 +1062,31 @@ def _hydrate_page(
             if c.get("id") == status_bar_id:
                 top_strip_index = i
                 break
-    fitted = fit_cells_to_panel(raw_coords, panel_w, panel_h, top_strip_index=top_strip_index)
+    # #639: the bar's edge comes from the shape of its stored cell, and
+    # the widget is told the same, so the drawing can never disagree with
+    # the layout (an option changed somewhere that does not re-lay the
+    # cells out would otherwise draw a column inside a row). An overlaid
+    # bar is drawn over the other cells, which then take the whole panel.
+    strip_overlay = False
+    if top_strip_index is not None:
+        strip_cell = page_dict["cells"][top_strip_index]
+        side = strip_side(raw_coords[top_strip_index])
+        strip_options = dict(strip_cell.get("options") or {})
+        strip_overlay = strip_overlay_from_options(strip_options)
+        if str(strip_options.get("mode") or "bar") == "bar":
+            strip_options["orientation"] = "horizontal" if side == "top" else "vertical"
+            if side != "top":
+                strip_options["bar_side"] = side
+            cells_in = list(page_dict["cells"])
+            cells_in[top_strip_index] = {**strip_cell, "options": strip_options}
+            page_dict = {**page_dict, "cells": cells_in}
+    fitted = fit_cells_to_panel(
+        raw_coords,
+        panel_w,
+        panel_h,
+        top_strip_index=top_strip_index,
+        strip_overlay=strip_overlay,
+    )
     page_dict = {
         **page_dict,
         "cells": [
@@ -1188,6 +1216,9 @@ def _hydrate_page(
                 "data": data_by_cell_index.get(idx),
                 "font_family": meta["font_family"],
                 "full_bleed": meta["full_bleed"],
+                # #639: the status bar drawn over the other cells; the
+                # template lifts it above them.
+                "overlay": bool(strip_overlay and cell.get("id") == status_bar_id),
                 # Locales contract (see docs/widgets.md#locales-strings):
                 # every cell renders in the same page-level locale, and
                 # gets its own widget's resolved strings map, {} for a

@@ -29,6 +29,7 @@
       "panel": {"w": panel.w, "h": panel.h},
       "cells": layout_editor_cells,
       "statusBarCellId": page.status_bar_cell_id if page.status_bar_enabled else none,
+      "statusBarOverlay": (status_bar_overlay | default(false)) and page.status_bar_enabled,
       "widgetNames": widget_names,
       "groups": _ev2pv_groups,
       "version": config.APP_VERSION,

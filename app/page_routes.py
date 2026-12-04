@@ -70,6 +70,8 @@ from app.panel import (
     resolve_panel_for_page,
     resolve_settings_panel,
     resolve_test_display,
+    strip_overlay_from_options,
+    strip_side,
 )
 from app.plugin_loader import Plugin, PluginRegistry
 from app.redirects import local_return_path
@@ -376,9 +378,15 @@ STATUS_BAR_HEIGHT_PX = 48
 # bars. Tallest first; plugins/tesserae_status/client.js draws from the
 # same table, keep the two in step.
 STATUS_BAR_HEIGHTS: Final = {"normal": STATUS_BAR_HEIGHT_PX, "compact": 36, "slim": 24}
-# The bar must leave at least this much for the rest of the cells. The
-# toggle picks the tallest bar that does and refuses when none does; a
-# 128 px panel takes the slim bar.
+# #639: a vertical bar, a column down one side, for wide panels. The
+# widget's ``bar_width`` option picks from these; widest first, and
+# client.js holds the same table. Wide enough for an icon over a short
+# value ("14:32", "82%") at each size.
+STATUS_BAR_WIDTHS: Final = {"normal": 72, "compact": 56, "slim": 40}
+# The bar must leave at least this much for the rest of the cells, down
+# the panel for a bar across the top and across it for one down a side.
+# The toggle picks the tallest bar that does and refuses when none does;
+# a 128 px panel takes the slim bar.
 STATUS_BAR_MIN_REMAINING_PX = 100
 
 
@@ -386,6 +394,34 @@ def _status_bar_height_px(options: Mapping[str, Any] | None) -> int:
     """Content height, in px, of a status bar with these cell options."""
     name = str((options or {}).get("bar_height") or "normal")
     return STATUS_BAR_HEIGHTS.get(name, STATUS_BAR_HEIGHT_PX)
+
+
+def _status_bar_width_px(options: Mapping[str, Any] | None) -> int:
+    """Content width, in px, of a vertical status bar with these options."""
+    name = str((options or {}).get("bar_width") or "normal")
+    return STATUS_BAR_WIDTHS.get(name, STATUS_BAR_WIDTHS["normal"])
+
+
+def _status_bar_side(options: Mapping[str, Any] | None) -> str:
+    """The edge these cell options ask the bar to sit on: ``"top"`` for
+    the horizontal bar, ``"left"`` or ``"right"`` for a vertical one."""
+    opts = options or {}
+    if str(opts.get("orientation") or "horizontal") != "vertical":
+        return "top"
+    return "right" if str(opts.get("bar_side") or "left") == "right" else "left"
+
+
+def _status_bar_thickness_px(options: Mapping[str, Any] | None, side: str) -> int:
+    """Content thickness of the bar on ``side``: its height across the
+    top, its width down a side."""
+    return _status_bar_height_px(options) if side == "top" else _status_bar_width_px(options)
+
+
+def _status_bar_padding(gap: int) -> int:
+    """What the bar cell is grown by so the composer's gap-derived
+    padding does not eat into the bar: ``gap // 2`` on the edge at the
+    panel wall plus ``gap // 4`` on the edge facing the other cells."""
+    return max(0, gap) // 2 + max(0, gap) // 4
 
 
 def _status_bar_height_for_panel(panel_h: int) -> str | None:
@@ -397,63 +433,129 @@ def _status_bar_height_for_panel(panel_h: int) -> str | None:
     return None
 
 
-def _resize_status_bar(cells: list[Cell], bar_id: str, delta: int) -> list[Cell] | None:
-    """Make the auto-managed status bar cell ``delta`` px taller (or
-    shorter, when negative) and refit the cells under it into the band
-    that is left, so the bar's ``bar_height`` option changes the layout
-    and not only the drawing (#639).
+def _status_bar_width_for_panel(panel_w: int) -> str | None:
+    """The ``bar_width`` choice for a panel too short for any bar across
+    the top: the slim column, when it leaves the panel
+    STATUS_BAR_MIN_REMAINING_PX across for its other cells, or None. A
+    panel that short is a small one, so it is not given a wider column
+    just because one would fit."""
+    if panel_w >= STATUS_BAR_WIDTHS["slim"] + STATUS_BAR_MIN_REMAINING_PX:
+        return "slim"
+    return None
 
-    Works on the stored height, so the gap-derived padding the toggle
-    added to the cell is kept. Cell edges are scaled, not heights, so
-    two cells that met on a line still meet on one. Returns None when a
-    taller bar would leave the other cells less than
-    STATUS_BAR_MIN_REMAINING_PX; the caller refuses the change.
+
+def _place_status_bar(
+    cells: list[Cell], bar_id: str, side: str, thickness: int
+) -> list[Cell] | None:
+    """Put the auto-managed status bar cell on ``side`` (``"top"``,
+    ``"left"`` or ``"right"``) at ``thickness`` px and refit the other
+    cells into the band that is left, so the bar's Height, Width,
+    Orientation and Side options change the layout and not only the
+    drawing (#639).
+
+    ``thickness`` is the stored size, gap-derived padding included. Cell
+    edges are scaled, not sizes, so two cells that met on a line still
+    meet on one. Returns None when the bar would leave the other cells
+    less than STATUS_BAR_MIN_REMAINING_PX; the caller refuses the change.
     """
     bar = next((c for c in cells if c.id == bar_id), None)
-    if bar is None or delta == 0:
+    if bar is None:
         return cells
-    old_h = bar.h
-    new_h = old_h + delta
-    if new_h < 1:
+    old_side = strip_side((bar.x, bar.y, bar.w, bar.h))
+    old_thickness = bar.h if old_side == "top" else bar.w
+    if old_side == side and old_thickness == thickness:
+        return cells
+    if thickness < 1:
         return None
     others = [c for c in cells if c.id != bar_id]
-    design_h = max((c.y + c.h for c in others), default=0)
-    if others:
-        if design_h <= old_h or design_h <= new_h:
-            return None
-        if delta > 0 and design_h - new_h < STATUS_BAR_MIN_REMAINING_PX:
-            return None
-        scale = (design_h - new_h) / (design_h - old_h)
-    else:
-        scale = 1.0
+    design_w = max(c.x + c.w for c in cells)
+    design_h = max(c.y + c.h for c in cells)
 
-    def _edge(y: int) -> int:
-        return new_h + round(max(0, y - old_h) * scale)
+    def _band(where: str, size: int) -> tuple[int, int, int, int]:
+        """(x0, y0, x1, y1) left to the other cells by a bar on ``where``."""
+        if where == "top":
+            return (0, size, design_w, design_h)
+        if where == "left":
+            return (size, 0, design_w, design_h)
+        return (0, 0, design_w - size, design_h)
+
+    ox0, oy0, ox1, oy1 = _band(old_side, old_thickness)
+    nx0, ny0, nx1, ny1 = _band(side, thickness)
+    scale_x = scale_y = 1.0
+    if others:
+        if ox1 <= ox0 or oy1 <= oy0 or nx1 <= nx0 or ny1 <= ny0:
+            return None
+        takes_more = side != old_side or thickness > old_thickness
+        room = (ny1 - ny0) if side == "top" else (nx1 - nx0)
+        if takes_more and room < STATUS_BAR_MIN_REMAINING_PX:
+            return None
+        scale_x = (nx1 - nx0) / (ox1 - ox0)
+        scale_y = (ny1 - ny0) / (oy1 - oy0)
+
+    def _edge_x(x: int) -> int:
+        return nx0 + round(max(0, x - ox0) * scale_x)
+
+    def _edge_y(y: int) -> int:
+        return ny0 + round(max(0, y - oy0) * scale_y)
 
     out: list[Cell] = []
     for cell in cells:
         if cell.id == bar_id:
-            out.append(cell.model_copy(update={"h": new_h}))
+            if side == old_side == "top":
+                # Height only: the bar keeps the width it was stored with.
+                out.append(cell.model_copy(update={"h": thickness}))
+            elif side == "top":
+                out.append(cell.model_copy(update={"x": 0, "y": 0, "w": design_w, "h": thickness}))
+            else:
+                left = 0 if side == "left" else design_w - thickness
+                out.append(
+                    cell.model_copy(update={"x": left, "y": 0, "w": thickness, "h": design_h})
+                )
             continue
-        top = _edge(cell.y)
-        out.append(cell.model_copy(update={"y": top, "h": max(1, _edge(cell.y + cell.h) - top)}))
+        left, top = _edge_x(cell.x), _edge_y(cell.y)
+        out.append(
+            cell.model_copy(
+                update={
+                    "x": left,
+                    "y": top,
+                    "w": max(1, _edge_x(cell.x + cell.w) - left),
+                    "h": max(1, _edge_y(cell.y + cell.h) - top),
+                }
+            )
+        )
     return out
 
 
 def _status_bar_resized_for_options(
     page: Page, old_cell: Cell, new_cells: list[Cell]
 ) -> list[Cell] | None:
-    """``new_cells`` with the status bar resized when ``old_cell`` is the
-    page's auto-managed bar and its ``bar_height`` option just changed;
-    ``new_cells`` untouched otherwise. None when the taller bar does not
-    fit (see ``_resize_status_bar``)."""
+    """``new_cells`` with the status bar re-placed when ``old_cell`` is the
+    page's auto-managed bar and an option that sizes or places it (Height,
+    Width, Orientation, Side) just changed; ``new_cells`` untouched
+    otherwise. None when the bar asked for does not fit (see
+    ``_place_status_bar``).
+
+    Where the bar is now comes from its stored shape, so a bar whose
+    options were changed somewhere that does not re-lay the cells out is
+    put right the next time its options are saved here."""
     if not page.status_bar_enabled or old_cell.id != page.status_bar_cell_id:
         return new_cells
     new_cell = next((c for c in new_cells if c.id == old_cell.id), None)
     if new_cell is None or new_cell.plugin != old_cell.plugin:
         return new_cells
-    delta = _status_bar_height_px(new_cell.options) - _status_bar_height_px(old_cell.options)
-    return _resize_status_bar(new_cells, old_cell.id, delta)
+    side = _status_bar_side(new_cell.options)
+    stored_side = strip_side((old_cell.x, old_cell.y, old_cell.w, old_cell.h))
+    if side == stored_side:
+        delta = _status_bar_thickness_px(new_cell.options, side) - _status_bar_thickness_px(
+            old_cell.options, side
+        )
+        if delta == 0:
+            return new_cells
+        # On the stored size, so the gap-derived padding is kept.
+        thickness = (old_cell.h if side == "top" else old_cell.w) + delta
+    else:
+        thickness = _status_bar_thickness_px(new_cell.options, side) + _status_bar_padding(page.gap)
+    return _place_status_bar(new_cells, old_cell.id, side, thickness)
 
 
 def _rescale_cells_below_bar(
@@ -489,10 +591,32 @@ def _rescale_cells_below_bar(
     return out
 
 
-def _refit_after_status_bar_removal(cells: list[Cell], *, panel_w: int, panel_h: int) -> list[Cell]:
+def _rescale_cells_beside_bar(cells: list[Cell], panel_w: int, bar_w: int) -> list[Cell]:
+    """Squeeze existing cells to the right of a new ``bar_w`` px column on
+    the left edge: they span (0, panel_w) and need to fit in (bar_w,
+    panel_w). Edges are scaled, so cells that met on a line still do."""
+    if panel_w <= 0 or panel_w <= bar_w:
+        return cells
+    scale = (panel_w - bar_w) / panel_w
+
+    def _edge(x: int) -> int:
+        return bar_w + round(x * scale)
+
+    return [
+        cell.model_copy(
+            update={"x": _edge(cell.x), "w": max(1, _edge(cell.x + cell.w) - _edge(cell.x))}
+        )
+        for cell in cells
+    ]
+
+
+def _refit_after_status_bar_removal(
+    cells: list[Cell], *, panel_w: int, panel_h: int, side: str = "top"
+) -> list[Cell]:
     """After removing the auto-managed status bar cell, project the
     remaining cells onto the full panel via ``fit_cells_to_panel`` so
-    they absorb the vacated top band.
+    they absorb the vacated band: the top one, or for a vertical bar
+    (``side`` ``"left"`` / ``"right"``) the one down that side.
 
     Two-step: shift cells up so their min-y sits at 0 (removes the
     top gap left by the bar), then fit-to-panel scales the rest to
@@ -502,8 +626,14 @@ def _refit_after_status_bar_removal(cells: list[Cell], *, panel_w: int, panel_h:
     if not cells:
         return []
     coords = [(c.x, c.y, c.w, c.h) for c in cells]
-    min_y = min(y for _, y, _, _ in coords)
-    shifted = [(x, y - min_y, w, h) for (x, y, w, h) in coords]
+    if side == "top":
+        min_y = min(y for _, y, _, _ in coords)
+        shifted = [(x, y - min_y, w, h) for (x, y, w, h) in coords]
+    else:
+        # A column on the right leaves nothing to shift: the fit below
+        # stretches the cells over the band it held.
+        min_x = min(x for x, _, _, _ in coords)
+        shifted = [(x - min_x, y, w, h) for (x, y, w, h) in coords]
     fitted = fit_cells_to_panel(shifted, panel_w, panel_h)
     return [
         cell.model_copy(update={"x": nx, "y": ny, "w": nw, "h": nh})
@@ -524,6 +654,10 @@ def _default_status_bar_options(page_name: str) -> dict[str, Any]:
     return {
         "mode": "bar",
         "bar_height": "normal",
+        "orientation": "horizontal",
+        "bar_side": "left",
+        "bar_width": "normal",
+        "overlay": False,
         "chipMode": "icon-text",
         "show_identity": True,
         "dashboardName": "",
@@ -549,10 +683,11 @@ def _apply_layout_to_cells(layout_slug: str, page: Page) -> list[Cell]:
     slots get unassigned cells; surplus existing cells are dropped.
 
     When ``page.status_bar_enabled`` is true, the auto-managed status
-    bar cell keeps its stored height at the top left, at full panel width,
-    and the preset's cells are rescaled to fit into the space below it
-    so switching layouts doesn't drop the status bar or shove it into
-    a random slot."""
+    bar cell keeps its stored height at the top left, at full panel width
+    (or its stored width down its side, at full panel height), and the
+    preset's cells are rescaled to fit into the space beside it so
+    switching layouts doesn't drop the status bar or shove it into a
+    random slot."""
     layout = LAYOUTS_BY_SLUG.get(layout_slug)
     if layout is None:
         raise ValueError(f"unknown layout {layout_slug!r}")
@@ -564,13 +699,28 @@ def _apply_layout_to_cells(layout_slug: str, page: Page) -> list[Cell]:
         if bar_cell is not None:
             reusable = [c for c in reusable if c.id != bar_cell.id]
     positions = to_panel_pixels(layout, panel.w, panel.h)
+    bar_side = "top"
     if bar_cell is not None:
+        bar_side = strip_side((bar_cell.x, bar_cell.y, bar_cell.w, bar_cell.h))
+    if bar_cell is not None and bar_side == "top":
         # Use the actual strip height, including its gap-derived padding.
         bar_h = bar_cell.h
         remaining = max(1, panel.h - bar_h)
         scale = remaining / panel.h
         positions = [
             (x, bar_h + round(y * scale), w, max(1, round(h * scale))) for (x, y, w, h) in positions
+        ]
+    elif bar_cell is not None:
+        # A vertical bar (#639): the preset fills the band beside it.
+        bar_w = min(bar_cell.w, max(1, panel.w - 1))
+        scale = max(1, panel.w - bar_w) / panel.w
+        x0 = bar_w if bar_side == "left" else 0
+
+        def _edge(x: int) -> int:
+            return x0 + round(x * scale)
+
+        positions = [
+            (_edge(x), y, max(1, _edge(x + w) - _edge(x)), h) for (x, y, w, h) in positions
         ]
     out: list[Cell] = []
     for i, (x, y, w, h) in enumerate(positions):
@@ -582,7 +732,18 @@ def _apply_layout_to_cells(layout_slug: str, page: Page) -> list[Cell]:
     if bar_cell is not None:
         # Re-anchor the bar to full width if the panel changed, preserving
         # the gap-derived padding in its stored height.
-        anchored = bar_cell.model_copy(update={"x": 0, "y": 0, "w": panel.w})
+        if bar_side == "top":
+            anchored = bar_cell.model_copy(update={"x": 0, "y": 0, "w": panel.w})
+        else:
+            bar_w = min(bar_cell.w, max(1, panel.w - 1))
+            anchored = bar_cell.model_copy(
+                update={
+                    "x": 0 if bar_side == "left" else panel.w - bar_w,
+                    "y": 0,
+                    "w": bar_w,
+                    "h": panel.h,
+                }
+            )
         out.insert(0, anchored)
     return out
 
@@ -725,12 +886,28 @@ def _editor_context(page: Page) -> dict[str, Any]:
     panel = resolve_panel_for_page(page, _devices(), _settings_store())
     page = _ensure_cells_fit_panel(page, panel)
     bar_index = _status_bar_cell_index(page)
-    strip_h = page.cells[bar_index].h if bar_index is not None else 0
+    # The preset is matched against the band the status bar leaves: under
+    # a bar across the top, beside one down a side (#639).
+    strip_dx = strip_dy = 0
+    band_w, band_h = panel.w, panel.h
+    status_bar_overlay = False
+    if bar_index is not None:
+        bar = page.cells[bar_index]
+        status_bar_overlay = strip_overlay_from_options(bar.options)
+        bar_side = strip_side((bar.x, bar.y, bar.w, bar.h))
+        if bar_side == "top":
+            strip_dy = bar.h
+            band_h = panel.h - bar.h
+        else:
+            strip_dx = bar.w if bar_side == "left" else 0
+            band_w = panel.w - bar.w
     panel_cells = [
-        (c.x, c.y - strip_h, c.w, c.h) for i, c in enumerate(page.cells) if i != bar_index
+        (c.x - strip_dx, c.y - strip_dy, c.w, c.h)
+        for i, c in enumerate(page.cells)
+        if i != bar_index
     ]
     active_layout = (
-        detect_layout(panel_cells, panel.w, panel.h - strip_h) if panel.h > strip_h else None
+        detect_layout(panel_cells, band_w, band_h) if band_w > 0 and band_h > 0 else None
     )
     widgets = sorted(_plugins().widgets(), key=lambda p: p.name.lower())
     picker_widgets = widget_picker_entries(widgets)
@@ -929,6 +1106,7 @@ def _editor_context(page: Page) -> dict[str, Any]:
         "preview_scale": _preview_scale(panel.w, panel.h),
         "preview_groups": preview_groups,
         "layout_editor_cells": layout_editor_cells,
+        "status_bar_overlay": status_bar_overlay,
         "device_options": device_options,
         "theme_options": theme_options,
         "schedules_for_page": schedules_for_page,
@@ -2005,12 +2183,14 @@ def status_bar_toggle(page_id: str) -> Response:
     shift + rescale existing cells to fit below it, remember the
     inserted cell's id on ``page.status_bar_cell_id``. A panel too
     short for the 48 px bar gets the tallest shorter one that fits
-    (#639); the bar's Height option changes it afterwards.
+    (#639); the bar's Height option changes it afterwards. A panel too
+    short for any of them but wide enough gets a vertical bar down the
+    left side; Orientation and Side move it afterwards.
 
     Off: find the auto-managed cell by id, remove it, reverse the
     shift + rescale so the layout goes back to its pre-toggle shape.
 
-    Refuses on panels where even the shortest bar would leave less
+    Refuses on panels where even the smallest bar would leave less
     than ``STATUS_BAR_MIN_REMAINING_PX`` for the other cells.
     """
     page = _store().get(page_id)
@@ -2019,13 +2199,17 @@ def status_bar_toggle(page_id: str) -> Response:
     panel = resolve_panel_for_page(page, _devices(), _settings_store())
     if page.status_bar_enabled:
         # Toggle OFF: remove the managed cell, then rescale everything
-        # else up to fill the vacated top band. Uses fit_cells_to_panel
+        # else up to fill the vacated band. Uses fit_cells_to_panel
         # so leftover space (e.g. from a user-modified cell that's
         # shorter than its shifted footprint) is absorbed rather than
         # left as an awkward strip of matting.
         bar_id = page.status_bar_cell_id
+        bar = next((c for c in page.cells if c.id == bar_id), None) if bar_id else None
+        side = strip_side((bar.x, bar.y, bar.w, bar.h)) if bar is not None else "top"
         remaining = [c for c in page.cells if c.id != bar_id] if bar_id else list(page.cells)
-        restored = _refit_after_status_bar_removal(remaining, panel_w=panel.w, panel_h=panel.h)
+        restored = _refit_after_status_bar_removal(
+            remaining, panel_w=panel.w, panel_h=panel.h, side=side
+        )
         _store().save(
             page.model_copy(
                 update={
@@ -2039,11 +2223,12 @@ def status_bar_toggle(page_id: str) -> Response:
         return _flash_save(True, "Status bar removed.")
     # Toggle ON.
     bar_height = _status_bar_height_for_panel(panel.h)
-    if bar_height is None:
+    bar_width = _status_bar_width_for_panel(panel.w) if bar_height is None else None
+    if bar_height is None and bar_width is None:
         return _flash_save(
             False,
             (
-                f"Panel is too short ({panel.h} px) to fit a status bar and "
+                f"Panel is too small ({panel.w}×{panel.h} px) to fit a status bar and "
                 f"still leave room for the rest of the dashboard."
             ),
         )
@@ -2057,21 +2242,41 @@ def status_bar_toggle(page_id: str) -> Response:
     # four sides. If the user later changes the gap, existing bar
     # cells stay at their original size; toggling off + on re-sizes
     # to the new gap.
-    outer_pad = max(0, page.gap) // 2
-    inner_pad = max(0, page.gap) // 4
-    bar_px = STATUS_BAR_HEIGHTS[bar_height]
-    bar_cell_h = bar_px + outer_pad + inner_pad
-    shifted = _rescale_cells_below_bar(
-        list(page.cells), panel_h=panel.h, bar_h=bar_cell_h, direction="down"
-    )
+    padding = _status_bar_padding(page.gap)
+    options = _default_status_bar_options(page.name)
+    if bar_height is not None:
+        bar_px = STATUS_BAR_HEIGHTS[bar_height]
+        bar_cell_h = bar_px + padding
+        shifted = _rescale_cells_below_bar(
+            list(page.cells), panel_h=panel.h, bar_h=bar_cell_h, direction="down"
+        )
+        bar_w, bar_h = panel.w, bar_cell_h
+        options["bar_height"] = bar_height
+        if bar_px != STATUS_BAR_HEIGHT_PX:
+            message = f"Status bar added at the top, {bar_px} px tall to suit this panel."
+        else:
+            message = "Status bar added at the top."
+    else:
+        # #639: too short for a bar across the top, wide enough for a
+        # column down the side (a 250x122 panel, say).
+        assert bar_width is not None
+        bar_px = STATUS_BAR_WIDTHS[bar_width]
+        bar_cell_w = bar_px + padding
+        shifted = _rescale_cells_beside_bar(list(page.cells), panel_w=panel.w, bar_w=bar_cell_w)
+        bar_w, bar_h = bar_cell_w, panel.h
+        options.update({"orientation": "vertical", "bar_side": "left", "bar_width": bar_width})
+        message = (
+            f"Status bar added down the left side, {bar_px} px wide: "
+            f"this panel is too short for one across the top."
+        )
     bar_cell = Cell(
         id=uuid.uuid4().hex[:8],
         plugin="tesserae_status",
         x=0,
         y=0,
-        w=panel.w,
-        h=bar_cell_h,
-        options={**_default_status_bar_options(page.name), "bar_height": bar_height},
+        w=bar_w,
+        h=bar_h,
+        options=options,
     )
     _store().save(
         page.model_copy(
@@ -2083,11 +2288,7 @@ def status_bar_toggle(page_id: str) -> Response:
         )
     )
     current_app.config.get("PREVIEW_CACHE", {}).pop(page_id, None)
-    if bar_px != STATUS_BAR_HEIGHT_PX:
-        return _flash_save(
-            True, f"Status bar added at the top, {bar_px} px tall to suit this panel."
-        )
-    return _flash_save(True, "Status bar added at the top.")
+    return _flash_save(True, message)
 
 
 @bp.post("/<page_id>/layout")
@@ -2371,8 +2572,8 @@ def preview(page_id: str) -> Response:
             new_cells.append(_apply_cell_form(cell, cell_bucket, panel))
         except ValidationError:
             new_cells.append(cell)
-    # A draft that changes the status bar's height shows the layout it
-    # would save; one that does not fit keeps the saved layout.
+    # A draft that changes the status bar's size or side shows the layout
+    # it would save; one that does not fit keeps the saved layout.
     bar = next((c for c in page.cells if c.id == page.status_bar_cell_id), None)
     if bar is not None:
         new_cells = _status_bar_resized_for_options(page, bar, new_cells) or new_cells
@@ -2468,9 +2669,14 @@ def update_cell(page_id: str, cell_id: str) -> Response:
     new_cells = [updated_cell if c.id == cell_id else c for c in page.cells]
     resized = _status_bar_resized_for_options(page, cell, new_cells)
     if resized is None:
+        if _status_bar_side(updated_cell.options) == "top":
+            return _flash_save(
+                False,
+                "The dashboard is too short for a taller status bar and its other cells.",
+            )
         return _flash_save(
             False,
-            "The dashboard is too short for a taller status bar and its other cells.",
+            "The dashboard is too narrow for a vertical status bar that wide and its other cells.",
         )
     _store().save(page.model_copy(update={"cells": resized}))
     # Persisted page is now authoritative; drop any draft preview.

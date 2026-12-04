@@ -294,7 +294,12 @@ class Page(BaseModel):
     # v0.71.0: page-level status bar. When enabled, an auto-managed
     # status_bar cell sits at (0, 0, panel.w, <the bar's height>) at
     # the top of the layout; other cells are shifted / rescaled to
-    # fit into the remaining vertical space. ``status_bar_cell_id``
+    # fit into the remaining vertical space. #639: with the bar's
+    # Orientation set to vertical it is a column down the left or right
+    # edge at full height instead, and with its overlay option the
+    # composer draws it over the other cells (the stored cells still
+    # sit side by side; app.panel.fit_cells_to_panel reads the edge
+    # from the bar cell's shape). ``status_bar_cell_id``
     # points to the auto-managed cell so we can find + rescale + remove
     # it on toggle-off without confusing it with a user-added
     # tesserae_status widget placed elsewhere.

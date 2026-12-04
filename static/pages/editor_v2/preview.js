@@ -287,7 +287,7 @@
 
   // Port of app.panel.fit_cells_to_panel: where the composer draws each cell
   // on a target display (scale to the layout's bounding box, turn 90° when
-  // the orientation differs, keep the status bar strip on top).
+  // the orientation differs, keep the status bar strip on its own edge).
   function fitImpl(coords, tw, th) {
     let dw = Math.max(...coords.map(([x, , w]) => x + w));
     let dh = Math.max(...coords.map(([, y, , h]) => y + h));
@@ -307,13 +307,22 @@
     });
   }
 
+  // The status bar strip: a row across the top, or a column down the left
+  // or right edge, read from the shape of its cell (app.panel.strip_side).
+  function stripSide(c) {
+    if (c.w >= c.h) return "top";
+    return c.x <= 0 ? "left" : "right";
+  }
+
   function stripInfo(cells, tw, th, stripId) {
     const idx = stripId ? cells.findIndex((c) => c.id === stripId) : -1;
     if (idx < 0) return null;
     const strip = cells[idx];
+    const side = stripSide(strip);
     const others = cells.filter((_, i) => i !== idx);
-    const yOff = Math.max(0, strip.y + strip.h);
-    const shifted = others.map((c) => [c.x, Math.max(0, c.y - yOff), c.w, c.h]);
+    const xOff = side === "left" ? Math.max(0, strip.x + strip.w) : 0;
+    const yOff = side === "top" ? Math.max(0, strip.y + strip.h) : 0;
+    const shifted = others.map((c) => [Math.max(0, c.x - xOff), Math.max(0, c.y - yOff), c.w, c.h]);
     let dw;
     let dh;
     if (shifted.length) {
@@ -324,28 +333,44 @@
       dh = Math.max(strip.h, 1);
     }
     // The strip scales with the short side of the unshifted layout, as in
-    // _fit_with_top_strip; the band below uses the shifted bounds.
-    const rawW = others.length ? Math.max(...others.map((c) => c.x + c.w)) : Math.max(strip.w, 1);
-    const rawH = others.length ? Math.max(...others.map((c) => c.y + c.h)) : Math.max(strip.h, 1);
+    // _fit_with_strip; the band beside it uses the shifted bounds. A column
+    // on the right lies outside the other cells, so it is counted in.
+    const bounds = side === "top" ? others : cells;
+    const rawW = bounds.length ? Math.max(...bounds.map((c) => c.x + c.w)) : Math.max(strip.w, 1);
+    const rawH = bounds.length ? Math.max(...bounds.map((c) => c.y + c.h)) : Math.max(strip.h, 1);
     const designShort = Math.min(rawW, rawH);
     const targetShort = Math.min(tw, th);
-    let stripH =
-      designShort <= 0 ? strip.h : Math.max(1, pyRound((strip.h * targetShort) / designShort));
-    stripH = Math.min(stripH, Math.max(1, th - 1));
-    return { idx, others, shifted, yOff, stripH, dw, dh };
+    const design = side === "top" ? strip.h : strip.w;
+    let stripT =
+      designShort <= 0 ? design : Math.max(1, pyRound((design * targetShort) / designShort));
+    stripT = Math.min(stripT, Math.max(1, (side === "top" ? th : tw) - 1));
+    return { idx, side, others, shifted, xOff, yOff, stripT, stripH: stripT, dw, dh };
   }
 
-  function fitCells(cells, tw, th, stripId) {
+  // The band the other cells are fitted into: beside the strip, or the whole
+  // display when the strip is drawn over them (overlay).
+  function stripBand(s, tw, th, overlay) {
+    if (overlay) return { x: 0, y: 0, w: tw, h: th };
+    if (s.side === "top") return { x: 0, y: s.stripT, w: tw, h: Math.max(1, th - s.stripT) };
+    const w = Math.max(1, tw - s.stripT);
+    return { x: s.side === "left" ? s.stripT : 0, y: 0, w, h: th };
+  }
+
+  function fitCells(cells, tw, th, stripId, overlay) {
     if (!cells.length) return [];
     const s = stripInfo(cells, tw, th, stripId);
     let fitted;
     if (s) {
-      const band = Math.max(1, th - s.stripH);
+      const band = stripBand(s, tw, th, overlay);
       const rest = s.shifted.length
-        ? fitImpl(s.shifted, tw, band).map(([x, y, w, h]) => [x, y + s.stripH, w, h])
+        ? fitImpl(s.shifted, band.w, band.h).map(([x, y, w, h]) => [x + band.x, y + band.y, w, h])
         : [];
       fitted = rest.slice();
-      fitted.splice(s.idx, 0, [0, 0, tw, s.stripH]);
+      const own =
+        s.side === "top"
+          ? [0, 0, tw, s.stripT]
+          : [s.side === "left" ? 0 : tw - s.stripT, 0, s.stripT, th];
+      fitted.splice(s.idx, 0, own);
     } else {
       fitted = fitImpl(
         cells.map((c) => [c.x, c.y, c.w, c.h]),
@@ -363,36 +388,41 @@
   }
 
   // Linear map between stored px and a target display's px, per axis, for
-  // the cells under the status bar. rotated = the composer turns this layout
+  // the cells beside the status bar. rotated = the composer turns this layout
   // 90° on this display, so dragging there can't map back to stored px.
-  function axisMap(cells, tw, th, stripId) {
+  function axisMap(cells, tw, th, stripId, overlay) {
     const s = stripInfo(cells, tw, th, stripId);
-    let dw;
-    let dh;
-    let y0 = 0;
-    let f0 = 0;
-    let band = th;
     if (s) {
+      const band = stripBand(s, tw, th, overlay);
       if (!s.shifted.length)
         return {
           rotated: false,
-          x: { s0: 0, s1: s.dw, f0: 0, f1: tw },
-          y: { s0: s.yOff, s1: s.yOff + 1, f0: s.stripH, f1: th },
+          x: {
+            s0: s.xOff,
+            s1: s.xOff + (s.side === "top" ? s.dw : 1),
+            f0: band.x,
+            f1: band.x + band.w,
+          },
+          y: {
+            s0: s.yOff,
+            s1: s.yOff + (s.side === "top" ? 1 : s.dh),
+            f0: band.y,
+            f1: band.y + band.h,
+          },
         };
-      dw = s.dw;
-      dh = s.dh;
-      y0 = s.yOff;
-      f0 = s.stripH;
-      band = Math.max(1, th - s.stripH);
-    } else {
-      const own = cells.length ? cells : [{ x: 0, y: 0, w: tw, h: th }];
-      dw = Math.max(...own.map((c) => c.x + c.w));
-      dh = Math.max(...own.map((c) => c.y + c.h));
+      return {
+        rotated: s.dw >= s.dh !== band.w >= band.h,
+        x: { s0: s.xOff, s1: s.xOff + s.dw, f0: band.x, f1: band.x + band.w },
+        y: { s0: s.yOff, s1: s.yOff + s.dh, f0: band.y, f1: band.y + band.h },
+      };
     }
+    const own = cells.length ? cells : [{ x: 0, y: 0, w: tw, h: th }];
+    const dw = Math.max(...own.map((c) => c.x + c.w));
+    const dh = Math.max(...own.map((c) => c.y + c.h));
     return {
-      rotated: dw >= dh !== tw >= band,
+      rotated: dw >= dh !== tw >= th,
       x: { s0: 0, s1: dw, f0: 0, f1: tw },
-      y: { s0: y0, s1: y0 + dh, f0, f1: th },
+      y: { s0: 0, s1: dh, f0: 0, f1: th },
     };
   }
   const toFitted = (ax, v) => ax.f0 + ((v - ax.s0) * (ax.f1 - ax.f0)) / (ax.s1 - ax.s0 || 1);
@@ -501,6 +531,8 @@
   const groupsEl = q("[data-ev2pv-groups]");
 
   const sbId = () => data.statusBarCellId || null;
+  // The status bar is drawn over the cells, which take the whole display.
+  const sbOver = () => Boolean(data.statusBarOverlay);
   const group = () => data.groups[state.group] || data.groups[0];
   const frame = () => frames[state.group];
   const cellIndex = (id) => data.cells.findIndex((c) => c.id === id);
@@ -839,7 +871,9 @@
     let text;
     if (state.placeholder || !data.cells.length) text = "Pick a layout to split the screen.";
     else if (f && f.map && f.map.rotated) {
-      const flat = data.groups.find((g) => !G.axisMap(data.cells, g.w, g.h, sbId()).rotated);
+      const flat = data.groups.find(
+        (g) => !G.axisMap(data.cells, g.w, g.h, sbId(), sbOver()).rotated
+      );
       text = flat
         ? `This display is turned the other way. Resize, split and remove on the ${flat.w}×${flat.h} tab.`
         : `${click} a cell to edit its widget.`;
@@ -862,8 +896,8 @@
       ? focusKey(document.activeElement)
       : null;
     const cells = data.cells;
-    const fitted = G.fitCells(cells, g.w, g.h, sb);
-    const map = G.axisMap(cells, g.w, g.h, sb);
+    const fitted = G.fitCells(cells, g.w, g.h, sb, sbOver());
+    const map = G.axisMap(cells, g.w, g.h, sb, sbOver());
     f.map = map;
     const editable = !map.rotated;
     if (state.selected && cellIndex(state.selected) < 0) state.selected = null;
@@ -881,6 +915,7 @@
       b.style.width = pct((r.w / g.w) * 100);
       b.style.height = pct((r.h / g.h) * 100);
       if (isSb) b.classList.add("is-statusbar");
+      if (isSb && sbOver()) b.classList.add("is-overlay");
       if (!c.plugin) b.classList.add("is-empty");
       const selected = state.edit ? state.selected === c.id : state.focused === c.id;
       b.classList.toggle("is-selected", selected);
@@ -929,11 +964,19 @@
       f.overlay.style.removeProperty("--ev2pv-grid-x");
       f.overlay.style.removeProperty("--ev2pv-grid-y");
       f.overlay.style.removeProperty("--ev2pv-grid-top");
+      f.overlay.style.removeProperty("--ev2pv-grid-left");
+      f.overlay.style.removeProperty("--ev2pv-grid-right");
       return;
     }
-    const top = (G.toFitted(f.map.y, f.map.y.s0) / f.g.h) * 100;
-    f.overlay.style.setProperty("--ev2pv-grid-x", pct(100 / state.snap.cols));
-    f.overlay.style.setProperty("--ev2pv-grid-y", pct(100 / state.snap.rows));
+    // The grid covers the band the cells live in: under a status bar across
+    // the top, beside one down a side.
+    const top = (f.map.y.f0 / f.g.h) * 100;
+    const bandW = ((f.map.x.f1 - f.map.x.f0) / f.g.w) * 100;
+    const bandH = ((f.map.y.f1 - f.map.y.f0) / f.g.h) * 100;
+    f.overlay.style.setProperty("--ev2pv-grid-left", pct((f.map.x.f0 / f.g.w) * 100));
+    f.overlay.style.setProperty("--ev2pv-grid-right", pct(100 - (f.map.x.f1 / f.g.w) * 100));
+    f.overlay.style.setProperty("--ev2pv-grid-x", pct(bandW / state.snap.cols));
+    f.overlay.style.setProperty("--ev2pv-grid-y", pct(bandH / state.snap.rows));
     f.overlay.style.setProperty("--ev2pv-grid-top", pct(top));
   }
 
@@ -1175,7 +1218,7 @@
     s.label = label;
     s.working = G.applyEdge(s.before, s.e, pos);
     const sb = sbId();
-    const fitted = G.fitCells(s.working, s.g.w, s.g.h, sb);
+    const fitted = G.fitCells(s.working, s.g.w, s.g.h, sb, sbOver());
     const geom = [];
     s.working.forEach((c, i) => {
       const n = s.cellNodes.get(c.id);
@@ -1444,7 +1487,8 @@
     const groupsChanged = groupSig(next.groups) !== groupSig(data.groups);
     const layoutChanged =
       JSON.stringify(next.cells) !== JSON.stringify(data.cells) ||
-      next.statusBarCellId !== data.statusBarCellId;
+      next.statusBarCellId !== data.statusBarCellId ||
+      Boolean(next.statusBarOverlay) !== Boolean(data.statusBarOverlay);
     const prevKey = group() && group().key;
     data = next;
     if (groupsChanged) {
