@@ -1,0 +1,101 @@
+{
+  "tesserae_bundle": 1,
+  "starter": {
+    "title": "Week",
+    "description": "The calendar week as a seven-day timetable, under a status bar.",
+    "order": 3,
+    "author": {
+      "name": "Bernhard Bablok",
+      "github": "bablokb"
+    },
+    "source": "https://github.com/dmellok/tesserae/issues/541",
+    "designed_for": "600 × 448",
+    "setup": [
+      "Add a calendar under Widgets › Calendar Feeds if you have not yet."
+    ]
+  },
+  "exported_from": "0.514.0",
+  "exported_at": "2026-11-21T10:24:28+00:00",
+  "requires": [
+    "calendar_week",
+    "tesserae_status"
+  ],
+  "dashboards": [
+    {
+      "page": {
+        "id": "ceba9a1cbf6a",
+        "name": "Week",
+        "layout_kind": "grid",
+        "refresh_minutes": 0,
+        "cells": [
+          {
+            "id": "2877546f",
+            "plugin": "tesserae_status",
+            "x": 0,
+            "y": 0,
+            "w": 600,
+            "h": 48,
+            "options": {
+              "broker_label": "HA",
+              "check_for_updates": false,
+              "chipMode": "text-only",
+              "dashboardName": "This week",
+              "leadingIcon": true,
+              "mode": "bar",
+              "panelBg": "#ffffff",
+              "show_battery": true,
+              "show_broker": false,
+              "show_firmware_updates": false,
+              "show_humidity": false,
+              "show_temperature": false,
+              "show_time": true,
+              "show_wifi": false,
+              "time_format": "24h",
+              "units": "metric"
+            },
+            "update_on_change": false,
+            "zoom": 1.0
+          },
+          {
+            "id": "0dfa6a57",
+            "plugin": "calendar_week",
+            "x": 0,
+            "y": 48,
+            "w": 600,
+            "h": 400,
+            "theme": "ink-primary",
+            "options": {
+              "axis_label_scale": 0.6,
+              "date_label_style": "short",
+              "day_end_hour": -1,
+              "day_start_hour": -1,
+              "event_location_scale": 1.0,
+              "event_row_padding_em": 0.0,
+              "event_title_scale": 0.75,
+              "feeds_filter": "",
+              "header_scale": 0.7,
+              "hide_labels": false,
+              "range_mode": "calendar_week",
+              "show_day_counts": true,
+              "show_location": false,
+              "title_scale": 0.05,
+              "week_start": "monday"
+            },
+            "update_on_change": false,
+            "zoom": 0.9,
+            "dither": "none"
+          }
+        ],
+        "theme": "ink-primary",
+        "style": "standard",
+        "gap": 0,
+        "corner_radius": 0,
+        "custom_css": "",
+        "bleed_color": "#ffffff",
+        "status_bar_enabled": true,
+        "status_bar_cell_id": "2877546f"
+      }
+    }
+  ],
+  "lineups": []
+}

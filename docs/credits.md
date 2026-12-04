@@ -80,6 +80,7 @@ Each font file keeps its copyright and licence. The notices are listed below.
 |---|---|---|
 | [paperlesspaper / epdoptimize](https://github.com/paperlesspaper/epdoptimize) | Measured Spectra 6 and ACeP palettes behind the calibrated colour presets | Apache-2.0 |
 | [varanu5, PicPak 4.2" BWRY calibration](https://github.com/varanu5) | The measured black, white, red and yellow palette for PicPak panels | Contributed |
+| [Bernhard Bablok, starter dashboards](https://github.com/bablokb) | The six starter dashboards offered on the Dashboards page | Contributed |
 
 ## Services widgets read from
 

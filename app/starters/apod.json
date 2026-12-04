@@ -1,0 +1,84 @@
+{
+  "tesserae_bundle": 1,
+  "starter": {
+    "title": "APOD",
+    "description": "NASA's Astronomy Picture of the Day, under a status bar.",
+    "order": 6,
+    "author": {
+      "name": "Bernhard Bablok",
+      "github": "bablokb"
+    },
+    "source": "https://github.com/dmellok/tesserae/issues/541",
+    "designed_for": "600 × 448"
+  },
+  "exported_from": "0.514.0",
+  "exported_at": "2026-11-21T10:29:22+00:00",
+  "requires": [
+    "picture_apod",
+    "tesserae_status"
+  ],
+  "dashboards": [
+    {
+      "page": {
+        "id": "96517861aeff",
+        "name": "APOD",
+        "layout_kind": "grid",
+        "refresh_minutes": 0,
+        "cells": [
+          {
+            "id": "ff58c2ce",
+            "plugin": "tesserae_status",
+            "x": 0,
+            "y": 0,
+            "w": 600,
+            "h": 48,
+            "options": {
+              "mode": "bar",
+              "chipMode": "text-only",
+              "panelBg": "#ffffff",
+              "dashboardName": "APOD",
+              "leadingIcon": true,
+              "show_time": true,
+              "time_format": "24h",
+              "show_temperature": false,
+              "units": "metric",
+              "show_humidity": false,
+              "show_battery": true,
+              "show_wifi": false,
+              "show_broker": false,
+              "broker_label": "HA",
+              "check_for_updates": false,
+              "show_firmware_updates": false
+            },
+            "update_on_change": false,
+            "zoom": 1.0
+          },
+          {
+            "id": "bcc8ad51",
+            "plugin": "picture_apod",
+            "x": 0,
+            "y": 48,
+            "w": 600,
+            "h": 400,
+            "options": {
+              "scale": "fit",
+              "show_caption": false,
+              "show_day_badge": false
+            },
+            "update_on_change": false,
+            "zoom": 1.0
+          }
+        ],
+        "theme": "light",
+        "style": "standard",
+        "gap": 4,
+        "corner_radius": 13,
+        "custom_css": "",
+        "bleed_color": "#ffffff",
+        "status_bar_enabled": true,
+        "status_bar_cell_id": "ff58c2ce"
+      }
+    }
+  ],
+  "lineups": []
+}

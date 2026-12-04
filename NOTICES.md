@@ -96,3 +96,18 @@ paperlesspaper-derived presets do.
 
 * Upstream: https://github.com/varanu5
 * PicPak firmware: https://github.com/varanu5/picpak-tesserae-client
+
+## Bernhard Bablok — starter dashboards
+
+The six starter dashboards in [`app/starters/`](app/starters/) (Weather Now,
+Weather Today, Week, Agenda Today, TODO and APOD) were designed by
+[Bernhard Bablok](https://github.com/bablokb) on an Inky Frame 5.7" and
+offered as starters on
+[issue #541](https://github.com/dmellok/tesserae/issues/541). They are his
+exports with new dashboard ids, English status bar titles in place of the
+German ones, and the "Inky-Frame" prefix dropped from two names.
+
+Each file names him in its `starter.author` field, which the Starter
+dashboards page shows beside the starter.
+
+* Upstream: https://github.com/bablokb
