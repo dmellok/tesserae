@@ -755,6 +755,84 @@ def test_allow_repair_reopens_the_mac_claim_once(app: Flask) -> None:
     assert "device_token" not in _announce(client, "frame52", mac).get_json()
 
 
+def test_dismiss_repair_drops_the_request_and_leaves_the_device_alone(app: Flask) -> None:
+    """#640: a request to pair again can be dismissed, as a new one can."""
+    client = app.test_client()
+    _sign_in(client)
+    devices = app.config["DEVICE_REGISTRY"]
+    mac = "aa:bb:cc:dd:ee:54"
+    token = _register_with_mac(app, client, "frame54", mac)
+    auth = {"Authorization": f"Bearer {token}"}
+    client.get("/api/v1/device/frame54/frame", headers=auth)
+    assert "device_token" not in _announce(client, "frame54", mac).get_json()
+    on_disk_before = devices.get("frame54").path.read_text(encoding="utf-8")
+
+    # Both places that show the request offer Dismiss before Allow re-pair.
+    for url in ("/settings/devices/frame54", "/settings/devices"):
+        html = client.get(url).get_data(as_text=True)
+        assert "asking to pair again" in html
+        dismiss_at = html.index("/settings/devices/frame54/dismiss-repair")
+        assert dismiss_at < html.index("/settings/devices/frame54/allow-repair")
+
+    resp = client.post("/settings/devices/frame54/dismiss-repair")
+    assert resp.status_code == 302
+    assert "/settings/devices/frame54" in resp.headers["Location"]
+    for url in ("/settings/devices/frame54", "/settings/devices"):
+        assert "asking to pair again" not in client.get(url).get_data(as_text=True)
+
+    # The device is as it was: same token, claim still closed, file untouched.
+    device = devices.get("frame54")
+    assert device.manifest["access_token"] == token
+    assert device.manifest.get("mac_claim_closed") is True
+    assert device.path.read_text(encoding="utf-8") == on_disk_before
+    assert client.get("/api/v1/device/frame54/frame", headers=auth).status_code in (200, 204)
+
+    # Dismissing is not allowing, and not a block either: the MAC alone
+    # still gets no token, and asking again brings the request back.
+    refused = _announce(client, "frame54", mac).get_json()
+    assert refused["repair_required"] is True and "device_token" not in refused
+    assert "asking to pair again" in client.get("/settings/devices").get_data(as_text=True)
+
+    # From the devices list it returns to the list.
+    resp = client.post("/settings/devices/frame54/dismiss-repair", data={"back": "list"})
+    assert resp.status_code == 302
+    assert resp.headers["Location"].rstrip("/").endswith("/settings/devices")
+    assert "asking to pair again" not in client.get("/settings/devices").get_data(as_text=True)
+
+    # Allow re-pair still works after a dismiss.
+    _announce(client, "frame54", mac)
+    assert client.post("/settings/devices/frame54/allow-repair").status_code == 302
+    assert _announce(client, "frame54", mac).get_json()["device_token"] == token
+
+
+def test_dismiss_repair_with_nothing_pending_changes_nothing(app: Flask) -> None:
+    client = app.test_client()
+    _sign_in(client)
+    mac = "aa:bb:cc:dd:ee:55"
+    token = _register_with_mac(app, client, "frame55", mac)
+    client.get("/api/v1/device/frame55/frame", headers={"Authorization": f"Bearer {token}"})
+
+    assert client.post("/settings/devices/frame55/dismiss-repair").status_code == 302
+    assert client.post("/settings/devices/nope/dismiss-repair").status_code == 302
+    device = app.config["DEVICE_REGISTRY"].get("frame55")
+    assert device.manifest["access_token"] == token
+    assert device.manifest.get("mac_claim_closed") is True
+
+
+def test_dismiss_repair_needs_the_admin_session(app: Flask) -> None:
+    client = app.test_client()
+    _sign_in(client)
+    mac = "aa:bb:cc:dd:ee:56"
+    token = _register_with_mac(app, client, "frame56", mac)
+    client.get("/api/v1/device/frame56/frame", headers={"Authorization": f"Bearer {token}"})
+    _announce(client, "frame56", mac)
+
+    app.test_client().post("/settings/devices/frame56/dismiss-repair")
+    from app import mac_claim
+
+    assert mac_claim.pending_request(app, "frame56") is not None
+
+
 def test_allow_repair_needs_the_admin_session(app: Flask) -> None:
     client = app.test_client()
     _sign_in(client)

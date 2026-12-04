@@ -94,6 +94,14 @@ def note_request(app: Flask, device_id: str, ip: str | None) -> None:
     _requests(app)[device_id] = {"at": time.time(), "ip": ip or ""}
 
 
+def dismiss_request(app: Flask, device_id: str) -> bool:
+    """Drop the request to pair again without allowing it (#640). The claim
+    stays closed and the token is untouched. True when there was one. A
+    device that is still asking is noted again on its next announce, as a
+    dismissed new device is heard again on its next heartbeat."""
+    return _requests(app).pop(device_id, None) is not None
+
+
 def pending_request(app: Flask, device_id: str) -> dict[str, Any] | None:
     """The live request to pair again for one device, or None."""
     entry = _requests(app).get(device_id)

@@ -71,6 +71,10 @@
       <p class="dx-help">It asked {{ s.repair_request.relative }} without its access token, which happens after a re-flash or a factory reset. Allow it only if that was you.</p>
     </div>
     <div class="dx-band-actions">
+      <form method="post" action="{{ s.repair_request.dismiss_endpoint }}" class="form--inline">
+        <input type="hidden" name="back" value="list">
+        <button type="submit" class="dx-btn is-sm is-ghost">Dismiss</button>
+      </form>
       <form method="post" action="{{ s.repair_request.endpoint }}" class="form--inline">
         <button type="submit" class="dx-btn is-sm">Allow re-pair</button>
       </form>
