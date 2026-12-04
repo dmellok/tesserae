@@ -990,10 +990,11 @@ def test_the_audit_hides_what_does_nothing(real: tuple[str, Flask]) -> None:
     )
     with sync_playwright() as p:
         # A daily push on a TV: no Keep ready, no pre-render claim, no Mode,
-        # no Min hold, no Priority (nothing overlaps it).
+        # no Min hold. Priority stays, saying nothing overlaps it (#625).
         browser, page, errors = _open(p, base, "/decks/art/edit")
         text = page.locator("#dxe-sections").inner_text()
-        for gone in ("Keep ready", "Picks", "Min hold", "Priority", "pre-rendered", "Advanced"):
+        assert "Nothing else runs at this time" in text
+        for gone in ("Keep ready", "Picks", "Min hold", "pre-rendered", "Advanced"):
             assert gone not in text, gone
         page.locator('[data-expand="clock"]').click()
         page.locator("[data-ds-section=conditions]").click()
@@ -2188,11 +2189,14 @@ def test_day_bar_blocks_keep_a_gap_and_a_minimum_width(real: tuple[str, Flask]) 
             browser.close()
 
 
-def test_priority_and_min_hold_show_only_when_they_apply(real: tuple[str, Flask]) -> None:
-    """Priority sits in When it runs only while another lineup on the display
-    runs at the same time; Min hold sits under Timing only for a rotation
-    that a press, a rule or another lineup can cut short. A new overlap is
-    refused on Save, so the edit says so instead of offering Priority."""
+def test_priority_says_whether_it_applies_and_min_hold_shows_when_it_does(
+    real: tuple[str, Flask],
+) -> None:
+    """Priority sits in When it runs on every lineup with a time, as the
+    dashboard's lineup form offers it (#625), and its note says whether
+    another lineup on the display runs at the same time; Min hold sits under
+    Timing only for a rotation that a press, a rule or another lineup can cut
+    short. A new overlap is refused on Save, and the edit says so."""
     from playwright.sync_api import sync_playwright
 
     base, app = real
@@ -2210,14 +2214,18 @@ def test_priority_and_min_hold_show_only_when_they_apply(real: tuple[str, Flask]
     with sync_playwright() as p:
         # A TV with no buttons, nothing overlapping, no rules: neither.
         browser, page, errors = _open(p, base, "/decks/eve/edit")
-        assert page.locator("#dxe-prio").count() == 0
+        assert page.locator("#dxe-prio-why").inner_text() == (
+            "Nothing else runs at this time. Where two lineups do, the higher number wins."
+        )
         assert page.locator("#dxe-hold").count() == 0
         # Moved over Art's 6 AM push: a clash the save would refuse.
         page.locator('[data-time="start"]').fill("05:00")
         page.locator('[data-time="start"]').dispatch_event("change")
         warn = page.locator(".dxe-warn.is-err").inner_text().replace(nbsp, " ")
         assert warn == "Clashes with Art at 6 AM; move it to save."
-        assert page.locator("#dxe-prio").count() == 0
+        assert page.locator("#dxe-prio-why").inner_text() == (
+            "Nothing else runs at this time. Where two lineups do, the higher number wins."
+        )
         _settle(page)
         browser.close()
         # An overlap it already has: Priority and Min hold, each saying why.
@@ -2242,7 +2250,7 @@ def test_priority_and_min_hold_show_only_when_they_apply(real: tuple[str, Flask]
         _settle(page)
         # A rotation on a display with buttons: a press can cut it short.
         page.goto(base + "/decks/morning/edit", wait_until="load")
-        assert page.locator("#dxe-prio").count() == 0
+        assert "Nothing else runs at this time" in page.locator("#dxe-prio-why").inner_text()
         assert "before a button can replace it" in page.locator("#dxe-hold-why").inner_text()
         _settle(page)
         assert errors == []
