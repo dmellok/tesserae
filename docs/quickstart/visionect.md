@@ -57,8 +57,25 @@ The sign must reach the configured port:
 |---|---|
 | Docker host networking (Linux compose default) | No port mapping needed. Set the port in Tesserae or export `TESSERAE_VISIONECT_PORT` in compose. |
 | Docker bridge networking | Publish `"12000:12000"` for port 12000, or `"11113:11113"` for the default. After changing the port, recreate the container with the matching mapping. `Dockerfile EXPOSE` doesn't publish a port. |
-| Home Assistant App | Unsupported here: the App doesn't publish 11113/tcp. Changing Server port won't help. Use Docker or a plain install elsewhere. |
+| Home Assistant App | The App declares `11113/tcp` from 0.516.0, switched off until you give it a host port. See [On the Home Assistant App](#on-the-home-assistant-app). |
 | Bind address | `TESSERAE_BIND_HOST` selects the listening address for both Visionect and the web server. The default is all interfaces. Give the sign an address it can reach. |
+
+### On the Home Assistant App
+
+The Tesserae App declares the Visionect port, `11113/tcp`, from version 0.516.0. It's **off by default**, so an App update can't fail to start on a host where 11113 is already taken. Signs can't reach Tesserae until you turn it on:
+
+1. In Home Assistant, open **Settings → Apps → Tesserae → Configuration**.
+2. Under **Network**, find `11113/tcp` (*Visionect signs*). Turn on **Show disabled ports** if it isn't listed.
+3. Enter a host port. Use **11113** unless something else on the host has it.
+4. Save, then restart the App.
+
+Point the sign at Home Assistant's LAN address and the host port you entered.
+
+- Leave Tesserae's **Server port** at 11113. The App only maps that port out of its container, so the host port is the one to change.
+- **Tesserae (edge)** has the same port, also off. Stable and edge can't share a host port: give edge a different one if both run.
+- App versions before 0.516.0 don't publish the port, and no setting in Tesserae makes up for it. Update the App first. If the Network section has no `11113/tcp` row, the App is too old.
+
+The warning at the top of this page applies here as well: the host port has no authentication, so keep it on your LAN.
 
 ## 02 — Add the sign in Tesserae
 
