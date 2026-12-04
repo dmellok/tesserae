@@ -870,6 +870,51 @@ def test_min_hold_resumes_on_a_boundary_not_mid_window(tmp_path: Path) -> None:
     assert fires == ["12:30", "12:35", "12:40", "12:45"]
 
 
+def test_a_hold_longer_than_the_dwell_still_shows_every_step(tmp_path: Path) -> None:
+    """Three-minute steps under the default five-minute hold, through the
+    tick (#632). The hold keeps a step back and that step is the next one
+    shown, on its next window; the same step's own windows in between are
+    refreshes and do not restart the hold. Two steps used to show only the
+    first, four only the first and third."""
+
+    def changes(names: list[str], minutes: int) -> list[tuple[str, str]]:
+        scheduler, push_manager, _s, _S = _selffire_harness(
+            tmp_path, dwells=[(name, 3) for name in names]
+        )
+        out: list[tuple[str, str]] = []
+        now = datetime(2026, 6, 15, 0, 0, 7, tzinfo=UTC)
+        end = now + timedelta(minutes=minutes)
+        while now < end:
+            push_manager.push.reset_mock()
+            scheduler._tick_once(now)
+            for call in push_manager.push.call_args_list:
+                if not out or out[-1][1] != call[0][0]:
+                    out.append((now.strftime("%H:%M"), call[0][0]))
+            now += timedelta(seconds=30)
+        return out
+
+    assert changes(["a", "b"], 30) == [
+        ("00:00", "a"),
+        ("00:09", "b"),
+        ("00:18", "a"),
+        ("00:27", "b"),
+    ]
+    assert changes(["a", "b", "c", "d"], 65) == [
+        ("00:00", "a"),
+        ("00:15", "b"),
+        ("00:30", "c"),
+        ("00:45", "d"),
+        ("01:00", "a"),
+    ]
+    # An odd count is held to the same rule: in order, not c, b, a.
+    assert changes(["a", "b", "c"], 40) == [
+        ("00:00", "a"),
+        ("00:12", "b"),
+        ("00:24", "c"),
+        ("00:36", "a"),
+    ]
+
+
 def test_fire_excludes_manually_held_devices(tmp_path: Path) -> None:
     """A held panel must not be yanked back by the rotation's fires
     (acute now that self-fires happen every dwell window). Other bound

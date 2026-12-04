@@ -1708,8 +1708,24 @@
     if (overlaps().known.length) out.push("another lineup");
     return out;
   }
-  const showMinHold = () => kind() === "cycle" && interrupters().length > 0;
-  const holdWhy = (list) => `Stays at least ${mins(st.minHold)} before ${list} can replace it.`;
+  // It also holds the lineup's own advance. Longer than a dashboard's time,
+  // it slows the lineup: say so, and keep the field up once it has been
+  // shown for that, so a lower number typed there is the one saved (#632).
+  const holdOverruns = () =>
+    kind() === "cycle" &&
+    st.mode !== "priority" &&
+    st.steps.length > 1 &&
+    st.steps.some((s) => dwellOf(s) < st.minHold);
+  let holdOverran = false;
+  const showMinHold = () => {
+    holdOverran = holdOverran || holdOverruns();
+    return kind() === "cycle" && (holdOverran || interrupters().length > 0);
+  };
+  const holdWhy = (list) =>
+    `Stays at least ${mins(st.minHold)} before ${list ? `${list} can replace` : "the next dashboard replaces"} it.` +
+    (holdOverruns()
+      ? " That is longer than a dashboard's time here, so each one stays until the next one's turn comes round again."
+      : "");
 
   // "Ready for button presses": a warm frame for each flip by hand.
   function readyLabel() {

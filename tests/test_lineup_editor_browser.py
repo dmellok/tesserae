@@ -2253,6 +2253,26 @@ def test_priority_says_whether_it_applies_and_min_hold_shows_when_it_does(
         assert "Nothing else runs at this time" in page.locator("#dxe-prio-why").inner_text()
         assert "before a button can replace it" in page.locator("#dxe-hold-why").inner_text()
         _settle(page)
+        # Nothing can cut it short, but the hold is longer than a dashboard's
+        # time, which slows the lineup itself: shown, saying so (#632). It
+        # stays while it is brought down, so the lower number is saved.
+        decks.upsert(
+            eve("01:00").model_copy(
+                update={"id": "quick", "name": "Quick", "advance_end_at": "04:00",
+                        "advance_interval_minutes": 3}
+            )
+        )  # fmt: skip
+        page.goto(base + "/decks/quick/edit", wait_until="load")
+        assert page.locator("#dxe-hold-why").inner_text().replace(nbsp, " ") == (
+            "Stays at least 5 min before the next dashboard replaces it. That is longer than "
+            "a dashboard's time here, so each one stays until the next one's turn comes round again."
+        )
+        page.locator("#dxe-hold").fill("3")
+        assert page.locator("#dxe-hold-why").inner_text().replace(nbsp, " ") == (
+            "Stays at least 3 min before the next dashboard replaces it."
+        )
+        _save(page)
+        assert decks.get("quick").advance_min_hold_minutes == 3
         assert errors == []
         browser.close()
 

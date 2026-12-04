@@ -534,7 +534,15 @@ class Scheduler:
         # rotation. Updated on every successful (sent / quiet / held)
         # fire.
         self._rotation_last_pushed_at: dict[str, float] = {}
+        # rotation_id -> start of the dwell window in which the step now
+        # showing went up: what the min-hold gate measures a scheduled
+        # advance from. A same-step re-fire (a refresh) leaves it alone.
         self._rotation_last_window_start: dict[str, float] = {}
+        # rotation_id -> (step the min hold kept back, step showing then).
+        # That step is the next one shown, so a hold longer than a dwell
+        # slows the cycle without dropping dashboards from it (#632). Only
+        # read while the second value is still the last step fired.
+        self._rotation_owed_step: dict[str, tuple[int, int]] = {}
         # v0.48 running-state pills. Tracks the most recent PushStatus
         # the scheduler observed for each schedule / rotation, plus a
         # human-readable reason string (e.g. "conditions not met") so
@@ -2257,6 +2265,8 @@ class Scheduler:
             or not deck.device_ids
             or self._deck_nav_store is None
         ):
+            with self._lock:
+                prev_step = self._rotation_last_step.get(rotation.id)
             self._fire_rotation(rotation, step_index, now, respect_quiet_hours=True, paused=paused)
             # Record which window that fire belonged to. ``_fire_rotation``
             # only stamps the moment, which is right for the off-grid callers
@@ -2267,9 +2277,13 @@ class Scheduler:
             scheduled_state = self.compute_step_state(rotation, now)
             if scheduled_state is not None:
                 with self._lock:
-                    self._rotation_last_window_start[rotation.id] = (
-                        scheduled_state.step_started_at.timestamp()
-                    )
+                    if self._rotation_last_pushed_at.get(rotation.id) == now.timestamp():
+                        self._note_cycle_window_locked(
+                            rotation.id,
+                            prev_step,
+                            step_index,
+                            scheduled_state.step_started_at.timestamp(),
+                        )
             return
         state = self.compute_step_state(rotation, now)
         if state is None:
@@ -2323,9 +2337,10 @@ class Scheduler:
                 self._cycle_retry.pop(rotation.id, None)
             # Arm the same transition / min-hold gates rotations use so the
             # find pass stays one code path for every cycle record.
+            prev_step = self._rotation_last_step.get(rotation.id)
             self._rotation_last_step[rotation.id] = step_index
             self._rotation_last_pushed_at[rotation.id] = now.timestamp()
-            self._rotation_last_window_start[rotation.id] = window_start
+            self._note_cycle_window_locked(rotation.id, prev_step, step_index, window_start)
             if failed:
                 pass  # gave up on this window; the card keeps saying "failed"
             elif fired:
@@ -2338,6 +2353,24 @@ class Scheduler:
                 # "held" rather than keep showing the last successful send.
                 self._rotation_last_status[rotation.id] = "held"
                 self._rotation_last_reason[rotation.id] = "all devices manually held"
+
+    def _note_cycle_window_locked(
+        self, rotation_id: str, prev_step: int | None, step_index: int, window_start: float
+    ) -> None:
+        """Record the dwell window a clock-chosen fire belonged to, as the
+        base the min-hold gate measures the next advance from. Caller holds
+        the lock.
+
+        Only when the fire changed the step (or no base is known yet). A
+        step re-firing onto itself is a refresh of what is already up, and
+        moving the base there restarted the hold every time the same
+        dashboard's window came round: with two dashboards shorter than the
+        hold, the other one's window then always fell inside it and the
+        display never left the first (#632)."""
+        if prev_step == step_index and rotation_id in self._rotation_last_window_start:
+            return
+        self._rotation_last_window_start[rotation_id] = window_start
+        self._rotation_owed_step.pop(rotation_id, None)
 
     def _fire_timed(
         self, schedule: Schedule, now: datetime, paused: set[str] | None = None
@@ -2531,9 +2564,15 @@ class Scheduler:
         self._deck_nav_store.set(device_id, deck.id, target)
         self._catchup_satisfied({device_id})
         with self._lock:
+            # The window base moves only when the dashboard does: a re-fire
+            # of the one already up is a refresh and must not restart the
+            # hold (#632).
+            if self._deck_last_advance.get(key) != target or (
+                key not in self._deck_last_advance_window
+            ):
+                self._deck_last_advance_window[key] = state.step_started_at.timestamp()
             self._deck_last_advance[key] = target
             self._deck_last_advance_at[key] = now.timestamp()
-            self._deck_last_advance_window[key] = state.step_started_at.timestamp()
             if not promoted:
                 # A fresh delivery already paid for this render. Don't warm
                 # it again in the same tick, including after a pause catch-up.
@@ -2831,6 +2870,7 @@ class Scheduler:
             # Drop the window basis too, or the gate would measure the next
             # advance from a window this manual play just superseded.
             self._rotation_last_window_start.pop(rotation.id, None)
+            self._rotation_owed_step.pop(rotation.id, None)
         return self.compute_step_state(rotation, now)
 
     def resync_cycle(self, rotation_id: str) -> None:
@@ -2935,11 +2975,18 @@ class Scheduler:
                 #
                 # A dwell boundary has been crossed since the last fire:
                 # the clock moved us, so the hold spans WINDOW to WINDOW,
-                # not fire to fire. A hold longer than the dwell still
-                # slows the cycle (30-minute steps under a 60-minute hold
-                # advance every other window, which is the point of the
-                # setting); a hold equal to the dwell no longer swallows
-                # anything.
+                # not fire to fire, counted from the window in which the
+                # step now showing went up (its own re-fires since are
+                # refreshes and don't restart it). A hold equal to the
+                # dwell swallows nothing. A hold longer than the dwell
+                # slows the cycle, which is the point of the setting, and
+                # the step it kept back is the one shown next: the cycle
+                # waits for that step's window to come round again rather
+                # than taking whichever window is first after the hold.
+                # Taking the first one skips steps for good whenever the
+                # windows swallowed divide the step count: 30-minute steps
+                # under a 60-minute hold advance every other window, which
+                # on two or four steps is always the same ones (#632).
                 #
                 # Measuring from the fire itself is what broke: a fire
                 # lands a few seconds INTO its window (the tick that
@@ -2965,8 +3012,25 @@ class Scheduler:
                             self._priority_recheck_at(last_pushed_at + min_hold_s)
                             continue
                     elif crossed_boundary:
-                        base = self._rotation_last_window_start.get(rotation.id, last_pushed_at)
-                        if state.step_started_at.timestamp() < base + min_hold_s:
+                        window_ts = state.step_started_at.timestamp()
+                        with self._lock:
+                            base = self._rotation_last_window_start.get(rotation.id, last_pushed_at)
+                            owed = self._rotation_owed_step.get(rotation.id)
+                            if owed is not None and owed[1] != last_step:
+                                owed = None  # left over from another step
+                            if window_ts < base + min_hold_s:
+                                if owed is None and last_step is not None:
+                                    self._rotation_owed_step[rotation.id] = (step_index, last_step)
+                                continue
+                        # The hold has lapsed. The step it kept back goes
+                        # first; any other waits, but only for one full cycle,
+                        # by when that step's window has been and gone (its
+                        # conditions stopped passing, or it was removed).
+                        if (
+                            owed is not None
+                            and owed[0] != step_index
+                            and window_ts < base + min_hold_s + rotation.cycle_minutes * 60
+                        ):
                             continue
                     elif now.timestamp() < last_pushed_at + min_hold_s:
                         continue
@@ -3798,10 +3862,13 @@ class Scheduler:
                 if not device_pages:
                     continue
             with self._lock:
+                last_step = self._rotation_last_step.get(rotation.id)
+                owed = self._rotation_owed_step.get(rotation.id)
                 cycles.append(
                     CycleRecord(
                         rotation=rotation,
-                        last_step=self._rotation_last_step.get(rotation.id),
+                        last_step=last_step,
+                        owed_step=owed[0] if owed is not None and owed[1] == last_step else None,
                         last_pushed_at=self._rotation_last_pushed_at.get(rotation.id),
                         last_window_start=self._rotation_last_window_start.get(rotation.id),
                         forced=self._rotation_force_state.get(rotation.id),

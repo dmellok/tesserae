@@ -16,8 +16,9 @@ holds (last fired, last step, last dwell window, manual overrides) and walks
 the same decisions the tick would make, in the same order:
 
 * cycle records advance on the dwell grid, gated by minimum hold exactly as
-  ``find_due_rotations`` gates them, including the window-to-window base that
-  makes a hold equal to the dwell stop swallowing every other window;
+  ``find_due_rotations`` gates them: the window-to-window base (so a hold
+  equal to the dwell swallows nothing), a same-step refresh leaving that base
+  alone, and the step a longer hold kept back being the next one shown;
 * interval records fire on their cooldown inside their day-of-week mask and
   time-of-day window, and resume at the window edge when a candidate falls
   outside it;
@@ -119,6 +120,9 @@ class CycleRecord:
     last_step: int | None = None
     last_pushed_at: float | None = None
     last_window_start: float | None = None
+    # The step the minimum hold has kept back since ``last_step`` went up,
+    # which the scheduler shows next (``Scheduler._rotation_owed_step``).
+    owed_step: int | None = None
     forced: tuple[datetime, int] | None = None
     # Which of this record's dashboards actually reach the display being
     # projected. ``None`` for a record with its own display binding, where
@@ -363,6 +367,8 @@ def _project_cycle(record: CycleRecord, inputs: ProjectionInputs) -> list[_Candi
     prev_step = record.last_step
     prev_fire_ts = record.last_pushed_at
     base_ts = record.last_window_start
+    owed = record.owed_step
+    cycle_s = rotation.cycle_minutes * 60
     out: list[_Candidate] = []
 
     def candidate(at: datetime, page: str) -> _Candidate:
@@ -399,16 +405,32 @@ def _project_cycle(record: CycleRecord, inputs: ProjectionInputs) -> list[_Candi
                 continue
         elif min_hold_s > 0 and prev_fire_ts is not None:
             hold_base = base_ts if base_ts is not None else prev_fire_ts
-            if prev_fire_ts < window_start.timestamp():
-                if window_start.timestamp() < hold_base + min_hold_s:
+            window_ts = window_start.timestamp()
+            if prev_fire_ts < window_ts:
+                if window_ts < hold_base + min_hold_s:
+                    # Kept back by the hold: this step is the next one shown.
+                    if owed is None and prev_step is not None:
+                        owed = step_index
+                    continue
+                # Hold lapsed. The step it kept back goes first; any other
+                # waits, for one full cycle at most.
+                if (
+                    owed is not None
+                    and owed != step_index
+                    and window_ts < hold_base + min_hold_s + cycle_s
+                ):
                     continue
             elif fire_at.timestamp() < prev_fire_ts + min_hold_s:
                 continue
         # The fire happens either way; whether this panel sees it doesn't
         # change the record's own state, so the gates advance regardless.
+        # A same-step re-fire is a refresh: the hold keeps counting from the
+        # window in which the step went up.
+        if prev_step != step_index or base_ts is None:
+            base_ts = window_start.timestamp()
+            owed = None
         prev_step = step_index
         prev_fire_ts = fire_at.timestamp()
-        base_ts = window_start.timestamp()
         step_page = rotation.steps[step_index].page_id
         if record.device_pages is not None and step_page not in record.device_pages:
             continue

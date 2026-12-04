@@ -219,14 +219,18 @@ def test_next_marks_follow_min_hold_like_the_engine(tmp_path):
     _tick(sched, T)
     now = T + timedelta(minutes=1)
     view = _view(sched, deck, now)
-    assert view.next_update.at_label == "06:10"
-    # Nothing is sent at 06:05, so the pill and the countdown say 06:10 / C.
-    assert _next_pill(view).label == "Next 06:10"
-    assert [x.dashboard_id for x in view.lineups[0].steps if x.next] == ["c"]
-    assert [t.minute for t in _next_ticks(view)] == [370]
-    assert _next_ticks(view)[0].in_min == 9
+    assert view.next_update.at_label == "06:15"
+    # B's 06:05 window is inside the hold, and B is then the next dashboard
+    # shown, so C's 06:10 window is passed over too (#632). The next send is
+    # A's own window at 06:15, a refresh; B goes up at 06:20.
+    assert _next_pill(view).label == "Next 06:15"
+    assert [x.dashboard_id for x in view.lineups[0].steps if x.next] == ["a"]
+    assert [t.minute for t in _next_ticks(view)] == [375]
+    assert _next_ticks(view)[0].in_min == 14
     assert _tick(sched, T + timedelta(minutes=5)) == []
-    assert _tick(sched, T + timedelta(minutes=10)) == [("lu", 2)]
+    assert _tick(sched, T + timedelta(minutes=10)) == []
+    assert _tick(sched, T + timedelta(minutes=15)) == [("lu", 0)]
+    assert _tick(sched, T + timedelta(minutes=20)) == [("lu", 1)]
 
 
 def test_next_countdown_runs_to_the_check_in_of_a_sleeping_display(tmp_path):
