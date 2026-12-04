@@ -59,6 +59,10 @@ MAX_BUNDLE_BYTES = 64 * 1024 * 1024
 
 # Fields that describe one install's use of a dashboard, not the dashboard.
 _PAGE_LOCAL_FIELDS = ("device_ids", "archived", "created_by", "updated_at", "updated_by")
+# Retired page fields. A file written before #629 can carry a dashboard's
+# "Device wake-up interval"; the interval is the display's now, so it is
+# neither written to a new file nor taken from an old one.
+_PAGE_RETIRED_FIELDS = ("sleep_interval_s",)
 _DECK_LOCAL_FIELDS = ("device_ids",)
 
 _ASSET_NAME_RE = re.compile(r"^[A-Za-z0-9_-][A-Za-z0-9._-]{0,120}$")
@@ -130,7 +134,7 @@ def export_page(
     page: Page, *, registry: Any, data_root: Path, requires: set[str], notes: list[str]
 ) -> dict[str, Any]:
     doc = page.model_dump(mode="json", exclude_none=True)
-    for key in _PAGE_LOCAL_FIELDS:
+    for key in _PAGE_LOCAL_FIELDS + _PAGE_RETIRED_FIELDS:
         doc.pop(key, None)
     _redact_page(doc, registry, requires, notes)
     assets: dict[str, str] = {}
@@ -447,6 +451,14 @@ def apply_bundle(
             doc["name"] = _free_name(name, taken_names)
         doc = _rewrite(doc, report.page_ids)
         doc["id"] = new
+        for key in _PAGE_RETIRED_FIELDS:
+            # Dropped unread, so a value this version would refuse cannot
+            # fail the import. A dashboard being replaced keeps whatever it
+            # has stored, which the wake interval migration's undo relies on.
+            doc.pop(key, None)
+            kept = getattr(target, key, None) if target is not None else None
+            if kept is not None:
+                doc[key] = kept
         if target is not None:
             doc["device_ids"] = list(target.device_ids)
             # A lineup never holds an archived dashboard.

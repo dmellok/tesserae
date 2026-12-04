@@ -278,9 +278,10 @@ def test_custom_css_saves_and_reaches_the_compose_page(app: Flask, tmp_path: Pat
 def test_cadence_saved_from_the_dashboards_list_returns_to_the_list(
     app: Flask, tmp_path: Path
 ) -> None:
-    """The list's Content updates and Device wake-up forms post with
-    ``return_to=list``: the setting is saved and the browser lands back on
-    the list, not in the editor (tesserae-widget-underway#2)."""
+    """The list's Content updates form posts with ``return_to=list``: the
+    setting is saved and the browser lands back on the list, not in the
+    editor (tesserae-widget-underway#2). It is the list's only cadence form
+    since the dashboard's wake interval was retired (#629)."""
     client = app.test_client()
     _sign_in(client)
     pid = _new(client, name="Ships")
@@ -292,7 +293,7 @@ def test_cadence_saved_from_the_dashboards_list_returns_to_the_list(
     resp = client.post(f"/pages/{pid}", data={"refresh_minutes": "30"})
     assert resp.status_code == 302 and f"/pages/{pid}" in resp.location
     html = client.get("/pages").get_data(as_text=True)
-    assert html.count('name="return_to" value="list"') == 2
+    assert html.count('name="return_to" value="list"') == 1
 
 
 def test_update_is_a_merge_not_a_replace(app: Flask, tmp_path: Path) -> None:
@@ -2301,6 +2302,7 @@ def test_dashboards_list_is_a_table_with_toolbar_and_opening_rows(app: Flask) ->
 
     store = app.config["PAGE_STORE"]
     store.save(Page(id="bound", name="Bound", device_ids=["lounge"], refresh_minutes=30))
+    # A value stored before #629 is inert: the list shows the display's interval.
     store.save(Page(id="loose", name="Loose", sleep_interval_s=900))
     body = client.get("/pages").get_data(as_text=True)
 
@@ -2317,27 +2319,34 @@ def test_dashboards_list_is_a_table_with_toolbar_and_opening_rows(app: Flask) ->
     assert body.count("data-dashrow ") == 2
     bound = body[body.index('id="dash-bound"') : body.index('id="dash-loose"')]
     assert 'data-panels="lounge"' in bound
-    assert "Lounge" in bound and "every 30 min" in bound and "panel's own" in bound
+    assert "Lounge" in bound and "every 30 min" in bound
+    # The Wake column is the bound display's own interval (esp32_client: 60 s).
+    assert '<span class="dx-dc dx-dc-wake">1 min</span>' in bound
     assert 'aria-controls="dashq-bound"' in bound and "dx-dash-select" in bound
     loose = body[body.index('id="dash-loose"') :]
     assert 'data-panels="-"' in loose[:2000]
-    assert "not on a panel" in loose and "No panel" in loose and "every 15 min" in loose
+    assert "not on a panel" in loose and "No panel" in loose
+    assert '<span class="dx-dc dx-dc-wake">-</span>' in loose and 'data-sort-wake=""' in loose
     # Opened-row panel: status tiles, the refresh-settings band, actions.
     panel = body[body.index('id="dashq-bound"') : body.index('id="dash-loose"')]
     for label in ("On the panel", "Last pushed", "Updates", "Lineups"):
         assert f'<span class="dx-qtile-label">{label}</span>' in panel
     assert "Refresh settings" in panel
     assert "Content updates" in panel
-    assert "Device wake-up interval" in panel
+    assert "Device wake-up interval" not in panel
     refresh = panel[panel.index('<section class="dx-refresh"') : panel.index("</section>")]
-    assert refresh.count("<form ") == 2
+    assert refresh.count("<form ") == 1
+    # In its place, read-only: the bound display, its interval, its settings.
+    assert "Display sleep interval" in refresh and "data-wake-display=" in refresh
+    assert '<span class="dx-wake-name">Lounge</span>' in refresh
+    assert "every 1 min" in refresh and 'href="/settings/devices/lounge#timing"' in refresh
     assert (
         panel.index("data-dashquick-preview")
         < panel.index("dx-dashquick-tiles")
         < panel.index("dx-refresh")
         < panel.index("dx-dashquick-actions")
     )
-    assert 'name="refresh_minutes"' in panel and 'name="sleep_interval_s"' in panel
+    assert 'name="refresh_minutes"' in panel and 'name="sleep_interval_s"' not in body
     assert 'action="/pages/bound"' in panel
     assert 'action="/pages/bound/duplicate"' in panel
     assert 'action="/pages/bound/archive"' in panel

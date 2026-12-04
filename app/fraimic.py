@@ -671,7 +671,6 @@ class FraimicPublisher:
         battery = info.get("battery")
         percent = battery.get("percent") if isinstance(battery, dict) else None
         changes: list[float] = []
-        page_interval: int | None = None
         with self._app.app_context():
             tz = app_timezone()
             quiet = resolve_quiet_hours(self._settings.get_section("app") or {}, device)
@@ -695,13 +694,6 @@ class FraimicPublisher:
                         ][: fraimic_wakes.CHAIN_SLOTS]
                     except Exception:
                         logger.exception("fraimic %s: reading upcoming pushes failed", device.id)
-            elif mode == fraimic_wakes.MODE_INTERVAL:
-                try:
-                    from app import page_cadence
-
-                    page_interval = page_cadence.page_sleep_interval_s(device)
-                except Exception:
-                    logger.exception("fraimic %s: page cadence failed", device.id)
         return fraimic_wakes.plan_wakes(
             cfg,
             now=now,
@@ -710,7 +702,6 @@ class FraimicPublisher:
             quiet=quiet,
             battery_pct=percent,
             changes=changes,
-            page_interval_s=page_interval,
         )
 
     def _apply_plan(

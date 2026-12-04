@@ -19,8 +19,16 @@ from pydantic import ValidationError
 from app.state.page_store import Page, page_revision
 
 _SETTING_NAMES = frozenset(
-    ("name", "icon", "device_ids", "refresh_minutes", "sleep_interval_s", "theme", "style", "font")
+    ("name", "icon", "device_ids", "refresh_minutes", "theme", "style", "font")
 )
+# Retired settings an app released before the change may still read or send.
+# ``sleep_interval_s`` was the dashboard's wake interval (#144) until the
+# interval became the display's alone (#629). GET keeps the key, always null
+# (what "use the display's own interval" always read as), because the 1.x
+# contract lists it as required and an app that decodes it strictly would
+# fail on a response without it. PATCH accepts the key with any value and
+# drops it, so saving the rest of the form still works.
+_RETIRED_SETTINGS: dict[str, Any] = {"sleep_interval_s": None}
 _TEXT_TYPES = frozenset(("string", "text", "textarea", "url", "password", "color"))
 _SUPPORTED_TYPES = _TEXT_TYPES | {
     "number",
@@ -172,6 +180,7 @@ def response(
     native_controls: bool = False,
 ) -> dict[str, Any]:
     settings = {name: getattr(page, name) for name in _SETTING_NAMES}
+    settings.update(_RETIRED_SETTINGS)
     if page.layout_kind == "canvas" and page.canvas is not None:
         settings.update(
             theme=page.canvas.theme, style=page.canvas.style, font=page.canvas.font or None
@@ -212,10 +221,8 @@ def _validate_settings(
                 raise InvalidSettings(field, "Choose existing displays.")
             if len(value) != len(set(value)):
                 raise InvalidSettings(field, "Choose each display only once.")
-        elif key in ("refresh_minutes", "sleep_interval_s"):
-            if key == "sleep_interval_s" and value is None:
-                continue
-            low, high = (0, 1440) if key == "refresh_minutes" else (1, 604800)
+        elif key == "refresh_minutes":
+            low, high = 0, 1440
             if type(value) is not int or not low <= value <= high:
                 raise InvalidSettings(field, f"Enter a whole number between {low} and {high}.")
         else:
@@ -297,6 +304,7 @@ def apply_patch(
     settings = body.get("settings", {})
     if not isinstance(settings, dict):
         raise InvalidSettings("settings", "Settings must be a JSON object.")
+    settings = {k: v for k, v in settings.items() if k not in _RETIRED_SETTINGS}
     _validate_settings(settings, options, device_ids)
     try:
         updated = Schema(page, registry, native_controls=native_controls).apply(body)

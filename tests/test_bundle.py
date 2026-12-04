@@ -348,3 +348,50 @@ def test_duplicate_keeps_the_status_bar_pointing_at_the_copy(app: Flask) -> None
     client.post("/pages/aaaaaaaaaaaa/duplicate")
     copy = next(p for p in store.list() if p.id != "aaaaaaaaaaaa")
     assert copy.status_bar_cell_id == copy.cells[0].id != "bar"
+
+
+# -- the retired dashboard wake interval (#629) ------------------------------
+
+
+def test_an_old_export_with_a_wake_interval_imports_and_ignores_it(app: Flask) -> None:
+    """A file written before #629 carries ``sleep_interval_s`` on a
+    dashboard. It imports cleanly, the dashboard arrives without it, and a
+    value this version would not even accept cannot fail the import."""
+    store = app.config["PAGE_STORE"]
+    store.save(_grid())
+    doc = _export(app, ["aaaaaaaaaaaa"])
+    store.delete("aaaaaaaaaaaa")
+
+    doc["dashboards"][0]["page"]["sleep_interval_s"] = 86400
+    report = _apply(app, doc)
+    assert report.created_pages == ["Kitchen"]
+    page = store.get("aaaaaaaaaaaa")
+    assert page is not None and page.sleep_interval_s is None
+    assert page.cells[1].id == "c1"
+
+    for nonsense in (0, -1, "daily", 10**9, None):
+        store.delete("aaaaaaaaaaaa")
+        doc["dashboards"][0]["page"]["sleep_interval_s"] = nonsense
+        _apply(app, doc)
+        assert store.get("aaaaaaaaaaaa").sleep_interval_s is None
+
+
+def test_an_export_no_longer_carries_the_wake_interval(app: Flask) -> None:
+    app.config["PAGE_STORE"].save(_grid(sleep_interval_s=3600))
+    doc = _export(app, ["aaaaaaaaaaaa"])
+    assert "sleep_interval_s" not in doc["dashboards"][0]["page"]
+
+
+def test_replacing_a_dashboard_keeps_its_stored_wake_interval(app: Flask) -> None:
+    """The value a dashboard had before #629 is kept so the migration can be
+    undone. Importing over that dashboard must not be what destroys it, nor
+    may the file's own value replace it."""
+    store = app.config["PAGE_STORE"]
+    store.save(_grid(name="Kitchen v2"))
+    doc = _export(app, ["aaaaaaaaaaaa"])
+    doc["dashboards"][0]["page"]["sleep_interval_s"] = 120
+    store.save(_grid(sleep_interval_s=3600))
+
+    report = _apply(app, doc, pages={"aaaaaaaaaaaa"})
+    assert report.replaced_pages == ["Kitchen v2"]
+    assert store.get("aaaaaaaaaaaa").sleep_interval_s == 3600

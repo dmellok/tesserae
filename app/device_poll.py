@@ -132,10 +132,10 @@ def _projected_poll_s(device: Device, configured_s: int) -> int | None:
     )
     for event in events:
         # A dashboard's own Updates refresh is on the timeline for the "Next
-        # update" readout, but it is not a reason to cut a sleep short: that
-        # cadence already has its own say in the sleep interval
-        # (``page_cadence``), and waking for every refresh would drain a
-        # battery display that was set to sleep longer.
+        # update" readout, but it is not a reason to cut a sleep short:
+        # waking for every refresh would drain a battery display that was
+        # set to sleep longer. The dashboards page warns when Updates run
+        # faster than a bound display wakes.
         if getattr(event, "cause", None) == "dashboard_refresh":
             continue
         delta = (event.scheduled_at - now).total_seconds()
@@ -273,11 +273,10 @@ def next_poll_decision(device: Device, *, configured_s: int) -> tuple[int, int |
     ceiling. ``app.rest_api`` passes its ``sleep_interval_s`` resolution,
     ``app.trmnl_api`` its ``refresh_rate_s`` resolution. An always-on
     device overrides it with its awake cadence, since a sleep interval
-    says nothing about when a device that never sleeps comes back, and a
-    sleeping device showing a page that declares its own interval
-    overrides it with that (#144) — the content is what knows how often
-    it changes. Both are resolved here rather than in each caller, so the
-    two wire protocols answer the same way.
+    says nothing about when a device that never sleeps comes back. That is
+    resolved here rather than in each caller, so the two wire protocols
+    answer the same way. The dashboard on the glass has no say in the
+    ceiling (#629): the interval is the device's.
 
     Within the ceiling, the soonest known change (the scheduler's
     projection of schedules + rotation steps, and a widget's own
@@ -318,22 +317,6 @@ def _decision_inner(device: Device, configured_s: int) -> tuple[int, int | None]
     now = time.time()
     awake = device_awake_poll_s(device)
     configured = awake if awake is not None else configured_s
-    if awake is None:
-        # The page on the glass may declare its own wake interval, and when it
-        # does it replaces the device's (#144). Only for a device that sleeps:
-        # an always-on panel is not on the sleep grid at all, so a page's
-        # cadence says nothing about when it comes back, and honouring one
-        # there would slow the manual Send that always-on mode exists for.
-        from app import page_cadence
-
-        try:
-            declared = page_cadence.page_sleep_interval_s(device)
-        except Exception:
-            logger.exception("device_poll: page cadence failed for device=%s", device.id)
-            declared = None
-        if declared is not None:
-            configured = declared
-
     aligned_epoch: float | None = None
     alignment = None
     try:
