@@ -35,6 +35,43 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
+## jonasniesner/epaper-lut-research
+
+The experimental custom-waveform option (`app/waveforms.py`, off by default)
+builds on "E-paper LUT research" by Jonas Niesner: the Spectra 6 register
+waveform-table format, the recipes that derive a faster table from a panel's
+own stock set, and the charge and hang checks every table must pass. Its
+tools are vendored unmodified in `app/vendor/epdlut/` (commit `af89926`,
+v1.0). No waveform tables from that project are bundled, and no stock
+waveform data is published by Tesserae.
+
+Parts of that research build on findings by Nic Limper
+(https://github.com/nlimper); see the upstream README's acknowledgements.
+
+Upstream: https://github.com/jonasniesner/epaper-lut-research
+
+MIT License
+
+Copyright (c) 2026 Jonas Niesner
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
 ## paperlesspaper/epdoptimize
 
 Tesserae's optional calibrated Spectra 6 and ACeP palettes (in

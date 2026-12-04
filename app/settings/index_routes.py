@@ -36,6 +36,7 @@ from app import (
 from app import firmware_check as firmware_check_module
 from app import install_id as install_id_module
 from app import updater as _updater_mod
+from app import waveform_service as _waveform_service
 from app.button_actions import DEFAULT_BUTTON_MAP, registered_actions
 from app.clock_text import clock_of
 from app.device_loader import (
@@ -1502,6 +1503,17 @@ def _build_device_section(store: Any, device: Device) -> dict[str, Any] | None:
             if is_instance
             else ""
         ),
+        # Custom waveforms (experimental, at the operator's own risk). Offered
+        # only when the server-wide switch is on AND this device's firmware
+        # advertised the capability; stored in settings.devices.<id>.
+        "waveform_capable": bool(is_instance and _waveform_capable(store, device.id)),
+        "custom_waveforms": bool(
+            is_instance
+            and ((store.get_section("devices") or {}).get(device.id) or {}).get(
+                _waveform_service.SETTING
+            )
+            is True
+        ),
         # Read-only diagnostic block: app version, resolved
         # kind + renderer clone ids, panel details, on-disk
         # instance file, raw JSON with secrets masked. Renders
@@ -2076,6 +2088,17 @@ def _logs_view(device_id: str, selected: str) -> dict[str, Any] | None:
 # battery are the same kind. So the switch follows the advertised
 # ``can_stay_awake`` capability, which the firmware decides.
 _ALWAYS_ON_FIELDS = frozenset({"always_on", "awake_poll_s"})
+
+
+def _waveform_capable(store: Any, device_id: str) -> bool:
+    """True when the custom-waveform opt-in should be shown for this device:
+    the server-wide switch is on and its firmware advertised the capability in
+    a heartbeat since the server started."""
+    if not _waveform_service.switch_on(store):
+        return False
+    status = (current_app.config.get("DEVICE_STATUS") or {}).get(device_id)
+    parsed = status.get("parsed") if isinstance(status, dict) else None
+    return _waveform_service.advertised(parsed) is not None
 
 
 def _can_stay_awake(device_id: str) -> bool:

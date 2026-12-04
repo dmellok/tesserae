@@ -117,7 +117,7 @@ target-version = "py311"
 # ``packages/`` holds self-contained sub-projects (the tesserae-mcp bridge)
 # with their own pyproject + ruff config and their own CI job; the app's ruff
 # run skips them so the two rule sets don't fight.
-extend-exclude = ["data", "static/dist", "node_modules", "packages"]
+extend-exclude = ["data", "static/dist", "node_modules", "packages", "app/vendor"]
 
 [tool.ruff.lint]
 select = [

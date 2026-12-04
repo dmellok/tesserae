@@ -50,6 +50,11 @@ _DEFAULTS: dict[str, bool] = {
     # and applies fresh widget data in place. For displays driven by a computer
     # (an e-ink monitor, a kiosk tablet) rather than sent a rendered frame.
     "live": False,
+    # Custom e-paper waveforms (experimental, off by default, AT THE OPERATOR'S
+    # OWN RISK): faster and partial refresh on supported Spectra 6 panels by
+    # uploading a waveform table built from the panel's own stock one
+    # (app.waveform_service). Each device must also be opted in on its page.
+    "custom_waveforms": False,
 }
 
 
@@ -88,6 +93,18 @@ CATALOG: tuple[dict[str, str], ...] = (
             "driven by a computer such as an e-ink monitor. Open the dashboard's "
             "compose address with ?live=1 added; data updates without a reload. "
             "New and off until you turn it on."
+        ),
+    },
+    {
+        "name": "custom_waveforms",
+        "label": "Custom waveforms (at your own risk)",
+        "description": (
+            "Faster and partial refresh on supported Spectra 6 panels, by sending "
+            "the panel a waveform built from its own stock one. A custom waveform "
+            "can permanently damage an e-paper panel and voids its warranty. "
+            "Tesserae is not responsible for any damage. Tested on very few panels. "
+            "Off until you turn it on, and each display must then be opted in on "
+            "its own page."
         ),
     },
 )

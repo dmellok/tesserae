@@ -6,6 +6,10 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+### Added
+
+- Custom waveforms (experimental, off by default, at your own risk): a faster full refresh and a partial refresh for supported Spectra 6 panels, starting with the reTerminal E1002 on firmware that advertises the capability. A custom waveform can permanently damage an e-paper panel and voids its warranty; Tesserae is not responsible for any damage. Two switches must both be on: "Custom waveforms" under Settings, System, Features, and the per-display opt-in under Timing, which asks you to confirm the risk. The display then uploads the stock waveform its panel is running, the server builds a table from it, and offers it with each frame: the whole frame on a shorter waveform, or, when the frame on the glass is known and under 60% of pixels change, only the changed pixels. The firmware re-checks every table, gives the panel a normal full refresh at least every 10 updates, and uses the stock waveform outside 20 to 30 °C or whenever anything is in doubt. Measured on one E1002 at about 22 °C and judged by eye: 22.4 s against 29.1 s, unchanged areas untouched. Stock waveform data stays in this server's data folder and is deleted when a display is opted out. Not available on Tesserae Cloud. Builds on [E-paper LUT research](https://github.com/jonasniesner/epaper-lut-research) by Jonas Niesner, with findings by Nic Limper.
+
 ## [0.515.0], 2026-12-01
 
 ### Security

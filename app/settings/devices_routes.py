@@ -34,6 +34,7 @@ from app import (
     renderer_loader,
     test_patterns,
 )
+from app import waveform_service as _waveform_service
 from app.button_actions import (
     ButtonActionError,
     page_name_index,
@@ -1853,6 +1854,27 @@ def devices_update_combined(instance_id: str) -> Response:
         elif existing_mode is not None:
             store.update_item("devices", instance_id, {}, remove=("refresh_mode",))
             ok_messages.append("update delivery saved")
+            any_change = True
+
+    # Custom waveforms (experimental, at the operator's own risk). The toggle
+    # is rendered only for a capable device while the server-wide switch is on;
+    # the hidden marker tells "unchecked" from "not rendered". Switching it
+    # off also deletes the panel's stock waveform sets held for this device.
+    if "custom_waveforms__present" in form:
+        wanted_wf = "custom_waveforms" in form and _waveform_service.switch_on(store)
+        existing_wf = ((store.get_section("devices") or {}).get(instance_id) or {}).get(
+            _waveform_service.SETTING
+        ) is True
+        if wanted_wf and not existing_wf:
+            store.update_item("devices", instance_id, {_waveform_service.SETTING: True})
+            ok_messages.append("custom waveforms switched on (experimental, at your own risk)")
+            any_change = True
+        elif existing_wf and not wanted_wf:
+            store.update_item("devices", instance_id, {}, remove=(_waveform_service.SETTING,))
+            renders_dir = current_app.config.get("RENDERS_DIR")
+            if renders_dir is not None:
+                _waveform_service.forget_device(Path(renders_dir).parent, instance_id)
+            ok_messages.append("custom waveforms switched off")
             any_change = True
 
     # 8. Synchronized wake (wake alignment). The Schedule tab always

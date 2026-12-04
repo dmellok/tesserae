@@ -59,7 +59,7 @@ from urllib.parse import urlencode
 from flask import Blueprint, Flask, current_app, jsonify, request
 from werkzeug.wrappers import Response
 
-from app import device_poll, mac_claim
+from app import device_poll, mac_claim, waveform_service, waveforms
 from app.button_service import ButtonService, TouchStroke, menu_pages
 from app.device_loader import Device, DeviceRegistry
 from app.device_service import (
@@ -1393,6 +1393,21 @@ def get_frame(device_id: str) -> Response:
     if "button_wake_s" in (device.config_schema or {}):
         payload["button_wake_s"] = _button_wake_s(device)
 
+    # Custom waveforms (experimental, off by default): an opted-in device that
+    # advertised the capability may be offered a table next to the frame.
+    # Absent otherwise, so /frame is unchanged for every other device.
+    wf_offer = waveform_service.frame_offer(
+        settings=_settings(),
+        data_dir=_waveform_data_dir(),
+        renders_dir=current_app.config.get("RENDERS_DIR"),
+        device_id=device.id,
+        capability=_waveform_capability(device.id),
+        latest=latest,
+        on_glass=_normalize_digest(if_none_match),
+    )
+    if wf_offer is not None:
+        payload["waveform"] = wf_offer
+
     resp = jsonify(payload)
     resp.headers["ETag"] = etag
     resp.headers["Content-Location"] = image_url
@@ -1996,6 +2011,12 @@ def post_status(device_id: str) -> Response:
     # Top-level, never inside config (the device persists config to NVS).
     if _should_request_logs(device, new_diag):
         response["logs"] = {"upload": True}
+    # Custom waveforms (experimental): only for an opted-in device that
+    # advertised the capability in this heartbeat. Top-level and re-sent every
+    # beat, never in config, so opting out takes effect on the next wake.
+    wf_status = waveform_service.status_envelope(_settings(), _waveform_data_dir(), device.id, body)
+    if wf_status is not None:
+        response["waveform"] = wf_status
     # Deck cache: repeat the bound deck's current version so a capable
     # device knows when its SD cache is stale and re-syncs the manifest.
     # Gated on the capability being advertised in THIS body, so /status
@@ -3159,6 +3180,89 @@ def _coerce_log_msg(raw: Any) -> str:
     if raw is None:
         return ""
     return str(raw)[:_LOG_MSG_CAP]
+
+
+def _waveform_data_dir() -> Path | None:
+    """Where stock sets are kept: beside ``renders``, never inside it (the LAN
+    can read ``/renders``)."""
+    renders_dir = current_app.config.get("RENDERS_DIR")
+    return Path(renders_dir).parent if renders_dir is not None else None
+
+
+def _waveform_capability(device_id: str) -> Any:
+    entry = _device_status_cache().get(device_id)
+    parsed = entry.get("parsed") if isinstance(entry, dict) else None
+    return parsed.get("waveform") if isinstance(parsed, dict) else None
+
+
+@bp.post("/<device_id>/waveform/set")
+def post_waveform_set(device_id: str) -> Response:
+    """Custom waveforms (experimental): an opted-in device uploads the stock
+    waveform set its panel is running, 800 raw bytes, so a table can be built
+    from it. Refused unless the operator has opted this device in."""
+    device, err = _auth_device(device_id)
+    if err is not None or device is None:
+        return err  # type: ignore[return-value]
+    data_dir = _waveform_data_dir()
+    if data_dir is None or not waveform_service.opted_in(_settings(), device.id):
+        return _error(403, "custom waveforms are not enabled for this device")
+    if (request.content_length or 0) > waveforms.TABLE_BYTES:
+        return _error(413, "a stock set is 800 bytes")
+    raw = request.get_data(cache=False) or b""
+    claimed = _normalize_digest(request.headers.get("X-Tesserae-Waveform-Set", ""))
+    if claimed and claimed != waveforms.set_digest(raw):
+        return _error(400, "the set does not match its digest")
+    try:
+        stock = waveform_service.save_set(data_dir, device.id, raw)
+    except waveforms.WaveformError as exc:
+        return _error(400, str(exc))
+    return jsonify({"status": 200, "set": stock.digest})
+
+
+@bp.get("/<device_id>/waveform/table/<digest>")
+def get_waveform_table(device_id: str, digest: str) -> Response:
+    """The 800-byte table a ``/frame`` offer named."""
+    device, err = _auth_device(device_id)
+    if err is not None or device is None:
+        return err  # type: ignore[return-value]
+    data_dir = _waveform_data_dir()
+    if data_dir is None or not waveform_service.opted_in(_settings(), device.id):
+        return _error(404, "unknown table")
+    table = waveform_service.table_by_digest(data_dir, device.id, _normalize_digest(digest))
+    if table is None:
+        return _error(404, "unknown table")
+    resp = Response(table, mimetype="application/octet-stream")
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@bp.get("/<device_id>/waveform/frame/<new_digest>/<old_digest>")
+def get_waveform_hold_frame(device_id: str, new_digest: str, old_digest: str) -> Response:
+    """The frame of a partial offer: ``new_digest`` with every pixel that
+    already has its colour in ``old_digest`` replaced by the hold code."""
+    device, err = _auth_device(device_id)
+    if err is not None or device is None:
+        return err  # type: ignore[return-value]
+    renders_dir = current_app.config.get("RENDERS_DIR")
+    new_d, old_d = _normalize_digest(new_digest), _normalize_digest(old_digest)
+    if (
+        renders_dir is None
+        or not waveform_service.opted_in(_settings(), device.id)
+        or not new_d.isalnum()
+        or not old_d.isalnum()
+    ):
+        return _error(404, "unknown frame")
+    try:
+        new = (Path(renders_dir) / f"{new_d}.bin").read_bytes()
+        old = (Path(renders_dir) / f"{old_d}.bin").read_bytes()
+    except OSError:
+        return _error(404, "unknown frame")
+    held = waveform_service.hold_frame(new, old)
+    if held is None:
+        return _error(404, "unknown frame")
+    resp = Response(held[0], mimetype="application/octet-stream")
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
 
 
 @bp.post("/<device_id>/log")

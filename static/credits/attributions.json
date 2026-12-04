@@ -158,6 +158,12 @@
    "licence": "Contributed",
    "url": "https://github.com/varanu5",
    "used_for": "The measured black, white, red and yellow palette for PicPak panels"
+  },
+  {
+   "name": "E-paper LUT research, by Jonas Niesner",
+   "licence": "MIT",
+   "url": "https://github.com/jonasniesner/epaper-lut-research",
+   "used_for": "The Spectra 6 waveform-table format, recipes and safety checks behind the experimental custom-waveform option (tools vendored in app/vendor/epdlut). Builds in places on findings by Nic Limper (github.com/nlimper)"
   }
  ],
  "services": [

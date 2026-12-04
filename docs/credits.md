@@ -80,6 +80,7 @@ Each font file keeps its copyright and licence. The notices are listed below.
 |---|---|---|
 | [paperlesspaper / epdoptimize](https://github.com/paperlesspaper/epdoptimize) | Measured Spectra 6 and ACeP palettes behind the calibrated colour presets | Apache-2.0 |
 | [varanu5, PicPak 4.2" BWRY calibration](https://github.com/varanu5) | The measured black, white, red and yellow palette for PicPak panels | Contributed |
+| [E-paper LUT research, by Jonas Niesner](https://github.com/jonasniesner/epaper-lut-research) | The Spectra 6 waveform-table format, recipes and safety checks behind the experimental custom-waveform option (tools vendored in app/vendor/epdlut). Builds in places on findings by Nic Limper (github.com/nlimper) | MIT |
 
 ## Services widgets read from
 

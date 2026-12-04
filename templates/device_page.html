@@ -413,6 +413,13 @@
             {% endif %}
             {% for field in t_fields if field.name not in ('sleep_interval_s', 'refresh_rate_s', 'always_on', 'heartbeat_min') and not (field.name == 'awake_poll_s' and has_always_on) %}{{ config_field(section, field, _form) }}{% endfor %}
             {% for field in t_fields if field.name == 'always_on' %}{{ config_field(section, field, _form, awake=awake_spec) }}{% endfor %}
+            {# Custom waveforms: experimental, at the operator's own risk. Shown only while the
+               server-wide switch is on and this display's firmware advertises the capability.
+               Switching it ON asks for an explicit confirmation of the risk. #}
+            {% if section.waveform_capable or section.custom_waveforms %}
+            <input type="hidden" name="custom_waveforms__present" value="1" form="{{ _form }}">
+            {{ toggle_fld(section.id ~ '-custom-waveforms', 'custom_waveforms', 'Custom waveforms', checked=section.custom_waveforms, tag='Experimental', form=_form, help='Faster and partial refresh, by sending the panel a waveform built from its own stock one. USE AT YOUR OWN RISK: a custom waveform can permanently damage an e-paper panel (stuck or ghosted pixels, image retention) and voids its warranty. Tesserae is not responsible for any damage. Tested on very few panels, by eye, at room temperature only. The panel still gets a normal full refresh at least every 10 updates, and whenever it is outside 20 to 30 °C. Switching this off deletes the stock waveform data read from this panel.', input_attrs='onchange="if (this.checked && !confirm(\'Custom waveforms are experimental and used entirely at your own risk.\\n\\nA custom waveform can permanently damage an e-paper panel (stuck or ghosted pixels, image retention) and voids its warranty. Tesserae is not responsible for any damage caused.\\n\\nSwitch it on for this display?\')) this.checked = false;"') }}
+            {% endif %}
           </div>
 
           {# Synchronized wake (wake alignment), REST only. #}

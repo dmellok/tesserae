@@ -1490,6 +1490,78 @@ itself, adds three more routes (same Bearer auth):
   defaults to `tap`). The server resolves the primitive's action and
   dispatches it; the answer is always `200` with an `outcome`.
 
+## Custom waveforms (experimental)
+
+Off by default, and at the operator's own risk: a custom waveform can
+permanently damage an e-paper panel and voids its warranty. Nothing in this
+section is sent unless the server-wide `custom_waveforms` switch is on AND the
+operator has opted the device in on its page. A client that does not implement
+it sees no difference.
+
+The format, the recipes and the safety rules come from
+[E-paper LUT research](https://github.com/jonasniesner/epaper-lut-research) by
+Jonas Niesner. Only the single-chip Spectra 6 class (`s6-800`: an 800-byte
+table at controller register `0x20`) is defined, and it has run on one
+reTerminal E1002.
+
+**Capability**, on every `POST /status`:
+
+```json
+"waveform": {"schema": 1, "class": "s6-800", "budget_cap": 10,
+             "set": "f1814b0932eed55a", "temp_c": 21.5,
+             "count": 3, "last": "custom"}
+```
+
+- `set`: SHA-256 (first 16 hex) of the stock waveform set the controller loaded
+  at its last reset. It changes with the panel's temperature band. Absent
+  until the device has read one.
+- `count`: custom refreshes since the last stock one. `last`: what the last
+  paint did, `custom` or the reason it used the stock waveform (`no_offer`,
+  `no_set`, `set_mismatch`, `temperature`, `budget`, `unfinished`, `glass`).
+
+**Status reply**, only for an opted-in device that sent the capability:
+
+```json
+"waveform": {"enabled": true, "want_set": "f1814b0932eed55a"}
+```
+
+`want_set` asks for a set the server does not hold. The device uploads it with
+`POST /api/v1/device/<id>/waveform/set`: body 800 raw bytes, header
+`X-Tesserae-Waveform-Set: <digest>`, bearer auth. `403` unless opted in, `400`
+for bytes that are not a stock-shaped set, `413` over 800 bytes. The set is the
+panel maker's data: the server keeps it under `data/core/waveforms/<id>/`,
+serves it to nobody, and deletes it when the device is opted out.
+
+**Offer**, an optional `waveform` object on a `GET /frame` 200:
+
+```json
+"waveform": {"schema": 1, "mode": "partial",
+             "table": "00112233445566aa", "base_set": "f1814b0932eed55a",
+             "table_url": "/api/v1/device/<id>/waveform/table/00112233445566aa",
+             "pwr": "3f002a343450", "vdcs": 30, "budget": 10,
+             "frame_url": "/api/v1/device/<id>/waveform/frame/<new>/<old>",
+             "over": "<old>"}
+```
+
+- `table_url`: the 800-byte table (bearer auth); its SHA-256 prefix is `table`.
+- `base_set`: the stock set the table was built from. `pwr` and `vdcs` are that
+  set's own register values.
+- `mode` `fast_full`: paint the normal frame (`url`) with the table.
+- `mode` `partial`: paint `frame_url` instead, a frame of the same size in
+  which every pixel that already has its colour in frame `over` carries nibble
+  `0x4`, a code the table has no waveform for, so the panel holds it. Offered
+  when the request's `If-None-Match` names a frame the server still has and at
+  most 60% of pixels change.
+
+The normal frame `url` is always present. **The device decides**, and uses the
+stock waveform unless all of these hold at paint time: `base_set` equals the
+set it reads back now; the controller temperature is 20 to 30 °C; fewer than
+`min(budget, 10)` custom refreshes since the last stock one; the previous
+custom refresh finished; for a partial, the frame on the glass is `over`; and
+the table passes the device's own gate (charge balance per slot, no hang
+pattern, registers equal to the stock set's, no live row after a dead one).
+State lost to a power cut means a stock refresh first.
+
 ## MQTT topics
 
 All topics are namespaced under `tesserae/<device_id>/`.
