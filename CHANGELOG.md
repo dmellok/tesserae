@@ -8,6 +8,9 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ### Added
 
+- Status bar: a **Height** option, Normal (48 px), Compact (36 px) or Slim (24 px), for panels where 48 px is a large share of the screen. On a dashboard's own status bar the cells under it take up the room a shorter bar gives back. A panel too short for the 48 px bar is given the tallest one that leaves 100 px for the dashboard, so a 128 px panel such as a MagTag or a Badger 2040 W, refused a status bar until now, gets the slim one. (#639)
+- Status bar: **Icon and title**, under More settings, can be switched off so the bar holds only the chips. (#639)
+
 - Native screens: a widget's own data feeds a native page, not only a picture of the widget. A source can be `{"widget": "<key>", "options": {...}, "field": "current.temp"}`: any Tesserae widget's fetched data, by the same paths the canvas's data elements take, with a pluck (`hourly[].temp`) for a graph and `rows` to turn a list of things into a list on the glass. One fetch feeds every value that reads the widget. In the editor, **A widget's data** picks a widget, lists its values and adds a component bound to the one chosen; a value, state, gauge, list or chart can also be pointed at one from its panel. The MCP guide tells an agent to find the paths with `probe_widget_data`.
 - Native screens: a public web API can feed a page. `{"json": "https://...", "field": "a.b", "every": 600}` reads an address that answers JSON without a key, by the same paths as a widget's data, with `"count": true` for how many items a list has. One fetch feeds every value on that address; an API that has nothing yet is asked again in a minute. A repository's stars, issues, releases and commits from GitHub, for one.
 - Native screens: a picture can be one a widget's data points at. `{"picture": {"widget": "<key>", "field": "items[0].thumb"}}` shows the image at the web address found there (a story's thumbnail, the day's astronomy photograph), and `{"picture": {"url": "https://..."}}` one given outright. The server fetches it through the guard its other outside fetches use, sizes it to its place and sends it in the screen's own colours; a new address is a new picture.
@@ -21,6 +24,7 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ### Fixed
 
+- Status bar: the **Icon only** style now applies to the title too. The bar kept drawing the dashboard's name beside its icon while every chip had dropped its text; it now shows the icon alone, and the Title field is hidden in that style. (#638)
 - Native screens: a change in Home Assistant reaches a native screen as it happens. The server holds Home Assistant's event stream open while a native device is connected and tells only the devices whose page reads the changed entity; before, it asked Home Assistant for every value every two seconds, so a change took up to that long to show. Without the event stream (a proxy that does not pass WebSockets) it asks as before.
 - Native screens: an open Native screen editor now follows a page that is saved from somewhere else, such as by an agent over MCP, so the page is seen coming together; with unsaved changes of its own it says so instead of replacing them. And an agent can put what it built on the glass: `set_native_scene` takes `enabled`, where before the screen kept showing its dashboards until the box was ticked in the editor. Needs tesserae-mcp 0.21.0 for the new argument.
 

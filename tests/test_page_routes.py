@@ -831,9 +831,9 @@ def test_status_bar_cell_grows_with_gap_so_padding_fits(app: Flask, tmp_path: Pa
 
 
 def test_status_bar_refuses_on_very_short_panel(app: Flask, tmp_path: Path) -> None:
-    """A panel that's too short can't fit a 48 px bar + at least
-    STATUS_BAR_MIN_REMAINING_PX for the rest of the dashboard. Toggle
-    endpoint refuses rather than crushing the layout."""
+    """A panel that's too short can't fit even the slim 24 px bar + at
+    least STATUS_BAR_MIN_REMAINING_PX for the rest of the dashboard.
+    Toggle endpoint refuses rather than crushing the layout."""
     _set_panel(app, 200, 120)
     client = app.test_client()
     _sign_in(client)

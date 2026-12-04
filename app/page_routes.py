@@ -378,16 +378,95 @@ def _status_bar_cell_index(page: Page) -> int | None:
     return None
 
 
-# v0.71.0: fixed bar height used when auto-inserting the status_bar
-# cell. Matches the design handoff's "bar mode: 48 px tall" absolute
+# v0.71.0: bar height used when auto-inserting the status_bar cell.
+# Matches the design handoff's "bar mode: 48 px tall" absolute
 # measure; e-ink panels vary in resolution but 48 px reads well on
 # every tier-1 panel we support (200 dpi Spectra 6, mono Inky4,
-# TRMNL). If a panel is shorter than about 200 px this would eat too
-# much of the layout, so the toggle refuses when the panel would end
-# up with less than STATUS_BAR_MIN_REMAINING_PX for the rest of the
-# cells.
+# TRMNL).
 STATUS_BAR_HEIGHT_PX = 48
-STATUS_BAR_MIN_REMAINING_PX = 120
+# #639: 48 px is a lot of a small panel (a MagTag or a Badger 2040 W is
+# 128 px tall), so the widget's ``bar_height`` option offers shorter
+# bars. Tallest first; plugins/tesserae_status/client.js draws from the
+# same table, keep the two in step.
+STATUS_BAR_HEIGHTS: Final = {"normal": STATUS_BAR_HEIGHT_PX, "compact": 36, "slim": 24}
+# The bar must leave at least this much for the rest of the cells. The
+# toggle picks the tallest bar that does and refuses when none does; a
+# 128 px panel takes the slim bar.
+STATUS_BAR_MIN_REMAINING_PX = 100
+
+
+def _status_bar_height_px(options: Mapping[str, Any] | None) -> int:
+    """Content height, in px, of a status bar with these cell options."""
+    name = str((options or {}).get("bar_height") or "normal")
+    return STATUS_BAR_HEIGHTS.get(name, STATUS_BAR_HEIGHT_PX)
+
+
+def _status_bar_height_for_panel(panel_h: int) -> str | None:
+    """The tallest ``bar_height`` choice that leaves the panel
+    STATUS_BAR_MIN_REMAINING_PX for its other cells, or None."""
+    for name, px in STATUS_BAR_HEIGHTS.items():
+        if panel_h >= px + STATUS_BAR_MIN_REMAINING_PX:
+            return name
+    return None
+
+
+def _resize_status_bar(cells: list[Cell], bar_id: str, delta: int) -> list[Cell] | None:
+    """Make the auto-managed status bar cell ``delta`` px taller (or
+    shorter, when negative) and refit the cells under it into the band
+    that is left, so the bar's ``bar_height`` option changes the layout
+    and not only the drawing (#639).
+
+    Works on the stored height, so the gap-derived padding the toggle
+    added to the cell is kept. Cell edges are scaled, not heights, so
+    two cells that met on a line still meet on one. Returns None when a
+    taller bar would leave the other cells less than
+    STATUS_BAR_MIN_REMAINING_PX; the caller refuses the change.
+    """
+    bar = next((c for c in cells if c.id == bar_id), None)
+    if bar is None or delta == 0:
+        return cells
+    old_h = bar.h
+    new_h = old_h + delta
+    if new_h < 1:
+        return None
+    others = [c for c in cells if c.id != bar_id]
+    design_h = max((c.y + c.h for c in others), default=0)
+    if others:
+        if design_h <= old_h or design_h <= new_h:
+            return None
+        if delta > 0 and design_h - new_h < STATUS_BAR_MIN_REMAINING_PX:
+            return None
+        scale = (design_h - new_h) / (design_h - old_h)
+    else:
+        scale = 1.0
+
+    def _edge(y: int) -> int:
+        return new_h + round(max(0, y - old_h) * scale)
+
+    out: list[Cell] = []
+    for cell in cells:
+        if cell.id == bar_id:
+            out.append(cell.model_copy(update={"h": new_h}))
+            continue
+        top = _edge(cell.y)
+        out.append(cell.model_copy(update={"y": top, "h": max(1, _edge(cell.y + cell.h) - top)}))
+    return out
+
+
+def _status_bar_resized_for_options(
+    page: Page, old_cell: Cell, new_cells: list[Cell]
+) -> list[Cell] | None:
+    """``new_cells`` with the status bar resized when ``old_cell`` is the
+    page's auto-managed bar and its ``bar_height`` option just changed;
+    ``new_cells`` untouched otherwise. None when the taller bar does not
+    fit (see ``_resize_status_bar``)."""
+    if not page.status_bar_enabled or old_cell.id != page.status_bar_cell_id:
+        return new_cells
+    new_cell = next((c for c in new_cells if c.id == old_cell.id), None)
+    if new_cell is None or new_cell.plugin != old_cell.plugin:
+        return new_cells
+    delta = _status_bar_height_px(new_cell.options) - _status_bar_height_px(old_cell.options)
+    return _resize_status_bar(new_cells, old_cell.id, delta)
 
 
 def _rescale_cells_below_bar(
@@ -457,7 +536,9 @@ def _default_status_bar_options(page_name: str) -> dict[str, Any]:
     latest release is strictly newer than the running build."""
     return {
         "mode": "bar",
+        "bar_height": "normal",
         "chipMode": "icon-text",
+        "show_identity": True,
         "dashboardName": "",
         "leadingIcon": True,
         "panelBg": "#1B1A16",
@@ -1939,14 +2020,15 @@ def status_bar_toggle(page_id: str) -> Response:
 
     On: insert an auto-managed status_bar cell at (0, 0, panel.w, 48),
     shift + rescale existing cells to fit below it, remember the
-    inserted cell's id on ``page.status_bar_cell_id``.
+    inserted cell's id on ``page.status_bar_cell_id``. A panel too
+    short for the 48 px bar gets the tallest shorter one that fits
+    (#639); the bar's Height option changes it afterwards.
 
     Off: find the auto-managed cell by id, remove it, reverse the
     shift + rescale so the layout goes back to its pre-toggle shape.
 
-    Refuses on panels below ``STATUS_BAR_MIN_REMAINING_PX + 48`` in
-    height (bar would eat too much of the layout to leave usable
-    space for other cells).
+    Refuses on panels where even the shortest bar would leave less
+    than ``STATUS_BAR_MIN_REMAINING_PX`` for the other cells.
     """
     page = _store().get(page_id)
     if page is None:
@@ -1973,7 +2055,8 @@ def status_bar_toggle(page_id: str) -> Response:
         current_app.config.get("PREVIEW_CACHE", {}).pop(page_id, None)
         return _flash_save(True, "Status bar removed.")
     # Toggle ON.
-    if panel.h < STATUS_BAR_HEIGHT_PX + STATUS_BAR_MIN_REMAINING_PX:
+    bar_height = _status_bar_height_for_panel(panel.h)
+    if bar_height is None:
         return _flash_save(
             False,
             (
@@ -1986,14 +2069,15 @@ def status_bar_toggle(page_id: str) -> Response:
     # on the top edge (touches panel wall) and ``inner_pad = gap // 4``
     # on the bottom edge (touches other cells). Bumping the cell's h
     # by (outer_pad + inner_pad) keeps the visible content area at
-    # STATUS_BAR_HEIGHT_PX regardless of the user's gap setting AND
+    # the chosen bar height regardless of the user's gap setting AND
     # keeps the gap slider's matting visible around the bar on all
     # four sides. If the user later changes the gap, existing bar
     # cells stay at their original size; toggling off + on re-sizes
     # to the new gap.
     outer_pad = max(0, page.gap) // 2
     inner_pad = max(0, page.gap) // 4
-    bar_cell_h = STATUS_BAR_HEIGHT_PX + outer_pad + inner_pad
+    bar_px = STATUS_BAR_HEIGHTS[bar_height]
+    bar_cell_h = bar_px + outer_pad + inner_pad
     shifted = _rescale_cells_below_bar(
         list(page.cells), panel_h=panel.h, bar_h=bar_cell_h, direction="down"
     )
@@ -2004,7 +2088,7 @@ def status_bar_toggle(page_id: str) -> Response:
         y=0,
         w=panel.w,
         h=bar_cell_h,
-        options=_default_status_bar_options(page.name),
+        options={**_default_status_bar_options(page.name), "bar_height": bar_height},
     )
     _store().save(
         page.model_copy(
@@ -2016,6 +2100,10 @@ def status_bar_toggle(page_id: str) -> Response:
         )
     )
     current_app.config.get("PREVIEW_CACHE", {}).pop(page_id, None)
+    if bar_px != STATUS_BAR_HEIGHT_PX:
+        return _flash_save(
+            True, f"Status bar added at the top, {bar_px} px tall to suit this panel."
+        )
     return _flash_save(True, "Status bar added at the top.")
 
 
@@ -2300,6 +2388,11 @@ def preview(page_id: str) -> Response:
             new_cells.append(_apply_cell_form(cell, cell_bucket, panel))
         except ValidationError:
             new_cells.append(cell)
+    # A draft that changes the status bar's height shows the layout it
+    # would save; one that does not fit keeps the saved layout.
+    bar = next((c for c in page.cells if c.id == page.status_bar_cell_id), None)
+    if bar is not None:
+        new_cells = _status_bar_resized_for_options(page, bar, new_cells) or new_cells
 
     try:
         draft = page.model_copy(
@@ -2390,7 +2483,13 @@ def update_cell(page_id: str, cell_id: str) -> Response:
         return _flash_save(False, f"Invalid cell: {exc.errors()[0]['msg']}")
 
     new_cells = [updated_cell if c.id == cell_id else c for c in page.cells]
-    _store().save(page.model_copy(update={"cells": new_cells}))
+    resized = _status_bar_resized_for_options(page, cell, new_cells)
+    if resized is None:
+        return _flash_save(
+            False,
+            "The dashboard is too short for a taller status bar and its other cells.",
+        )
+    _store().save(page.model_copy(update={"cells": resized}))
     # Persisted page is now authoritative; drop any draft preview.
     current_app.config.get("PREVIEW_CACHE", {}).pop(page_id, None)
     msg = "Plugin changed, options reset." if plugin_changed and plugin else "Cell saved."

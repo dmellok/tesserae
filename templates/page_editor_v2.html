@@ -192,7 +192,7 @@
       data-ev2-cell-form data-cell-id="{{ cell.id }}" data-opt-scope>
   <input type="hidden" name="plugin" value="{{ cell.plugin or '' }}" data-ev2-plugin>
   {% if is_bar %}
-  <p class="ev2-wsub">The 48 px strip across the top. Turn it off in Layout.</p>
+  <p class="ev2-wsub">The strip across the top. Height sets how tall it is; turn it off in Layout.</p>
   {% elif entry.desc %}
   <p class="ev2-wsub">{{ entry.desc }}</p>
   {% endif %}
@@ -540,7 +540,7 @@
               </div>
               <div class="ev2-lrow">
                 <span class="t" id="ev2-sbar-l">Status bar</span>
-                <span class="d">A 48 px strip across the top with the time, battery and update dots. Cells move down to make room.</span>
+                <span class="d">A strip across the top with the time, battery and update dots, 48 px tall unless you pick a shorter one in its settings. Cells move down to make room.</span>
                 <span class="c"><span class="ev2-switch"><input type="checkbox" role="switch" aria-labelledby="ev2-sbar-l" {% if page.status_bar_enabled %}checked{% endif %} data-ev2-sbar><span aria-hidden="true"></span></span></span>
               </div>
             </div>

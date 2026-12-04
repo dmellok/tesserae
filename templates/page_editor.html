@@ -550,8 +550,8 @@
           {% if page.status_bar_enabled and _sb_cell %}
             <p class="field-help">
               An auto-managed status bar is pinned at the top of the layout.
-              Configure the chips, dashboard name, and background from the
-              cell's own settings below.
+              Configure its height, chips, dashboard name, and background
+              from the cell's own settings below.
             </p>
             <p class="dx-status-bar-jump">
               <a href="#cell-{{ _sb_cell.id }}" class="dx-btn-ghost-sm">
@@ -561,9 +561,10 @@
             </p>
           {% else %}
             <p class="field-help">
-              Flip the switch to add a 48 px status bar across the top of
-              this dashboard. Existing cells shift down and rescale to fit
-              the remaining space; toggling off restores them.
+              Flip the switch to add a status bar across the top of this
+              dashboard: 48 px tall, or shorter on a small panel. Existing
+              cells shift down and rescale to fit the remaining space;
+              toggling off restores them.
             </p>
             <p class="field-help">
               For device firmware update indicators to appear, enable
