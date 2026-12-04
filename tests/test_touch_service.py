@@ -755,6 +755,9 @@ def test_relay_prewarm_ttl_is_clamped(stores: dict[str, Any]) -> None:
                 RotationStep(page_id="morning", dwell_minutes=1),
                 RotationStep(page_id="afternoon", dwell_minutes=1440),
             ],
+            # No minimum hold: under one, a one-minute step stays up for the
+            # hold and its frame may serve that long (#632).
+            min_hold_minutes=0,
         )
     )
     assert svc._relay_prewarm_ttl_s("kitchen") == RELAY_PREWARM_MIN_TTL_S

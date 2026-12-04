@@ -305,7 +305,10 @@ def _compute_step_state(
             return None
     if local_now < window_anchor or window_anchor.weekday() not in rotation.days_of_week:
         return None
-    cycle = rotation.cycle_minutes
+    # The grid is laid out from each step's paced length: its dwell, or the
+    # minimum hold where that is longer (``rotation_model.paced_minutes``).
+    lengths = [rotation.step_minutes(i) for i in range(len(rotation.steps))]
+    cycle = sum(lengths)
     if cycle <= 0:
         return None
 
@@ -317,7 +320,7 @@ def _compute_step_state(
             # Override is valid while the click landed in this run's window
             # (>= the run's anchor) and isn't in the future.
             if window_anchor <= forced_local <= local_now:
-                prefix = sum(s.dwell_minutes for s in rotation.steps[:forced_idx])
+                prefix = sum(lengths[:forced_idx])
                 effective_anchor = forced_local - timedelta(minutes=prefix)
                 forced_at_local = forced_local
             else:
@@ -330,14 +333,14 @@ def _compute_step_state(
     minutes_since_anchor = (local_now - effective_anchor).total_seconds() / 60.0
     position = minutes_since_anchor % cycle
     cumulative = 0.0
-    for idx, step in enumerate(rotation.steps):
+    for idx, length in enumerate(lengths):
         prev_cumulative = cumulative
-        cumulative += step.dwell_minutes
+        cumulative += length
         if position < cumulative:
             cycles_done = int(minutes_since_anchor // cycle)
             step_started_minutes = cycles_done * cycle + prev_cumulative
             step_started_at = effective_anchor + timedelta(minutes=step_started_minutes)
-            next_transition_at = step_started_at + timedelta(minutes=step.dwell_minutes)
+            next_transition_at = step_started_at + timedelta(minutes=length)
             return StepState(
                 step_index=idx,
                 step_started_at=step_started_at,
@@ -348,14 +351,13 @@ def _compute_step_state(
     # Edge case: float math left position exactly at cycle. Roll
     # forward to the last step of the previous cycle.
     last_idx = len(rotation.steps) - 1
-    last_step = rotation.steps[last_idx]
     cycles_done = int(minutes_since_anchor // cycle)
-    step_started_minutes = cycles_done * cycle + (cycle - last_step.dwell_minutes)
+    step_started_minutes = cycles_done * cycle + (cycle - lengths[last_idx])
     step_started_at = effective_anchor + timedelta(minutes=step_started_minutes)
     return StepState(
         step_index=last_idx,
         step_started_at=step_started_at,
-        next_transition_at=step_started_at + timedelta(minutes=last_step.dwell_minutes),
+        next_transition_at=step_started_at + timedelta(minutes=lengths[last_idx]),
         cycle_position_minutes=position,
         forced_at=forced_at_local,
     )
@@ -538,11 +540,6 @@ class Scheduler:
         # showing went up: what the min-hold gate measures a scheduled
         # advance from. A same-step re-fire (a refresh) leaves it alone.
         self._rotation_last_window_start: dict[str, float] = {}
-        # rotation_id -> (step the min hold kept back, step showing then).
-        # That step is the next one shown, so a hold longer than a dwell
-        # slows the cycle without dropping dashboards from it (#632). Only
-        # read while the second value is still the last step fired.
-        self._rotation_owed_step: dict[str, tuple[int, int]] = {}
         # v0.48 running-state pills. Tracks the most recent PushStatus
         # the scheduler observed for each schedule / rotation, plus a
         # human-readable reason string (e.g. "conditions not met") so
@@ -2363,14 +2360,11 @@ class Scheduler:
 
         Only when the fire changed the step (or no base is known yet). A
         step re-firing onto itself is a refresh of what is already up, and
-        moving the base there restarted the hold every time the same
-        dashboard's window came round: with two dashboards shorter than the
-        hold, the other one's window then always fell inside it and the
-        display never left the first (#632)."""
+        the hold counts from when the dashboard went up, not from its last
+        refresh (#632)."""
         if prev_step == step_index and rotation_id in self._rotation_last_window_start:
             return
         self._rotation_last_window_start[rotation_id] = window_start
-        self._rotation_owed_step.pop(rotation_id, None)
 
     def _fire_timed(
         self, schedule: Schedule, now: datetime, paused: set[str] | None = None
@@ -2870,7 +2864,6 @@ class Scheduler:
             # Drop the window basis too, or the gate would measure the next
             # advance from a window this manual play just superseded.
             self._rotation_last_window_start.pop(rotation.id, None)
-            self._rotation_owed_step.pop(rotation.id, None)
         return self.compute_step_state(rotation, now)
 
     def resync_cycle(self, rotation_id: str) -> None:
@@ -2977,16 +2970,21 @@ class Scheduler:
                 # the clock moved us, so the hold spans WINDOW to WINDOW,
                 # not fire to fire, counted from the window in which the
                 # step now showing went up (its own re-fires since are
-                # refreshes and don't restart it). A hold equal to the
-                # dwell swallows nothing. A hold longer than the dwell
-                # slows the cycle, which is the point of the setting, and
-                # the step it kept back is the one shown next: the cycle
-                # waits for that step's window to come round again rather
-                # than taking whichever window is first after the hold.
-                # Taking the first one skips steps for good whenever the
-                # windows swallowed divide the step count: 30-minute steps
-                # under a 60-minute hold advance every other window, which
-                # on two or four steps is always the same ones (#632).
+                # refreshes and don't restart it).
+                #
+                # On the grid this never holds anything back. A step
+                # shorter than the hold takes the hold as its length when
+                # the grid is laid out (``rotation_model.paced_minutes``),
+                # so every window is at least the hold long and the next
+                # boundary always clears it: the hold slows the cycle by
+                # making windows longer, not by skipping them. Skipping is
+                # what stranded dashboards: 3-minute steps under a 5-minute
+                # hold advanced every other window, which on two or four
+                # steps is always the same ones (#632). What is left for
+                # this branch is a fire that was not on the grid (a
+                # restart, a catch-up, a re-enable): the first boundary
+                # after it can still fall inside the hold, and waits for
+                # the next.
                 #
                 # Measuring from the fire itself is what broke: a fire
                 # lands a few seconds INTO its window (the tick that
@@ -3012,25 +3010,8 @@ class Scheduler:
                             self._priority_recheck_at(last_pushed_at + min_hold_s)
                             continue
                     elif crossed_boundary:
-                        window_ts = state.step_started_at.timestamp()
-                        with self._lock:
-                            base = self._rotation_last_window_start.get(rotation.id, last_pushed_at)
-                            owed = self._rotation_owed_step.get(rotation.id)
-                            if owed is not None and owed[1] != last_step:
-                                owed = None  # left over from another step
-                            if window_ts < base + min_hold_s:
-                                if owed is None and last_step is not None:
-                                    self._rotation_owed_step[rotation.id] = (step_index, last_step)
-                                continue
-                        # The hold has lapsed. The step it kept back goes
-                        # first; any other waits, but only for one full cycle,
-                        # by when that step's window has been and gone (its
-                        # conditions stopped passing, or it was removed).
-                        if (
-                            owed is not None
-                            and owed[0] != step_index
-                            and window_ts < base + min_hold_s + rotation.cycle_minutes * 60
-                        ):
+                        base = self._rotation_last_window_start.get(rotation.id, last_pushed_at)
+                        if state.step_started_at.timestamp() < base + min_hold_s:
                             continue
                     elif now.timestamp() < last_pushed_at + min_hold_s:
                         continue
@@ -3862,13 +3843,10 @@ class Scheduler:
                 if not device_pages:
                     continue
             with self._lock:
-                last_step = self._rotation_last_step.get(rotation.id)
-                owed = self._rotation_owed_step.get(rotation.id)
                 cycles.append(
                     CycleRecord(
                         rotation=rotation,
-                        last_step=last_step,
-                        owed_step=owed[0] if owed is not None and owed[1] == last_step else None,
+                        last_step=self._rotation_last_step.get(rotation.id),
                         last_pushed_at=self._rotation_last_pushed_at.get(rotation.id),
                         last_window_start=self._rotation_last_window_start.get(rotation.id),
                         forced=self._rotation_force_state.get(rotation.id),

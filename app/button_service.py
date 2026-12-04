@@ -1557,7 +1557,7 @@ class ButtonService:
                 return None
             state = self._state.get(device_id) or DeviceRotationState(device_id=device_id)
             step_index, _ = self._effective_step_index(rotation, state)
-            dwell_s = float(rotation.steps[step_index].dwell_minutes * 60)
+            dwell_s = float(rotation.step_minutes(step_index) * 60)
         except Exception:
             log.exception("relay prewarm ttl failed for device=%s", device_id)
             return None
@@ -2935,7 +2935,7 @@ class ButtonService:
         if origin == "touch":
             idx = step_index if step_index is not None else 0
             if 0 <= idx < len(rotation.steps):
-                dwell_s = max(60, int(rotation.steps[idx].dwell_minutes) * 60)
+                dwell_s = max(60, int(rotation.step_minutes(idx)) * 60)
                 return now + timedelta(seconds=dwell_s)
             return now + timedelta(seconds=_FALLBACK_HOLD_SECONDS)
         try:

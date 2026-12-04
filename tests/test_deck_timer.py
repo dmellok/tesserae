@@ -378,69 +378,43 @@ def _run_ticks(scheduler, push, minutes: int) -> list[tuple[str, str]]:
     return sent
 
 
-def _page_changes(sent: list[tuple[str, str]]) -> list[tuple[str, str]]:
-    """The sends that put a different dashboard up (drops same-page refreshes)."""
-    out: list[tuple[str, str]] = []
-    for at, page in sent:
-        if not out or out[-1][1] != page:
-            out.append((at, page))
-    return out
-
-
 def test_a_hold_longer_than_the_dwell_still_slows_the_cycle(wiring) -> None:
     """A hold above the dwell is someone deliberately keeping each dashboard
-    up longer than the cycle says, and that has to keep working: 30-minute
-    pages under a 60-minute hold. It must slow the cycle, not stop it: this
-    test used to assert only the send times (hourly), and every one of those
-    sends was the same dashboard (#632)."""
+    up longer than the cycle says: 30-minute pages under a 60-minute hold
+    stay an hour each, in turn. This test used to assert only the send times
+    (hourly), and every one of those sends was the same dashboard (#632)."""
     scheduler, push, store, _nav = wiring
     store.upsert(_deck(advance_interval_minutes=30, advance_min_hold_minutes=60))
-    sent = _run_ticks(scheduler, push, 200)
-    # b's 00:30 window is inside a's hold, so b goes up on its next one;
-    # a's 01:00 window in between is a refresh of what is already there.
-    assert sent == [
+    assert _run_ticks(scheduler, push, 200) == [
         ("00:00", "a"),
-        ("01:00", "a"),
-        ("01:30", "b"),
-        ("02:30", "b"),
-        ("03:00", "a"),
+        ("01:00", "b"),
+        ("02:00", "a"),
+        ("03:00", "b"),
     ]
 
 
 def test_two_short_pages_under_a_longer_hold_show_both(wiring) -> None:
     """Two 3-minute dashboards under the default 5-minute hold (#632).
 
-    b's first window (00:03) is inside a's hold and is held back. a's next
-    window (00:06) is the same dashboard again, which is a refresh and not
-    gated; it used to move the hold's starting point to 00:06 as well, so b's
-    next window (00:09) was inside the hold again, and so on for good: the
-    display only ever showed a, refreshed every 6 minutes."""
+    The hold used to gate a grid of 3-minute windows: b's first window
+    (00:03) was inside a's hold, a's next (00:06) was a refresh that restarted
+    the hold, so b's next (00:09) was inside it again, for good. A dashboard
+    shorter than the hold now takes the hold as its length, so each stays 5
+    minutes and the next one follows."""
     scheduler, push, store, _nav = wiring
     store.upsert(_deck(advance_interval_minutes=3))
-    sent = _run_ticks(scheduler, push, 30)
-    assert _page_changes(sent) == [
+    assert _run_ticks(scheduler, push, 21) == [
         ("00:00", "a"),
-        ("00:09", "b"),
-        ("00:18", "a"),
-        ("00:27", "b"),
-    ]
-    # Every dashboard stayed up at least the hold, and the sends in between
-    # are refreshes of the one on the glass.
-    assert sent == [
-        ("00:00", "a"),
-        ("00:06", "a"),
-        ("00:09", "b"),
+        ("00:05", "b"),
+        ("00:10", "a"),
         ("00:15", "b"),
-        ("00:18", "a"),
-        ("00:24", "a"),
-        ("00:27", "b"),
+        ("00:20", "a"),
     ]
 
 
 def test_four_short_pages_under_a_longer_hold_show_all_four(wiring) -> None:
-    """With an even number of dashboards, taking the first window after the
-    hold lapses lands on every other dashboard for good: a, c, a, c. The
-    dashboard the hold kept back is the next one shown instead (#632)."""
+    """With an even number of dashboards, skipping windows landed on every
+    other dashboard for good: a, c, a, c (#632). They go in order."""
     scheduler, push, store, _nav = wiring
     store.upsert(
         _deck(
@@ -448,14 +422,43 @@ def test_four_short_pages_under_a_longer_hold_show_all_four(wiring) -> None:
             pages=[DeckPage(page_id=p) for p in ("a", "b", "c", "d")],
         )
     )
-    changes = _page_changes(_run_ticks(scheduler, push, 65))
-    assert changes == [
+    assert _run_ticks(scheduler, push, 21) == [
         ("00:00", "a"),
-        ("00:15", "b"),
-        ("00:30", "c"),
-        ("00:45", "d"),
-        ("01:00", "a"),
+        ("00:05", "b"),
+        ("00:10", "c"),
+        ("00:15", "d"),
+        ("00:20", "a"),
     ]
+
+
+def test_three_pages_under_a_hold_twice_their_dwell_go_in_order(wiring) -> None:
+    """5-minute dashboards under a 10-minute hold: ten minutes each, a, b, c.
+    Skipping windows gave ten minutes each too, but backwards: a, c, b."""
+    scheduler, push, store, _nav = wiring
+    store.upsert(
+        _deck(
+            advance_interval_minutes=5,
+            advance_min_hold_minutes=10,
+            pages=[DeckPage(page_id=p) for p in ("a", "b", "c")],
+        )
+    )
+    assert _run_ticks(scheduler, push, 31) == [
+        ("00:00", "a"),
+        ("00:10", "b"),
+        ("00:20", "c"),
+        ("00:30", "a"),
+    ]
+
+
+def test_only_the_pages_shorter_than_the_hold_are_lengthened(wiring) -> None:
+    scheduler, push, store, _nav = wiring
+    store.upsert(
+        _deck(
+            advance_min_hold_minutes=5,
+            pages=[DeckPage(page_id="a", dwell_minutes=3), DeckPage(page_id="b", dwell_minutes=8)],
+        )
+    )
+    assert _run_ticks(scheduler, push, 14) == [("00:00", "a"), ("00:05", "b"), ("00:13", "a")]
 
 
 @pytest.mark.parametrize("hold", [0, 3])
@@ -464,6 +467,34 @@ def test_a_hold_no_longer_than_the_dwell_swallows_nothing(wiring, hold: int) -> 
     store.upsert(_deck(advance_interval_minutes=3, advance_min_hold_minutes=hold))
     sent = _run_ticks(scheduler, push, 12)
     assert sent == [("00:00", "a"), ("00:03", "b"), ("00:06", "a"), ("00:09", "b")]
+
+
+def test_a_single_page_still_refreshes_on_its_own_dwell(wiring) -> None:
+    """One dashboard re-firing onto itself is a refresh, which the hold never
+    gated: every 3 minutes, not every 5."""
+    scheduler, push, store, _nav = wiring
+    store.upsert(_deck(advance_interval_minutes=3, pages=[DeckPage(page_id="a")]))
+    assert [at for at, _ in _run_ticks(scheduler, push, 10)] == ["00:00", "00:03", "00:06", "00:09"]
+
+
+def test_the_grid_starts_over_at_the_anchor_and_needs_no_memory(wiring, tmp_path: Path) -> None:
+    """Which dashboard is up is read off the clock: the first one at the
+    lineup's start, then each for its length. A scheduler started at 00:12
+    sends what one running since midnight is showing (c), and carries on."""
+    scheduler, push, store, _nav = wiring
+    store.upsert(
+        _deck(
+            advance_interval_minutes=3,
+            pages=[DeckPage(page_id=p) for p in ("a", "b", "c", "d")],
+        )
+    )
+    scheduler._tick_once(datetime(2026, 6, 15, 0, 12, 7, tzinfo=UTC))
+    assert push.push.call_args[0][0] == "c"
+    scheduler._tick_once(datetime(2026, 6, 15, 0, 15, 7, tzinfo=UTC))
+    assert push.push.call_args[0][0] == "d"
+    # The next day's start is the first dashboard again.
+    scheduler._tick_once(datetime(2026, 6, 16, 0, 0, 7, tzinfo=UTC))
+    assert push.push.call_args[0][0] == "a"
 
 
 def test_promoted_advance_leaves_the_history_row_to_the_promote(tmp_path: Path) -> None:

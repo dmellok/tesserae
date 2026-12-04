@@ -145,81 +145,55 @@ def test_the_window_already_running_is_reported_when_it_has_not_fired() -> None:
     assert events[0].effect == "change_screen"
 
 
-def test_minimum_hold_swallows_a_boundary_the_scheduler_would_swallow() -> None:
-    """The hold is measured window-to-window from when a dashboard went up,
-    so a 45-minute hold over two 30-minute dwells keeps each one up for
-    three windows, exactly as the engine does: the other dashboard's first
-    window is inside the hold, the next is its own again (a refresh, which
-    does not restart the hold), and the one after that changes it. A naive
-    projection reports a change at every boundary."""
+def test_a_hold_longer_than_the_dwell_lengthens_each_dashboard() -> None:
+    """A dashboard shorter than the hold takes the hold as its length, as on
+    the engine's grid: a 45-minute hold over two 30-minute dwells changes the
+    dashboard every 45 minutes from the anchor, in turn. A projection walking
+    the 30-minute dwells reports changes that never happen."""
     events = project_upcoming(
         _inputs(
             cycles=[
                 CycleRecord(
                     rotation=_cycle(min_hold_minutes=45),
                     last_step=0,
-                    last_pushed_at=_at(11, 0) + 7,  # the tick landed just inside its window
-                    last_window_start=_at(11, 0),
+                    last_pushed_at=_at(10, 30) + 7,  # the tick landed just inside its window
+                    last_window_start=_at(10, 30),
                 )
             ],
             current_page_id="todo",
         ),
-        limit=5,
+        limit=3,
     )
     assert [(e.scheduled_at.strftime("%H:%M"), e.dashboard_id, e.effect) for e in events] == [
-        ("12:00", "todo", "refresh_screen"),
-        ("12:30", "weather", "change_screen"),
-        ("13:30", "weather", "refresh_screen"),
-        ("14:00", "todo", "change_screen"),
-        ("15:00", "todo", "refresh_screen"),
+        ("11:15", "weather", "change_screen"),
+        ("12:00", "todo", "change_screen"),
+        ("12:45", "weather", "change_screen"),
     ]
 
 
-def _four_short_pages(**state: object) -> CycleRecord:
-    """Four 3-minute dashboards under a 5-minute hold, a (step 0) sent in
-    its 11:00 window. The windows after it: b 11:03, c 11:06, d 11:09."""
+def test_short_dashboards_under_a_longer_hold_are_all_projected_in_turn() -> None:
+    """Four 3-minute dashboards under a 5-minute hold (#632): five minutes
+    each, a, b, c, d. 11:00 is the start of a 20-minute loop from 00:00."""
     steps = [RotationStep(page_id=p, dwell_minutes=3) for p in ("a", "b", "c", "d")]
-    return CycleRecord(
+    record = CycleRecord(
         rotation=_cycle(steps=steps, min_hold_minutes=5),
-        last_step=0,
-        last_pushed_at=_at(11, 0) + 7,
-        last_window_start=_at(11, 0),
-        **state,  # type: ignore[arg-type]
+        last_step=2,
+        last_pushed_at=_at(11, 10) + 7,
+        last_window_start=_at(11, 10),
     )
-
-
-def _changes(record: CycleRecord, now: datetime) -> list[tuple[str, str | None]]:
     events = project_upcoming(
-        _inputs(cycles=[record], current_page_id="a", now=now, through=now + timedelta(hours=1)),
+        _inputs(cycles=[record], current_page_id="c", through=NOW + timedelta(minutes=30)),
         limit=20,
     )
-    return [
-        (e.scheduled_at.strftime("%H:%M"), e.dashboard_id)
-        for e in events
-        if e.effect == "change_screen"
-    ]
-
-
-def test_a_hold_longer_than_the_dwell_still_reaches_every_dashboard() -> None:
-    """The first window after the hold lapses is always two dashboards on
-    (#632), which would alternate between two of the four for good; the
-    scheduler shows the one the hold kept back instead, and the projection
-    has to say the same."""
-    now = datetime(2026, 8, 17, 11, 1, tzinfo=UTC)
-    assert _changes(_four_short_pages(), now) == [
-        ("11:15", "b"),
+    assert [(e.scheduled_at.strftime("%H:%M"), e.dashboard_id) for e in events] == [
+        ("11:15", "d"),
+        ("11:20", "a"),
+        ("11:25", "b"),
         ("11:30", "c"),
-        ("11:45", "d"),
-        ("12:00", "a"),
+        ("11:35", "d"),
+        ("11:40", "a"),
     ]
-
-
-def test_a_step_the_hold_already_kept_back_is_projected_next() -> None:
-    """The scheduler's own note of which step it is holding back carries
-    into the projection: asked at 11:10, after b's 11:03 window was held,
-    the next change is b at 11:15 and not d, whose window is open now."""
-    assert _changes(_four_short_pages(owed_step=1), NOW)[:2] == [("11:15", "b"), ("11:30", "c")]
-    assert _changes(_four_short_pages(), NOW)[0] == ("11:10", "d")
+    assert {e.effect for e in events} == {"change_screen"}
 
 
 def test_a_conditional_cycle_is_flagged_and_a_priority_one_hides_its_target() -> None:

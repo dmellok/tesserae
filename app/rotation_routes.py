@@ -204,7 +204,10 @@ def _build_projection(rotation: Rotation, *, total_minutes: int = 24 * 60) -> di
         if picked is None:
             minutes_into += 5
             continue
-        time_idx, time_step = picked
+        time_idx, _time_step = picked
+        # The slot is as long as the clock grid makes it: the step's dwell,
+        # or the minimum hold where that is longer.
+        slot_minutes = rotation.step_minutes(time_idx)
         # Apply conditions like the autonomous tick does: the user
         # should see WHICH step will actually fire in this slot, not
         # the time-naive cycle position.
@@ -218,14 +221,14 @@ def _build_projection(rotation: Rotation, *, total_minutes: int = 24 * 60) -> di
                     "page_id": None,
                     "page_name": "Held",
                     "start_min": minutes_into,
-                    "dwell_minutes": time_step.dwell_minutes,
+                    "dwell_minutes": slot_minutes,
                     "pct": minutes_into / total_minutes * 100,
-                    "width_pct": time_step.dwell_minutes / total_minutes * 100,
+                    "width_pct": slot_minutes / total_minutes * 100,
                     "held": True,
                     "conditioned_skipped": True,
                 }
             )
-            minutes_into += time_step.dwell_minutes
+            minutes_into += slot_minutes
             continue
         eligible_step = rotation.steps[eligible_idx]
         bands.append(
@@ -234,14 +237,14 @@ def _build_projection(rotation: Rotation, *, total_minutes: int = 24 * 60) -> di
                 "page_id": eligible_step.page_id,
                 "page_name": pages_by_id.get(eligible_step.page_id, eligible_step.page_id),
                 "start_min": minutes_into,
-                "dwell_minutes": time_step.dwell_minutes,
+                "dwell_minutes": slot_minutes,
                 "pct": minutes_into / total_minutes * 100,
-                "width_pct": time_step.dwell_minutes / total_minutes * 100,
+                "width_pct": slot_minutes / total_minutes * 100,
                 "held": False,
                 "conditioned_skipped": eligible_idx != time_idx,
             }
         )
-        minutes_into += time_step.dwell_minutes
+        minutes_into += slot_minutes
     return {
         "total_minutes": total_minutes,
         "bands": bands,
@@ -293,7 +296,6 @@ def _current_step_for_each(
                 "override_in_effect": False,
             }
             continue
-        time_step = r.steps[state.step_index]
         picked = sched._pick_eligible_step(r, state.step_index, now)
         step = r.steps[picked] if picked is not None else None
         out[r.id] = {
@@ -305,7 +307,7 @@ def _current_step_for_each(
             "page_name": pages_by_id.get(step.page_id, step.page_id) if step is not None else None,
             "step_started_epoch": state.step_started_at.timestamp(),
             "next_transition_epoch": state.next_transition_at.timestamp(),
-            "dwell_seconds": time_step.dwell_minutes * 60,
+            "dwell_seconds": r.step_minutes(state.step_index) * 60,
             "override_in_effect": state.forced_at is not None,
         }
     return out

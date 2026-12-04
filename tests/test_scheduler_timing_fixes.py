@@ -219,18 +219,35 @@ def test_next_marks_follow_min_hold_like_the_engine(tmp_path):
     _tick(sched, T)
     now = T + timedelta(minutes=1)
     view = _view(sched, deck, now)
-    assert view.next_update.at_label == "06:15"
-    # B's 06:05 window is inside the hold, and B is then the next dashboard
-    # shown, so C's 06:10 window is passed over too (#632). The next send is
-    # A's own window at 06:15, a refresh; B goes up at 06:20.
-    assert _next_pill(view).label == "Next 06:15"
-    assert [x.dashboard_id for x in view.lineups[0].steps if x.next] == ["a"]
-    assert [t.minute for t in _next_ticks(view)] == [375]
-    assert _next_ticks(view)[0].in_min == 14
+    assert view.next_update.at_label == "06:10"
+    # A dashboard shorter than the hold stays up for the hold (#632): nothing
+    # is sent at 06:05, and the pill and the countdown say 06:10 / B.
+    assert _next_pill(view).label == "Next 06:10"
+    assert [x.dashboard_id for x in view.lineups[0].steps if x.next] == ["b"]
+    assert [t.minute for t in _next_ticks(view)] == [370]
+    assert _next_ticks(view)[0].in_min == 9
     assert _tick(sched, T + timedelta(minutes=5)) == []
-    assert _tick(sched, T + timedelta(minutes=10)) == []
-    assert _tick(sched, T + timedelta(minutes=15)) == [("lu", 0)]
-    assert _tick(sched, T + timedelta(minutes=20)) == [("lu", 1)]
+    assert _tick(sched, T + timedelta(minutes=10)) == [("lu", 1)]
+    assert _tick(sched, T + timedelta(minutes=20)) == [("lu", 2)]
+
+
+def test_the_lineups_page_draws_the_grid_the_engine_runs(tmp_path):
+    """The Lineups page (and the script that redraws it in the browser from
+    the same view) lays its timeline out from each step's minutes. Under a
+    hold longer than the dwell those are the hold, as on the engine's grid,
+    not a 5-minute grid for a lineup that changes every 10 (#632)."""
+    sched, _push, deck, _ds = _rig(tmp_path, dwells=(5, 5, 20), advance_min_hold_minutes=10)
+    _tick(sched, T)
+    assert [s.dwell_minutes for s in _lineup_input(deck, with_urls=False).steps] == [10, 10, 20]
+    lineup = _view(sched, deck, T + timedelta(minutes=1)).lineups[0]
+    assert [s.dwell_minutes for s in lineup.steps] == [10, 10, 20]
+    assert lineup.cycle_minutes == 40
+    # Priority mode takes nothing in turn, so nothing is lengthened.
+    prio = deck.model_copy(update={"advance_mode": "priority"})
+    assert [s.dwell_minutes for s in _lineup_input(prio, with_urls=False).steps] == [5, 5, 20]
+    # Nor is a hold no longer than the dwell.
+    short = deck.model_copy(update={"advance_min_hold_minutes": 5})
+    assert [s.dwell_minutes for s in _lineup_input(short, with_urls=False).steps] == [5, 5, 20]
 
 
 def test_next_countdown_runs_to_the_check_in_of_a_sleeping_display(tmp_path):
