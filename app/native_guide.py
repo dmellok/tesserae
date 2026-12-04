@@ -12,7 +12,7 @@ A tap answers at once. There is no HTML or CSS: you compose from the nodes below
 DOCUMENT
   {"scene": 0, "pages": [...], "data": {...}, "sources": {...}, "actions": {...},
    "orientation": "portrait"?, "look": "soft"|"os7", "theme": "dark"|"light", "palette": {...}?,
-   "scale": 1, "pad": 16}
+   "scale": 1, "pad": 16, "icons": "bold"|"regular"}
   A page: {"id", "title"?, "root": node, "detail": true?, "background": "<picture key>"?}
   Sizes are design pixels: one is a glass pixel on a glass 480 on its short side.
   A paper glass draws in four greys or black and white and ignores theme and palette.
@@ -50,6 +50,8 @@ FREE DRAWING (a fully custom interface: a cassette player, a hi-fi, a console; n
   In a free box every child takes x, y, w, h: numbers are design pixels, "40%" a share of the box,
   "content" its own size; "anchor" (top-left top top-right left center right bottom-left bottom
   bottom-right) says what x and y are measured from. A landscape 800x480 glass is 800x480 design pixels.
+  ANY node takes "accent": "#RRGGBB": it and what is in it use that accent instead of the page's
+  (the document's own "accent" or its palette's). What is written on it is kept readable.
   ANY node takes: font (regular semibold display outfit pixel pixel-bold dot), font_size, letter_space,
   color; and "when": key / "unless": key (+ "is") to be there only while a value is on, or is not.
   "spin": {"bind": key, "period": ms, "origin": [x, y], "reverse": false} on a line or an arc turns it
@@ -58,6 +60,21 @@ FREE DRAWING (a fully custom interface: a cassette player, a hi-fi, a console; n
   "background" shows server-rendered artwork (any HTML/CSS/SVG as a dashboard); lay boxes with actions over it.
   PAPER prints four inks only: #000000 #555555 #AAAAAA #FFFFFF (two on some). list_devices says which
   glass a device has. Design a paper page in those four, with no gradients; text smaller than 14 breaks up.
+
+LIVE STACK (tiles that are only there while they matter)
+  {"type": "stack", "children": [tile, tile, ...]} takes one place and shows ONE of its children:
+  the first whose "while": "<value key>" is on. A child with no "while" is always in the running,
+  so put the everyday tile (a clock, the weather) last. Nothing around the stack moves.
+    {"type": "stack", "span": [2, 1], "children": [
+      {"type": "media", ..., "while": "music_on"},
+      {"type": "gauge", "label": "Printing", ..., "while": "printing"},
+      {"type": "clock"}]}
+  The server says whether something is going on, with a source that answers true or false:
+    {"ha": "media_player.x", "on_states": ["playing", "paused"], "linger": 60}
+    {"ha": "climate.x", "off_states": ["off"]}        anything but these words
+    {"ha": "sensor.battery", "below": 20}            also "above"
+  "linger": seconds it stays true after it stops, so a pause does not take the tile away.
+  A sleeping paper screen learns of a change at its next wake, so a stack there can lag by "wake_every".
 
 MORE PARTS
   graph     history (a key holding a list of numbers), history2 (a second series behind it),
@@ -84,13 +101,15 @@ WHOLE CARDS (fixed layout, each takes label and icon)
   slider   bind, unit, min, max, step, action
   climate  bind, target, unit, step, min, max, action
   media    bind, title, artist, art, action, action_next, action_previous
-  weather  bind, unit, condition, forecast
+  weather  bind, unit, condition, forecast, sky   ("sky": true draws the weather across the whole card, moving on a lit screen)
   actions  bind, caption_bind, keys: [{icon, action}]   up to five keys
   chips    bind, options | options_bind, action
   list     bind, max, action                       with action, rows can be ticked
   chart    bind, unit, history
   clock    hours ("24" | "12"), date, caption_bind
   image    bind, frame                             bind names a picture key
+  print    bind (0..100), state, remaining (+ remaining_in: min|h|s), layer, layers, nozzle, bed, title, art
+           a print job on one card; leave out what the printer does not say
   button   action | page
   Any node may carry "opens": "<id of a page with detail: true>".
   To open what was tapped: "put": "picked", "from": "$", "opens": "event" on the item of an
@@ -128,12 +147,19 @@ VALUES
     {"picture": {"widget": "<key>", "options": {...}, "field": "items[0].thumb"}}
         a picture whose web address is IN a widget's data (a story's thumbnail, the day's photograph)
     {"picture": {"url": "https://..."}}                        a picture on the public web
+    {"picture": {"file": "<name>", "over": "#RRGGBB", "tint": "#RRGGBB"}}
+        a picture or logo uploaded in the editor: shown whole on "over" (the colour it stands on),
+        and with "tint" only its shape is kept, in that colour
+    {"ha": "light.x", "attribute": "rgb_color", "as": "color"}   the lamp's colour as "#RRGGBB":
+        give a tile "accent": "@<that key>" and it takes the colour of its light
 
 ACTIONS
   A node's action is an id in "actions":
     {"ha": "light.toggle", "on": "light.turn_on", "off": "light.turn_off", "entity_id": "light.x"}
     {"ha": "light.turn_on", "entity_id": "light.x", "value_key": "brightness_pct"}   the value sent goes in the call
     {"ha": "scene.turn_on", "entity_id": "scene.x", "data": {...}}
+    {"ha": "media_player.volume_set", "entity_id": "media_player.x", "value_key": "volume_level", "scale": 0.01}
+        "scale" multiplies a number before it is sent: a 0 to 100 slider for a call that wants 0 to 1
     {"todo": "todo.x"}                          ticks the item a list row names
     {"set": "<value key>", "to": <value>?}      sets a value the server holds
 
@@ -148,6 +174,26 @@ EXAMPLE: a music card with centred controls and a progress bar, from parts
       {"type": "key", "icon": "skip-back", "action": "m.prev"},
       {"type": "key", "icon": "play", "icon_on": "pause", "bind": "playing", "size": 60, "action": "m.toggle"},
       {"type": "key", "icon": "skip-forward", "action": "m.next"}]}]}
+
+A HOLD
+  A tap is each component's own. ANY node may also carry "hold": {...}: what a finger that stays
+  on it does. It takes "action" (+ "value"), "put" + "from", "opens", done in that order, and the
+  tap that would follow is not sent: "hold": {"opens": "lamp"}. Add "mark": true for a small grip
+  at the node's foot, so it can be seen that there is more under it.
+  hue    bind, action, size, saturation: a strip of every hue with a knob. Bound to [hue, saturation]
+         (a light's hs_color attribute) it sends [hue, saturation]:
+           sources {"ha": "light.x", "attribute": "hs_color"}
+           actions {"ha": "light.turn_on", "entity_id": "light.x", "value_key": "hs_color"}
+         "kind": "warmth" + min, max (kelvin) runs warm to cool and sends a number, for
+         value_key "color_temp_kelvin". On PAPER use segments with named options instead:
+           {"type": "segments", "action": "...", "options": [{"label": "Red", "value": [0, 100]}, ...]}
+  HOLD PAGES, WORKED OUT FOR YOU: put "touches": "auto" on the document, and give a tile "id"
+  and "entity": "<entity_id>". On save the server gives each such tile "hold": {"opens": "<id>_more"}
+  and builds that detail page from what the entity can do: a lamp's brightness, colour and warmth
+  (named colours on paper), a blind's position, a thermostat's modes, a player's volume and source,
+  a sensor's day and week of history. It never replaces a hold you wrote, and "hold": false opts a
+  tile out. Keys and pages named "<id>_more..." are the server's: leave them be. The result of
+  set_native_scene names the tiles that were given a page ("hold_pages_made_for").
 
 COLOURS THAT ARE VALUES
   Any colour may be "@key" or "@key.field": the colour held under that value key, followed as it

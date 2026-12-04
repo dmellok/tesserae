@@ -598,3 +598,155 @@ def test_a_sleeping_screen_wakes_as_often_as_its_scene_needs(app: Flask) -> None
     assert native_routes.wake_every_s({"pages": [page], "look": "os7"}) == 60
     assert native_routes.wake_every_s({"pages": [page], "look": "os7", "wake_every": 900}) == 900
     assert native_routes.wake_every_s({"pages": [page], "wake_every": True}) == 900
+
+
+def test_a_save_works_out_the_holds_when_the_scene_asks(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = app.test_client()
+    _register(app, client)
+    lamp = {
+        "entity_id": "light.sofa",
+        "state": "on",
+        "attributes": {"friendly_name": "Sofa", "supported_color_modes": ["hs"]},
+    }
+    monkeypatch.setattr(native_routes, "_ha_states", lambda _app: {"light.sofa": lamp})
+    scene = {
+        "scene": 0,
+        "touches": "auto",
+        "pages": [
+            {
+                "id": "home",
+                "root": {
+                    "type": "grid",
+                    "cols": 1,
+                    "rows": 1,
+                    "children": [{"type": "light", "id": "n1", "entity": "light.sofa"}],
+                },
+            }
+        ],
+    }
+    drafted = client.post("/devices/native/sticky/touches.json", json=scene).get_json()
+    assert drafted["given"] == ["n1"]
+    assert drafted["touches"][0]["hold"] == "Opens its controls: brightness and colour"
+    assert client.get("/devices/native/sticky/scene.json").get_json() != drafted["scene"]
+    assert client.put("/devices/native/sticky/scene.json", json=scene).status_code == 200
+    saved = client.get("/devices/native/sticky/scene.json").get_json()
+    assert saved == drafted["scene"]
+    assert [p["id"] for p in saved["pages"]] == ["home", "n1_more"]
+    # Without the word on the document a scene is saved as it came.
+    plain = {k: v for k, v in scene.items() if k != "touches"}
+    client.put("/devices/native/sticky/scene.json", json=plain)
+    assert client.get("/devices/native/sticky/scene.json").get_json() == plain
+
+
+def test_a_number_can_be_scaled_on_its_way_to_home_assistant(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = app.test_client()
+    auth = _register(app, client)
+    calls: list[Any] = []
+
+    class Ha:
+        def call_service(self, domain: str, name: str, data: dict[str, Any]) -> None:
+            calls.append((domain, name, data))
+
+    monkeypatch.setattr(native_routes, "_ha_module", lambda _app: Ha())
+    scene = {
+        **SCENE,
+        "actions": {
+            "vol": {
+                "ha": "media_player.volume_set",
+                "entity_id": "media_player.k",
+                "value_key": "volume_level",
+                "scale": 0.01,
+            }
+        },
+    }
+    client.put("/devices/native/sticky/scene.json", json=scene)
+    sent = client.post(
+        "/api/v1/device/sticky/native/action", headers=auth, json={"id": "vol", "value": 40}
+    )
+    assert sent.status_code == 200
+    assert calls == [
+        ("media_player", "volume_set", {"entity_id": "media_player.k", "volume_level": 0.4})
+    ]
+
+
+def test_the_editor_knows_a_page_that_was_never_saved(app: Flask) -> None:
+    client = app.test_client()
+    _register(app, client)
+    assert 'data-fresh="1"' in client.get("/devices/native/sticky").get_data(as_text=True)
+    client.put("/devices/native/sticky/scene.json", json=SCENE)
+    assert 'data-fresh="0"' in client.get("/devices/native/sticky").get_data(as_text=True)
+
+
+def test_a_source_can_say_whether_something_is_going_on(monkeypatch: pytest.MonkeyPatch) -> None:
+    going = native_routes._going_on
+    assert going({"ha": "x"}, "playing") is None  # asks no such thing
+    assert going({"on_states": ["playing", "paused"]}, "paused") is True
+    assert going({"on_states": ["playing", "paused"]}, "idle") is False
+    assert going({"off_states": ["off"]}, "cool") is True
+    assert going({"off_states": ["off"]}, None) is False  # no state at all is not "on"
+    assert going({"below": 20}, 12) is True and going({"below": 20}, 50) is False
+    assert going({"above": 0, "below": 100}, 100) is False
+    assert going({"above": 0}, "many") is False
+    # It lingers: true for a while after it stops, then false.
+    clock = [100.0]
+    monkeypatch.setattr(native_routes.time, "monotonic", lambda: clock[0])
+    rule = {"ha": "media_player.k", "on_states": ["playing"], "linger": 60}
+    assert going(rule, "playing") is True
+    clock[0] += 30
+    assert going(rule, "idle") is True
+    clock[0] += 31
+    assert going(rule, "idle") is False
+
+
+def test_a_logo_is_uploaded_and_stands_whole_on_its_ground(app: Flask) -> None:
+    import io
+
+    from PIL import Image
+
+    from app import native_pictures
+
+    client = app.test_client()
+    _register(app, client)
+    # A black disc on nothing: a logo with see-through around it.
+    logo = Image.new("RGBA", (40, 20), (0, 0, 0, 0))
+    for x in range(10, 30):
+        for y in range(5, 15):
+            logo.putpixel((x, y), (0, 0, 0, 255))
+    raw = io.BytesIO()
+    logo.save(raw, format="PNG")
+    assert client.post("/devices/native/sticky/upload", data={}).status_code == 400
+    bad = client.post(
+        "/devices/native/sticky/upload", data={"file": (io.BytesIO(b"not a picture"), "x.png")}
+    )
+    assert bad.status_code == 400
+    sent = client.post(
+        "/devices/native/sticky/upload", data={"file": (io.BytesIO(raw.getvalue()), "logo.png")}
+    )
+    name = sent.get_json()["file"]
+    device = app.config["DEVICE_REGISTRY"].get("sticky")
+    files = native_routes.assets_dir(device)
+    assert (files / name).exists()
+    source = {"picture": {"file": "../../" + name, "over": "#102030", "tint": "#FFB000"}}
+    assert native_pictures.picture_word(app, source) is not None
+    made = native_pictures.picture_bytes(app, source, 80, 80, 0, files)
+    assert made is not None and len(made) == 80 * 80 * 2
+
+    def pixel(x: int, y: int) -> int:
+        return made[2 * (y * 80 + x)] | (made[2 * (y * 80 + x) + 1] << 8)
+
+    def rgb565(r: int, g: int, b: int) -> int:
+        return ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3)
+
+    assert pixel(2, 2) == rgb565(0x10, 0x20, 0x30)  # its ground, not white
+    assert pixel(40, 40) == rgb565(0xFF, 0xB0, 0x00)  # its shape, in the tint
+    # On paper the ground is white and the shape black, whatever the page's colours.
+    paper = native_pictures.picture_bytes(app, source, 80, 80, 4, files)
+    assert paper is not None and paper[2 * 80 + 2] == 255 and paper[40 * 80 + 40] == 0
+    assert (
+        native_pictures.picture_bytes(app, {"picture": {"file": "none.png"}}, 80, 80, 0, files)
+        is None
+    )

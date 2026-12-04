@@ -54,10 +54,19 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
-from flask import Blueprint, Flask, abort, current_app, jsonify, render_template, request
+from flask import (
+    Blueprint,
+    Flask,
+    abort,
+    current_app,
+    jsonify,
+    render_template,
+    request,
+    url_for,
+)
 from werkzeug.wrappers import Response
 
-from app import experiments, native_pictures
+from app import experiments, native_kit, native_pictures
 from app.device_loader import Device, DeviceRegistry
 
 bp_device = Blueprint("native_device", __name__, url_prefix="/api/v1/device")
@@ -79,6 +88,8 @@ _KEEPALIVE_S = 15.0
 
 DEFAULT_SCENE: dict[str, Any] = {
     "scene": 0,
+    # A page begun from this one has its holds worked out (native_kit.auto_map).
+    "touches": "auto",
     "pages": [
         {
             "id": "home",
@@ -396,6 +407,39 @@ def wake_every_s(scene: dict[str, Any]) -> int:
 # -- scenes ----------------------------------------------------------------
 
 
+# Pictures and logos uploaded for a device's pages, kept beside its scene.
+_ASSETS_DIR = "native_assets"
+_ASSET_MAX_BYTES = 2 * 1024 * 1024
+
+
+def assets_dir(device: Device) -> Path:
+    return Path(device.data_dir) / _ASSETS_DIR
+
+
+def save_asset(device: Device, raw: bytes) -> str | None:
+    """Keep an uploaded picture, as PNG, under a name made from what it is (so
+    the same picture twice is one file). None when it is not a picture."""
+    import hashlib
+    import io
+
+    from PIL import Image
+
+    try:
+        opened = Image.open(io.BytesIO(raw))
+        opened.load()
+        img = opened.convert("RGBA")
+    except Exception:
+        return None
+    img.thumbnail((1600, 1600))
+    out = io.BytesIO()
+    img.save(out, format="PNG")
+    name = hashlib.sha256(out.getvalue()).hexdigest()[:16] + ".png"
+    folder = assets_dir(device)
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / name).write_bytes(out.getvalue())
+    return name
+
+
 def _scene_path(device: Device) -> Path:
     return Path(device.data_dir) / _SCENE_FILE
 
@@ -477,6 +521,43 @@ def _from_ha(state: dict[str, Any] | None, attribute: str | None) -> Any:
 _SLOW_TTL_S = {"todo": 20.0, "calendar": 300.0, "forecast": 900.0, "history": 300.0}
 
 
+# When each lingering source was last found to be going on, by the source itself.
+_LAST_GOING_ON: dict[str, float] = {}
+
+
+def _going_on(source: dict[str, Any], value: Any) -> bool | None:
+    """Whether something is going on, for a tile that is only shown while it
+    is (a live stack's "while"). None when the source asks no such thing.
+
+    ``on_states``: the state is one of these words. ``off_states``: it is
+    anything but these (and the entity has a state at all). ``above`` /
+    ``below``: a number past a mark. ``linger``: seconds it stays true after it
+    stops, so a player that is paused for a moment does not leave the glass."""
+    live: bool | None = None
+    if isinstance(source.get("on_states"), list):
+        live = str(value) in {str(s) for s in source["on_states"]}
+    elif isinstance(source.get("off_states"), list):
+        live = value is not None and str(value) not in {str(s) for s in source["off_states"]}
+    elif "above" in source or "below" in source:
+        live = False
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            above, below = source.get("above"), source.get("below")
+            live = (above is None or value > float(above)) and (
+                below is None or value < float(below)
+            )
+    if live is None:
+        return None
+    linger = source.get("linger")
+    if isinstance(linger, (int, float)) and linger > 0:
+        key = json.dumps(source, sort_keys=True)
+        now = time.monotonic()
+        if live:
+            _LAST_GOING_ON[key] = now
+        elif now - _LAST_GOING_ON.get(key, -1e9) < float(linger):
+            live = True
+    return live
+
+
 def _source_value(app: Flask, mod: Any | None, source: dict[str, Any]) -> tuple[bool, Any]:
     """One source's value now: (known, value). Not known means "leave the
     device with what it shows"."""
@@ -556,7 +637,23 @@ def _source_value(app: Flask, mod: Any | None, source: dict[str, Any]) -> tuple[
     # soon as Home Assistant says it; otherwise asked for.
     live, state = hub.live_state(str(entity))
     value = _from_ha(state if live else mod.get_state(str(entity)), source.get("attribute"))
-    if "on_state" in source:  # a lock is on when "locked", a cover when "open"
+    going = _going_on(source, value)
+    if source.get("as") == "color":
+        # A lamp's colour ([r, g, b]) as "#RRGGBB", for a tile that takes it as
+        # its accent. None while the lamp has none to say (it is off, say).
+        ok = (
+            isinstance(value, list)
+            and len(value) == 3
+            and all(isinstance(c, (int, float)) for c in value)
+        )
+        value = (
+            "#{:02X}{:02X}{:02X}".format(*(max(0, min(255, round(c))) for c in value))
+            if ok
+            else None
+        )
+    elif going is not None:
+        value = going
+    elif "on_state" in source:  # a lock is on when "locked", a cover when "open"
         value = value == source["on_state"]
     elif source.get("percent_of") and isinstance(value, (int, float)):
         # A light's brightness is 0 to 255; the bar on the glass is 0 to 100.
@@ -644,7 +741,9 @@ def picture(app: Flask, device: Device, key: str, w: int, h: int, inks: int) -> 
         return None
     name = f"picture:{device.id}:{key}:{w}x{h}:{inks}:{word}"
     made: bytes | None = _hub(app).cached(
-        name, 3600.0, lambda: native_pictures.picture_bytes(app, source, w, h, inks)
+        name,
+        3600.0,
+        lambda: native_pictures.picture_bytes(app, source, w, h, inks, assets_dir(device)),
     )
     return made
 
@@ -676,12 +775,53 @@ def run_action(app: Flask, device: Device, action_id: str, value: Any) -> str | 
         data["entity_id"] = spec["entity_id"]
     if spec.get("value_key") and value is not None:
         # A slider's level or a thermostat's setpoint goes in the call's data.
+        # "scale" is for a call that counts otherwise than the glass does: a
+        # volume is 0 to 100 on a slider and 0 to 1 to Home Assistant.
+        scale = spec.get("scale")
+        if (
+            isinstance(scale, (int, float))
+            and isinstance(value, (int, float))
+            and not isinstance(value, bool)
+        ):
+            value = round(value * scale, 4)
         data[str(spec["value_key"])] = value
     try:
         mod.call_service(domain, name, data=data)
     except Exception as exc:
         return f"Home Assistant refused {service}: {exc}"
     return None
+
+
+# -- what a touch does -------------------------------------------------------------
+
+
+def _ha_states(app: Flask) -> dict[str, dict[str, Any]]:
+    """Home Assistant's states by entity id; empty when it is not there to ask."""
+    mod = _ha_module(app)
+    if mod is None:
+        return {}
+    try:
+        states = mod.get_states()
+    except Exception:
+        app.logger.info("native: reading states for the touch map failed", exc_info=True)
+        return {}
+    return {str(s.get("entity_id")): s for s in states if isinstance(s, dict)}
+
+
+def apply_touches(app: Flask, device: Device, scene: dict[str, Any]) -> dict[str, Any]:
+    """Work out a scene's touches. With ``"touches": "auto"`` on the document,
+    every tile that names its entity is given the page a hold opens (changing
+    the scene in place); either way the answer says what each touch does."""
+    given: list[str] = []
+    if scene.get("touches") == "auto":
+        _, _, kind = _glass(device)
+        given = native_kit.auto_map(
+            scene,
+            _ha_states(app),
+            landscape=scene.get("orientation") != "portrait",
+            ink=kind != 0,
+        )
+    return {"touches": native_kit.touch_map(scene), "given": given}
 
 
 # -- device endpoints --------------------------------------------------------
@@ -873,6 +1013,14 @@ def _glass(device: Device) -> tuple[int, int, int]:
     return max(w, h), min(w, h), kind
 
 
+def _device_page_url(device: Device) -> str:
+    """Where the editor's way back leads: the device's own page, or home."""
+    try:
+        return url_for("auth.device_page", instance_id=device.id)
+    except Exception:
+        return url_for("index")
+
+
 @bp_admin.get("/<device_id>")
 def editor(device_id: str) -> str:
     from app.panels_routes import appearance_options
@@ -884,6 +1032,9 @@ def editor(device_id: str) -> str:
         themes=appearance_options().get("themes", []),
         device_id=device.id,
         device_name=device.display_name,
+        back_url=_device_page_url(device),
+        # No page saved yet: the editor starts one in the app's own light or dark.
+        fresh=not _scene_path(device).exists(),
         glass_w=w,
         glass_h=h,
         glass_kind=kind,
@@ -910,6 +1061,7 @@ def editor_save(device_id: str) -> Response:
     problem = scene_problem(doc)
     if problem:
         return jsonify({"ok": False, "error": problem}), 400  # type: ignore[return-value]
+    apply_touches(current_app._get_current_object(), device, doc)  # type: ignore[attr-defined]
     save_scene(device, doc)
     hub = _hub()
     hub.publish(device.id, "scene", {})
@@ -1001,7 +1153,11 @@ def editor_picture(device_id: str) -> Response:
             mark = json.dumps(source, sort_keys=True)
             name = f"picture:{device.id}:{mark}:{w}x{h}:{inks}:{word}"
             made = _hub(app_obj).cached(
-                name, 3600.0, lambda: native_pictures.picture_bytes(app_obj, source, w, h, inks)
+                name,
+                3600.0,
+                lambda: native_pictures.picture_bytes(
+                    app_obj, source, w, h, inks, assets_dir(device)
+                ),
             )
     except Exception:
         current_app.logger.info("native: preview picture for %s failed", device.id, exc_info=True)
@@ -1010,6 +1166,23 @@ def editor_picture(device_id: str) -> Response:
     resp = Response(made, mimetype="application/octet-stream")
     resp.headers["Cache-Control"] = "no-store"
     return resp
+
+
+@bp_admin.post("/<device_id>/upload")
+def editor_upload(device_id: str) -> Response:
+    """Take a picture or a logo for this screen's pages. It is kept with the
+    device and named in a scene as ``{"picture": {"file": "<name>"}}``."""
+    device = _instance(device_id)
+    sent = request.files.get("file")
+    raw = sent.read(_ASSET_MAX_BYTES + 1) if sent is not None else b""
+    if not raw:
+        return jsonify({"ok": False, "error": "no file was sent"}), 400  # type: ignore[return-value]
+    if len(raw) > _ASSET_MAX_BYTES:
+        return jsonify({"ok": False, "error": "the picture is larger than 2 MB"}), 413  # type: ignore[return-value]
+    name = save_asset(device, raw)
+    if name is None:
+        return jsonify({"ok": False, "error": "that file is not a picture"}), 400  # type: ignore[return-value]
+    return jsonify({"ok": True, "file": name})
 
 
 @bp_admin.get("/<device_id>/tesserae.json")
@@ -1068,6 +1241,20 @@ def editor_set_enabled(device_id: str) -> Response:
         return jsonify({"ok": False, "error": "the body needs enabled: true or false"}), 400  # type: ignore[return-value]
     set_device_enabled(device, body["enabled"])
     return jsonify({"ok": True, "enabled": body["enabled"]})
+
+
+@bp_admin.post("/<device_id>/touches.json")
+def editor_touches(device_id: str) -> Response:
+    """What each touch does on the scene in the body, and, when the scene asks
+    for its holds to be worked out, the scene with their pages put in. Nothing
+    is saved."""
+    device = _instance(device_id)
+    doc = request.get_json(silent=True)
+    problem = scene_problem(doc)
+    if problem or not isinstance(doc, dict):
+        return jsonify({"ok": False, "error": problem or "the scene must be an object"}), 400  # type: ignore[return-value]
+    got = apply_touches(current_app._get_current_object(), device, doc)  # type: ignore[attr-defined]
+    return jsonify({"ok": True, "scene": doc, **got})
 
 
 @bp_admin.get("/<device_id>/entities.json")
@@ -1215,7 +1402,9 @@ def render_preview(
             if not isinstance(source, dict) or "picture" not in source:
                 continue
             try:
-                body = native_pictures.picture_bytes(app, source, int(pw), int(ph), inks)
+                body = native_pictures.picture_bytes(
+                    app, source, int(pw), int(ph), inks, assets_dir(device)
+                )
             except Exception:
                 app.logger.info("native: preview picture %s failed", key, exc_info=True)
                 continue

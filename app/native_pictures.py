@@ -33,6 +33,7 @@ import time
 import urllib.parse
 import urllib.request
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 from flask import Flask
@@ -442,6 +443,10 @@ def picture_word(app: Flask, source: dict[str, Any]) -> str | None:
     every = max(5, int(source.get("every") or _DEFAULT_EVERY_S))
     tick = f"t{int(time.time() // every)}"
     entity = of.get("ha")
+    if of.get("file"):
+        # A picture that was uploaded: another one when it, or how it is shown, is another.
+        mark = json.dumps([of.get("file"), of.get("over"), of.get("tint")])
+        return "f" + hashlib.sha256(mark.encode()).hexdigest()[:10]
     if of.get("url") or (of.get("widget") and of.get("field")):
         # A picture on the web: another one when its address is another.
         address = picture_address(app, of)
@@ -565,6 +570,44 @@ def _source_png(app: Flask, of: dict[str, Any], w: int, h: int) -> bytes | None:
 PAPER_INKS = (2, 4, 16)
 
 
+def _hex(colour: Any, fallback: tuple[int, int, int]) -> tuple[int, int, int]:
+    text = str(colour or "").lstrip("#")
+    try:
+        return (
+            (int(text[0:2], 16), int(text[2:4], 16), int(text[4:6], 16))
+            if len(text) == 6
+            else fallback
+        )
+    except ValueError:
+        return fallback
+
+
+def placed(png: bytes, w: int, h: int, *, over: Any, tint: Any) -> bytes:
+    """An uploaded picture or logo made ready for its place: whole, not
+    cropped, in the middle of a ground of the colour it stands on (a glass has
+    no see-through, so the ground is painted in). With `tint` only its shape
+    is kept, filled with that colour: a black logo in a page's accent."""
+    from PIL import Image
+
+    img: Any = Image.open(io.BytesIO(png)).convert("RGBA")
+    img.thumbnail((w, h), Image.Resampling.LANCZOS)
+    if tint:
+        solid = Image.new("RGBA", img.size, (*_hex(tint, (255, 255, 255)), 255))
+        alpha = img.split()[-1]
+        if alpha.getextrema()[0] == 255:
+            # No see-through to go by: the dark of the picture is its shape.
+            from PIL import ImageOps
+
+            alpha = ImageOps.invert(img.convert("L"))
+        solid.putalpha(alpha)
+        img = solid
+    ground = Image.new("RGB", (w, h), _hex(over, (255, 255, 255)))
+    ground.paste(img, ((w - img.width) // 2, (h - img.height) // 2), img)
+    out = io.BytesIO()
+    ground.save(out, format="PNG")
+    return out.getvalue()
+
+
 def to_glass(png: bytes, w: int, h: int, inks: int, *, cover: bool) -> bytes:
     """A picture as the renderer takes it: w x h pixels, one byte of luma a
     pixel for a paper glass (already cut to its inks, with the rest handed on
@@ -604,11 +647,26 @@ def to_glass(png: bytes, w: int, h: int, inks: int, *, cover: bool) -> bytes:
     return bytes(out)
 
 
-def picture_bytes(app: Flask, source: dict[str, Any], w: int, h: int, inks: int) -> bytes | None:
-    """The picture a source names, for a glass. None when there is none."""
+def picture_bytes(
+    app: Flask, source: dict[str, Any], w: int, h: int, inks: int, files: Path | None = None
+) -> bytes | None:
+    """The picture a source names, for a glass. None when there is none.
+    `files` is where the device's uploaded pictures are kept."""
     w = max(_MIN_SIDE, min(_MAX_SIDE, w))
     h = max(_MIN_SIDE, min(_MAX_SIDE, h))
     of = source.get("picture") or {}
+    if of.get("file"):
+        name = Path(str(of["file"])).name  # a name, never a path
+        try:
+            raw = (files / name).read_bytes() if files is not None else None
+        except OSError:
+            raw = None
+        if not raw:
+            return None
+        # Paper is white under everything, whatever a lit page's colour is.
+        over = "#FFFFFF" if inks in PAPER_INKS else of.get("over")
+        tint = "#000000" if inks in PAPER_INKS and of.get("tint") else of.get("tint")
+        return to_glass(placed(raw, w, h, over=over, tint=tint), w, h, inks, cover=False)
     png = _source_png(app, of, w, h)
     if not png:
         return None

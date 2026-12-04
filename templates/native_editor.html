@@ -1,140 +1,290 @@
-{% extends "_base.html" %}
-{% block title %}Native screen · {{ device_name }}, Tesserae{% endblock %}
+<!doctype html>
+{# The canvas editor follows the app's design (classic, or Paper when
+   app.ui_design = "paper") and the app's light / dark / system theme. It is a
+   standalone full-window page, so it carries its own copy of the pre-paint
+   theme bootstrap from _base.html; keep the two in sync. #}
+{% set _paper = app_settings is defined and app_settings.get('ui_design') == 'paper' %}
+{% import "_server_mark.html" as server_mark %}
+{% import "_brand_mark.html" as brand_mark %}
+{% set _si = server_identity if server_identity is defined else None %}
+<html lang="en"{% if _paper %} data-ui="paper"{% endif %}{{ server_mark.html_attr(_si) }}>
+<head>
+  <meta charset="utf-8">
+  {% if app_settings is defined and app_settings.get('mobile_zoom_lock', True) %}
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  {% else %}
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  {% endif %}
+  <title>{{ server_mark.tab_prefix(_si) }}Native screen · {{ device_name }}, Tesserae</title>
+  {% include "_ui_font_preloads.html" %}
+  <link rel="icon" type="image/svg+xml" href="{{ server_mark.favicon_href(_si, url_for('static', filename='brand/favicon.svg')) }}">
+  <link rel="alternate icon" type="image/png" sizes="32x32" href="{{ url_for('static', filename='brand/favicon-32.png') }}">
+  <style>
+    html { background: #f1f0ec; color-scheme: light; }
+    html[data-theme="dark"] { background: #0e1015; color-scheme: dark; }
+    html[data-ui="paper"] { background: #EEEAE1; }
+    html[data-ui="paper"][data-theme="dark"] { background: #151412; }
+  </style>
+  <script>
+    // Same as _base.html: a saved light / dark choice wins; with none, follow
+    // the operating system and keep following it.
+    (function () {
+      var saved = null;
+      try { saved = localStorage.getItem('tesserae-theme'); } catch (e) { /* localStorage unavailable */ }
+      var mq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+      function apply(dark) {
+        if (dark) document.documentElement.setAttribute('data-theme', 'dark');
+        else document.documentElement.removeAttribute('data-theme');
+      }
+      var mode = (saved === 'dark' || saved === 'light') ? saved : 'system';
+      document.documentElement.setAttribute('data-theme-mode', mode);
+      if (mode !== 'system') {
+        apply(mode === 'dark');
+      } else if (mq) {
+        apply(mq.matches);
+      }
+      if (mq) {
+        var follow = function (ev) {
+          if (document.documentElement.getAttribute('data-theme-mode') === 'system') apply(ev.matches);
+        };
+        if (mq.addEventListener) mq.addEventListener('change', follow);
+        else if (mq.addListener) mq.addListener(follow);
+      }
+    })();
+  </script>
+  {# App tokens + fonts (base.css), the Paper tokens (inert without
+     data-ui="paper"), then the editor's own sheets on top. #}
+  <link rel="stylesheet" href="{{ url_for('static', filename='style/base.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style/paper-tokens.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='icons/phosphor/bold/style.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='icons/phosphor/regular/style.css') }}">
+  {# All phosphor weights so the icon-decoration weight picker (thin / light /
+     regular / bold / fill / duotone) renders every option. #}
+  <link rel="stylesheet" href="{{ url_for('static', filename='icons/phosphor/thin/style.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='icons/phosphor/light/style.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='icons/phosphor/fill/style.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='icons/phosphor/duotone/style.css') }}">
+  {# forms.css supplies the field controls the source-config drawer reuses from
+     the grid editor's macros (location search, selects, switches). #}
+  <link rel="stylesheet" href="{{ url_for('static', filename='style/forms.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style/panels/chrome.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style/panels/editor.css') }}">
+  {# Agent pipeline rail: the chrome that narrates an MCP build in progress. #}
+  {# Shared touch Interaction editor, the same picker the grid editor uses. #}
+  {# Spectra tokens + styles so the widgets mounted live on the canvas paint
+     with the same semantic palette (--bg, --accent-*, …) a real panel uses. #}
+  <link rel="stylesheet" href="{{ url_for('static', filename='style/spectra-tokens.css') }}">
+  {# User + community themes load in the same cascade slot as the compose render
+     (after the bundled blocks) so a canvas bound to a "user-*" / community theme
+     resolves its tokens in the editor exactly as it does on the panel. Without
+     these the theme's --bg was undefined and the artboard fell back to black. #}
+  <link rel="stylesheet" href="{{ url_for('themes.user_css') }}">
+  <link rel="stylesheet" href="{{ url_for('themes.community_css') }}">
+  {# @font-face rules for every loaded font plugin, so the font picker's
+     choices actually render on the canvas. #}
+  <link rel="stylesheet" href="{{ url_for('static', filename='style/native_editor.css') }}">
+</head>
+<body class="ed-body">
+  {{ server_mark.strip(_si) }}
+  {# The native screen editor, on the canvas editor's shell: the same toolbar,
+     the same sheets either side, the same inspector. What stands on the desk is
+     the device's own renderer (tn.js), and under it every page of the screen. #}
+  <div class="ed ne{% if _paper %} ed--paper{% endif %}" data-ne
+       data-scene-url="{{ url_for('native_admin.editor_scene', device_id=device_id) }}"
+       data-values-url="{{ url_for('native_admin.editor_values', device_id=device_id) }}"
+       data-entities-url="{{ url_for('native_admin.editor_entities', device_id=device_id) }}"
+       data-enabled-url="{{ url_for('native_admin.editor_set_enabled', device_id=device_id) }}"
+       data-preview-url="{{ url_for('native_admin.editor_preview', device_id=device_id) }}"
+       data-picture-url="{{ url_for('native_admin.editor_picture', device_id=device_id) }}"
+       data-tesserae-url="{{ url_for('native_admin.editor_tesserae', device_id=device_id) }}"
+       data-widget-data-url="{{ url_for('native_admin.editor_widget_data', device_id=device_id) }}"
+       data-upload-url="{{ url_for('native_admin.editor_upload', device_id=device_id) }}"
+       data-touches-url="{{ url_for('native_admin.editor_touches', device_id=device_id) }}"
+       data-glass-w="{{ glass_w }}" data-glass-h="{{ glass_h }}" data-glass-kind="{{ glass_kind }}" data-fresh="{{ '1' if fresh else '0' }}">
 
-{% block head_extra %}
-{# Tesserae's themes, so the editor can read a theme's colours off a probe and
-   hand them to the screen as a palette. #}
-<link rel="stylesheet" href="{{ url_for('static', filename='style/spectra-tokens.css') }}">
-<link rel="stylesheet" href="{{ url_for('themes.user_css') }}">
-<link rel="stylesheet" href="{{ url_for('themes.community_css') }}">
-<link rel="stylesheet" href="{{ url_for('static', filename='style/native_editor.css') }}">
-{% endblock %}
+    {% if _paper %}
+    <nav class="ed-rail" id="panels-rail" aria-label="Primary">
+      <a class="ed-rail-logo" href="{{ url_for('index') }}" title="Tesserae" aria-label="Tesserae">
+        {{ brand_mark.mark('rail-brand-clip') }}
+      </a>
+      <a class="ed-rail-i" href="{{ url_for('pages.index') }}" title="Dashboards"><i class="ph ph-squares-four" aria-hidden="true"></i><span class="sr">Dashboards</span></a>
+      <a class="ed-rail-i" href="{{ url_for('decks.index') }}" title="Lineups"><i class="ph ph-monitor-play" aria-hidden="true"></i><span class="sr">Lineups</span></a>
+      <a class="ed-rail-i" href="{{ url_for('send.index') }}" title="Send"><i class="ph ph-paper-plane-tilt" aria-hidden="true"></i><span class="sr">Send</span></a>
+      <a class="ed-rail-i" href="{{ url_for('history.index') }}" title="History"><i class="ph ph-clock-counter-clockwise" aria-hidden="true"></i><span class="sr">History</span></a>
+      <a class="ed-rail-i" href="{{ url_for('stats.index') }}" title="Stats"><i class="ph ph-chart-bar" aria-hidden="true"></i><span class="sr">Stats</span></a>
+      <a class="ed-rail-i" href="{{ url_for('auth.settings') }}" title="Settings"><i class="ph ph-gear-six" aria-hidden="true"></i><span class="sr">Settings</span></a>
+    </nav>
+    {% endif %}
 
-{% block main %}
-<div class="page-wrap ne" data-ne
-     data-scene-url="{{ url_for('native_admin.editor_scene', device_id=device_id) }}"
-     data-values-url="{{ url_for('native_admin.editor_values', device_id=device_id) }}"
-     data-entities-url="{{ url_for('native_admin.editor_entities', device_id=device_id) }}"
-     data-enabled-url="{{ url_for('native_admin.editor_set_enabled', device_id=device_id) }}"
-     data-preview-url="{{ url_for('native_admin.editor_preview', device_id=device_id) }}"
-     data-picture-url="{{ url_for('native_admin.editor_picture', device_id=device_id) }}"
-     data-tesserae-url="{{ url_for('native_admin.editor_tesserae', device_id=device_id) }}"
-     data-widget-data-url="{{ url_for('native_admin.editor_widget_data', device_id=device_id) }}"
-     data-glass-w="{{ glass_w }}" data-glass-h="{{ glass_h }}" data-glass-kind="{{ glass_kind }}">
-
-  <header class="ne-head">
-    <div>
-      <h1>{{ device_name }}</h1>
-      <p>Native screen, experimental. The screen draws this itself, and the preview is its own renderer.</p>
-    </div>
-    <div class="ne-head-actions">
-      <label class="ne-enable" title="On: the screen draws this page itself. Off: it shows dashboards like any other screen. It changes over on its next check-in.">
-        <input type="checkbox" data-ne-enabled {% if enabled %}checked{% endif %}> Use on this screen
-      </label>
-      <span class="ne-device" data-ne-device></span>
-      <span class="ne-status" data-ne-status role="status"></span>
-      <button type="button" class="btn" data-ne-undo title="Undo (⌘Z)"><i class="ph-bold ph-arrow-counter-clockwise"></i></button>
-      <button type="button" class="btn btn-primary" data-ne-save>Save and send to the screen</button>
-    </div>
-  </header>
-
-  <p class="ne-notice" data-ne-notice role="status" hidden></p>
-
-  <div class="ne-bar">
-    <div class="ne-pages" data-ne-pages role="tablist" aria-label="Pages"></div>
-    <div class="ne-bar-group">
-      {# Not <label>s: a label hands a click on any of its buttons to its first one. #}
-      <span class="ne-ctl">Columns <span class="ne-stepper" data-ne-step="cols" role="group" aria-label="Columns"></span></span>
-      <span class="ne-ctl">Rows <span class="ne-stepper" data-ne-step="rows" role="group" aria-label="Rows"></span></span>
-      <label>Screen
-        <select data-ne-orient><option value="landscape">Landscape</option><option value="portrait">Portrait</option></select>
-      </label>
-      <label>Look
-        <select data-ne-look><option value="soft">Soft</option><option value="os7">System 7</option></select>
-      </label>
-      <label data-ne-theme-wrap>Theme
-        <select data-ne-theme>
-          <optgroup label="Built in"><option value="=dark">Dark</option><option value="=light">Light</option></optgroup>
-          {% for group, items in themes|groupby('group') %}
-          <optgroup label="{{ group }}">
-            {% for t in items %}<option value="{{ t.value }}">{{ t.label }}</option>{% endfor %}
-          </optgroup>
-          {% endfor %}
-        </select>
-      </label>
-      <label data-ne-accent-wrap hidden>Accent
-        <select data-ne-accent>{% for n in range(1, 7) %}<option value="{{ n }}">{{ n }}</option>{% endfor %}</select>
-      </label>
-      <label title="How often the screen wakes by itself to read new values. A tap always wakes it. Waking more often uses more battery.">Wakes
-        <select data-ne-wake>
-          <option value="">Auto</option>
-          <option value="60">Every minute</option>
-          <option value="300">Every 5 minutes</option>
-          <option value="900">Every 15 minutes</option>
-          <option value="1800">Every 30 minutes</option>
-          <option value="3600">Every hour</option>
-          <option value="10800">Every 3 hours</option>
-        </select>
-      </label>
-      <label>Preview as
-        <select data-ne-glass>
-          <option value="0">Lit screen</option>
-          <option value="1">E-paper, four greys</option>
-          <option value="2">E-paper, black and white</option>
-        </select>
-      </label>
-      <label class="ne-try"><input type="checkbox" data-ne-try> Try it</label>
-    </div>
-  </div>
-
-  <div class="ne-work">
-    <aside class="ne-palette" aria-label="Components">
-      <h2>Add</h2>
-      <div class="ne-palette-list" data-ne-palette></div>
-      <button type="button" class="btn ne-ha-add" data-ne-ha-add><i class="ph-bold ph-house-line"></i> From Home Assistant</button>
-      <button type="button" class="btn ne-ha-add" data-ne-widget-add><i class="ph-bold ph-plugs-connected"></i> A widget's data</button>
-      <button type="button" class="btn ne-ha-add" data-ne-tess-add><i class="ph-bold ph-squares-four"></i> A dashboard or widget</button>
-      <p class="ne-hint">Click to add, or drag onto the screen.</p>
-    </aside>
-
-    <div class="ne-stage">
-      <div class="ne-glass" data-ne-glassbox>
-        <canvas data-ne-canvas width="{{ glass_w }}" height="{{ glass_h }}"></canvas>
-        <div class="ne-overlay" data-ne-overlay></div>
-      </div>
-      <p class="ne-hint" data-ne-stage-hint></p>
-    </div>
-
-    <aside class="ne-inspector" data-ne-inspector aria-label="Properties"></aside>
-  </div>
-
-  <details class="ne-json">
-    <summary>Scene JSON</summary>
-    <textarea data-ne-json spellcheck="false" aria-label="Scene JSON"></textarea>
-    <div class="ne-error" data-ne-error role="status"></div>
-  </details>
-
-  <dialog class="ne-dialog ne-ha" data-ne-ha>
-    <form method="dialog">
-      <header>
-        <h2 data-ne-ha-title>Home Assistant</h2>
-        <button class="btn" value="cancel" aria-label="Close"><i class="ph-bold ph-x"></i></button>
+    <div class="ed-main" id="panels-main">
+      <header class="tbar" id="panels-tbar">
+        <a class="tbtn" href="{{ back_url }}" title="Back to the device" aria-label="Back to the device"><i class="ph-bold ph-arrow-left"></i></a>
+        {% if not _paper %}<span class="bmark" aria-hidden="true">{{ brand_mark.mark() }}</span>{% endif %}
+        <div class="ed-name">
+          <span class="ed-title">{{ device_name }}</span>
+          <span class="ed-sub"><span>native screen</span><span aria-hidden="true"> · </span><span data-ne-dims></span><span aria-hidden="true"> · </span><span data-ne-status role="status">loading…</span></span>
+        </div>
+        <span class="tdiv"></span>
+        <button type="button" class="tbtn" data-ne-undo title="Undo (Cmd/Ctrl+Z)" aria-label="Undo"><i class="ph-bold ph-arrow-counter-clockwise"></i></button>
+        <button type="button" class="tbtn" data-ne-redo title="Redo (Shift+Cmd/Ctrl+Z)" aria-label="Redo"><i class="ph-bold ph-arrow-clockwise"></i></button>
+        <span class="tdiv"></span>
+        <label class="tbtn ne-tbtn" title="Try it: taps and holds go to the page as a finger's would, not to the editor">
+          <input type="checkbox" data-ne-try class="sr"><i class="ph-bold ph-hand-tap"></i>
+        </label>
+        <label class="ne-tsel" title="Which kind of screen the preview draws for">
+          <i class="ph-bold ph-eye" aria-hidden="true"></i>
+          <select data-ne-glass aria-label="Preview as">
+            <option value="0">Lit screen</option>
+            <option value="1">E-paper, four greys</option>
+            <option value="2">E-paper, black and white</option>
+          </select>
+        </label>
+        <div class="ed-tright">
+          <span class="ne-device" data-ne-device></span>
+          <label class="ne-enable" title="On: the screen draws this page itself. Off: it shows dashboards like any other screen. It changes over on its next check-in.">
+            <input type="checkbox" data-ne-enabled {% if enabled %}checked{% endif %}> Use on this screen
+          </label>
+          <button type="button" class="pbtn accent" data-ne-save title="Save and send to the screen"><i class="ph-bold ph-paper-plane-tilt"></i><span class="lbl">Save and send</span></button>
+        </div>
       </header>
-      <div class="ne-ha-search"><i class="ph-bold ph-magnifying-glass"></i><input type="search" data-ne-ha-search placeholder="Search by name or entity" autocomplete="off"></div>
-      <div class="ne-ha-body">
-        <nav class="ne-ha-rail" data-ne-ha-rail aria-label="Kinds"></nav>
-        <div class="ne-ha-list" data-ne-ha-list></div>
-      </div>
-    </form>
-  </dialog>
 
-  <dialog class="ne-dialog" data-ne-dialog>
-    <form method="dialog">
-      <header><h2 data-ne-dialog-title></h2><button class="btn" value="cancel" aria-label="Close"><i class="ph-bold ph-x"></i></button></header>
-      <input type="search" data-ne-dialog-search placeholder="Search" autocomplete="off">
-      <div class="ne-dialog-list" data-ne-dialog-list></div>
-    </form>
-  </dialog>
-</div>
-<script type="module" src="{{ url_for('static', filename='native/native_editor.js') }}"></script>
-{% endblock %}
+      <aside id="panels-left" class="ed-col ed-left" aria-label="Add, layers and set-up">
+        <section class="ed-sheet ed-tabsheet ne-tabs" data-ne-tabs data-tab="add">
+          <div class="ed-tablist" role="tablist" aria-label="Left panel">
+            <button type="button" role="tab" class="ed-tab" data-tab="add" aria-selected="true">Add</button>
+            <button type="button" role="tab" class="ed-tab" data-tab="layers" aria-selected="false">Layers</button>
+            <button type="button" role="tab" class="ed-tab" data-tab="setup" aria-selected="false">Screen</button>
+          </div>
+          <div class="ed-pane ne-pane" data-pane="add">
+            <div class="pnb scroll">
+              {# Where most pages start: something the house already has. #}
+              <button type="button" class="pbtn accent ne-ha-add" data-ne-ha-add><i class="ph-bold ph-house-line"></i> From Home Assistant</button>
+              <div class="ne-more-add">
+                <button type="button" class="pbtn ne-ha-add" data-ne-widget-add title="Any Tesserae widget's own values, as numbers and text"><i class="ph-bold ph-plugs-connected"></i> Widget data</button>
+                <button type="button" class="pbtn ne-ha-add" data-ne-tess-add title="A dashboard or a widget, drawn by Tesserae and shown as a picture"><i class="ph-bold ph-squares-four"></i> Dashboard</button>
+              </div>
+              <div class="ed-panehint">Drag onto a page, or tap to add to this one.</div>
+              <div class="ne-palette-list" data-ne-palette></div>
+            </div>
+          </div>
+          <div class="ed-pane ne-pane" data-pane="layers">
+            <div class="pnb scroll" data-ne-treebox></div>
+          </div>
+          <div class="ed-pane ne-pane" data-pane="setup">
+            <div class="pnb scroll ne-setup">
+              <h3>This page's grid</h3>
+              {# Not <label>s: a label hands a click on any of its buttons to its first one. #}
+              <div class="prow"><span class="plab">Columns</span><span class="ne-stepper" data-ne-step="cols" role="group" aria-label="Columns"></span></div>
+              <div class="prow"><span class="plab">Rows</span><span class="ne-stepper" data-ne-step="rows" role="group" aria-label="Rows"></span></div>
+              <h3>How it looks</h3>
+              <label class="prow"><span class="plab">Look</span>
+                <select data-ne-look><option value="soft">Soft</option><option value="os7">System 7</option></select>
+              </label>
+              <label class="prow" data-ne-theme-wrap><span class="plab">Theme</span>
+                <select data-ne-theme>
+                  <optgroup label="Built in"><option value="=dark">Dark</option><option value="=light">Light</option></optgroup>
+                  {% for group, items in themes|groupby('group') %}
+                  <optgroup label="{{ group }}">
+                    {% for t in items %}<option value="{{ t.value }}">{{ t.label }}</option>{% endfor %}
+                  </optgroup>
+                  {% endfor %}
+                </select>
+              </label>
+              <div class="prow" data-ne-tint-wrap title="The colour of what is on, filled or chosen, on every tile that has not been given its own."><span class="plab">Accent</span>
+                <span class="ne-tint"><input type="color" data-ne-tint aria-label="Accent colour"><button type="button" class="ne-link" data-ne-tint-reset>Theme's own</button></span>
+              </div>
+              <label class="prow" title="Bold reads best on e-paper and at small sizes. Regular is lighter, for a lit screen."><span class="plab">Icons</span>
+                <select data-ne-icons><option value="bold">Bold</option><option value="regular">Regular</option></select>
+              </label>
+              <label class="prow" data-ne-accent-wrap hidden><span class="plab">Accent</span>
+                <select data-ne-accent>{% for n in range(1, 7) %}<option value="{{ n }}">{{ n }}</option>{% endfor %}</select>
+              </label>
+              <h3>The screen</h3>
+              <label class="prow"><span class="plab">Turned</span>
+                <select data-ne-orient><option value="landscape">Landscape</option><option value="portrait">Portrait</option></select>
+              </label>
+              <label class="prow" title="How often the screen wakes by itself to read new values. A tap always wakes it. Waking more often uses more battery."><span class="plab">Wakes</span>
+                <select data-ne-wake>
+                  <option value="">Auto</option>
+                  <option value="60">Every minute</option>
+                  <option value="300">Every 5 minutes</option>
+                  <option value="900">Every 15 minutes</option>
+                  <option value="1800">Every 30 minutes</option>
+                  <option value="3600">Every hour</option>
+                  <option value="10800">Every 3 hours</option>
+                </select>
+              </label>
+              <details class="ne-json">
+                <summary>Scene JSON</summary>
+                <textarea data-ne-json spellcheck="false" aria-label="Scene JSON"></textarea>
+                <div class="ne-error" data-ne-error role="status"></div>
+              </details>
+            </div>
+          </div>
+        </section>
+      </aside>
+
+      <div class="cv-viewport ne-desk" id="panels-viewport">
+        <p class="ne-notice" data-ne-notice role="status" hidden></p>
+        <p class="ne-hint ne-stage-hint" data-ne-stage-hint></p>
+        <div class="ne-fit">
+          <div class="ne-glass" data-ne-glassbox>
+            <canvas data-ne-canvas width="{{ glass_w }}" height="{{ glass_h }}"></canvas>
+            <div class="ne-overlay" data-ne-overlay></div>
+            <div class="ne-blank" data-ne-blank hidden>
+              <i class="ph-bold ph-squares-four"></i>
+              <strong>This page is empty</strong>
+              <span>Start with something from your home, or pick a component on the left.</span>
+              <button type="button" class="pbtn accent" data-ne-blank-add><i class="ph-bold ph-house-line"></i> Add from Home Assistant</button>
+            </div>
+          </div>
+        </div>
+        {# Every page of the screen, drawn by the same renderer. A tile dragged
+           off the page above and let go on one of these moves there. #}
+        <div class="zoombar ne-zoom" role="group" aria-label="Zoom">
+          <button type="button" class="zb" data-ne-zoom-out title="Zoom out" aria-label="Zoom out"><i class="ph-bold ph-minus"></i></button>
+          <span class="zlab" data-ne-zoom-label>Fit</span>
+          <button type="button" class="zb" data-ne-zoom-in title="Zoom in" aria-label="Zoom in"><i class="ph-bold ph-plus"></i></button>
+          <span class="zsep"></span>
+          <button type="button" class="zb on" data-ne-zoom-fit title="Fit the screen to the desk">Fit</button>
+        </div>
+        <div class="ne-strip" data-ne-pages role="tablist" aria-label="Pages"></div>
+      </div>
+
+      <aside id="panels-right" class="ed-col ed-right" aria-label="Inspector">
+        <section class="ed-sheet ed-insp" aria-labelledby="ne-insp-title">
+          <div class="ed-insp-head">
+            <span class="ed-sq" aria-hidden="true"></span>
+            <h2 class="ed-insp-title" id="ne-insp-title" data-ne-insp-title>Page</h2>
+            <span class="ed-insp-meta" data-ne-insp-meta></span>
+          </div>
+          <div class="ed-insp-body ne-inspector" data-ne-inspector></div>
+        </section>
+      </aside>
+    </div>
+
+    <dialog class="ne-dialog ne-ha" data-ne-ha>
+      <form method="dialog">
+        <header>
+          <h2 data-ne-ha-title>Home Assistant</h2>
+          <button class="btn" value="cancel" aria-label="Close"><i class="ph-bold ph-x"></i></button>
+        </header>
+        <div class="ne-ha-search"><i class="ph-bold ph-magnifying-glass"></i><input type="search" data-ne-ha-search placeholder="Search by name or entity" autocomplete="off"></div>
+        <div class="ne-ha-body">
+          <nav class="ne-ha-rail" data-ne-ha-rail aria-label="Kinds"></nav>
+          <div class="ne-ha-list" data-ne-ha-list></div>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog class="ne-dialog" data-ne-dialog>
+      <form method="dialog">
+        <header><h2 data-ne-dialog-title></h2><button class="btn" value="cancel" aria-label="Close"><i class="ph-bold ph-x"></i></button></header>
+        <input type="search" data-ne-dialog-search placeholder="Search" autocomplete="off">
+        <div class="ne-dialog-list" data-ne-dialog-list></div>
+      </form>
+    </dialog>
+  </div>
+  <script type="module" src="{{ url_for('static', filename='native/native_editor.js') }}"></script>
+</body>
+</html>

@@ -2970,6 +2970,8 @@ def native_scene_put(device_id: str) -> Response:
     problem = native_routes.scene_problem(doc)
     if problem or not isinstance(doc, dict):
         return _err(422, problem or "the scene must be a JSON object")
+    app_obj: Flask = current_app._get_current_object()  # type: ignore[attr-defined]
+    touches = native_routes.apply_touches(app_obj, device, doc)
     native_routes.save_scene(device, doc)
     # An agent that builds a page can also put it on the glass: the device
     # leaves its dashboards for it at its next check-in.
@@ -2983,6 +2985,7 @@ def native_scene_put(device_id: str) -> Response:
             "ok": True,
             "connected": hub.connected(device.id),
             "enabled": native_routes.device_enabled(device),
+            "hold_pages_made_for": touches["given"],
         }
     )
 
