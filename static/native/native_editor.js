@@ -25,6 +25,8 @@ const urls = {
   picture: root.dataset.pictureUrl,
   tesserae: root.dataset.tesseraeUrl,
   widgetData: root.dataset.widgetDataUrl,
+  touches: root.dataset.touchesUrl,
+  upload: root.dataset.uploadUrl,
 };
 // The glass's long and short sides. Which of them is the width is the scene's
 // to say ("orientation"), so W and H follow the document.
@@ -112,7 +114,7 @@ const TYPES = {
         ],
       ],
     },
-    fields: [text("unit", "Unit")],
+    fields: [text("unit", "Unit"), flag("sky", "Draw the weather behind it, moving", false)],
   },
   clock: {
     name: "Clock",
@@ -136,6 +138,24 @@ const TYPES = {
     node: { label: "List", icon: "list-checks" },
     keys: { bind: ["", ["First thing", "Second thing"]] },
     fields: [number("max", "Rows", 4)],
+  },
+  print: {
+    name: "Printer",
+    ui: "cube",
+    group: "show",
+    span: [2, 1],
+    node: { label: "Printer", icon: "package" },
+    keys: {
+      bind: ["", 42],
+      state: ["_state", "printing"],
+      remaining: ["_left", 84],
+      layer: ["_layer", 112],
+      layers: ["_layers", 240],
+      nozzle: ["_nozzle", 220],
+      bed: ["_bed", 60],
+      title: ["_title", "bracket_v3.3mf"],
+    },
+    fields: [],
   },
   image: {
     name: "Picture",
@@ -296,10 +316,52 @@ const DOMAIN_TYPE = {
   image: "image",
 };
 // A sensor that says a word is a state, not a number.
+// A printer says what it is doing through a dozen sensors that share the start
+// of their names. Picked by any one of them, the tile finds the rest.
+const PRINT_PARTS = {
+  bind: /(print_)?progress$|percent(age)?(_complete)?$/,
+  state: /(print_)?status$|current_stage$|print_state$|current_state$/,
+  remaining: /remaining_time$|time_remaining$|time_left$|print_time_left$/,
+  layer: /current_layer$/,
+  layers: /total_layer_count$|total_layers?$|layer_count$/,
+  nozzle: /nozzle_temp(erature)?$|hotend(_actual)?(_temp(erature)?)?$|tool_?0?_temp(erature)?$/,
+  bed: /bed_temp(erature)?$|bed(_actual)?$/,
+  title: /task_name$|file_?name$|job_name$|gcode_file(_name)?$|print_file$/,
+};
+function printerParts(entity) {
+  const own = entity.entity_id.split(".")[1];
+  const hit = Object.values(PRINT_PARTS)
+    .map((re) => own.match(re))
+    .find(Boolean);
+  if (!hit) return null;
+  const stem = own.slice(0, hit.index);
+  const found = {};
+  for (const e of ha.entities) {
+    const name = e.entity_id.split(".")[1];
+    if (!name.startsWith(stem)) continue;
+    const rest = name.slice(stem.length);
+    if (e.domain === "sensor")
+      for (const [slot, re] of Object.entries(PRINT_PARTS))
+        if (!found[slot] && re.test(rest)) found[slot] = e;
+    if ((e.domain === "image" || e.domain === "camera") && /cover|thumbnail|preview/.test(rest))
+      found.art ??= e;
+  }
+  return found.bind ? found : null;
+}
 const typeFor = (e) =>
-  e.domain === "sensor" && Number.isNaN(Number(e.state))
-    ? "state"
-    : (DOMAIN_TYPE[e.domain] ?? "state");
+  e.domain === "sensor" && /print/.test(e.entity_id) && printerParts(e)
+    ? "print"
+    : e.domain === "sensor" && Number.isNaN(Number(e.state))
+      ? "state"
+      : (DOMAIN_TYPE[e.domain] ?? "state");
+
+// The least room a tile needs to say what it has to: a forecast and a player
+// do not fit one column. Kept to what the page's grid has.
+const LEAST = { weather: [2, 1], media: [2, 1], print: [2, 1] };
+const leastOf = (type, g) => {
+  const [c, r] = LEAST[type] ?? [1, 1];
+  return [Math.min(c, g?.cols ?? c), Math.min(r, g?.rows ?? r)];
+};
 
 // The kinds of entity a component is made for: they lead the picker when it is
 // opened from that component. Any entity can still be chosen.
@@ -308,6 +370,7 @@ const ACCEPTS = {
   light: ["light", "fan", "humidifier"],
   value: ["sensor", "counter", "number", "input_number"],
   chart: ["sensor", "number", "input_number"],
+  print: ["sensor"],
   gauge: ["sensor", "number", "input_number"],
   state: ["binary_sensor", "person", "device_tracker", "sun", "update", "sensor"],
   slider: ["number", "input_number", "light", "fan", "cover", "humidifier"],
@@ -419,7 +482,8 @@ let doc = null,
   drag = null,
   ghost = null;
 let ha = { configured: false, entities: [] };
-const history = [];
+const history = [],
+  future = [];
 // A node anywhere on the page, by its path of child indexes from the page's
 // root ([2, 0]: the root's third child's first). `sel` stays the index of a
 // component on a grid page; `deep` is for everything else: what is inside a
@@ -437,19 +501,113 @@ const withString = (s, fn) => {
     tn._free(p);
   }
 };
-const setPreview = (key, value) =>
+// The values last shown, kept so the small pictures of the other pages show them too.
+const shown = new Map();
+const setPreview = (key, value) => {
+  shown.set(key, value);
   withString(key, (k) => withString(JSON.stringify(value), (v) => tn._tnw_set(k, v)));
+};
+let mini = null,
+  miniShot = null,
+  thumbTimer = 0;
+const inMini = (text, fn) => {
+  const p = mini.stringToNewUTF8(text);
+  try {
+    return fn(p);
+  } finally {
+    mini._free(p);
+  }
+};
+// Draw every page into its small canvas in the strip under the screen.
+function drawThumbs() {
+  if (!mini || !doc) return;
+  const canvases = [...root.querySelectorAll("canvas[data-ne-thumb]")];
+  if (!canvases.length) return;
+  if (!inMini(JSON.stringify(doc), (p) => mini._tnw_load(p))) return;
+  for (const [key, value] of shown)
+    inMini(key, (k) => inMini(JSON.stringify(value), (v) => mini._tnw_set(k, v)));
+  const shot = miniShot.getContext("2d"),
+    pixels = shot.createImageData(W, H);
+  for (const c of canvases) {
+    mini._tnw_show_page(Number(c.dataset.neThumb));
+    for (let i = 0; i < 14; i++) mini._tnw_step(100); // past the page's way of coming in
+    while (mini._tnw_take_action());
+    let given = false;
+    for (let asked; (asked = mini._tnw_take_image_request());) {
+      const [key, w, h] = mini.UTF8ToString(asked).split("\n");
+      given = miniPicture(key, Number(w), Number(h)) || given;
+    }
+    if (given) for (let i = 0; i < 3; i++) mini._tnw_step(100);
+    const at = mini._tnw_pixels();
+    pixels.data.set(mini.HEAPU8.subarray(at, at + pixels.data.length));
+    shot.putImageData(pixels, 0, 0);
+    const to = c.getContext("2d");
+    to.imageSmoothingQuality = "high";
+    to.drawImage(miniShot, 0, 0, c.width, c.height);
+  }
+}
+// A picture for the small renderer: handed over at once when it is already
+// here, else fetched, and the strip drawn again when it arrives.
+function miniPicture(key, w, h) {
+  const source = doc.sources?.[key];
+  if (!source?.picture) return false;
+  const name = JSON.stringify([source, w, h, kind]);
+  let got = pictures.get(name);
+  if (!got) {
+    got = {
+      at: Date.now(),
+      bytes: fetch(urls.picture, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ source, w, h, inks: INKS[kind] }),
+      })
+        .then((r) => (r.ok ? r.arrayBuffer() : null))
+        .catch(() => null),
+    };
+    pictures.set(name, got);
+  }
+  if (!got.ready) {
+    if (!got.waited) {
+      got.waited = true;
+      got.bytes.then((buffer) => {
+        got.ready = buffer ? new Uint8Array(buffer) : null;
+        if (got.ready) thumbsSoon();
+      });
+    }
+    return false;
+  }
+  if (got.ready.length !== w * h * mini._tnw_image_bpp()) return false;
+  const p = mini._malloc(got.ready.length);
+  mini.HEAPU8.set(got.ready, p);
+  inMini(key, (k) => mini._tnw_set_image(k, w, h, p));
+  mini._free(p);
+  return true;
+}
+function thumbsSoon() {
+  clearTimeout(thumbTimer);
+  thumbTimer = setTimeout(drawThumbs, 350);
+}
 
 async function makeGlass() {
   [W, H] = doc?.orientation === "portrait" ? [SHORT, LONG] : [LONG, SHORT];
   canvas.width = W;
   canvas.height = H;
   $("glassbox").dataset.upright = W < H ? "1" : "0";
+  // The glass is drawn as large as its place allows, at its own shape.
+  $("glassbox").style.setProperty("--ne-ratio", String(W / H));
   pictures.clear();
   const fresh = await createTn();
   if (!fresh._tnw_create(W, H, kind)) throw new Error("the preview could not start");
   tn = fresh;
   image = ctx.createImageData(W, H);
+  $("dims").textContent = `${W}×${H}`;
+  // A second renderer draws the pictures of the pages that are not being worked on.
+  mini = await createTn();
+  if (!mini._tnw_create(W, H, kind)) mini = null;
+  miniShot = document.createElement("canvas");
+  miniShot.width = W;
+  miniShot.height = H;
   canvas.dataset.paper = kind === 0 ? "0" : "1";
   $("theme-wrap").hidden = kind !== 0;
   $("accent-wrap").hidden = kind !== 0 || !doc?.theme_id;
@@ -535,7 +693,10 @@ function normalise() {
   doc.data ??= {};
   doc.sources ??= {};
   doc.actions ??= {};
-  if (!Array.isArray(doc.pages) || !doc.pages.length) doc.pages = [blankPage()];
+  if (!Array.isArray(doc.pages) || !doc.pages.length) {
+    doc.pages = [blankPage()];
+    doc.touches ??= "auto"; // a page begun here has its holds worked out
+  }
   const was = page;
   doc.pages.forEach((p, i) => {
     if (p.root?.type !== "grid") return;
@@ -557,6 +718,183 @@ const owns = (id, key) => key === id || key.startsWith(id + "_") || key.startsWi
 function forget(id, parts = ["data", "sources", "actions"]) {
   for (const part of parts)
     for (const k of Object.keys(doc[part])) if (owns(id, k)) delete doc[part][k];
+  // The page its hold opened was the server's making for this node: it goes too.
+  if (parts.includes("data")) dropSheet(id);
+}
+
+// ---- touches ------------------------------------------------------------------
+//
+// What a hold does is worked out by the server (app/native_kit.py): with
+// "touches": "auto" on the document, a tile that names its entity is given a
+// page of that entity's controls, called "<id>_more". The editor asks for the
+// document with those pages put in after each change, and for what every touch
+// does in words, which it lists beside the page.
+const isSheet = (p) => typeof p?.id === "string" && p.id.endsWith("_more");
+function dropSheet(id) {
+  const at = doc.pages.findIndex((p) => p.id === id + "_more");
+  if (at < 0) return;
+  doc.pages.splice(at, 1);
+  if (page >= at && page > 0) page--;
+}
+
+let touches = [],
+  touchTimer = 0;
+function mapSoon() {
+  clearTimeout(touchTimer);
+  touchTimer = setTimeout(mapTouches, 250);
+}
+async function mapTouches() {
+  const sent = JSON.stringify(doc);
+  let got;
+  try {
+    got = await (
+      await fetch(urls.touches, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: sent,
+      })
+    ).json();
+  } catch {
+    return;
+  }
+  if (!got?.ok) return;
+  // Changed while the answer was on its way: this one is for a page that is gone.
+  if (JSON.stringify(doc) !== sent) return mapSoon();
+  touches = got.touches ?? [];
+  if (JSON.stringify(got.scene) !== sent) {
+    const here = doc.pages[page]?.id,
+      wasSaved = sent === savedText;
+    doc = got.scene;
+    normalise();
+    page = Math.max(
+      0,
+      doc.pages.findIndex((p) => p.id === here)
+    );
+    // A page that was as saved still is: the server would have made the same of it.
+    if (wasSaved) savedText = JSON.stringify(doc);
+    return refresh();
+  }
+  drawInspector();
+}
+
+// What a hold on a tile does, to choose: worked out, nothing, or a page of the scene's own.
+function holdField(node) {
+  const auto = doc.touches === "auto" && node.entity;
+  const pages = doc.pages.filter((p) => p.detail && !isSheet(p));
+  const select = el(
+    "select",
+    {
+      onchange: (e) =>
+        change(() => {
+          const v = e.target.value;
+          if (node.id) dropSheet(node.id);
+          delete node.hold_auto;
+          if (v === "=auto") delete node.hold;
+          else if (v === "=none") {
+            if (auto) node.hold = false;
+            else delete node.hold;
+          } else node.hold = { opens: v, mark: true };
+        }),
+    },
+    ...(auto
+      ? [el("option", { value: "=auto", textContent: "Its own controls (automatic)" })]
+      : []),
+    el("option", { value: "=none", textContent: "Nothing" }),
+    ...pages.map((p) => el("option", { value: p.id, textContent: `Opens ${p.title || p.id}` }))
+  );
+  const mine =
+    node.hold && typeof node.hold === "object" && !node.hold_auto ? node.hold.opens : null;
+  select.value = mine ?? (auto && node.hold !== false ? "=auto" : "=none");
+  const row = touches.find((t) => t.id && t.id === node.id);
+  const says = el("small", {
+    className: "ne-touch-says",
+    textContent:
+      select.value === "=auto"
+        ? row?.hold
+          ? `${row.hold}.`
+          : "Nothing more to show for this one: a tap says it all."
+        : "",
+  });
+  const parts = [field("A hold", select), says];
+  if (node.hold_auto && node.hold?.opens)
+    parts.push(
+      el("button", {
+        type: "button",
+        className: "btn",
+        textContent: "See the page it opens",
+        onclick: () => {
+          const at = doc.pages.findIndex((p) => p.id === node.hold.opens);
+          if (at < 0) return;
+          page = at;
+          sel = -1;
+          deep = null;
+          refresh();
+        },
+      })
+    );
+  return parts;
+}
+
+// The page's touches in words, and the switch that has the holds worked out.
+function touchParts() {
+  const here = doc.pages[page];
+  const rows = touches.filter((t) => t.page === here.id);
+  const line = (what, says) =>
+    says ? el("div", {}, el("b", { textContent: what }), " ", says) : null;
+  const list = el(
+    "div",
+    { className: "ne-touches" },
+    ...rows.map((t) =>
+      el(
+        "div",
+        { className: "ne-touch" },
+        el("strong", { textContent: t.name }),
+        ...[line("Tap", t.tap), line("Hold", t.hold)].filter(Boolean)
+      )
+    )
+  );
+  return [
+    el("hr"),
+    el("h2", { textContent: "Touches" }),
+    el(
+      "label",
+      {
+        className: "ne-check",
+        title:
+          "A tile from Home Assistant opens a page of its own controls when a finger stays on it: a lamp's brightness and colour, a blind's position, a thermostat's modes.",
+      },
+      el("input", {
+        type: "checkbox",
+        checked: doc.touches === "auto",
+        onchange: (e) =>
+          change(() => {
+            if (e.target.checked) doc.touches = "auto";
+            else {
+              delete doc.touches;
+              // The pages that were worked out go, and the holds that opened them.
+              for (const p of doc.pages)
+                for (const n of p.root?.children ?? [])
+                  if (n.hold_auto) {
+                    if (n.id) dropSheet(n.id);
+                    for (const part of ["data", "sources", "actions"])
+                      for (const k of Object.keys(doc[part]))
+                        if (n.id && owns(n.id + "_more", k)) delete doc[part][k];
+                    delete n.hold;
+                    delete n.hold_auto;
+                  }
+            }
+          }),
+      }),
+      " A hold opens a tile's own controls"
+    ),
+    rows.length
+      ? list
+      : el("p", {
+          className: "ne-empty",
+          textContent: "Nothing on this page answers a touch yet.",
+        }),
+  ];
 }
 
 // Give a node its keys, and say where its values come from and what a tap does:
@@ -784,6 +1122,29 @@ function wire(node, entity) {
         node.icon = "calendar";
       } else src("", {});
       break;
+    case "print": {
+      if (!entity) break;
+      // One of the printer's sensors was picked: the others are found by name.
+      const parts = printerParts(entity) ?? { bind: entity };
+      for (const slot of Object.keys(T.keys)) {
+        const from = parts[slot];
+        const key = id + T.keys[slot][0];
+        if (from) doc.sources[key] = { ha: from.entity_id };
+        else {
+          delete node[slot]; // nothing to say of it: the card closes up
+          delete doc.data[key];
+        }
+      }
+      if (parts.remaining?.unit === "h") node.remaining_in = "h";
+      else delete node.remaining_in;
+      if (parts.art) {
+        node.art = id + "_art";
+        doc.sources[node.art] = { picture: { ha: parts.art.entity_id }, every: 120 };
+      }
+      if (node.label === T.node.label || node.label === entity.name)
+        node.label = (entity.name || "Printer").replace(/\s*(print )?progress$/i, "") || "Printer";
+      break;
+    }
     case "image":
       if (entity)
         doc.sources[id] =
@@ -824,14 +1185,15 @@ function addNode(type, at, entity = null, tweak = null) {
   }
   let span = [Math.min(T.span[0], g.cols), Math.min(T.span[1], g.rows)];
   let where = at && fits(at[0], at[1], span[0], span[1]) ? at : null;
-  if (at && !where && fits(at[0], at[1], 1, 1)) {
-    span = [1, 1];
+  const least = leastOf(type, g);
+  if (at && !where && fits(at[0], at[1], least[0], least[1])) {
+    span = least;
     where = at;
   }
   where ??= firstFree(span[0], span[1]);
   if (!where) {
-    span = [1, 1];
-    where = firstFree(1, 1);
+    span = least;
+    where = firstFree(least[0], least[1]);
   }
   if (!where) return status("No room on this page. Add a row or a column, or another page.");
   status("");
@@ -858,6 +1220,9 @@ function removeSelected() {
   change(() => {
     const [gone] = kids().splice(sel, 1);
     if (gone.id) forget(gone.id);
+    for (const inside of gone.type === "stack" ? (gone.children ?? []) : [])
+      if (inside.id) forget(inside.id);
+    peeks.delete(gone.id);
     sel = -1;
     deep = null;
   });
@@ -866,19 +1231,26 @@ function removeSelected() {
 function change(fn) {
   history.push(JSON.stringify(doc));
   if (history.length > 100) history.shift();
+  future.length = 0;
   fn();
+  fixGrounds();
   refresh();
+  mapSoon();
 }
 
-function undo() {
-  const last = history.pop();
+function stepBack(from, to) {
+  const last = from.pop();
   if (!last) return;
+  to.push(JSON.stringify(doc));
   doc = JSON.parse(last);
   page = Math.min(page, doc.pages.length - 1);
   sel = -1;
   deep = null;
   reshape();
+  mapSoon();
 }
+const undo = () => stepBack(history, future);
+const redo = () => stepBack(future, history);
 
 // Draw the document again, on a glass turned the way it now says.
 async function reshape() {
@@ -931,11 +1303,26 @@ function status(message) {
 }
 
 function refresh() {
-  const ok = withString(JSON.stringify(doc), (p) => tn._tnw_load(p));
+  const ok = withString(rendered(), (p) => tn._tnw_load(p));
   $("error").textContent = ok ? "" : tn.UTF8ToString(tn._tnw_error());
-  if (ok && tn._tnw_page() !== page) tn._tnw_show_page(page);
+  if (ok && tn._tnw_page() !== page) {
+    tn._tnw_show_page(page);
+    // The page slides in, and where its tiles are is only true once it has
+    // arrived: the handles are drawn again then.
+    for (const ms of [450, 900])
+      setTimeout(() => {
+        if (!drag && !freeDrag) drawOverlay();
+      }, ms);
+  }
   if (document.activeElement !== $("json")) $("json").value = JSON.stringify(doc, null, 2);
   $("look").value = doc.look === "os7" ? "os7" : "soft";
+  $("icons").value = doc.icons === "regular" ? "regular" : "bold";
+  // The accent every tile follows: the page's own colour, or the theme's.
+  $("tint-wrap").hidden = kind !== 0;
+  $("tint").value = /^#[0-9a-f]{6}$/i.test(doc.accent ?? "")
+    ? doc.accent
+    : (doc.palette?.accent ?? (doc.theme === "light" ? "#e8590c" : "#ffb347"));
+  $("tint-reset").hidden = !doc.accent;
   {
     // A cadence the list does not have (an agent's, say) is shown as it is.
     const wake = $("wake");
@@ -958,55 +1345,189 @@ function refresh() {
   drawOverlay();
   drawInspector();
   drawTree();
+  // A grid page with nothing on it says how to begin.
+  $("blank").hidden = !(grid() && !kids().length) || tryIt;
+}
+
+function goToPage(i) {
+  page = i;
+  sel = -1;
+  deep = null;
+  refresh();
+}
+
+// A tile to another page: it keeps its keys, so what it shows and does goes with it.
+function moveToPage(index, to) {
+  const from = page,
+    target = doc.pages[to]?.root;
+  if (to === from || target?.type !== "grid" || isSheet(doc.pages[to]))
+    return status("A tile can be moved to a page laid out on a grid.");
+  change(() => {
+    const [node] = kids().splice(index, 1);
+    page = to;
+    const g = grid();
+    let span = [Math.min(spanOf(node)[0], g.cols), Math.min(spanOf(node)[1], g.rows)];
+    let at = firstFree(span[0], span[1]);
+    while (!at && g.rows < 12) {
+      g.rows++; // no room: the page grows a row for it
+      at = firstFree(span[0], span[1]);
+    }
+    if (!at) {
+      span = [1, 1];
+      at = firstFree(1, 1) ?? [0, 0];
+    }
+    node.at = at;
+    node.span = span;
+    g.children.push(node);
+    sel = g.children.length - 1;
+    deep = null;
+  });
+  status(`Moved to ${doc.pages[to].title || `Page ${to + 1}`}.`);
+}
+
+// The page under a point of the window, if it is one of the strip's.
+function pageUnder(x, y) {
+  const hit = document.elementFromPoint(x, y)?.closest?.("[data-ne-page]");
+  return hit ? Number(hit.dataset.nePage) : -1;
+}
+let dragPage = -1;
+function markDrop(to, anyPage = false) {
+  for (const card of root.querySelectorAll("[data-ne-page]"))
+    card.dataset.drop = Number(card.dataset.nePage) === to && (anyPage || to !== page) ? "1" : "0";
 }
 
 function drawPages() {
-  $("pages").replaceChildren(
-    ...doc.pages.map((p, i) => {
-      const tab = el("button", {
+  // A name being typed in the strip is not drawn over: something may arrive
+  // from the server meanwhile, and the strip is drawn when the name is done.
+  if ($("pages").querySelector("input:focus")) return;
+  const tw = 132,
+    th = Math.round((tw * H) / W);
+  const cards = doc.pages.map((p, i) => {
+    // A page a hold opens is the server's making and has no place in the strip
+    // until it is the one being looked at.
+    if (isSheet(p) && i !== page) return "";
+    const picture = el("canvas", { width: tw * 2, height: th * 2 });
+    picture.dataset.neThumb = String(i);
+    const name = el("span", {}, (p.detail ? "↳ " : "") + (p.title || `Page ${i + 1}`));
+    const card = el(
+      "button",
+      {
         type: "button",
-        textContent: (p.detail ? "↳ " : "") + (p.title || `Page ${i + 1}`),
+        className: "ne-page",
         role: "tab",
-        onclick: () => {
-          page = i;
-          sel = -1;
-          deep = null;
-          refresh();
-        },
+        draggable: !isSheet(p),
+        title: p.detail
+          ? "Opens from a tile"
+          : "Click to open, double-click the name to rename, drag to reorder",
+        onclick: () => goToPage(i),
+      },
+      picture,
+      name
+    );
+    card.dataset.nePage = String(i);
+    card.setAttribute("aria-selected", String(i === page));
+    // Its name, changed where it stands.
+    name.addEventListener("dblclick", (e) => {
+      e.stopPropagation();
+      const input = el("input", {
+        type: "text",
+        value: p.title ?? "",
+        placeholder: `Page ${i + 1}`,
       });
-      tab.setAttribute("aria-selected", String(i === page));
-      return tab;
-    }),
+      let over = false;
+      const done = (keep) => {
+        if (over) return; // taking the field away blurs it, which would end it twice
+        over = true;
+        const to = input.value.trim();
+        input.blur();
+        // The page by its id: the document may have been made anew since.
+        const named = doc.pages.find((q) => q.id === p.id);
+        if (keep && named && to !== (named.title ?? ""))
+          return change(() => {
+            if (to) named.title = to;
+            else delete named.title;
+          });
+        drawPages();
+      };
+      input.addEventListener("click", (ev) => ev.stopPropagation());
+      input.addEventListener("keydown", (ev) => {
+        ev.stopPropagation();
+        if (ev.key === "Enter") done(true);
+        if (ev.key === "Escape") done(false);
+      });
+      input.addEventListener("blur", () => done(true));
+      name.replaceWith(input);
+      input.focus();
+      input.select();
+    });
+    // The pages in another order: a page dragged onto another takes its place.
+    card.addEventListener("dragstart", (e) => {
+      dragPage = i;
+      e.dataTransfer.setData("text/plain", "page");
+      e.dataTransfer.effectAllowed = "move";
+    });
+    card.addEventListener("dragend", () => {
+      dragPage = -1;
+      markDrop(-1);
+    });
+    // A component dragged from the palette can be let go on a page here.
+    card.addEventListener("dragover", (e) => {
+      if (!dragType && (dragPage < 0 || dragPage === i || isSheet(p))) return;
+      e.preventDefault();
+      markDrop(i, dragPage >= 0);
+    });
+    card.addEventListener("dragleave", () => markDrop(-1));
+    card.addEventListener("drop", (e) => {
+      if (dragPage >= 0 && dragPage !== i) {
+        e.preventDefault();
+        const from = dragPage,
+          here = doc.pages[page].id;
+        dragPage = -1;
+        return change(() => {
+          const [moved] = doc.pages.splice(from, 1);
+          doc.pages.splice(i, 0, moved);
+          page = doc.pages.findIndex((q) => q.id === here);
+        });
+      }
+      if (!dragType) return;
+      e.preventDefault();
+      const type = dragType;
+      dragType = null;
+      markDrop(-1);
+      page = i;
+      sel = -1;
+      deep = null;
+      addNode(type);
+    });
+    return card;
+  });
+  const adder = (icon, title, make) =>
     el(
       "button",
       {
         type: "button",
-        title: "Add a page",
+        className: "ne-page ne-page-add",
+        title,
         onclick: () =>
           change(() => {
-            doc.pages.push(blankPage());
+            doc.pages.push(make());
             page = doc.pages.length - 1;
             sel = -1;
             deep = null;
           }),
       },
-      phIcon("plus")
-    ),
-    el(
-      "button",
-      {
-        type: "button",
-        title: "Add a page to draw on freely",
-        onclick: () =>
-          change(() => {
-            doc.pages.push({ id: "page" + newId(), root: { type: "box", children: [] } });
-            page = doc.pages.length - 1;
-            sel = -1;
-          }),
-      },
-      phIcon("pencil-simple")
-    )
+      phIcon(icon),
+      el("span", {}, title)
+    );
+  $("pages").replaceChildren(
+    ...cards,
+    adder("plus", "New page", blankPage),
+    adder("pencil-simple", "Free page", () => ({
+      id: "page" + newId(),
+      root: { type: "box", children: [] },
+    }))
   );
+  thumbsSoon();
 }
 
 function drawSteppers() {
@@ -1266,7 +1787,7 @@ function drawTree() {
   let tree = root.querySelector(".ne-tree");
   if (!tree) {
     tree = el("div", { className: "ne-tree" });
-    $("palette").parentElement.append(el("h2", { textContent: "On this page" }), tree);
+    $("treebox").append(tree);
   }
   const rows = [];
   const walk = (node, path) => {
@@ -1332,6 +1853,7 @@ const FREE_PARTS = {
   graph: ["Graph", "chart-line", { w: 260, h: 120, history: "" }],
   stepper: ["Stepper", "plus-minus", { w: 240, bind: "", min: 0, max: 100, step: 1 }],
   segments: ["Segments", "rows", { w: 300, options: ["One", "Two", "Three"], bind: "" }],
+  hue: ["Colour strip", "palette", { w: 300, h: 40, bind: "" }],
   line: [
     "Line",
     "line-segment",
@@ -1454,6 +1976,12 @@ const PART_FIELDS = {
     number("size", "Key size", 64),
   ],
   segments: [text("bind", "Value"), text("action", "Action"), number("size", "Height", 56)],
+  hue: [
+    text("bind", "Value"),
+    text("action", "Action"),
+    number("size", "Height", 28),
+    number("saturation", "Saturation", 100),
+  ],
   line: [number("width", "Thickness", 2), colour("color", "Colour")],
 };
 
@@ -1491,7 +2019,8 @@ function drawDeep() {
       })
     );
   });
-  const parts = [crumbs, el("h2", { textContent: nameOf(node) })];
+  inspTitle(nameOf(node), "on a free page");
+  const parts = [crumbs];
   const numberInput = (prop, fallback) =>
     el("input", {
       type: "number",
@@ -1628,7 +2157,7 @@ function drawDeep() {
       " Remove"
     )
   );
-  box.replaceChildren(...parts);
+  box.replaceChildren(...grouped(parts, "This part"));
 }
 
 // ---- moving and sizing --------------------------------------------------------
@@ -1704,7 +2233,10 @@ overlay.addEventListener("pointermove", (e) => {
       Math.max(0, Math.min(g.cols - span[0], c - drag.grab[0])),
       Math.max(0, Math.min(g.rows - span[1], r - drag.grab[1])),
     ];
-  else span = [Math.max(1, c - at[0] + 1), Math.max(1, r - at[1] + 1)];
+  else {
+    const least = leastOf(n.type, g);
+    span = [Math.max(least[0], c - at[0] + 1), Math.max(least[1], r - at[1] + 1)];
+  }
   drag.at = at;
   drag.span = span;
   drag.ok = fits(at[0], at[1], span[0], span[1], drag.index);
@@ -1714,10 +2246,16 @@ overlay.addEventListener("pointermove", (e) => {
   else dropGhost();
 });
 
-function endDrag() {
+function endDrag(e) {
   if (freeDrag) return endFreeDrag();
   const d = drag;
   drag = null;
+  markDrop(-1);
+  const over = d?.kind === "move" && e?.clientX != null ? pageUnder(e.clientX, e.clientY) : -1;
+  if (over >= 0 && over !== page) {
+    dropGhost();
+    return moveToPage(d.index, over);
+  }
   if (d?.moved && d.ok)
     change(() => {
       const n = kids()[d.index];
@@ -1729,6 +2267,10 @@ function endDrag() {
   if (d && !d.moved && d.again && d.path && d.path.length > 1) pickDeep(d.path);
 }
 overlay.addEventListener("pointerup", endDrag);
+// While a tile is dragged, the page under the pointer says it would take it.
+document.addEventListener("pointermove", (e) => {
+  if (drag?.kind === "move") markDrop(pageUnder(e.clientX, e.clientY));
+});
 overlay.addEventListener("dblclick", (e) => {
   if (!grid()) return;
   const path = hitPath(e);
@@ -2151,11 +2693,45 @@ function heldInput(key) {
 function drawInspector() {
   if (deep) return drawDeep();
   const box = $("inspector"),
-    node = kids()[sel];
+    host = kids()[sel];
+  // A stack is worked on through the tile of it that is picked.
+  const node = host?.type === "stack" ? host.children[peekOf(host)] : host;
+  if (host && !node) return box.replaceChildren(stackSection(host));
+  if (!node && isSheet(doc.pages[page])) {
+    // A page a hold opens is the server's making: there is nothing here to set.
+    const here = doc.pages[page];
+    const from = doc.pages.findIndex((p) =>
+      (p.root?.children ?? []).some((n) => n.hold?.opens === here.id)
+    );
+    inspTitle(here.title ?? "Page", "opens on a hold");
+    return box.replaceChildren(
+      el("strong", { className: "ne-sheet-name", textContent: here.title ?? "" }),
+      el("p", {
+        className: "ne-empty",
+        textContent:
+          "This page opens when a finger stays on its tile. It is worked out from what the device can do, and made again on each save, so it is not changed here. To have something else on a hold, pick the tile and choose under “A hold”.",
+      }),
+      el(
+        "button",
+        {
+          type: "button",
+          className: "btn",
+          onclick: () => {
+            page = Math.max(0, from);
+            sel = -1;
+            deep = null;
+            refresh();
+          },
+        },
+        phIcon("arrow-left"),
+        " Back to its tile"
+      )
+    );
+  }
   if (!node) {
     const here = doc.pages[page];
+    inspTitle(here.title || `Page ${page + 1}`, here.detail ? "opens from a tile" : "page");
     const parts = [
-      el("h2", { textContent: "Page" }),
       field(
         "Name",
         el("input", {
@@ -2243,9 +2819,12 @@ function drawInspector() {
     parts.push(
       el("p", {
         className: "ne-empty",
-        textContent: "Select a component to change it, or add one from the left.",
+        textContent: isSheet(here)
+          ? "This page opens when a finger stays on its tile. It is worked out from what the device can do and made again on each save, so changes here do not last."
+          : "Select a component to change it, or add one from the left.",
       })
     );
+    if (!isSheet(here)) parts.push(...touchParts());
     if (doc.pages.length > 1)
       parts.push(
         el("hr"),
@@ -2281,7 +2860,7 @@ function drawInspector() {
         )
       );
     if (isFree(rootNode())) parts.push(el("hr"), ...freeAdders([]));
-    box.replaceChildren(...parts);
+    box.replaceChildren(...grouped(parts, "Page"));
     return;
   }
   const T = TYPES[node.type] ?? { name: node.type, fields: [], entity: false };
@@ -2290,76 +2869,15 @@ function drawInspector() {
       if (value === "" || value === undefined || Number.isNaN(value)) delete node[prop];
       else node[prop] = value;
     });
-  const parts = [el("h2", { textContent: T.name })];
-  if (!T.plain) {
-    parts.push(
-      field(
-        "Name",
-        el("input", {
-          type: "text",
-          value: node.label ?? "",
-          onchange: (e) => set("label", e.target.value),
-        })
-      )
-    );
-    parts.push(
-      field(
-        "Icon",
-        el(
-          "button",
-          {
-            type: "button",
-            className: "ne-iconbtn",
-            onclick: async () => {
-              const name = await pickIcon();
-              if (name) set("icon", name);
-            },
-          },
-          phIcon(node.icon ?? "circle-dashed"),
-          node.icon ?? "None"
-        )
-      )
-    );
-  }
-  for (const f of T.fields ?? []) {
-    let control;
-    if (f.kind === "choice") {
-      control = el(
-        "select",
-        { onchange: (e) => set(f.prop, e.target.value) },
-        ...f.options.map(([value, label]) => el("option", { value, textContent: label }))
-      );
-      control.value = node[f.prop] ?? f.options[0][0];
-    } else if (f.kind === "flag") {
-      const box = el("input", {
-        type: "checkbox",
-        checked: node[f.prop] ?? f.fallback,
-        onchange: (e) => set(f.prop, e.target.checked === f.fallback ? "" : e.target.checked),
-      });
-      parts.push(el("label", { className: "ne-check" }, box, " " + f.label));
-      continue;
-    } else if (f.kind === "number") {
-      control = el("input", {
-        type: "number",
-        step: "any",
-        value: node[f.prop] ?? "",
-        placeholder: f.fallback ?? "",
-        onchange: (e) => set(f.prop, e.target.value === "" ? "" : Number(e.target.value)),
-      });
-    } else {
-      control = el("input", {
-        type: "text",
-        value: node[f.prop] ?? "",
-        placeholder: f.placeholder ?? "",
-        onchange: (e) => set(f.prop, e.target.value),
-      });
-    }
-    parts.push(field(f.label, control));
-  }
+  const entity = ha.entities.find((e) => e.entity_id === node.entity);
+  inspTitle(node.label || entity?.name || T.name, host === node ? T.name : `${T.name}, in a stack`);
+  const sections = [];
+  if (host !== node) sections.push(stackSection(host));
+
+  // ---- what it shows -------------------------------------------------------
+  const shows = [];
   if (T.entity !== false && node.id) {
-    const entity = ha.entities.find((e) => e.entity_id === node.entity);
-    parts.push(el("hr"), el("h2", { textContent: "Shows" }));
-    parts.push(
+    shows.push(
       el(
         "button",
         {
@@ -2375,22 +2893,18 @@ function drawInspector() {
           "span",
           {},
           node.entity ? (entity?.name ?? node.entity) : "Choose from Home Assistant",
-          el("small", { textContent: node.entity ?? "or use the values below" })
-        )
+          el("small", {
+            textContent: node.entity
+              ? `${node.entity}${entity?.state != null ? ` · ${entity.state}${entity.unit ? " " + entity.unit : ""}` : ""}`
+              : "a light, a sensor, a player, anything it has",
+          })
+        ),
+        phIcon("caret-right")
       )
     );
-    if (node.entity)
-      parts.push(
-        el("button", {
-          type: "button",
-          className: "btn",
-          textContent: "Stop using Home Assistant",
-          onclick: () => change(() => wire(node, null)),
-        })
-      );
     if (["value", "gauge", "state", "list", "chart"].includes(node.type)) {
       const from = doc.sources[node.bind ?? node.history] ?? doc.sources[node.history];
-      parts.push(
+      shows.push(
         el(
           "button",
           {
@@ -2419,47 +2933,48 @@ function drawInspector() {
                 ? "read from the widget every few minutes"
                 : "any Tesserae widget's own values",
             })
-          )
+          ),
+          phIcon("caret-right")
         )
       );
     }
     if (node.type === "image") {
       const of = node.entity ? null : doc.sources[node.bind]?.picture;
-      parts.push(
-        el(
-          "button",
-          {
-            type: "button",
-            className: "ne-entity",
-            onclick: async () => {
-              const chosen = await pickTesserae();
-              if (chosen) change(() => showTesserae(node, chosen));
-            },
-          },
-          phIcon("squares-four"),
+      shows.push(...uploadParts(node, of));
+      if (!of?.file)
+        shows.push(
           el(
-            "span",
-            {},
-            of ? pictureName(of) : "A dashboard or widget",
-            el("small", {
-              textContent: of ? "drawn by Tesserae" : "drawn by Tesserae, shown as a picture",
-            })
+            "button",
+            {
+              type: "button",
+              className: "ne-entity",
+              onclick: async () => {
+                const chosen = await pickTesserae();
+                if (chosen) change(() => showTesserae(node, chosen));
+              },
+            },
+            phIcon("squares-four"),
+            el(
+              "span",
+              {},
+              of ? pictureName(of) : "A dashboard or widget",
+              el("small", {
+                textContent: of ? "drawn by Tesserae" : "drawn by Tesserae, shown as a picture",
+              })
+            ),
+            phIcon("caret-right")
           )
-        )
-      );
+        );
     }
-  }
-  // A tap can open a page made for it.
-  const details = doc.pages.filter((p) => p.detail);
-  if (details.length) {
-    const opens = el(
-      "select",
-      { onchange: (e) => set("opens", e.target.value) },
-      el("option", { value: "", textContent: "Nothing more" }),
-      ...details.map((p) => el("option", { value: p.id, textContent: p.title || p.id }))
-    );
-    opens.value = node.opens ?? "";
-    parts.push(field("A tap opens", opens));
+    if (node.entity)
+      shows.push(
+        el("button", {
+          type: "button",
+          className: "ne-link",
+          textContent: "Stop using Home Assistant",
+          onclick: () => change(() => wire(node, null)),
+        })
+      );
   }
   if (!node.entity) {
     const names = {
@@ -2470,25 +2985,749 @@ function drawInspector() {
       artist: "Artist",
       condition: "Condition",
     };
-    const inputs = Object.keys(T.keys ?? {})
-      .map((prop) => [prop, node[prop]])
-      .filter(([, key]) => key && key in doc.data && !doc.sources[key])
-      .map(([prop, key]) => [prop, heldInput(key)])
-      .filter(([, input]) => input);
-    if (inputs.length && T.entity === false)
-      parts.push(el("hr"), el("h2", { textContent: "Shows" }));
-    parts.push(...inputs.map(([prop, input]) => field(names[prop] ?? prop, input)));
+    shows.push(
+      ...Object.keys(T.keys ?? {})
+        .map((prop) => [prop, node[prop]])
+        .filter(([, key]) => key && key in doc.data && !doc.sources[key])
+        .map(([prop, key]) => [prop, heldInput(key)])
+        .filter(([, input]) => input)
+        .map(([prop, input]) => field(names[prop] ?? prop, input))
+    );
   }
-  parts.push(
-    el("hr"),
+  if (host !== node && node.entity) shows.push(showWhenField(node, entity));
+  if (shows.length) sections.push(sec("shows", "Shows", shows));
+
+  // ---- which kind of tile ----------------------------------------------------
+  // The same thing can be shown several ways: a lamp as a light, a switch or a
+  // slider; a sensor as a number, a dial or a chart.
+  const kinds = entity
+    ? Object.keys(TYPES).filter((t) => t === node.type || ACCEPTS[t]?.includes(entity.domain))
+    : Object.keys(TYPES).filter(
+        (t) => t === node.type || (TYPES[t].group === T.group && !TYPES[t].plain === !T.plain)
+      );
+  if (node.id && kinds.length > 1)
+    sections.push(
+      sec("kind", "Show it as", [
+        el(
+          "div",
+          { className: "ne-kinds" },
+          ...kinds.map((t) => {
+            const b = el(
+              "button",
+              {
+                type: "button",
+                title: TYPES[t].name,
+                onclick: () => t !== node.type && change(() => become(node, t, entity)),
+              },
+              phIcon(TYPES[t].ui),
+              TYPES[t].name
+            );
+            b.setAttribute("aria-pressed", String(t === node.type));
+            return b;
+          })
+        ),
+      ])
+    );
+
+  // ---- how large, and where ----------------------------------------------------
+  if (grid() && sel >= 0) {
+    const g = grid(),
+      [cs, rs] = spanOf(host);
+    const sizes = [
+      [1, 1],
+      [2, 1],
+      [1, 2],
+      [2, 2],
+      [g.cols, 1],
+      [g.cols, g.rows],
+    ].filter(
+      ([c, r], i, all) =>
+        c <= g.cols &&
+        r <= g.rows &&
+        c >= leastOf(node.type, g)[0] &&
+        r >= leastOf(node.type, g)[1] &&
+        all.findIndex(([x, y]) => x === c && y === r) === i
+    );
+    const sizeTo = (c, r) =>
+      change(() => {
+        // Where it stands if it fits there, else the first place it does.
+        const at = fits(host.at[0], host.at[1], c, r, sel) ? host.at : firstFree(c, r, sel);
+        if (!at) return status("No room for that size on this page.");
+        host.at = at;
+        host.span = [c, r];
+      });
+    const rows = [
+      el(
+        "div",
+        { className: "ne-sizes" },
+        ...sizes.map(([c, r]) => {
+          const cell = el("i", {});
+          cell.style.width = 8 * c + 2 * (c - 1) + "px";
+          cell.style.height = 8 * r + 2 * (r - 1) + "px";
+          const b = el(
+            "button",
+            {
+              type: "button",
+              title:
+                c === g.cols && r === g.rows
+                  ? "The whole page"
+                  : c === g.cols && c > 2
+                    ? "The full width"
+                    : `${c} wide, ${r} high`,
+              onclick: () => sizeTo(c, r),
+            },
+            el("span", { className: "ne-size-box" }, cell),
+            `${c}×${r}`
+          );
+          b.setAttribute("aria-pressed", String(c === cs && r === rs));
+          return b;
+        })
+      ),
+    ];
+    const others = doc.pages
+      .map((p, i) => [p, i])
+      .filter(([p, i]) => i !== page && p.root?.type === "grid" && !isSheet(p));
+    if (others.length) {
+      const where = el(
+        "select",
+        {
+          onchange: (e) => e.target.value !== "" && moveToPage(sel, Number(e.target.value)),
+        },
+        el("option", { value: "", textContent: doc.pages[page].title || `Page ${page + 1}` }),
+        ...others.map(([p, i]) =>
+          el("option", { value: String(i), textContent: `Move to ${p.title || `Page ${i + 1}`}` })
+        )
+      );
+      rows.push(field("On page", where));
+    }
+    if (host === node)
+      rows.push(
+        el(
+          "button",
+          {
+            type: "button",
+            className: "pbtn",
+            title:
+              "Put more tiles in this place, and show whichever matters now: a player while music plays, a clock the rest of the time.",
+            onclick: () => makeStack(sel),
+          },
+          phIcon("stack"),
+          " Make it a live stack"
+        )
+      );
+    sections.push(sec("size", "Size and place", rows));
+  }
+
+  // ---- how it looks ------------------------------------------------------------
+  const look = [];
+  if (!T.plain) {
+    look.push(
+      field(
+        "Name",
+        el("input", {
+          type: "text",
+          value: node.label ?? "",
+          onchange: (e) => set("label", e.target.value),
+        })
+      ),
+      field(
+        "Icon",
+        el(
+          "button",
+          {
+            type: "button",
+            className: "ne-iconbtn",
+            onclick: async () => {
+              const name = await pickIcon();
+              if (name) set("icon", name);
+            },
+          },
+          phIcon(node.icon ?? "circle-dashed"),
+          node.icon ?? "None"
+        )
+      )
+    );
+  }
+  for (const f of T.fields ?? []) {
+    let control;
+    if (f.kind === "choice") {
+      control = el(
+        "select",
+        { onchange: (e) => set(f.prop, e.target.value) },
+        ...f.options.map(([value, label]) => el("option", { value, textContent: label }))
+      );
+      control.value = node[f.prop] ?? f.options[0][0];
+    } else if (f.kind === "flag") {
+      const tick = el("input", {
+        type: "checkbox",
+        checked: node[f.prop] ?? f.fallback,
+        onchange: (e) => set(f.prop, e.target.checked === f.fallback ? "" : e.target.checked),
+      });
+      look.push(el("label", { className: "ne-check" }, tick, " " + f.label));
+      continue;
+    } else if (f.kind === "number") {
+      control = el("input", {
+        type: "number",
+        step: "any",
+        value: node[f.prop] ?? "",
+        placeholder: f.fallback ?? "",
+        onchange: (e) => set(f.prop, e.target.value === "" ? "" : Number(e.target.value)),
+      });
+    } else {
+      control = el("input", {
+        type: "text",
+        value: node[f.prop] ?? "",
+        placeholder: f.placeholder ?? "",
+        onchange: (e) => set(f.prop, e.target.value),
+      });
+    }
+    look.push(field(f.label, control));
+  }
+  if (kind === 0 && node.type !== "image") look.push(accentField(node));
+  if (look.length) sections.push(sec("look", "Name and look", look));
+
+  // ---- what a finger does ---------------------------------------------------------
+  const touch = [];
+  const row = touches.find((t) => t.id && t.id === node.id);
+  if (row?.tap)
+    touch.push(
+      el(
+        "p",
+        { className: "ne-says" },
+        el("b", { textContent: "A tap" }),
+        ` ${row.tap.toLowerCase()}.`
+      )
+    );
+  const details = doc.pages.filter((p) => p.detail && !isSheet(p));
+  if (details.length) {
+    const opens = el(
+      "select",
+      { onchange: (e) => set("opens", e.target.value) },
+      el("option", { value: "", textContent: "Nothing more" }),
+      ...details.map((p) => el("option", { value: p.id, textContent: p.title || p.id }))
+    );
+    opens.value = node.opens ?? "";
+    touch.push(field("A tap also opens", opens));
+  }
+  if (!isSheet(doc.pages[page])) touch.push(...holdField(node));
+  if (touch.length) sections.push(sec("touch", "Touch", touch));
+
+  box.replaceChildren(
+    ...sections,
     el(
       "button",
-      { type: "button", className: "btn ne-remove", onclick: removeSelected },
+      { type: "button", className: "pbtn ne-remove", onclick: removeSelected },
       phIcon("trash"),
       " Remove"
     )
   );
-  box.replaceChildren(...parts);
+}
+
+// A flat run of fields, cut at its rules into the inspector's folding sections.
+// A part that begins with a heading is named by it; the first is named here.
+function grouped(parts, first) {
+  const groups = [[]];
+  for (const part of parts) {
+    if (part?.tagName === "HR") groups.push([]);
+    else groups[groups.length - 1].push(part);
+  }
+  return groups
+    .filter((g) => g.length)
+    .map((g, i) => {
+      const named = g[0]?.tagName === "H2" ? g.shift().textContent : i === 0 ? first : null;
+      return named
+        ? sec("page-" + named.toLowerCase(), named, g)
+        : el("div", { className: "ne-group" }, ...g);
+    });
+}
+
+// A tile's own accent: the page's, one of a few that sit well together, or any.
+const ACCENTS = [
+  ["#F5A524", "Amber"],
+  ["#F0553A", "Orange"],
+  ["#E5484D", "Red"],
+  ["#D6409F", "Pink"],
+  ["#8E4EC6", "Violet"],
+  ["#3E63DD", "Blue"],
+  ["#0091FF", "Sky"],
+  ["#12A594", "Teal"],
+  ["#46A758", "Green"],
+];
+function accentField(node) {
+  const give = (to) =>
+    change(() => {
+      delete doc.sources[node.id + "_color"];
+      if (to) node.accent = to;
+      else delete node.accent;
+    });
+  const now = (node.accent ?? "").toUpperCase();
+  const own = el(
+    "button",
+    {
+      type: "button",
+      className: "ne-swatch ne-swatch-own",
+      title: "The page's accent",
+      onclick: () => give(""),
+    },
+    phIcon("prohibit")
+  );
+  own.setAttribute("aria-pressed", String(!node.accent));
+  // A lamp's tile can take the colour the lamp itself is.
+  const lampKey = node.id + "_color";
+  const lamp =
+    node.entity?.startsWith("light.") && ["light", "toggle", "slider"].includes(node.type)
+      ? el(
+          "button",
+          {
+            type: "button",
+            className: "ne-swatch ne-swatch-lamp",
+            title: "The colour the light is",
+            onclick: () =>
+              change(() => {
+                node.accent = "@" + lampKey;
+                doc.sources[lampKey] = { ha: node.entity, attribute: "rgb_color", as: "color" };
+              }),
+          },
+          phIcon("lightbulb")
+        )
+      : null;
+  lamp?.setAttribute("aria-pressed", String(node.accent === "@" + lampKey));
+  const any = el("input", {
+    type: "color",
+    className: "ne-swatch",
+    title: "Any colour",
+    value: /^#[0-9a-f]{6}$/i.test(node.accent ?? "") ? node.accent : "#888888",
+    onchange: (e) => give(e.target.value),
+  });
+  return field(
+    "Accent",
+    el(
+      "span",
+      { className: "ne-swatches" },
+      own,
+      ...(lamp ? [lamp] : []),
+      ...ACCENTS.map(([hex, name]) => {
+        const b = el("button", {
+          type: "button",
+          className: "ne-swatch",
+          title: name,
+          onclick: () => give(hex),
+        });
+        b.style.background = hex;
+        b.setAttribute("aria-pressed", String(now === hex));
+        return b;
+      }),
+      any
+    )
+  );
+}
+
+// ---- pictures and logos from this computer -----------------------------------------
+//
+// A glass has no see-through, so an uploaded picture is painted on the colour it
+// stands on: the page's, or a card's when it is in one. That colour is worked
+// out again whenever the page changes, so a logo follows a change of theme.
+const themeColour = (name) =>
+  doc.palette?.[name] ??
+  (name === "accent" ? doc.accent : undefined) ??
+  {
+    page: ["#0C0D0F", "#EFEFE7"],
+    card: ["#191B1F", "#FFFFFF"],
+    text: ["#F4F5F6", "#17181A"],
+    accent: ["#FFB24A", "#E4572E"],
+  }[name][doc.theme === "light" ? 1 : 0];
+function fixGrounds() {
+  const walk = (n) => {
+    const of = doc.sources[n?.bind]?.picture;
+    if (n?.type === "image" && of?.file) {
+      of.over = themeColour(n.frame === false ? "page" : "card");
+      if (of.tint_as) of.tint = themeColour(of.tint_as);
+    }
+    for (const c of n?.children ?? []) walk(c);
+  };
+  for (const p of doc.pages) walk(p.root);
+}
+function uploadParts(node, of) {
+  const input = el("input", { type: "file", accept: "image/*", hidden: true });
+  input.addEventListener("change", async () => {
+    const file = input.files?.[0];
+    if (!file) return;
+    const body = new FormData();
+    body.append("file", file);
+    status("Uploading…");
+    const resp = await fetch(urls.upload, { method: "POST", credentials: "same-origin", body });
+    const got = await resp.json().catch(() => ({}));
+    if (!resp.ok || !got.file) return status(got.error ?? "That could not be uploaded.");
+    status("");
+    change(() => {
+      wire(node, null);
+      doc.sources[node.bind] = { picture: { file: got.file } };
+      node.frame = false; // a logo brings no card of its own
+      if (node.label === TYPES.image.node.label) node.label = file.name.replace(/\.[^.]+$/, "");
+    });
+  });
+  const parts = [
+    input,
+    el(
+      "button",
+      { type: "button", className: "ne-entity", onclick: () => input.click() },
+      phIcon("upload-simple"),
+      el(
+        "span",
+        {},
+        of?.file ? "A picture from this computer" : "Upload a picture or logo",
+        el("small", {
+          textContent: of?.file ? "click to replace it" : "PNG, JPEG or WebP, up to 2 MB",
+        })
+      ),
+      phIcon("caret-right")
+    ),
+  ];
+  if (of?.file) {
+    const tint = el(
+      "select",
+      {
+        onchange: (e) =>
+          change(() => {
+            delete of.tint;
+            delete of.tint_as;
+            if (e.target.value) of.tint_as = e.target.value;
+          }),
+      },
+      el("option", { value: "", textContent: "As it is" }),
+      el("option", { value: "text", textContent: "In the page's text colour" }),
+      el("option", { value: "accent", textContent: "In the accent colour" })
+    );
+    tint.value = of.tint_as ?? "";
+    parts.push(field("Its colours", tint));
+  }
+  return parts;
+}
+
+// ---- live stacks ---------------------------------------------------------------
+//
+// A stack is several tiles in one place, of which the screen shows the one that
+// matters now ("while" on a tile names the value that says so). The editor
+// shows whichever tile of a stack is being worked on, by a "peek" it adds to
+// what it hands the renderer and never to what it saves.
+const peeks = new Map();
+const peekOf = (stack) =>
+  Math.min(peeks.get(stack.id) ?? 0, Math.max(0, (stack.children?.length ?? 1) - 1));
+function rendered() {
+  if (!peeks.size || tryIt) return JSON.stringify(doc);
+  return JSON.stringify(doc, (key, value) =>
+    value && value.type === "stack" && peeks.has(value.id)
+      ? { ...value, peek: peekOf(value) }
+      : value
+  );
+}
+
+// When a tile for this entity is worth showing: the rules on offer, the likely one first.
+const PRINT_IDLE = [
+  "idle",
+  "off",
+  "offline",
+  "standby",
+  "ready",
+  "finish",
+  "finished",
+  "failed",
+  "unknown",
+  "unavailable",
+];
+function liveRules(entity, node = null) {
+  if (node?.type === "print")
+    return [{ label: "While it is printing", spec: { off_states: PRINT_IDLE, linger: 120 } }];
+  const d = entity?.domain,
+    on = (label, states, linger) => ({
+      label,
+      spec: { on_states: states, ...(linger ? { linger } : {}) },
+    });
+  if (!entity) return [];
+  if (d === "media_player")
+    return [
+      on("While it is playing or paused", ["playing", "paused", "buffering"], 60),
+      on("Only while it is playing", ["playing", "buffering"], 20),
+    ];
+  if (d === "timer") return [on("While it is running", ["active", "paused"])];
+  if (d === "cover" || d === "valve")
+    return [on("While it is open", ["open", "opening", "closing"])];
+  if (d === "lock") return [on("While it is unlocked", ["unlocked", "unlocking", "jammed"])];
+  if (d === "vacuum" || d === "lawn_mower")
+    return [on("While it is working", ["cleaning", "returning", "mowing"], 30)];
+  if (d === "alarm_control_panel")
+    return [on("While it is triggered or arming", ["triggered", "arming", "pending"])];
+  if (d === "climate" || d === "water_heater")
+    return [{ label: "While it is on", spec: { off_states: ["off"] } }];
+  if (d === "person" || d === "device_tracker")
+    return [on("While they are home", ["home"]), on("While they are away", ["not_home"])];
+  // A plain reading is always worth showing; only a battery has a mark to fall under.
+  if (d === "sensor" && !Number.isNaN(Number(entity.state)))
+    return entity.device_class === "battery"
+      ? [{ label: "While it is below 20%", spec: { below: 20 } }]
+      : [];
+  if (d === "sensor")
+    return [
+      {
+        label: "While it is doing something",
+        spec: {
+          off_states: [
+            "idle",
+            "off",
+            "standby",
+            "ready",
+            "finish",
+            "finished",
+            "offline",
+            "unknown",
+          ],
+          linger: 60,
+        },
+      },
+    ];
+  return [on("While it is on", ["on"])];
+}
+const liveKey = (node) => node.id + "_live";
+function setLive(node, spec) {
+  const key = liveKey(node);
+  // A printer is going or not by what its status says, not by how far it is.
+  const about = node.type === "print" ? (doc.sources[node.state]?.ha ?? node.entity) : node.entity;
+  if (!spec) {
+    delete node.while;
+    delete doc.sources[key];
+    delete doc.data[key];
+    return;
+  }
+  node.while = key;
+  doc.sources[key] = { ha: about, ...spec };
+  doc.data[key] = false;
+}
+// The same rule whatever order its keys come back in: the server sorts them.
+const ruleText = (r) =>
+  JSON.stringify(Object.entries(r ?? {}).sort(([a], [b]) => (a < b ? -1 : 1)));
+const sameRule = (a, b) => ruleText(a) === ruleText(b);
+// A stored rule without whose state it reads, to tell which of the offered ones it is.
+const ruleOnly = (r) => Object.fromEntries(Object.entries(r ?? {}).filter(([k]) => k !== "ha"));
+
+function makeStack(index) {
+  change(() => {
+    const node = kids()[index];
+    const stack = { type: "stack", id: newId(), at: node.at, span: node.span, children: [node] };
+    delete node.at;
+    delete node.span;
+    kids()[index] = stack;
+    peeks.set(stack.id, 0);
+    // A tile for something that comes and goes is at once shown only while it does.
+    const entity = ha.entities.find((e) => e.entity_id === node.entity);
+    if (
+      node.type === "print" ||
+      ["media_player", "timer", "vacuum", "lawn_mower"].includes(entity?.domain)
+    )
+      setLive(node, liveRules(entity, node)[0].spec);
+  });
+}
+
+// A tile's name, for the stack's list.
+const tileName = (n) => n.label || TYPES[n.type]?.name || n.type;
+
+function stackSection(stack) {
+  const at = peekOf(stack);
+  const move = (i, by) =>
+    change(() => {
+      const [n] = stack.children.splice(i, 1);
+      stack.children.splice(i + by, 0, n);
+      peeks.set(stack.id, i + by);
+    });
+  const rows = stack.children.map((n, i) => {
+    const entity = ha.entities.find((e) => e.entity_id === n.entity);
+    const rule = doc.sources[n.while];
+    const says = !n.while
+      ? "Always"
+      : (liveRules(entity, n).find((r) => sameRule(r.spec, ruleOnly(rule)))?.label ??
+        "While its value is on");
+    const row = el(
+      "div",
+      { className: "ne-stack-row" },
+      el(
+        "button",
+        {
+          type: "button",
+          className: "ne-stack-pick",
+          title: "Work on this tile",
+          onclick: () => {
+            peeks.set(stack.id, i);
+            refresh();
+          },
+        },
+        phIcon(TYPES[n.type]?.ui ?? "square"),
+        el("span", {}, tileName(n), el("small", { textContent: says }))
+      ),
+      el(
+        "button",
+        { type: "button", title: "Earlier", disabled: i === 0, onclick: () => move(i, -1) },
+        phIcon("arrow-up")
+      ),
+      el(
+        "button",
+        {
+          type: "button",
+          title: "Later",
+          disabled: i === stack.children.length - 1,
+          onclick: () => move(i, 1),
+        },
+        phIcon("arrow-down")
+      ),
+      el(
+        "button",
+        {
+          type: "button",
+          title: "Take out of the stack",
+          onclick: () =>
+            change(() => {
+              const [gone] = stack.children.splice(i, 1);
+              if (gone?.id) forget(gone.id);
+              peeks.set(stack.id, Math.max(0, i - 1));
+              // A stack of one is that tile again.
+              if (stack.children.length === 1) {
+                const last = stack.children[0];
+                setLive(last, null);
+                Object.assign(last, { at: stack.at, span: stack.span });
+                kids()[kids().indexOf(stack)] = last;
+                peeks.delete(stack.id);
+              } else if (!stack.children.length) kids().splice(kids().indexOf(stack), 1);
+            }),
+        },
+        phIcon("x")
+      )
+    );
+    row.dataset.on = String(i === at);
+    return row;
+  });
+  return sec("stack", "Live stack", [
+    el("p", {
+      className: "ne-says",
+      textContent:
+        "One place, several tiles: the screen shows the first one that has something going on.",
+    }),
+    el("div", { className: "ne-stack" }, ...rows),
+    el(
+      "button",
+      {
+        type: "button",
+        className: "pbtn",
+        onclick: async () => {
+          const entity = await pickEntity(null, "Add to the stack");
+          if (!entity) return;
+          change(() => {
+            const type = typeFor(entity);
+            const node = { type, id: newId(), ...structuredClone(TYPES[type].node) };
+            wire(node, entity);
+            const rule = liveRules(entity, node)[0];
+            if (rule) setLive(node, rule.spec);
+            // Before the tiles that are always there, so it is seen when it matters.
+            const first = stack.children.findIndex((n) => !n.while);
+            const to = rule && first >= 0 ? first : stack.children.length;
+            stack.children.splice(to, 0, node);
+            peeks.set(stack.id, to);
+          });
+        },
+      },
+      phIcon("plus"),
+      " Add a tile from Home Assistant"
+    ),
+  ]);
+}
+
+// Which rule shows a stack's tile: always, or one of those its entity suggests.
+function showWhenField(node, entity) {
+  const rules = liveRules(entity, node);
+  const rule = doc.sources[node.while];
+  const select = el(
+    "select",
+    {
+      onchange: (e) =>
+        change(() =>
+          setLive(node, e.target.value === "" ? null : rules[Number(e.target.value)].spec)
+        ),
+    },
+    el("option", { value: "", textContent: "Always" }),
+    ...rules.map((r, i) => el("option", { value: String(i), textContent: r.label }))
+  );
+  const now = rules.findIndex((r) => sameRule(r.spec, ruleOnly(rule)));
+  select.value = node.while && now >= 0 ? String(now) : "";
+  return field("Show it", select);
+}
+
+// The inspector's heading: what is picked, and what kind of thing it is.
+function inspTitle(title, meta = "") {
+  $("insp-title").textContent = title;
+  $("insp-meta").textContent = meta;
+}
+
+// A section of the inspector, with a heading that folds it; which are open is
+// remembered, as the canvas editor remembers its own.
+const SEC_KEY = "tesserae.native.sections";
+function sec(key, title, rows) {
+  let open = {};
+  try {
+    open = JSON.parse(localStorage.getItem(SEC_KEY)) || {};
+  } catch {
+    /* private mode */
+  }
+  const isOpen = key in open ? open[key] : true;
+  const body = el("div", { className: "isec-b", hidden: !isOpen }, ...rows);
+  const head = el(
+    "button",
+    {
+      type: "button",
+      className: "isec-h",
+      onclick: () => {
+        body.hidden = !body.hidden;
+        wrap.classList.toggle("is-open", !body.hidden);
+        head.setAttribute("aria-expanded", String(!body.hidden));
+        open[key] = !body.hidden;
+        try {
+          localStorage.setItem(SEC_KEY, JSON.stringify(open));
+        } catch {
+          /* private mode */
+        }
+      },
+    },
+    el("i", { className: "ph-bold ph-caret-right isec-car" }),
+    el("span", { textContent: title })
+  );
+  head.setAttribute("aria-expanded", String(isOpen));
+  const wrap = el("div", { className: "isec" + (isOpen ? " is-open" : "") }, head, body);
+  return wrap;
+}
+
+// A tile becomes another kind of tile for the same thing: it keeps its place,
+// its name and what it shows, and is wired again as the new kind.
+function become(node, type, entity) {
+  const keep = { id: node.id, label: node.label };
+  for (const key of ["at", "span", "while"]) if (node[key] !== undefined) keep[key] = node[key];
+  const rule = doc.sources[node.while]; // a stack's "show when" outlives the change of kind
+  forget(node.id);
+  for (const key of Object.keys(node)) delete node[key];
+  Object.assign(node, { type, ...keep, ...structuredClone(TYPES[type].node) });
+  if (keep.label) node.label = keep.label;
+  const least = leastOf(type, grid());
+  if (grid() && node.at && (spanOf(node)[0] < least[0] || spanOf(node)[1] < least[1])) {
+    const index = kids().indexOf(node);
+    const span = [Math.max(spanOf(node)[0], least[0]), Math.max(spanOf(node)[1], least[1])];
+    const at = fits(node.at[0], node.at[1], span[0], span[1], index)
+      ? node.at
+      : firstFree(span[0], span[1], index);
+    if (at) {
+      node.at = at;
+      node.span = span;
+    }
+  }
+  wire(node, entity ?? null);
+  if (rule && node.while) {
+    doc.sources[node.while] = rule;
+    doc.data[node.while] = false;
+  }
 }
 
 // A picture node shows something of Tesserae's.
@@ -2546,7 +3785,9 @@ async function refreshValues() {
       })
     ).json();
     if (await followSaved(got)) return refreshValues();
+    const before = JSON.stringify([...shown]);
     for (const [key, value] of Object.entries(got.values ?? {})) setPreview(key, value);
+    if (JSON.stringify([...shown]) !== before) thumbsSoon();
     const device = $("device");
     device.dataset.on = got.connected ? "1" : "0";
     device.textContent = got.connected ? "● screen connected" : "○ screen not connected";
@@ -2652,7 +3893,16 @@ $("enabled").addEventListener("change", async (e) => {
         : "Off. The screen goes back to dashboards at its next check-in."
   );
 });
+$("tint").addEventListener("change", (e) => change(() => (doc.accent = e.target.value)));
+$("tint-reset").addEventListener("click", () => change(() => delete doc.accent));
+$("icons").addEventListener("change", (e) =>
+  change(() => {
+    if (e.target.value === "regular") doc.icons = "regular";
+    else delete doc.icons;
+  })
+);
 $("undo").addEventListener("click", undo);
+$("redo").addEventListener("click", redo);
 // A Tesserae theme reaches the screen as a palette: its colours, read off a probe
 // element that carries the theme, as the themes page does.
 function paletteOf(themeId, accent) {
@@ -2723,6 +3973,33 @@ $("glass").addEventListener("change", async (e) => {
   refresh();
   refreshValues();
 });
+// The screen fits its place on the desk, or is drawn larger and scrolled.
+let zoom = 0; // 0 fits
+const ZOOMS = [1, 1.25, 1.5, 2, 3];
+function setZoom(to) {
+  zoom = to;
+  const fit = root.querySelector(".ne-fit");
+  fit.dataset.zoomed = zoom ? "1" : "0";
+  $("glassbox").style.setProperty("--ne-zoom", String(zoom || 1));
+  $("zoom-label").textContent = zoom ? Math.round(zoom * 100) + "%" : "Fit";
+  $("zoom-fit").classList.toggle("on", !zoom);
+  requestAnimationFrame(() => !drag && drawOverlay());
+}
+$("zoom-in").addEventListener("click", () =>
+  setZoom(ZOOMS.find((z) => z > (zoom || 1)) ?? ZOOMS[ZOOMS.length - 1])
+);
+$("zoom-out").addEventListener("click", () =>
+  setZoom([...ZOOMS].reverse().find((z) => z < zoom && z > 1) ?? 0)
+);
+$("zoom-fit").addEventListener("click", () => setZoom(0));
+
+for (const tab of $("tabs").querySelectorAll("[role=tab]"))
+  tab.addEventListener("click", () => {
+    $("tabs").dataset.tab = tab.dataset.tab;
+    for (const t of $("tabs").querySelectorAll("[role=tab]"))
+      t.setAttribute("aria-selected", String(t === tab));
+  });
+$("blank-add").addEventListener("click", () => $("ha-add").click());
 $("ha-add").addEventListener("click", async () => {
   const entity = await pickEntity();
   if (entity) addNode(typeFor(entity), null, entity);
@@ -2771,9 +4048,10 @@ $("json").addEventListener("input", () => {
 
 document.addEventListener("keydown", (e) => {
   const typing = e.target.closest?.("input, textarea, select, dialog");
-  if ((e.metaKey || e.ctrlKey) && e.key === "z" && !typing) {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z" && !typing) {
     e.preventDefault();
-    undo();
+    if (e.shiftKey) redo();
+    else undo();
   }
   if ((e.key === "Delete" || e.key === "Backspace") && !typing && (sel >= 0 || deep)) {
     e.preventDefault();
@@ -2802,6 +4080,10 @@ new ResizeObserver(() => {
 
 $("glass").value = String(kind);
 doc = await (await fetch(urls.scene, { credentials: "same-origin" })).json();
+// A page that has never been saved starts in the app's own light or dark. One
+// that has been saved keeps what it was given, dark when it says nothing.
+if (root.dataset.fresh === "1" && !doc.theme && !doc.theme_id)
+  doc.theme = document.documentElement.dataset.theme === "dark" ? "dark" : "light";
 await makeGlass();
 normalise();
 savedText = JSON.stringify(doc);
@@ -2814,6 +4096,8 @@ fetch(urls.entities, { credentials: "same-origin" })
     drawInspector();
   })
   .catch(() => {});
+status(""); // the bar said "loading" until the page was here
+mapSoon();
 await refreshValues();
 setInterval(refreshValues, 3000);
 requestAnimationFrame(frame);

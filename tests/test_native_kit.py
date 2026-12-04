@@ -1,0 +1,186 @@
+"""Native screens: hold pages worked out per entity, and the map of touches (app/native_kit.py)."""
+
+from __future__ import annotations
+
+import copy
+from typing import Any
+
+from app import native_kit
+
+LAMP = {
+    "entity_id": "light.sofa",
+    "state": "on",
+    "attributes": {
+        "friendly_name": "Sofa",
+        "supported_color_modes": ["color_temp", "hs"],
+        "hs_color": [210, 60],
+        "min_color_temp_kelvin": 2200,
+        "max_color_temp_kelvin": 6500,
+        "brightness": 128,
+    },
+}
+PLUG = {
+    "entity_id": "light.plug",
+    "state": "off",
+    "attributes": {"friendly_name": "Plug", "supported_color_modes": ["onoff"]},
+}
+
+
+def _types(made: dict[str, Any]) -> list[str]:
+    return [
+        (card.get("children") or [card])[0]["type"] if card["type"] == "card" else card["type"]
+        for card in made["page"]["root"]["children"]
+    ]
+
+
+def test_a_lamp_s_page_follows_what_the_lamp_can_do() -> None:
+    made = native_kit.sheet(LAMP, "n1")
+    assert made is not None
+    assert made["hold"] == {"opens": "n1_more", "mark": True}
+    assert made["page"]["id"] == "n1_more" and made["page"]["detail"] is True
+    assert _types(made) == ["light", "hue", "hue"]
+    assert made["says"] == "Brightness, colour and warmth"
+    assert made["actions"]["n1_more.hue"] == {
+        "ha": "light.turn_on",
+        "entity_id": "light.sofa",
+        "value_key": "hs_color",
+    }
+    assert made["sources"]["n1_more_hue"] == {"ha": "light.sofa", "attribute": "hs_color"}
+    warmth = made["page"]["root"]["children"][2]["children"][0]
+    assert (warmth["kind"], warmth["min"], warmth["max"]) == ("warmth", 2200, 6500)
+    # Three cards on a wide glass: the first takes the top row, no cell is empty.
+    assert [c.get("at") for c in made["page"]["root"]["children"]] == [[0, 0], [0, 1], [1, 1]]
+    assert made["page"]["root"]["children"][0]["span"] == [2, 1]
+
+
+def test_paper_names_its_colours_since_it_cannot_show_them() -> None:
+    made = native_kit.sheet(LAMP, "n1", ink=True)
+    assert made is not None
+    assert _types(made) == ["light", "segments", "segments"]
+    colours = made["page"]["root"]["children"][1]["children"][0]["options"]
+    assert colours[0] == {"label": "Red", "value": [0, 100]} and len(colours) == 3
+    warmth = made["page"]["root"]["children"][2]["children"][0]["options"]
+    assert [o["value"] for o in warmth] == [2700, 4000, 6000]
+
+
+def test_a_tile_whose_tap_says_everything_gets_no_page() -> None:
+    assert native_kit.sheet(PLUG, "n1") is None
+    assert native_kit.sheet({"entity_id": "switch.kettle", "state": "on"}, "n1") is None
+    assert native_kit.sheet({"entity_id": "sensor.mode", "state": "eco"}, "n1") is None
+
+
+def test_a_player_s_volume_is_scaled_for_home_assistant() -> None:
+    made = native_kit.sheet(
+        {
+            "entity_id": "media_player.kitchen",
+            "state": "playing",
+            "attributes": {"volume_level": 0.4, "source_list": ["Radio", "Line in"]},
+        },
+        "m",
+        landscape=False,
+    )
+    assert made is not None
+    assert made["data"]["m_more_volume"] == 40
+    assert made["actions"]["m_more.volume"]["scale"] == 0.01
+    assert made["page"]["root"]["cols"] == 1 and made["page"]["root"]["rows"] == 3
+
+
+def _scene() -> dict[str, Any]:
+    return {
+        "scene": 0,
+        "touches": "auto",
+        "pages": [
+            {
+                "id": "home",
+                "title": "Home",
+                "root": {
+                    "type": "grid",
+                    "cols": 2,
+                    "rows": 2,
+                    "children": [
+                        {
+                            "type": "light",
+                            "id": "n1",
+                            "label": "Sofa",
+                            "entity": "light.sofa",
+                            "bind": "n1",
+                            "action": "n1.tap",
+                        },
+                        {
+                            "type": "light",
+                            "id": "n2",
+                            "label": "Plug",
+                            "entity": "light.plug",
+                            "bind": "n2",
+                            "action": "n2.tap",
+                        },
+                        {
+                            "type": "toggle",
+                            "id": "n3",
+                            "label": "Desk",
+                            "entity": "light.sofa",
+                            "hold": {"action": "n3.scene"},
+                        },
+                        {
+                            "type": "light",
+                            "id": "n4",
+                            "label": "Hall",
+                            "entity": "light.sofa",
+                            "hold": False,
+                        },
+                    ],
+                },
+            }
+        ],
+        "sources": {"n1": {"ha": "light.sofa"}},
+        "actions": {
+            "n1.tap": {
+                "ha": "light.toggle",
+                "on": "light.turn_on",
+                "off": "light.turn_off",
+                "entity_id": "light.sofa",
+            },
+            "n3.scene": {"ha": "scene.turn_on", "entity_id": "scene.reading"},
+        },
+        "data": {},
+    }
+
+
+def test_tiles_are_given_their_holds_and_a_chosen_one_is_left_alone() -> None:
+    scene = _scene()
+    states = {"light.sofa": LAMP, "light.plug": PLUG}
+    assert native_kit.auto_map(scene, states) == ["n1"]
+    tiles = scene["pages"][0]["root"]["children"]
+    assert tiles[0]["hold"] == {"opens": "n1_more", "mark": True} and tiles[0]["hold_auto"] is True
+    assert "hold" not in tiles[1]
+    assert tiles[2]["hold"] == {"action": "n3.scene"}
+    assert tiles[3]["hold"] is False
+    assert [p["id"] for p in scene["pages"]] == ["home", "n1_more"]
+    # Doing it again changes nothing: the page is rebuilt, not added twice.
+    once = copy.deepcopy(scene)
+    assert native_kit.auto_map(scene, states) == ["n1"]
+    assert scene == once
+    # A lamp that has lost its colours loses its page, and what the page owned.
+    native_kit.auto_map(scene, {"light.sofa": {**PLUG, "entity_id": "light.sofa"}})
+    assert [p["id"] for p in scene["pages"]] == ["home"]
+    assert not [k for part in ("sources", "actions", "data") for k in scene[part] if "_more" in k]
+    assert "hold" not in scene["pages"][0]["root"]["children"][0]
+
+
+def test_a_tile_keeps_what_it_has_while_home_assistant_is_away() -> None:
+    scene = _scene()
+    native_kit.auto_map(scene, {"light.sofa": LAMP})
+    before = copy.deepcopy(scene)
+    assert native_kit.auto_map(scene, {}) == []
+    assert scene == before
+
+
+def test_the_map_says_each_touch_in_words() -> None:
+    scene = _scene()
+    native_kit.auto_map(scene, {"light.sofa": LAMP})
+    rows = {row["id"]: row for row in native_kit.touch_map(scene)}
+    assert rows["n1"]["tap"] == "Switches it on or off"
+    assert rows["n1"]["hold"] == "Opens its controls: brightness, colour and warmth"
+    assert rows["n3"]["hold"] == "Turn on: scene.reading"
+    # The pages a hold opens are not listed as tiles of their own.
+    assert all(row["page"] == "home" for row in rows.values())

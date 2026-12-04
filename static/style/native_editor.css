@@ -786,3 +786,571 @@
   color: var(--t-accent-fg);
   background: var(--t-accent);
 }
+
+/* What each touch does, listed under the page's own settings. */
+.ne-touches {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ne-touch {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 1px solid var(--t-border);
+  border-radius: 8px;
+  font-size: 12px;
+  color: var(--t-fg-soft);
+}
+.ne-touch strong {
+  color: var(--t-fg);
+  font-size: 13px;
+}
+.ne-touch b {
+  font-weight: 600;
+  color: var(--t-muted);
+}
+.ne-touch-says {
+  margin-top: -4px;
+  font-size: 12px;
+  color: var(--t-muted);
+}
+.ne-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+
+/* ---- on the canvas editor's shell -----------------------------------------------
+   The page is the canvas editor's (style/panels/chrome.css): its toolbar, its
+   sheets either side, its inspector. What follows is only what a native screen
+   adds: the screen on the desk, the strip of its pages, and the parts of the
+   inspector the canvas editor has no like of. */
+.ed.ne {
+  max-width: none;
+}
+/* Without the app's rail the editor is the only column, and takes the window. */
+.ed.ne:not(.ed--paper) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.ne-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 12px;
+}
+.ne-tabs[data-tab="add"] .ne-pane:not([data-pane="add"]),
+.ne-tabs[data-tab="layers"] .ne-pane:not([data-pane="layers"]),
+.ne-tabs[data-tab="setup"] .ne-pane:not([data-pane="setup"]) {
+  display: none;
+}
+.ne-pane .pnb {
+  padding: 12px;
+}
+.ne .ne-ha-add {
+  width: 100%;
+  margin: 0;
+  justify-content: center;
+  white-space: nowrap;
+}
+.ne-more-add {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin: 6px 0 12px;
+}
+.ne-more-add .pbtn {
+  padding-inline: 6px;
+  font-size: 12.5px;
+  gap: 5px;
+  overflow: hidden;
+}
+/* The palette's tiles, as the canvas editor's Add tiles. */
+.ne .ne-palette-list {
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-top: 8px;
+}
+.ne .ne-palette-list button {
+  flex-direction: row;
+  justify-content: flex-start;
+  gap: 7px;
+  height: 36px;
+  padding: 0 8px;
+  font: 500 13px var(--t-font);
+  background: var(--t-surface-sunk);
+  border: 0;
+  border-radius: var(--ed-r-sm, 8px);
+}
+.ne .ne-palette-list button:hover {
+  background: var(--ed-shade, var(--t-inset));
+}
+.ne .ne-palette-list i {
+  font-size: 15px;
+}
+.ne-palette-head {
+  font: 600 11px var(--t-font);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--t-muted);
+}
+.ne-tree {
+  max-height: none;
+}
+.ne-tree button {
+  display: block;
+  width: 100%;
+}
+.ne-setup h3 {
+  margin: 14px 0 6px;
+  font: 600 11px var(--t-font);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--t-muted);
+}
+.ne-setup h3:first-child {
+  margin-top: 0;
+}
+.ne-setup .prow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+  font-size: 13px;
+  color: var(--t-fg-soft);
+}
+.ne-setup .prow select {
+  flex: 1;
+  max-width: 150px;
+  height: 32px;
+}
+.ne-setup .ne-json {
+  margin-top: 16px;
+}
+.ne-setup .ne-json textarea {
+  width: 100%;
+  min-height: 260px;
+}
+/* The toolbar's own two: try the page, and which screen the preview is for. */
+.ne-tbtn {
+  cursor: pointer;
+}
+.ne-tbtn:has(input:checked) {
+  background: var(--t-accent-soft, color-mix(in srgb, var(--t-accent) 16%, transparent));
+  color: var(--t-accent);
+}
+.ne-tsel {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 4px;
+  color: var(--t-fg-soft);
+}
+.ne-tsel select {
+  height: 32px;
+}
+.ne .ed-tright {
+  gap: 12px;
+}
+
+/* The desk: the screen as large as its place allows, its pages under it. */
+.ne-desk {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 18px 12px;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.ne-desk .ne-notice {
+  margin: 0;
+}
+.ne-stage-hint {
+  margin: 0;
+  text-align: center;
+}
+.ne-fit {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  container-type: size;
+}
+.ne-desk .ne-glass,
+.ne-desk .ne-glass[data-upright="1"] {
+  width: min(100cqw, 100cqh * var(--ne-ratio, 1.667));
+  max-width: none;
+  margin: 0;
+  box-shadow:
+    0 0 0 1px var(--t-border),
+    0 10px 30px rgb(0 0 0 / 14%);
+}
+.ne-strip {
+  flex: none;
+  display: flex;
+  gap: 10px;
+  align-items: stretch;
+  padding: 10px 4px 4px;
+  overflow-x: auto;
+  border-top: 1px solid var(--t-border);
+  scrollbar-width: thin;
+}
+.ne-page {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  align-items: center;
+  padding: 5px 5px 6px;
+  font: 500 12px var(--t-font);
+  color: var(--t-fg-soft);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  cursor: pointer;
+}
+.ne-page canvas {
+  display: block;
+  width: 132px;
+  height: auto;
+  border-radius: 5px;
+  box-shadow: 0 0 0 1px var(--t-border);
+  pointer-events: none;
+}
+.ne-page span {
+  max-width: 132px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ne-page:hover {
+  background: var(--t-surface);
+}
+.ne-page[aria-selected="true"] {
+  color: var(--t-fg);
+  background: var(--t-surface);
+  border-color: var(--t-accent);
+}
+.ne-page[data-drop="1"] {
+  background: color-mix(in srgb, var(--t-accent) 16%, transparent);
+  border: 1px dashed var(--t-accent);
+}
+.ne-page-add {
+  justify-content: center;
+  min-width: 84px;
+  border: 1px dashed var(--t-border);
+}
+.ne-page-add i {
+  font-size: 18px;
+}
+
+/* The inspector's own parts. */
+.ne-inspector {
+  background: none;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  gap: 0;
+}
+.ne-inspector .isec-b {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-bottom: 14px;
+}
+.ne-inspector .isec-b[hidden] {
+  display: none;
+}
+.ne-inspector .ne-entity {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+}
+.ne-inspector .ne-entity > span {
+  flex: 1;
+  min-width: 0;
+}
+.ne-inspector .ne-entity > i:last-child {
+  font-size: 12px;
+  color: var(--t-muted);
+}
+.ne-link {
+  align-self: flex-start;
+  padding: 0;
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--t-fg-soft);
+  text-decoration: underline;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.ne-kinds,
+.ne-sizes {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+.ne-kinds button,
+.ne-sizes button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 58px;
+  padding: 6px 4px;
+  font: 500 12px var(--t-font);
+  color: var(--t-fg);
+  background: var(--t-surface-sunk);
+  border: 1px solid transparent;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.ne-kinds button i {
+  font-size: 18px;
+  color: var(--t-fg-soft);
+}
+.ne-kinds button:hover,
+.ne-sizes button:hover {
+  border-color: var(--t-border);
+}
+.ne-kinds button[aria-pressed="true"],
+.ne-sizes button[aria-pressed="true"] {
+  color: var(--t-accent);
+  background: color-mix(in srgb, var(--t-accent) 12%, transparent);
+  border-color: var(--t-accent);
+}
+.ne-kinds button[aria-pressed="true"] i {
+  color: var(--t-accent);
+}
+.ne-size-box {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 22px;
+}
+.ne-size-box i {
+  display: block;
+  max-width: 44px;
+  max-height: 22px;
+  border-radius: 2px;
+  background: currentColor;
+  opacity: 0.55;
+}
+.ne-says {
+  margin: 0;
+  font-size: 13px;
+  color: var(--t-fg-soft);
+}
+.ne-says b {
+  font-weight: 600;
+  color: var(--t-fg);
+}
+.ne-inspector > .ne-remove {
+  margin-top: 14px;
+  justify-content: center;
+  color: var(--t-danger);
+}
+/* A page with nothing on it says how to begin. */
+.ne-blank {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 24px;
+  line-height: 1.4;
+  text-align: center;
+  color: #d8d8d8;
+  background: rgb(0 0 0 / 55%);
+  pointer-events: none;
+}
+.ne-blank[hidden] {
+  display: none;
+}
+.ne-blank > i {
+  font-size: 34px;
+  opacity: 0.8;
+}
+.ne-blank strong {
+  font-size: 18px;
+  color: #fff;
+}
+.ne-blank span {
+  max-width: 320px;
+  font-size: 13px;
+}
+.ne-blank .btn {
+  margin-top: 8px;
+  pointer-events: auto;
+}
+.ne-sheet-name {
+  font-size: 15px;
+  color: var(--t-fg);
+}
+
+/* Zoom: the screen larger than its place, scrolled inside it. */
+.ne-desk {
+  position: relative;
+}
+.ne-zoom {
+  bottom: 148px;
+}
+.ne-fit[data-zoomed="1"] {
+  display: block;
+  overflow: auto;
+}
+.ne-fit[data-zoomed="1"] .ne-glass {
+  width: calc(min(100cqw, 100cqh * var(--ne-ratio, 1.667)) * var(--ne-zoom, 1));
+}
+.ne-page input {
+  width: 132px;
+  height: 22px;
+  padding: 0 6px;
+  font: 500 12px var(--t-font);
+  text-align: center;
+}
+.ne-page[draggable="true"] {
+  cursor: grab;
+}
+
+/* Accents: the page's in the Screen tab, a tile's own in the inspector. */
+.ne-tint {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.ne-tint input[type="color"],
+input.ne-swatch {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid var(--t-border);
+  border-radius: 50%;
+  background: none;
+  cursor: pointer;
+  overflow: hidden;
+}
+.ne-tint input[type="color"]::-webkit-color-swatch-wrapper,
+input.ne-swatch::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+.ne-tint input[type="color"]::-webkit-color-swatch,
+input.ne-swatch::-webkit-color-swatch {
+  border: 0;
+  border-radius: 50%;
+}
+.ne-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+button.ne-swatch {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  color: var(--t-muted);
+  border: 1px solid transparent;
+  border-radius: 50%;
+  cursor: pointer;
+}
+button.ne-swatch-own {
+  background: var(--t-surface-sunk);
+  border-color: var(--t-border);
+}
+.ne-swatch[aria-pressed="true"] {
+  outline: 2px solid var(--t-fg);
+  outline-offset: 2px;
+}
+
+/* A live stack's tiles, in the order they are tried. */
+.ne-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ne-stack-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: var(--t-surface-sunk);
+}
+.ne-stack-row[data-on="true"] {
+  border-color: var(--t-accent);
+}
+.ne-stack-row button {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  color: var(--t-fg-soft);
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.ne-stack-row button:hover:not(:disabled) {
+  background: var(--t-surface);
+}
+.ne-stack-row button:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+.ne-stack-row .ne-stack-pick {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  width: auto;
+  height: auto;
+  min-width: 0;
+  padding: 5px 6px;
+  text-align: left;
+  font: 500 13px var(--t-font);
+  color: var(--t-fg);
+}
+.ne-stack-pick span {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.ne-stack-pick span,
+.ne-stack-pick small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ne-stack-pick small {
+  font-weight: 400;
+  font-size: 11.5px;
+  color: var(--t-muted);
+}
+button.ne-swatch-lamp {
+  color: #fff;
+  background: conic-gradient(
+    #f5a524,
+    #e5484d,
+    #d6409f,
+    #8e4ec6,
+    #3e63dd,
+    #12a594,
+    #46a758,
+    #f5a524
+  );
+}
