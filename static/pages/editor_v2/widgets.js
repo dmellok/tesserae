@@ -182,7 +182,18 @@
     if (!form || el.name === "plugin") return;
     // Controls with no name only drive a named one (padding pair, filters).
     // (the padding choice saves itself below, once the hidden controls follow it)
-    if (!el.name) return;
+    // Two exceptions. A multi-select's list reports a reorder of its ticked
+    // rows itself, and the order they sit in is what gets saved (#631). And an
+    // entity override row's boxes write to a named textarea that only hears
+    // "input", so their own "change" is the moment to save.
+    const reorder = el.matches && el.matches("[data-ms-list]");
+    const override =
+      ev.type === "change" &&
+      el.matches &&
+      el.matches(
+        "[data-entity-overrides] .entity-override-name, [data-entity-overrides] .entity-override-format, [data-entity-overrides] [data-icon-value]"
+      );
+    if (!el.name && !reorder && !override) return;
     const delay = EV2.debounceDelay(el);
     if (ev.type === "input" && delay < 0) return; // text: save on change
     if (ev.type === "change" && delay > 0 && el.type === "range") return; // input already queued it
@@ -365,7 +376,11 @@
   let dragFrom = null;
   list.addEventListener("dragstart", (ev) => {
     const grip = ev.target.closest && ev.target.closest(".ev2-grip");
-    const li = grip && grip.closest(".ev2-cl[data-swap-url]");
+    // Only a row's own grip starts a swap. Any other drag that begins in the
+    // list belongs to a control inside a row's settings (a multi-select's
+    // reorder handle, an entity override row) and is left alone (#631).
+    if (!grip) return;
+    const li = grip.closest(".ev2-cl[data-swap-url]");
     if (!li || li.classList.contains("open")) {
       ev.preventDefault();
       return;
