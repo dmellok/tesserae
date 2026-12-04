@@ -2018,6 +2018,10 @@ class Scheduler:
                 page_id = deck_page.page_id
                 if page_id not in affected:
                     continue
+                if deck.renders_on_request(page_id):
+                    # "When requested" (#642): never drawn ahead; the press
+                    # that asks for the page renders it with the new data.
+                    continue
                 active_devices = showing.get(page_id) or set()
                 for device_id in deck.device_ids:
                     if device_id in active_devices:
@@ -2712,8 +2716,9 @@ class Scheduler:
     def _warm_decks(self, now: datetime) -> None:
         """Re-warm each enabled deck's pages for its bound devices, each page on
         its own effective cadence (per-page override, else the deck default; 0
-        means don't periodically re-warm that page). Silent: warming stamps a
-        side cache and never repaints a device's live frame."""
+        means don't periodically re-warm that page, which covers both "off"
+        and "When requested"). Silent: warming stamps a side cache and never
+        repaints a device's live frame."""
         if self._deck_store is None:
             return
         pusher = self._push_factory()

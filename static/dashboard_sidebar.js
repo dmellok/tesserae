@@ -246,7 +246,7 @@
 
   function timing(s, context) {
     const { cycle, interval, update, keepReady, cadence, readyLabel, warning } = context;
-    const every = (n) => (n ? `every ${mins(n)}` : "off");
+    const every = (n) => (n === "request" ? "when requested" : n ? `every ${mins(n)}` : "off");
     const row = (key, fk, label, value, values, help = "") =>
       `<label class="ds-setting"><span>${esc(label)}</span><select data-${key}="${esc(s.id)}" data-fk="${fk}-${esc(s.id)}">${values.map(([v, text]) => `<option value="${v}"${v === value ? " selected" : ""}>${esc(text)}</option>`).join("")}</select>${help ? `<small class="ds-soft">${help}</small>` : ""}</label>`;
     const options = (values, active, fmt) =>
@@ -284,7 +284,13 @@
       rows.push(
         row("override", "ov", readyLabel, s.override ?? "", [
           ["", `Lineup's (${every(cadence)})`],
-          ...options([0, 5, 15, 30, 60, 120, 360], s.override, every),
+          [0, every(0)],
+          ["request", every("request")],
+          ...options(
+            [5, 15, 30, 60, 120, 360],
+            typeof s.override === "number" && s.override ? s.override : null,
+            every
+          ),
         ])
       );
     }

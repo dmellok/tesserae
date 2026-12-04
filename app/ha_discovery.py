@@ -1552,6 +1552,8 @@ class HomeAssistantDiscovery:
                         if left <= 0:
                             logger.info("HA discovery: lineup %r warm budget spent", deck.id)
                             break
+                        if deck.renders_on_request(page.page_id):
+                            continue  # "When requested": drawn on the press
                         with contextlib.suppress(Exception):
                             warm(page.page_id, device_id, lock_timeout_s=left)
             entry = getattr(deck, "resolved_entry_page_id", None) or deck.pages[0].page_id
