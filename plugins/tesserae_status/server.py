@@ -264,6 +264,8 @@ def fetch(
         "page_name": str(ctx.get("page_name") or ""),
         "page_icon": str(ctx.get("page_icon") or ""),
         "leadingIcon": _bool("leadingIcon", True),
+        "show_identity": _bool("show_identity", True),
+        "bar_height": str(options.get("bar_height") or "normal"),
         "panelBg": str(options.get("panelBg") or "#1B1A16"),
         "time_format": str(options.get("time_format") or "24h"),
         "units": str(options.get("units") or "metric"),

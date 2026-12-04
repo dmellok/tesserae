@@ -852,6 +852,17 @@
         "block"
       ]
     },
+    "bar_height": {
+      "default": "normal",
+      "choices": [
+        "normal",
+        "compact",
+        "slim"
+      ]
+    },
+    "show_identity": {
+      "default": true
+    },
     "chipMode": {
       "default": "icon-text",
       "choices": [

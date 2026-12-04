@@ -7,21 +7,30 @@ icon choices, and spacing are the source of truth.
 
 ## Placement modes
 
-- **Bar** — thin horizontal strip, 48 px tall. Sits at the top or
-  bottom of a dashboard. Chips render on the right; overflow is
-  clipped rather than wrapped.
+- **Bar** — thin horizontal strip. Sits at the top or bottom of a
+  dashboard. Chips render on the right; overflow is clipped rather
+  than wrapped. ``bar_height`` picks how tall: ``normal`` (48 px, the
+  default), ``compact`` (36 px) or ``slim`` (24 px), for panels where
+  48 px is a large share of the screen. On a dashboard's own status
+  bar (the Layout switch) the cell is resized to match and the cells
+  under it take up the difference; a panel too short for the 48 px bar
+  is given the tallest one that leaves 100 px for the dashboard.
 - **Block** — resizable rectangular cell (400×160 is the reference
   size); chips wrap onto multiple rows.
 
 ## Chip modes
 
-Three modes drive two booleans, ``showIcon`` and ``showText``:
+Three modes drive two booleans, ``showIcon`` and ``showText``. The
+identity on the left follows them like any chip:
 
-| Mode | Icons | Text | Leading icon |
-|---|---|---|---|
-| ``icon-text`` (default) | shown | shown | shown (if enabled) |
-| ``icon-only`` | shown | hidden | shown (if enabled) |
-| ``text-only`` | hidden | shown | force-hidden |
+| Mode | Icons | Text | Leading icon | Title |
+|---|---|---|---|---|
+| ``icon-text`` (default) | shown | shown | shown (if enabled) | shown |
+| ``icon-only`` | shown | hidden | shown (if enabled) | hidden |
+| ``text-only`` | hidden | shown | force-hidden | shown |
+
+``show_identity`` off drops the leading icon and the title in every
+mode, leaving the whole strip to the chips.
 
 Update signal per mode:
 
@@ -70,7 +79,8 @@ theme.
 
 ## Rendering constraints
 
-- All rules ≥ 2 px (outer border/rule 3 px, badge ring 2 px).
+- All rules ≥ 2 px (outer border/rule 3 px, 2 px under a compact or
+  slim bar; badge ring 2 px).
 - No gradients, no CSS transitions, no subtle greyscale.
 - Only two ink values per render (fg and bg); update accent is the
   only additional colour.

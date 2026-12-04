@@ -1,10 +1,10 @@
 {
   "tesserae_compat": "1.x",
   "name": "Tesserae, Status Bar",
-  "version": "0.5.2",
+  "version": "0.6.0",
   "kind": "widget",
   "locales": ["en", "cs", "de", "es", "fr", "it", "lt", "nb", "nl", "pl", "pt", "sk", "sv", "zh-CN", "zh-TW"],
-  "description": "Dashboard status strip: identity on the left, ambient device telemetry on the right. Renders as a fixed-height bar (48 px) or a resizable block; each chip switches between icon+text, icon-only, or text-only. Temperature and humidity come from the target panel's status heartbeat. Auto-contrasts against a freeform background colour so it stays legible on 1-bit, 4-colour, and Spectra 6 panels. Update chips (app version, panel firmware) surface as a badge dot or accent text, never colour alone.",
+  "description": "Dashboard status strip: identity on the left, ambient device telemetry on the right. Renders as a thin bar (48, 36 or 24 px tall) or a resizable block; the title and each chip switch between icon+text, icon-only, or text-only, and the icon and title can be left out. Temperature and humidity come from the target panel's status heartbeat. Auto-contrasts against a freeform background colour so it stays legible on 1-bit, 4-colour, and Spectra 6 panels. Update chips (app version, panel firmware) surface as a badge dot or accent text, never colour alone.",
   "icon": "ph-squares-four",
   "category": "utility",
   "supports": { "sizes": ["xs", "sm", "md", "lg"] },
@@ -15,7 +15,7 @@
       "type": "select",
       "label": "Layout",
       "default": "bar",
-      "help": "Bar: full-width, 48 px tall. Block: resizable cell; chips wrap.",
+      "help": "Bar: full-width strip at the height picked below. Block: resizable cell; chips wrap.",
       "choices": [
         {
           "value": "bar",
@@ -28,11 +28,35 @@
       ]
     },
     {
+      "name": "bar_height",
+      "type": "select",
+      "label": "Height",
+      "default": "normal",
+      "show_if": {
+        "mode": "bar"
+      },
+      "help": "How tall the bar is. The shorter bars leave more room for the dashboard on small panels. The dashboard's own status bar is resized to match, and the cells under it take up the difference.",
+      "choices": [
+        {
+          "value": "normal",
+          "label": "Normal (48 px)"
+        },
+        {
+          "value": "compact",
+          "label": "Compact (36 px)"
+        },
+        {
+          "value": "slim",
+          "label": "Slim (24 px)"
+        }
+      ]
+    },
+    {
       "name": "chipMode",
       "type": "select",
       "label": "Style",
       "default": "icon-text",
-      "help": "Icon+text is the default. Icon-only hides labels (updates surface as a badge dot). Text-only hides icons (updates surface as accent text).",
+      "help": "Icon+text is the default. Icon-only hides labels and the title (updates surface as a badge dot). Text-only hides icons (updates surface as accent text).",
       "choices": [
         {
           "value": "icon-text",
@@ -56,13 +80,27 @@
       "help": "Text, icons, and rules auto-flip between ink (#1B1A16) and paper (#FCFBF7) based on background luminance; the update accent flips between two reds for legibility on light vs dark."
     },
     {
+      "name": "show_identity",
+      "type": "boolean",
+      "label": "Icon and title",
+      "default": true,
+      "advanced": true,
+      "help": "The dashboard's icon and name at the start of the bar. Off leaves the whole bar to the chips."
+    },
+    {
       "name": "dashboardName",
       "placeholder": "Kitchen",
       "type": "string",
       "label": "Title",
       "default": "",
+      "show_if": {
+        "show_identity": true,
+        "chipMode": {
+          "not": "icon-only"
+        }
+      },
       "advanced": true,
-      "help": "The dashboard's name at the start of the bar. Blank uses the page name."
+      "help": "The dashboard's name at the start of the bar. Blank uses the page name. Not drawn in icon-only style."
     },
     {
       "name": "leadingIcon",
@@ -70,6 +108,7 @@
       "label": "Leading icon",
       "default": true,
       "show_if": {
+        "show_identity": true,
         "chipMode": {
           "not": "text-only"
         }
