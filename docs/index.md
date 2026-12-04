@@ -16,6 +16,7 @@ rebuild of [inky-dash](https://github.com/dmellok/inky-dash).
     - The easiest hardware is the [Seeed reTerminal E-Series](hardware/seeed.md). It runs on a battery, and you flash it from your browser at [tesserae.ink/flash](https://tesserae.ink/flash).
     - Browse the [widget gallery](widgets/gallery.md) (37 built in) or the [community catalog](https://tesserae.ink/catalog/) to see what it can show.
     - Want your own widget? Start with [Build a widget with AI](dev/writing-a-widget.md).
+    - Looking for a worked example? The community guides start with Bernhard Bablok's [embedded transit board](howtos/transit-board-embed.md), built from the Webpage widget.
 
 ## How it works
 
