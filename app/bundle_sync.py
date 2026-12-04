@@ -77,6 +77,10 @@ def build_bundle(
     re-syncs)."""
     states: list[dict[str, Any]] = []
     for page in deck.pages:
+        if deck.renders_on_request(page.page_id):
+            # Drawn when asked for (#642): never a cached state, so its nav
+            # goes to the server, which renders it.
+            continue
         info = push_mgr.deck_render_for(device_id, page.page_id)
         if info is None:
             continue
@@ -123,6 +127,8 @@ def bundle_digest_for(deck: Deck | None, device_id: str, *, push_mgr: Any) -> st
         return ""
     digests = []
     for page in deck.pages:
+        if deck.renders_on_request(page.page_id):
+            continue
         info = push_mgr.deck_render_for(device_id, page.page_id)
         if info is not None and info.get("digest"):
             digests.append(str(info["digest"]))

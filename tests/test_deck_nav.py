@@ -257,3 +257,35 @@ def test_graphless_deck_defaults_left_right_to_prev_next(tmp_path: Path) -> None
     # Non-nav buttons still fall through to the button map.
     res = svc.handle_button(device_id="panel", button="refresh", event_id=4)
     assert res.action_spec == "refresh"
+
+
+def test_a_page_drawn_when_requested_renders_on_every_press(tmp_path: Path) -> None:
+    """#642: "When requested" never serves a warmed frame, not even one left
+    from before the setting changed; each press renders the page it asks for."""
+    decks, nav, pusher = _deck_store(tmp_path), DeckNavStore(tmp_path / "nav.json"), FakePush()
+    deck = decks.get("d1")
+    assert deck is not None
+    decks.upsert(deck.model_copy(update={"refresh_interval_minutes": 0, "render_on_request": True}))
+    pusher.warmed.update({("panel", "calendar"), ("panel", "overview")})
+    svc = _wire(tmp_path, pusher, decks, nav)
+
+    res = svc.handle_button(device_id="panel", button="right", event_id=1)
+    assert res.pushed_page_id == "calendar"
+    assert nav.current_page("panel", "d1") == "calendar"
+    svc.handle_button(device_id="panel", button="left", event_id=2)
+    assert pusher.pushes == [("calendar", "deck"), ("overview", "deck")]
+    assert pusher.promotes == []
+
+
+def test_off_still_promotes_the_frame_it_holds(tmp_path: Path) -> None:
+    """ "off" keeps what it did: no cadence, and a warmed frame is served."""
+    decks, nav, pusher = _deck_store(tmp_path), DeckNavStore(tmp_path / "nav.json"), FakePush()
+    deck = decks.get("d1")
+    assert deck is not None
+    decks.upsert(deck.model_copy(update={"refresh_interval_minutes": 0}))
+    pusher.warmed.add(("panel", "calendar"))
+    svc = _wire(tmp_path, pusher, decks, nav)
+
+    svc.handle_button(device_id="panel", button="right", event_id=1)
+    assert pusher.promotes == [("panel", "calendar")]
+    assert pusher.pushes == []

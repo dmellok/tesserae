@@ -1209,6 +1209,21 @@ The server handles every event it receives.
 wake by itself; scheduled wakes handle refresh. It only disqualifies a
 cached frame from being served for a navigation.
 
+### Decks rendered on request
+
+A lineup can set **Ready for button presses** to **when requested**, for
+all of its dashboards or for one. The server then renders nothing ahead
+of time and renders a page when a button or touch event asks for it, so
+every such navigation has to reach the server. A deck with any such page
+is not offered for caching: `/status` carries no `deck` block and `GET
+/api/v1/device/<id>/deck` answers `204`. Handle it as any `204`: drop
+local nav state, send the event, fetch `/frame`.
+
+A device that synced the deck before the setting changed and still
+reports `deck_page_id` gets a `deck` block on that `/status` response,
+so its next manifest fetch meets the `204`. Nothing here changes the
+wire format.
+
 ## Overlay specs (hybrid render mode)
 
 Touch boards with fast partial refresh, such as IT8951 boards, can

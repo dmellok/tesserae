@@ -3316,6 +3316,31 @@ def _deck_revision(deck: Deck) -> str:
     return hashlib.sha256(encoded.encode()).hexdigest()[:20]
 
 
+# "When requested" in the "Ready for button presses" selects (#642): the
+# editors post and read this in place of a number of minutes.
+_ON_REQUEST = "request"
+
+
+def _ready_value(minutes: int | None, on_request: bool) -> int | str | None:
+    """A stored cadence as the editors' select value: minutes, None (the
+    dashboard uses the lineup's), or ``"request"``."""
+    return _ON_REQUEST if minutes == 0 and on_request else minutes
+
+
+def _parse_ready(raw: Any) -> tuple[int, bool] | None:
+    """An editor's "Ready for button presses" value as ``(minutes,
+    render_on_request)``: ``"request"`` or minutes 0..1440. None when it is
+    neither (absent, empty, not a number)."""
+    if raw == _ON_REQUEST:
+        return 0, True
+    if isinstance(raw, bool) or raw is None or raw == "":
+        return None
+    try:
+        return max(0, min(1440, int(raw))), False
+    except (TypeError, ValueError):
+        return None
+
+
 def _apply_page_refresh(page: DeckPage, raw: str | None) -> DeckPage:
     """Apply a per-page refresh override from a form field. None (field absent)
     leaves the page unchanged; empty clears the override (inherit); a number
@@ -3703,7 +3728,7 @@ def _editor_state(deck: Deck | None) -> dict[str, Any]:
         {
             "id": p.page_id,
             "dwell": p.dwell_minutes,
-            "override": p.refresh_interval_minutes,
+            "override": _ready_value(p.refresh_interval_minutes, p.render_on_request),
             "conditions": [c.model_dump(mode="json", exclude_none=True) for c in p.conditions],
         }
         for p in (deck.pages if deck is not None else [])
@@ -3744,7 +3769,11 @@ def _editor_state(deck: Deck | None) -> dict[str, Any]:
         "priority": deck.advance_priority if deck is not None else 0,
         "mode": deck.advance_mode if deck is not None else "scheduled",
         "minHold": deck.advance_min_hold_minutes if deck is not None else 5,
-        "cadence": deck.refresh_interval_minutes if deck is not None else 15,
+        "cadence": (
+            _ready_value(deck.refresh_interval_minutes, deck.render_on_request)
+            if deck is not None
+            else 15
+        ),
         "steps": steps,
         "pages": page_meta,
         "devices": devices,
@@ -3849,7 +3878,7 @@ def sidebar_step(deck_id: str, page_id: str) -> Response:
         step={
             "id": page_id,
             "dwell": step.dwell_minutes,
-            "override": step.refresh_interval_minutes,
+            "override": _ready_value(step.refresh_interval_minutes, step.render_on_request),
             "refresh": meta["refresh"],
             "conditions": [c.model_dump(mode="json", exclude_none=True) for c in step.conditions],
         },
@@ -3863,7 +3892,7 @@ def sidebar_step(deck_id: str, page_id: str) -> Response:
                 deck.advance_trigger == "interval" and caps["sleeps"] and not meta["refresh"]
             ),
             "keepReady": caps["inputs"] and deck.advance_trigger != "daily",
-            "cadence": deck.refresh_interval_minutes,
+            "cadence": _ready_value(deck.refresh_interval_minutes, deck.render_on_request),
             "readyLabel": (
                 "Ready for presses and taps"
                 if caps["buttons"] and caps["touch"]
@@ -3903,7 +3932,8 @@ def save_sidebar_step(deck_id: str, page_id: str) -> Response:
         return _edit_error_json(_EditError("Updates must be 0–1440 minutes.", 400, deck_id))
     if field == "pin" and (not isinstance(value, str) or len(value) > 4096):
         return _edit_error_json(_EditError("Invalid item key.", 400, deck_id))
-    if field in ("dwell", "override") and value is not None and not _is_int(value):
+    on_request = field == "override" and value == _ON_REQUEST
+    if field in ("dwell", "override") and value is not None and not (on_request or _is_int(value)):
         return _edit_error_json(_EditError("Choose a duration in minutes.", 400, deck_id))
     if field == "duplicate" and not isinstance(value, str):
         return _edit_error_json(_EditError("Choose a dashboard to add.", 400, deck_id))
@@ -3958,6 +3988,14 @@ def save_sidebar_step(deck_id: str, page_id: str) -> Response:
             if guard_change(deck.device_ids, [value], Consent()):
                 raise _EditError("The copy isn't bound to the lineup's displays.", 400, deck_id)
             pages.insert(index + 1, step.model_copy(update={"page_id": value}))
+        elif field == "override":
+            pages[index] = DeckPage.model_validate(
+                {
+                    **step.model_dump(),
+                    "refresh_interval_minutes": 0 if on_request else value,
+                    "render_on_request": on_request,
+                }
+            )
         else:
             pages[index] = DeckPage.model_validate({**step.model_dump(), step_fields[field]: value})
         saved = _merged_deck(deck, pages=pages, home_page_id=home, entry_page_id=entry)
@@ -4269,12 +4307,14 @@ def editor_save() -> Response:
     for pid in ordered:
         base = derived.get(pid) or DeckPage(page_id=pid)
         refresh = old[pid].refresh_interval_minutes if pid in old else None
+        on_request = old[pid].render_on_request if pid in old else False
         raw_override = form.get(f"override[{pid}]")
         if raw_override:
-            with contextlib.suppress(ValueError):
-                refresh = max(0, min(1440, int(raw_override)))
+            ready = _parse_ready(raw_override)
+            if ready is not None:
+                refresh, on_request = ready
         elif raw_override == "":
-            refresh = None
+            refresh, on_request = None, False
         dwell = old[pid].dwell_minutes if pid in old else None
         raw_dwell = form.get(f"dwell[{pid}]")
         if raw_dwell:
@@ -4290,6 +4330,7 @@ def editor_save() -> Response:
                     {
                         **base.model_dump(mode="json", exclude_none=True),
                         "refresh_interval_minutes": refresh,
+                        "render_on_request": on_request,
                         "dwell_minutes": dwell,
                         "conditions": _page_conditions(pid),
                     }
@@ -4337,6 +4378,11 @@ def editor_save() -> Response:
     else:
         adv_smart = keep("advance_smart_sync", False)
     adv_mode_raw = form.get("advance_mode") or keep("advance_mode", "scheduled")
+    # "Ready for button presses": minutes, or "request" (When requested).
+    cadence, on_request = _parse_ready(form.get("refresh_interval_minutes")) or (
+        keep("refresh_interval_minutes", 15),
+        keep("render_on_request", False),
+    )
     fields: dict[str, Any] = {
         "id": deck_id,
         "name": name,
@@ -4345,9 +4391,8 @@ def editor_save() -> Response:
         "pages": pages,
         "entry_page_id": entry,
         "home_page_id": home,
-        "refresh_interval_minutes": _form_int(
-            form, "refresh_interval_minutes", 0, 1440, keep("refresh_interval_minutes", 15)
-        ),
+        "refresh_interval_minutes": cadence,
+        "render_on_request": on_request,
         "advance": advance_raw,
         "advance_interval_minutes": _form_int(
             form, "advance_interval_minutes", 1, 10_080, keep("advance_interval_minutes", 30)
@@ -4664,6 +4709,9 @@ def push(deck_id: str) -> Response:
     warmed = failed = 0
     for device_id in deck.device_ids:
         for page in deck.pages:
+            if deck.renders_on_request(page.page_id):
+                # "When requested": drawn when a press asks for it, not now.
+                continue
             if pusher.warm_deck_page(page.page_id, device_id):
                 warmed += 1
             else:
