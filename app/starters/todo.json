@@ -1,0 +1,96 @@
+{
+  "tesserae_bundle": 1,
+  "starter": {
+    "title": "TODO",
+    "description": "Open tasks that have a due date, from your CalDAV task lists, under a status bar.",
+    "order": 5,
+    "author": {
+      "name": "Bernhard Bablok",
+      "github": "bablokb"
+    },
+    "source": "https://github.com/dmellok/tesserae/issues/541",
+    "designed_for": "600 × 448",
+    "setup": [
+      "Add a CalDAV calendar that holds your task lists under Widgets › Calendar Feeds."
+    ],
+    "catalog_widgets": {
+      "caldav_todo": "CalDAV Todo"
+    }
+  },
+  "exported_from": "0.514.0",
+  "exported_at": "2026-11-21T10:23:17+00:00",
+  "requires": [
+    "caldav_todo",
+    "tesserae_status"
+  ],
+  "dashboards": [
+    {
+      "page": {
+        "id": "897e33b138d8",
+        "name": "TODO",
+        "layout_kind": "grid",
+        "refresh_minutes": 0,
+        "cells": [
+          {
+            "id": "60ac32d5",
+            "plugin": "tesserae_status",
+            "x": 0,
+            "y": 0,
+            "w": 600,
+            "h": 48,
+            "options": {
+              "broker_label": "HA",
+              "check_for_updates": false,
+              "chipMode": "icon-text",
+              "dashboardName": "",
+              "leadingIcon": false,
+              "mode": "bar",
+              "panelBg": "#ffffff",
+              "show_battery": true,
+              "show_broker": false,
+              "show_firmware_updates": false,
+              "show_humidity": false,
+              "show_temperature": false,
+              "show_time": true,
+              "show_wifi": false,
+              "time_format": "24h",
+              "units": "metric"
+            },
+            "update_on_change": false,
+            "zoom": 1.0,
+            "dither": "none"
+          },
+          {
+            "id": "7075fb4a",
+            "plugin": "caldav_todo",
+            "x": 0,
+            "y": 48,
+            "w": 600,
+            "h": 400,
+            "theme": "light",
+            "options": {
+              "feeds_filter": "",
+              "hide_no_due": true,
+              "include_completed": false,
+              "max_items": 8,
+              "sort": "due",
+              "title": ""
+            },
+            "update_on_change": false,
+            "zoom": 1.0,
+            "dither": "none"
+          }
+        ],
+        "theme": "light",
+        "style": "standard",
+        "gap": 7,
+        "corner_radius": 6,
+        "custom_css": "",
+        "bleed_color": "#ffffff",
+        "status_bar_enabled": true,
+        "status_bar_cell_id": "60ac32d5"
+      }
+    }
+  ],
+  "lineups": []
+}

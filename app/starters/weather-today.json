@@ -1,0 +1,89 @@
+{
+  "tesserae_bundle": 1,
+  "starter": {
+    "title": "Weather Today",
+    "description": "The next 12 hours as a temperature line with condition icons, under a status bar.",
+    "order": 2,
+    "author": {
+      "name": "Bernhard Bablok",
+      "github": "bablokb"
+    },
+    "source": "https://github.com/dmellok/tesserae/issues/541",
+    "designed_for": "600 × 448",
+    "setup": [
+      "Open the dashboard and pick a location for the weather cell."
+    ]
+  },
+  "exported_from": "0.514.0",
+  "exported_at": "2026-11-21T10:24:00+00:00",
+  "requires": [
+    "tesserae_status",
+    "weather_hourly"
+  ],
+  "dashboards": [
+    {
+      "page": {
+        "id": "d4f6e65d69be",
+        "name": "Weather Today",
+        "layout_kind": "grid",
+        "refresh_minutes": 0,
+        "cells": [
+          {
+            "id": "ef7594dd",
+            "plugin": "tesserae_status",
+            "x": 0,
+            "y": 0,
+            "w": 600,
+            "h": 48,
+            "options": {
+              "mode": "bar",
+              "chipMode": "text-only",
+              "panelBg": "#ffffff",
+              "dashboardName": "Weather today",
+              "leadingIcon": false,
+              "show_time": true,
+              "time_format": "24h",
+              "show_temperature": false,
+              "units": "metric",
+              "show_humidity": false,
+              "show_battery": true,
+              "show_wifi": false,
+              "show_broker": false,
+              "broker_label": "HA",
+              "check_for_updates": false,
+              "show_firmware_updates": false
+            },
+            "update_on_change": false,
+            "zoom": 1.0
+          },
+          {
+            "id": "f6982041",
+            "plugin": "weather_hourly",
+            "x": 0,
+            "y": 48,
+            "w": 600,
+            "h": 400,
+            "options": {
+              "location": {},
+              "label": "",
+              "hours": "12",
+              "units": "metric"
+            },
+            "update_on_change": false,
+            "zoom": 1.0,
+            "dither": "none"
+          }
+        ],
+        "theme": "ink-primary",
+        "style": "standard",
+        "gap": 11,
+        "corner_radius": 7,
+        "custom_css": "",
+        "bleed_color": "#ffffff",
+        "status_bar_enabled": true,
+        "status_bar_cell_id": "ef7594dd"
+      }
+    }
+  ],
+  "lineups": []
+}

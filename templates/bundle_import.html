@@ -7,7 +7,11 @@
 <header class="page-head">
   <div>
     <h1><i class="ph ph-upload-simple" aria-hidden="true"></i> Import</h1>
+    {% if starter %}
+    <p class="lede">Starter dashboard “{{ starter.title }}”{% if starter.author %}, by {{ starter.author }}{% endif %}. Check what it adds below. Nothing changes until you choose Import.</p>
+    {% else %}
     <p class="lede">Bring in dashboards, lineups and displays exported from another Tesserae. API keys and passwords are never part of an export, so set those here.</p>
+    {% endif %}
   </div>
 </header>
 
@@ -23,6 +27,7 @@
     </div>
   </form>
 </section>
+<p class="field-help">Nothing to import yet? <a href="{{ url_for('bundles.starters_list') }}">Starter dashboards</a> are ready-made ones that come with Tesserae.</p>
 {% else %}
 <form method="post" action="{{ url_for('bundles.import_apply') }}" class="form" data-bundle-plan>
   <input type="hidden" name="token" value="{{ token }}">
@@ -111,6 +116,13 @@
   </section>
   {% endif %}
 
+  {% if starter and starter.setup %}
+  <section class="card" data-starter-setup>
+    <h2>After importing</h2>
+    <ul>{% for line in starter.setup %}<li>{{ line }}</li>{% endfor %}</ul>
+  </section>
+  {% endif %}
+
   {# The radios above are named per row; these hidden fields are what the
      server reads. Without script every existing item is replaced, which is
      the checked default shown. #}
@@ -122,7 +134,11 @@
 
   <div class="actions">
     <button type="submit" class="dx-btn is-primary"><i class="ph ph-upload-simple" aria-hidden="true"></i><span>Import</span></button>
+    {% if starter %}
+    <a class="dx-btn" href="{{ url_for('bundles.starters_list') }}">Choose another starter</a>
+    {% else %}
     <a class="dx-btn" href="{{ url_for('bundles.import_form') }}">Choose another file</a>
+    {% endif %}
   </div>
 </form>
 <script>

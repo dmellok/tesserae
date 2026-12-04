@@ -38,6 +38,35 @@ A new dashboard or lineup is not on any display. Add it to one from its editor.
 If the file uses a widget this server does not have, the dashboard still imports.
 That cell stays empty until you install the widget.
 
+## Starter dashboards
+
+Tesserae comes with a few ready-made dashboards, so you do not have to start from an empty one.
+
+1. On **Dashboards**, choose **Starter dashboards**.
+2. Choose **Preview** beside the one you want. You see the same list as for a file, and nothing changes until you choose **Import**.
+3. Add the new dashboard to a display from its editor.
+
+A starter is an export file that ships with the server, so everything above applies to it.
+It is on no display until you add it to one, and importing the same starter again offers **Replace** or **Add as a copy**.
+Nothing is imported unless you ask for it.
+
+| Starter | Shows | Set up after importing |
+|---|---|---|
+| Weather Now | Current conditions | Pick a location for the weather cell |
+| Weather Today | The next 12 hours | Pick a location for the weather cell |
+| Week | The calendar week as a timetable | A calendar under **Widgets › Calendar Feeds** |
+| Agenda Today | Today's events as a list | A calendar under **Widgets › Calendar Feeds**, and the **Calendar, Schedule** widget from the catalog |
+| TODO | Open tasks with a due date | A CalDAV calendar that holds your task lists, and the **CalDAV Todo** widget from the catalog |
+| APOD | NASA's Astronomy Picture of the Day | Nothing |
+
+The list says when a starter needs a widget from the catalog that is not installed, with a link to it.
+Without the widget the dashboard still imports, and that cell stays empty until you install it.
+
+The starters were designed for a 600 × 448 panel and scale to the display they are shown on.
+On a panel with a different shape, open the dashboard in the editor and adjust the cells.
+
+The six starters were contributed by [Bernhard Bablok](https://github.com/bablokb).
+
 ## Moving the same work again
 
 A dashboard keeps its identity across servers.

@@ -34,6 +34,9 @@
     <a class="dx-btn" href="{{ url_for('bundles.import_form') }}" title="Bring in dashboards and lineups exported from another Tesserae">
       <i class="ph ph-upload-simple" aria-hidden="true"></i><span>Import</span>
     </a>
+    <a class="dx-btn" href="{{ url_for('bundles.starters_list') }}" title="Ready-made dashboards that come with Tesserae. You see what one adds before anything changes">
+      <i class="ph ph-shapes" aria-hidden="true"></i><span>Starter dashboards</span>
+    </a>
     {% if pages %}
     <a class="dx-btn" href="{{ url_for('bundles.export', all=1) }}" download title="Download every active dashboard and every lineup as one file">
       <i class="ph ph-download-simple" aria-hidden="true"></i><span>Export all</span>
@@ -158,7 +161,7 @@
   <div class="dx-empty">
     <div class="dx-empty-icon"><i class="ph ph-cube" aria-hidden="true"></i></div>
     <p class="dx-empty-title">No dashboards yet</p>
-    <p class="dx-empty-help">Type a name above and Tesserae will create an empty dashboard for you to lay out.</p>
+    <p class="dx-empty-help">Type a name above and Tesserae will create an empty dashboard for you to lay out, or pick a ready-made one from the <a href="{{ url_for('bundles.starters_list') }}">starter dashboards</a>.</p>
   </div>
   {% else %}
   <div class="dx-dashtable-head">

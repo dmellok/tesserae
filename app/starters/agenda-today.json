@@ -1,0 +1,83 @@
+{
+  "tesserae_bundle": 1,
+  "starter": {
+    "title": "Agenda Today",
+    "description": "Today's events as one full-panel list.",
+    "order": 4,
+    "author": {
+      "name": "Bernhard Bablok",
+      "github": "bablokb"
+    },
+    "source": "https://github.com/dmellok/tesserae/issues/541",
+    "designed_for": "600 × 448",
+    "setup": [
+      "Add a calendar under Widgets › Calendar Feeds if you have not yet."
+    ],
+    "catalog_widgets": {
+      "calendar_schedule": "Calendar, Schedule"
+    }
+  },
+  "exported_from": "0.514.0",
+  "exported_at": "2026-11-21T10:22:42+00:00",
+  "requires": [
+    "calendar_schedule"
+  ],
+  "dashboards": [
+    {
+      "page": {
+        "id": "ca0b8b64ca68",
+        "name": "Agenda Today",
+        "layout_kind": "grid",
+        "refresh_minutes": 0,
+        "cells": [
+          {
+            "id": "a60a9fa9",
+            "plugin": "calendar_schedule",
+            "x": 0,
+            "y": 0,
+            "w": 600,
+            "h": 448,
+            "options": {
+              "feeds_filter": "",
+              "days_ahead": "1",
+              "columns": "auto",
+              "max_events_total": 0,
+              "time_format": "24h",
+              "hide_keywords": "",
+              "only_keywords": "",
+              "skip_empty_days": false,
+              "always_show_today": false,
+              "keep_past_today": false,
+              "max_events_per_day": 0,
+              "show_title": false,
+              "title_scale": 1.01,
+              "show_location": true,
+              "location_style": "full",
+              "event_location_scale": 1.01,
+              "show_dot_color": true,
+              "use_symbol_dot": false,
+              "feed_name_prefix": false,
+              "date_label_style": "full",
+              "week_number": "off",
+              "header_scale": 0.36,
+              "header_label_scale": 2.06,
+              "event_title_scale": 0.61,
+              "event_time_scale": 1.21,
+              "day_row_padding_em": 0.45
+            },
+            "update_on_change": false,
+            "zoom": 1.0
+          }
+        ],
+        "theme": "ink-primary",
+        "style": "standard",
+        "gap": 3,
+        "corner_radius": 8,
+        "custom_css": "",
+        "bleed_color": "#ffffff",
+        "status_bar_enabled": false
+      }
+    }
+  ],
+  "lineups": []
+}

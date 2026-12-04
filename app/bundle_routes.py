@@ -6,6 +6,9 @@
   GET  /bundles/import                         the upload form
   POST /bundles/import                         read a file, show what it would do
   POST /bundles/import/apply                   do it
+  GET  /bundles/starters                       the dashboards shipped with the
+                                               server (:mod:`app.starters`)
+  POST /bundles/starters/<slug>                read one as if it were uploaded
 
 The upload is held on disk between the two POSTs under a random name, so the
 confirmation acts on the file that was shown, not on a second upload.
@@ -33,7 +36,7 @@ from flask import (
 )
 from werkzeug.wrappers import Response as WerkzeugResponse
 
-from app import bundle, device_bundle
+from app import bundle, device_bundle, starters
 
 bp = Blueprint("bundles", __name__, url_prefix="/bundles")
 
@@ -136,7 +139,23 @@ def export() -> WerkzeugResponse:
 
 @bp.get("/import")
 def import_form() -> str:
-    return render_template("bundle_import.html", plan=None, token="")
+    return render_template("bundle_import.html", plan=None, token="", starter=None)
+
+
+def _preview(raw: bytes, *, starter: starters.Starter | None = None) -> str:
+    """Hold ``raw`` for the confirmation step and show what importing it would
+    do. An uploaded file and a starter both come through here."""
+    doc = bundle.read_bundle(raw)
+    _sweep_pending()
+    token = secrets.token_hex(16)
+    directory = _pending_dir()
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / f"{token}.json").write_bytes(raw)
+    plan = bundle.describe(doc, **_stores())
+    plan["devices"] = device_bundle.describe_devices(doc, current_app.config["DEVICE_REGISTRY"])
+    plan["holds_access_tokens"] = device_bundle.has_identity(doc)
+    plan["left_out"] = [str(n) for n in doc.get("left_out") or [] if isinstance(n, str)][:50]
+    return render_template("bundle_import.html", plan=plan, token=token, starter=starter)
 
 
 @bp.post("/import")
@@ -147,20 +166,35 @@ def import_read() -> WerkzeugResponse | str:
         flash("Choose an export file first.", "error")
         return redirect(url_for("bundles.import_form"))
     try:
-        doc = bundle.read_bundle(raw)
+        return _preview(raw)
     except bundle.BundleError as err:
         flash(f"That file can't be imported: {err}.", "error")
         return redirect(url_for("bundles.import_form"))
-    _sweep_pending()
-    token = secrets.token_hex(16)
-    directory = _pending_dir()
-    directory.mkdir(parents=True, exist_ok=True)
-    (directory / f"{token}.json").write_bytes(raw)
-    plan = bundle.describe(doc, **_stores())
-    plan["devices"] = device_bundle.describe_devices(doc, current_app.config["DEVICE_REGISTRY"])
-    plan["holds_access_tokens"] = device_bundle.has_identity(doc)
-    plan["left_out"] = [str(n) for n in doc.get("left_out") or [] if isinstance(n, str)][:50]
-    return render_template("bundle_import.html", plan=plan, token=token)
+
+
+@bp.get("/starters")
+def starters_list() -> str:
+    registry = current_app.config["PLUGIN_REGISTRY"]
+    rows = [
+        {"starter": s, "missing": starters.missing_widgets(s, registry)}
+        for s in starters.list_starters()
+    ]
+    return render_template("bundle_starters.html", rows=rows)
+
+
+@bp.post("/starters/<slug>")
+def starters_read(slug: str) -> WerkzeugResponse | str:
+    """Show what importing a starter would do. Nothing is written to the
+    stores here; the confirmation posts to ``import_apply`` like any file."""
+    starter = starters.get_starter(slug)
+    if starter is None:
+        flash("That starter dashboard is not available.", "error")
+        return redirect(url_for("bundles.starters_list"))
+    try:
+        return _preview(starter.raw, starter=starter)
+    except bundle.BundleError as err:
+        flash(f"That starter can't be imported: {err}.", "error")
+        return redirect(url_for("bundles.starters_list"))
 
 
 @bp.post("/import/apply")
