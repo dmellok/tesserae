@@ -386,6 +386,10 @@ page and on Settings → Devices, and chooses **Allow re-pair**. The next
 its id, its pages and its history. The claim closes again on the
 device's next authenticated request.
 
+The owner can also choose **Dismiss**, which drops the request and
+changes nothing else: the claim stays closed and the token is the same.
+A device that keeps asking is shown again on its next `/discover`.
+
 A device that has not yet used its token (a lost `/discover` response,
 say) can ask again as often as it needs to.
 

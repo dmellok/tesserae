@@ -21,6 +21,7 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ### Fixed
 
+- A display that is already registered and asks to pair again can be turned down: the request now has **Dismiss** next to **Allow re-pair**, on the display's page and on Settings → Devices, as a newly heard device has. Dismissing changes nothing about the display or its access token, and the request comes back if the display asks again. (#640)
 - Native screens: a change in Home Assistant reaches a native screen as it happens. The server holds Home Assistant's event stream open while a native device is connected and tells only the devices whose page reads the changed entity; before, it asked Home Assistant for every value every two seconds, so a change took up to that long to show. Without the event stream (a proxy that does not pass WebSockets) it asks as before.
 - Native screens: an open Native screen editor now follows a page that is saved from somewhere else, such as by an agent over MCP, so the page is seen coming together; with unsaved changes of its own it says so instead of replacing them. And an agent can put what it built on the glass: `set_native_scene` takes `enabled`, where before the screen kept showing its dashboards until the box was ticked in the editor. Needs tesserae-mcp 0.21.0 for the new argument.
 
