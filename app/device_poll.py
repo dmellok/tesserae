@@ -64,10 +64,15 @@ _PROJECTED_POLL_MARGIN_S: int = _SCHEDULER_TICK_S + 2 * CONTENT_POLL_MARGIN_S
 # hot-polling panel (interval < this) isn't slowed down.
 MIN_CONTENT_POLL_S: int = 5
 
-# Certainties worth waking for. ``estimated`` events are the engine's own
-# guess at an unanchored cadence, so waking early for one trades a real wake
-# for a maybe; the configured interval is the better answer there.
-_WAKE_WORTHY_CERTAINTIES = frozenset({"scheduled", "conditional"})
+# Every projected lineup change is worth waking for, whatever its certainty
+# (#625). ``estimated`` means the lineup sends just before the display wakes
+# (smart sync), and it used to be skipped here as "a guess". That was sound
+# while smart sync was a rare opt-in. Since new lineups on a sleeping display
+# turn it on by default, skipping it meant no lineup pulled a wake earlier:
+# the display kept its own interval and a daily 08:00 change waited for a
+# 20:23 check-in. The two compose: the display is told to wake just after
+# the change, telemetry predicts that wake from the ``next_poll_s`` issued
+# here, and smart sync sends just before it.
 
 # Sleep-through quiet hours (#299): wake this long after the window opens so
 # the first poll lands on the far side of it even if the clocks disagree by a
@@ -126,8 +131,6 @@ def _projected_poll_s(device: Device, configured_s: int) -> int | None:
         quiet_window=quiet_window,
     )
     for event in events:
-        if event.certainty not in _WAKE_WORTHY_CERTAINTIES:
-            continue
         # A dashboard's own Updates refresh is on the timeline for the "Next
         # update" readout, but it is not a reason to cut a sleep short: that
         # cadence already has its own say in the sleep interval

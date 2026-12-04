@@ -386,6 +386,10 @@ page and on Settings → Devices, and chooses **Allow re-pair**. The next
 its id, its pages and its history. The claim closes again on the
 device's next authenticated request.
 
+The owner can also choose **Dismiss**, which drops the request and
+changes nothing else: the claim stays closed and the token is the same.
+A device that keeps asking is shown again on its next `/discover`.
+
 A device that has not yet used its token (a lost `/discover` response,
 say) can ask again as often as it needs to.
 
@@ -1205,6 +1209,21 @@ The server handles every event it receives.
 wake by itself; scheduled wakes handle refresh. It only disqualifies a
 cached frame from being served for a navigation.
 
+### Decks rendered on request
+
+A lineup can set **Ready for button presses** to **when requested**, for
+all of its dashboards or for one. The server then renders nothing ahead
+of time and renders a page when a button or touch event asks for it, so
+every such navigation has to reach the server. A deck with any such page
+is not offered for caching: `/status` carries no `deck` block and `GET
+/api/v1/device/<id>/deck` answers `204`. Handle it as any `204`: drop
+local nav state, send the event, fetch `/frame`.
+
+A device that synced the deck before the setting changed and still
+reports `deck_page_id` gets a `deck` block on that `/status` response,
+so its next manifest fetch meets the `204`. Nothing here changes the
+wire format.
+
 ## Overlay specs (hybrid render mode)
 
 Touch boards with fast partial refresh, such as IT8951 boards, can
@@ -1875,8 +1894,10 @@ next poll forward. It cannot wake a sleeping device.
     Home Assistant events and data-change refreshes cannot be predicted.
     Sleeping longer would delay all of them.
 
-- Only `scheduled` and `conditional` predictions count.
-    An `estimated` time is an unanchored guess and does not cause a wake.
+- Every predicted lineup change counts, including one from a lineup
+    that sends just before the display wakes (smart sync).
+    Earlier versions skipped those, so such a lineup never brought
+    a poll forward and the device kept its configured interval.
 
 - Widgets can report changes the schedule cannot see, such as a
     meeting ending at 15:00, a dawn bin collection or a countdown ending.
@@ -1936,8 +1957,10 @@ of prediction. The scheduler then renders `smart_sync_lead_s`
 (default 10s) before the predicted wake. Publishing `sleep_until`
 is the fastest, most reliable way to earn trust.
 
-Smart sync improves frame freshness. It never wakes the device or
-sets `next_poll_s`; content predictions set that separately.
+Smart sync improves frame freshness. It does not set `next_poll_s`
+itself; the lineup's predicted changes do that (see above), and smart
+sync then aims its render at the wake they produce. A daily lineup
+fires at its time and is never held for a wake.
 
 ### Synchronized wake (wake alignment)
 

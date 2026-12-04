@@ -318,6 +318,24 @@ def test_a_daily_record_fires_once_a_day() -> None:
     assert [e.cause for e in events] == ["daily"] * 3
 
 
+def test_a_daily_record_is_scheduled_even_with_smart_sync_set() -> None:
+    """The scheduler fires a daily record at its time and never holds it for
+    a wake, so the flag does not turn its timing into an estimate (#625)."""
+    schedule = Schedule(
+        id="morning",
+        name="Morning",
+        page_id="news",
+        type="daily",
+        fires_at=datetime(2026, 1, 1, 18, 0, tzinfo=UTC),
+        smart_sync=True,
+    )
+    events = project_upcoming(
+        _inputs(through=NOW + timedelta(days=1), timed=[TimedRecord(schedule=schedule)]),
+        limit=1,
+    )
+    assert [e.certainty for e in events] == ["scheduled"]
+
+
 def test_a_daily_record_first_seen_after_todays_target_waits_for_tomorrow() -> None:
     """The engine suppresses backfill: enabling an 07:00 daily at 11:00
     doesn't fire today. A projection that ignores first_seen would put an

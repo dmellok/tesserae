@@ -83,6 +83,15 @@ def bound_deck_for(store: DeckStore, device_id: str) -> Deck | None:
     return decks[0] if decks else None
 
 
+def offers_cache(deck: Deck) -> bool:
+    """Whether the deck is synced to on-device caches at all. Not when any
+    page is drawn "When requested" (#642): such a page has no frame ahead of
+    the press, a device that navigated locally would never ask for one, and
+    shipped firmware refuses a manifest holding a page without a frame. The
+    device then gets no deck (204) and sends every press to the server."""
+    return not any(deck.renders_on_request(p.page_id) for p in deck.pages)
+
+
 def page_ttl_s(deck: Deck, page: DeckPage) -> int:
     """How long a cached frame of this page may be served for a local
     nav, in seconds: the page's effective refresh cadence, or a one-day
@@ -221,9 +230,18 @@ def build_manifest(
     the manifest reflects only what's warmed, which is cheap and
     converges to the same version once warming completes."""
     pages: list[dict[str, Any]] = []
+    on_request: set[str] = set()
     for page in deck.pages:
-        info = push_mgr.deck_render_for(device_id, page.page_id)
-        if info is None and warm_missing:
+        if deck.renders_on_request(page.page_id):
+            # "When requested" (#642): no frame is drawn ahead, so none is
+            # warmed here and a leftover one is not described. Such a deck is
+            # not served to devices at all (``offers_cache``); the page is
+            # still listed, as ``cache: false``, so the version is honest.
+            on_request.add(page.page_id)
+            info = None
+        else:
+            info = push_mgr.deck_render_for(device_id, page.page_id)
+        if info is None and warm_missing and page.page_id not in on_request:
             if not push_mgr.warm_deck_page(page.page_id, device_id):
                 logger.warning(
                     "deck manifest: warm failed deck=%s page=%s device=%s",
@@ -269,7 +287,7 @@ def build_manifest(
             return min(d, n - d)
 
         budget = capacity_bytes
-        keep: set[str] = set()
+        keep: set[str] = set(on_request)  # nothing to store; marked below
         for i in sorted(range(n), key=lambda i: (ring_distance(i), i)):
             size = int(pages[i].get("bytes") or 0)
             if size <= budget:
@@ -288,6 +306,10 @@ def build_manifest(
             for page_view in pages:
                 if page_view["page_id"] not in keep:
                     page_view["cache"] = False
+
+    for page_view in pages:
+        if page_view["page_id"] in on_request:
+            page_view["cache"] = False
 
     manifest: dict[str, Any] = {
         "deck_id": deck.id,
@@ -338,6 +360,8 @@ def frame_entry_by_digest(
     if not digest:
         return None
     for page in deck.pages:
+        if deck.renders_on_request(page.page_id):
+            continue
         info = push_mgr.deck_render_for(device_id, page.page_id)
         if info is not None and str(info.get("digest") or "") == digest:
             return info

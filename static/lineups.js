@@ -671,7 +671,10 @@
     const { dataset, value } = event.target;
     if (dataset.cond) editSidebarConditions(current, value, false);
     for (const field of ["dwell", "updates", "override"]) {
-      if (dataset[field]) updateSidebar(current, field, value === "" ? null : Number(value));
+      if (!dataset[field]) continue;
+      // "request" is Ready for button presses' "when requested", not minutes.
+      const onRequest = field === "override" && value === "request";
+      updateSidebar(current, field, value === "" ? null : onRequest ? value : Number(value));
     }
   });
 

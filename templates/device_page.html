@@ -678,6 +678,9 @@
               <p class="dx-help">It asked {{ _rr.relative }}{% if _rr.ip %} from {{ _rr.ip }}{% endif %} without its access token, which happens after a re-flash or a factory reset. Allow it only if that was you: anything on your network that knows this display's MAC address can ask.</p>
             </div>
             <div class="dx-band-actions">
+              <form method="post" action="{{ _rr.dismiss_endpoint }}" class="form--inline">
+                <button type="submit" class="dx-btn is-sm is-ghost">Dismiss</button>
+              </form>
               <form method="post" action="{{ _rr.endpoint }}" class="form--inline">
                 <button type="submit" class="dx-btn is-sm">Allow re-pair</button>
               </form>

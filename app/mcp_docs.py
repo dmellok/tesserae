@@ -942,9 +942,13 @@ this after wiring inter-page navigation to offer the user a deck.""",
     "create_deck": """\
 Create or replace a deck. 'deck' is a full object: {id, name,
 device_ids, pages:[{page_id, refresh_interval_minutes? (per-page
-override of the deck default; 0 = warm only on first visit), links:
+override of the deck default; 0 = warm only on first visit),
+render_on_request? (with 0: never warmed, rendered when a press asks
+for the page), links:
 [{target_page_id, and exactly one of button:"left"/"right"/... OR
-zone:{x,y,w,h in 0..1}}]}], entry_page_id?, refresh_interval_minutes?}.
+zone:{x,y,w,h in 0..1}}]}], entry_page_id?, refresh_interval_minutes?,
+render_on_request? (with refresh_interval_minutes 0: nothing is
+rendered ahead, each page is rendered when a press asks for it)}.
 Link targets must be pages in the deck. Prefer suggest_decks() to build
 one from existing page links. Omitting links entirely is also fine: the
 server derives the graph from the pages' page:<id> tap/swipe links, and

@@ -1077,8 +1077,16 @@ class ButtonService:
         lock_kw = {k: v for k, v in deadlines.items() if k == "lock_timeout_s"}
         if pusher is not None:
             promoter = getattr(pusher, "promote_deck_page", None)
-            if callable(promoter) and promoter(
-                device_id, target_page, source=source, extra={"deck_id": deck.id}, **lock_kw
+            # "When requested" (#642): the page is never warmed, and a frame
+            # left from before the setting changed must not be served either,
+            # so the press always renders.
+            on_request = deck.renders_on_request(target_page)
+            if (
+                not on_request
+                and callable(promoter)
+                and promoter(
+                    device_id, target_page, source=source, extra={"deck_id": deck.id}, **lock_kw
+                )
             ):
                 # The promote wrote the History row; link the press to it. The
                 # press's own ``event_id`` stays as it is: it is the dedup key
@@ -1088,8 +1096,9 @@ class ButtonService:
                 if isinstance(row_id, int):
                     push_result = PushResult(status="sent", page_id=target_page, event_id=row_id)
             else:
-                # No warmed frame ready: render on the fly (Phase 4's refresh
-                # keeps decks warm so this is the cold-start / miss path).
+                # No warmed frame ready, or a page drawn only when requested:
+                # render on the fly (the background refresh keeps other decks
+                # warm, so for them this is the cold-start / miss path).
                 push_result = pusher.push(
                     target_page,
                     device_ids={device_id},

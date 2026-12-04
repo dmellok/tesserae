@@ -1108,6 +1108,7 @@ def _repair_request_view(device: Device) -> dict[str, Any] | None:
         "relative": format_relative(max(0.0, time.time() - float(entry["at"]))),
         "ip": entry.get("ip") or "",
         "endpoint": url_for("auth.devices_allow_repair", instance_id=device.id),
+        "dismiss_endpoint": url_for("auth.devices_dismiss_repair", instance_id=device.id),
     }
 
 
