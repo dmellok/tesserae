@@ -1071,3 +1071,37 @@ def test_duplicate_needs_sign_in(app: Flask) -> None:
     resp = app.test_client().post("/decks/door_frame/duplicate")
     assert resp.status_code in (302, 401, 403)
     assert len(_decks(app)) == 1
+
+
+def test_a_new_daily_lineup_on_a_sleeping_display_does_not_send_at_wake(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A daily send happens at its time and never waits for a wake, and the
+    editor offers no switch for it, so the flag is not set out of sight
+    (#625). A lineup that runs over a window still gets it."""
+    import app.deck_routes as deck_routes
+
+    monkeypatch.setattr(deck_routes, "_sleeps", lambda _device_id: True)
+    client = app.test_client()
+    _sign_in(client)
+    daily = client.post(
+        "/decks/new/lineup",
+        data={"name": "Morning", "when": "at", "start": "08:00", "page_ids": "overview"},
+    ).get_json()
+    assert daily["ok"] is True, daily
+    window = client.post(
+        "/decks/new/lineup",
+        data={
+            "name": "Day",
+            "when": "between",
+            "start": "09:00",
+            "end": "17:00",
+            "page_ids": "overview",
+        },
+    ).get_json()
+    assert window["ok"] is True, window
+    by_name = {d.name: d for d in _decks(app)}
+    assert by_name["Morning"].advance_trigger == "daily"
+    assert by_name["Morning"].advance_smart_sync is False
+    assert by_name["Day"].advance_trigger != "daily"
+    assert by_name["Day"].advance_smart_sync is True

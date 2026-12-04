@@ -2935,20 +2935,21 @@ def test_status_does_not_add_touch_config_to_a_panel_without_it(app: Flask) -> N
     assert "touch_enabled" not in _status_config(client, token)
 
 
-def test_next_poll_s_ignores_estimated_events(app: Flask) -> None:
-    """An ``estimated`` projection is the engine guessing at an unanchored
-    cadence; waking early for one trades a real wake for a maybe."""
+def test_next_poll_s_wakes_for_a_send_just_before_wake_lineup(app: Flask) -> None:
+    """A lineup that sends just before the display wakes projects its
+    changes as ``estimated``. They pull the wake earlier like any other
+    change, or a display on a long interval never falls into step with its
+    lineup (#625)."""
     client, token = _paired_client(app)
     _set_sleep_interval(app, "poll_panel", 600)
     app.config["SCHEDULER"] = _StubScheduler(
         [_StubEvent(in_seconds=45, certainty="estimated")],
     )
 
-    assert _poll_after_status(app, client, token) == 600
+    assert 110 <= _poll_after_status(app, client, token) <= 116  # 45 + 70 margin
 
 
-def test_next_poll_s_takes_the_first_wake_worthy_event(app: Flask) -> None:
-    """Estimated events are skipped rather than terminating the search."""
+def test_next_poll_s_takes_the_soonest_change_whatever_its_certainty(app: Flask) -> None:
     client, token = _paired_client(app)
     _set_sleep_interval(app, "poll_panel", 900)
     app.config["SCHEDULER"] = _StubScheduler(
@@ -2958,7 +2959,7 @@ def test_next_poll_s_takes_the_first_wake_worthy_event(app: Flask) -> None:
         ],
     )
 
-    assert 265 <= _poll_after_status(app, client, token) <= 270  # 200 + 70 margin
+    assert 110 <= _poll_after_status(app, client, token) <= 116
 
 
 def test_next_poll_s_floors_an_imminent_change(app: Flask) -> None:
