@@ -1684,6 +1684,12 @@ main.page.dxe-page {
 }
 
 /* the save bar */
+/* Whatever is scrolled into view (a focused control, a pill) stops clear of
+   the action bar stuck to the bottom of the page, not underneath it. */
+.lu.dxe .dxe-tiles .lu-pill,
+.lu.dxe .dxe-tiles .lu-step {
+  scroll-margin-bottom: 96px;
+}
 .lu.dxe .dxe-actionbar {
   position: sticky;
   bottom: 0;

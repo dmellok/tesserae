@@ -559,7 +559,9 @@ def _project_daily(record: TimedRecord, inputs: ProjectionInputs) -> list[_Candi
             priority=schedule.priority,
             record_id=schedule.id,
             cause="daily",
-            certainty=_timed_certainty(schedule),
+            # A daily fire happens at its time: the scheduler never holds
+            # one for smart sync, so the flag does not make it an estimate.
+            certainty="conditional" if schedule.conditions else "scheduled",
             lineup_id=schedule.id,
             lineup_name=schedule.name,
             page_id=_timed_page(schedule),

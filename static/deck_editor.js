@@ -993,10 +993,13 @@
     );
   }
 
-  // Priority only matters where another lineup runs at the same time.
+  // Priority only matters where another lineup runs at the same time, but
+  // the field is always offered on a lineup with a time, as the dashboard's
+  // own lineup form offers it: hiding it until an overlap existed read as an
+  // option that had gone missing (#625). The note says whether it applies.
   function priorityHtml() {
     const over = overlaps().known;
-    if (!over.length) return "";
+    if (!over.length && st.when.mode === "manual") return "";
     const named = over.slice(0, 2).map(({ l, days }) => {
       const p = (S.priorities || {})[l.id];
       const on = days.length === 7 ? "" : daysText(DAYS.map((_, i) => days.includes(i)));
@@ -1006,10 +1009,13 @@
       return `${l.name} ${on ? `${on} ` : ""}${when}${p !== undefined ? ` (priority ${p})` : ""}`;
     });
     const more = over.length > 2 ? ` and ${over.length - 2} more` : "";
+    const why = over.length
+      ? `Overlaps ${named.join(" and ")}${more}. Higher number wins.`
+      : "Nothing else runs at this time. Where two lineups do, the higher number wins.";
     return (
       `<div class="dxe-field"><label class="dxe-label" for="dxe-prio">Priority</label><div class="dxe-ctl">` +
       `<input type="number" class="dxe-in dxe-num" id="dxe-prio" data-fk="prio" data-priority min="-1000" max="1000" value="${esc(st.priority)}" aria-describedby="dxe-prio-why">` +
-      `<p class="dxe-note" id="dxe-prio-why">${ico("layers")}<span>Overlaps ${esc(named.join(" and "))}${esc(more)}. Higher number wins.</span></p></div></div>`
+      `<p class="dxe-note" id="dxe-prio-why">${ico("layers")}<span>${esc(why)}</span></p></div></div>`
     );
   }
 
