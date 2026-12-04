@@ -860,6 +860,31 @@
         "slim"
       ]
     },
+    "orientation": {
+      "default": "horizontal",
+      "choices": [
+        "horizontal",
+        "vertical"
+      ]
+    },
+    "bar_side": {
+      "default": "left",
+      "choices": [
+        "left",
+        "right"
+      ]
+    },
+    "bar_width": {
+      "default": "normal",
+      "choices": [
+        "normal",
+        "compact",
+        "slim"
+      ]
+    },
+    "overlay": {
+      "default": false
+    },
     "show_identity": {
       "default": true
     },

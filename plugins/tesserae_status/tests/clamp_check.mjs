@@ -63,3 +63,47 @@ for (const [name, px] of Object.entries(heights)) {
 for (const odd of [undefined, "", "huge", 12]) {
   assert.ok(html({ bar_height: odd }).all.includes("min-height: 48px;"), `${odd} falls back to 48 px`);
 }
+
+// #639: the vertical bar. A column holds its width the way the row holds its
+// height (app/page_routes.py STATUS_BAR_WIDTHS is the same table), and its
+// rule runs down the edge that faces the dashboard.
+const frameOf = (data) => html(data).body.match(/<div class="frame"[^>]*>/)[0];
+const widths = { normal: 72, compact: 56, slim: 40 };
+for (const [name, px] of Object.entries(widths)) {
+  const drawn = html({ orientation: "vertical", bar_width: name });
+  assert.ok(drawn.all.includes(`min-width: ${px}px;`), `${name} column is ${px} px`);
+  assert.ok(frameOf({ orientation: "vertical", bar_width: name }).includes('data-orient="vertical"'), `${name}: a column`);
+}
+assert.ok(html({ orientation: "vertical", bar_width: "huge" }).all.includes("min-width: 72px;"), "an unknown width is 72 px");
+assert.ok(html({ orientation: "vertical" }).all.includes("border-right: 3px solid"), "a column on the left is ruled on its right");
+assert.ok(
+  html({ orientation: "vertical", bar_side: "right", bar_width: "slim" }).all.includes("border-left: 2px solid"),
+  "a slim column on the right is ruled on its left",
+);
+assert.ok(frameOf({ orientation: "vertical", bar_side: "right" }).includes('data-side="right"'), "the side is on the frame");
+// The row is what every payload from before the option draws, and a block
+// is never a column.
+for (const data of [{}, { orientation: "horizontal" }, { orientation: "sideways" }, { orientation: "vertical", mode: "block" }]) {
+  assert.ok(frameOf(data).includes('data-orient="horizontal"'), `${JSON.stringify(data)} draws the row`);
+}
+// The column keeps the chips and the identity; the title is in the markup
+// (drawn down the column) and the fit pass decides if there is room for it.
+out = html({ orientation: "vertical" }).body;
+assert.ok(out.includes(NAME) && out.includes(ICON), "a column carries the icon and the title");
+assert.ok(out.includes('data-kind="battery"'), "a column carries the chips");
+assert.ok(!html({ orientation: "vertical", show_identity: false }).body.includes('class="identity"'), "a column without the identity");
+
+// #639: the overlay. The cell goes see-through and the bar is a solid plate
+// in the background colour; without it the cell is filled as before.
+const hostBg = (data) => html(data).all.match(/:host \{[^}]*background: ([^;]+);/)[1];
+assert.equal(hostBg({}), "#1B1A16", "a bar fills its cell");
+assert.equal(hostBg({ overlay: true }), "transparent", "an overlaid bar leaves its cell see-through");
+assert.equal(hostBg({ overlay: true, mode: "block" }), "#1B1A16", "a block is never an overlay");
+assert.equal(hostBg({ overlay: "yes" }), "#1B1A16", "only a real true overlays");
+assert.ok(frameOf({ overlay: true }).includes(" data-overlay"), "the overlaid row is marked");
+assert.ok(frameOf({ overlay: true, orientation: "vertical" }).includes(" data-overlay"), "the overlaid column is marked");
+assert.ok(!frameOf({}).includes("data-overlay"), "a plain bar is not");
+assert.ok(
+  html({ overlay: true, panelBg: "#FCFBF7" }).all.includes('.frame[data-mode="bar"][data-overlay] { background: #fcfbf7; }'),
+  "the plate is the solid background colour",
+);

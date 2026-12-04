@@ -360,11 +360,16 @@
 .ev2pv-overlay.is-edit .ev2pv-cell.is-statusbar {
   cursor: default;
 }
+/* A status bar drawn over the dashboard lies on the cell it covers; lifted
+   so it stays clickable (still under the lines, z-index 4). */
+.ev2pv-cell.is-statusbar.is-overlay {
+  z-index: 3;
+}
 .ev2pv-overlay.has-grid::before {
   content: "";
   position: absolute;
-  left: 0;
-  right: 0;
+  left: var(--ev2pv-grid-left, 0);
+  right: var(--ev2pv-grid-right, 0);
   top: var(--ev2pv-grid-top, 0);
   bottom: 0;
   pointer-events: none;

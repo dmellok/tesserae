@@ -151,6 +151,24 @@ def test_import_into_an_empty_server_keeps_ids_and_pictures(app: Flask, tmp_path
     assert (page_assets.assets_dir(root, "bbbbbbbbbbbb") / asset).read_bytes() == PNG
 
 
+def test_a_vertical_overlaid_status_bar_survives_export_and_import(app: Flask) -> None:
+    """#639: where the bar sits is its cell's shape and how it is drawn is
+    its cell's options, so both travel with the dashboard, into a copy too."""
+    store = app.config["PAGE_STORE"]
+    page = _grid()
+    placed = {"orientation": "vertical", "bar_side": "right", "bar_width": "slim", "overlay": True}
+    bar = page.cells[0].model_copy(update={"x": 760, "y": 0, "w": 40, "h": 480, "options": placed})
+    body = page.cells[1].model_copy(update={"x": 0, "y": 0, "w": 760, "h": 480})
+    store.save(page.model_copy(update={"cells": [bar, body]}))
+
+    report = _apply(app, _export(app, ["aaaaaaaaaaaa"]))
+
+    copy = store.get(report.page_ids["aaaaaaaaaaaa"])
+    assert copy.status_bar_enabled and copy.status_bar_cell_id == copy.cells[0].id
+    assert copy.cells[0].options == placed
+    assert [(c.x, c.y, c.w, c.h) for c in copy.cells] == [(760, 0, 40, 480), (0, 0, 760, 480)]
+
+
 def test_a_copy_gets_new_ids_and_every_reference_follows(app: Flask) -> None:
     store = app.config["PAGE_STORE"]
     store.save(_grid())

@@ -382,7 +382,7 @@ Tesserae includes 37 widgets. To add your own, put its folder under `plugins/<id
 
     ![webpage](../screenshots/widgets/webpage.png)
 
-    Embed an external URL in a cell. The composer captures whatever the iframe renders, handy for status pages, public dashboards, or any site that doesn't deny embedding. A URL that points straight at an image (PNG, GIF, JPEG, WebP, SVG) is drawn as an image and scaled to the cell rather than embedded, so tall charts keep their bottom edge. Same headless-render path as the Send tab is used when the panel renders. Pages that fetch their data with JavaScript get a short settle delay after load so the content is captured, not a blank frame; raise it for slow pages. Sites that set X-Frame-Options:DENY or strict CSP cannot be embedded. A page behind header-based auth (bearer token, API key) can be reached by setting Request headers; the server attaches them when the panel renders, scoped to that URL's own origin only.
+    Embed an external URL in a cell. The composer captures whatever the iframe renders, handy for status pages, public dashboards, or any site that doesn't deny embedding. Or paste an HTML snippet instead of a URL (a transit operator's departure board, an embed code): it runs in its own sandboxed frame, so its scripts load what they need but can't reach Tesserae. A URL that points straight at an image (PNG, GIF, JPEG, WebP, SVG) is drawn as an image and scaled to the cell rather than embedded, so tall charts keep their bottom edge. Same headless-render path as the Send tab is used when the panel renders. Pages that fetch their data with JavaScript get a short settle delay after load so the content is captured, not a blank frame; raise it for slow pages. Sites that set X-Frame-Options:DENY or strict CSP cannot be embedded. A page behind header-based auth (bearer token, API key) can be reached by setting Request headers; the server attaches them when the panel renders, scoped to that URL's own origin only.
 
     **Sizes:** `sm` `md` `lg`
 
@@ -424,7 +424,7 @@ Tesserae includes 37 widgets. To add your own, put its folder under `plugins/<id
 
     ---
 
-    Dashboard status strip: identity on the left, ambient device telemetry on the right. Renders as a thin bar (48, 36 or 24 px tall) or a resizable block; the title and each chip switch between icon+text, icon-only, or text-only, and the icon and title can be left out. Temperature and humidity come from the target panel's status heartbeat. Auto-contrasts against a freeform background colour so it stays legible on 1-bit, 4-colour, and Spectra 6 panels. Update chips (app version, panel firmware) surface as a badge dot or accent text, never colour alone.
+    Dashboard status strip: identity on the left, ambient device telemetry on the right. Renders as a thin bar (48, 36 or 24 px tall), a column down one side (72, 56 or 40 px wide) or a resizable block, and the dashboard's own bar can be drawn over the content instead of taking room from it; the title and each chip switch between icon+text, icon-only, or text-only, and the icon and title can be left out. Temperature and humidity come from the target panel's status heartbeat. Auto-contrasts against a freeform background colour so it stays legible on 1-bit, 4-colour, and Spectra 6 panels. Update chips (app version, panel firmware) surface as a badge dot or accent text, never colour alone.
 
     **Sizes:** `xs` `sm` `md` `lg`
 

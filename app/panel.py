@@ -425,12 +425,33 @@ def is_flipped_orientation(orientation: object) -> bool:
     return orientation in ("landscape_flipped", "portrait_flipped")
 
 
+def strip_side(cell: tuple[int, int, int, int]) -> str:
+    """Which edge a status bar strip sits on, read from its own shape:
+    ``"top"`` for a row across the panel, ``"left"`` or ``"right"`` for a
+    column down one side (#639). The stored geometry decides, not the
+    widget's options, so a layout always fits the way it was saved."""
+    x, _y, w, h = cell
+    if w >= h:
+        return "top"
+    return "left" if x <= 0 else "right"
+
+
+def strip_overlay_from_options(options: Any) -> bool:
+    """True when a status bar cell's options ask for it to be drawn over
+    the dashboard instead of taking room from it (#639). Only the thin
+    bar does that; a block-mode status widget is an ordinary cell."""
+    if not isinstance(options, dict):
+        return False
+    return bool(options.get("overlay")) and str(options.get("mode") or "bar") == "bar"
+
+
 def fit_cells_to_panel(
     cells: list[tuple[int, int, int, int]],
     target_w: int,
     target_h: int,
     *,
     top_strip_index: int | None = None,
+    strip_overlay: bool = False,
 ) -> list[tuple[int, int, int, int]]:
     """Project cells onto the target panel, auto-rotating 90° if the
     cells were laid out for the opposite orientation.
@@ -447,20 +468,27 @@ def fit_cells_to_panel(
       regardless of exact panel size differences (e.g. 1600x1200 →
       800x600).
 
-    When ``top_strip_index`` is set, that cell is treated as an
-    orientation-fixed top strip: it stays at (0, 0, target_w,
-    strip_h_scaled) in the target regardless of rotation, and the
-    remaining cells are fitted into the below-strip band. Without
+    When ``top_strip_index`` is set, that cell is the status bar: an
+    orientation-fixed strip that stays on its own edge of the target
+    regardless of rotation, with the remaining cells fitted into the
+    band beside it. The edge is read from the strip's shape
+    (``strip_side``): a row stays at (0, 0, target_w, strip_h_scaled),
+    a column at the left or right edge at full height (#639). Without
     this the naive 90° rotation would map the top edge onto the right
     edge, so the status bar would render as a vertical strip on the
     right of a portrait target (v0.71.0 status-bar toggle bug).
+
+    ``strip_overlay`` draws the strip over the other cells: they are
+    fitted to the whole target and the strip keeps the rectangle it
+    would have had (#639). Only for rendering; stored layouts keep the
+    strip and the cells side by side.
 
     Pure function, no Cell objects, no I/O, so this is cheap to call
     at every render/preview tick."""
     if not cells:
         return []
     if top_strip_index is not None and 0 <= top_strip_index < len(cells):
-        return _fit_with_top_strip(cells, target_w, target_h, top_strip_index)
+        return _fit_with_strip(cells, target_w, target_h, top_strip_index, strip_overlay)
     return _fit_impl(cells, target_w, target_h)
 
 
@@ -497,56 +525,74 @@ def _fit_impl(
     return out
 
 
-def _fit_with_top_strip(
+def _fit_with_strip(
     cells: list[tuple[int, int, int, int]],
     target_w: int,
     target_h: int,
-    top_strip_index: int,
+    strip_index: int,
+    overlay: bool = False,
 ) -> list[tuple[int, int, int, int]]:
-    """Fit ``cells`` where ``cells[top_strip_index]`` is an orientation-
-    fixed top strip. The strip's height in the target scales
-    proportionally to the target's short axis vs the design's, so a
-    48 px design strip stays around 48 px on similar-sized panels and
-    proportionally on very different ones. The remaining cells are
-    fitted into the band beneath the strip with the normal rotate +
-    scale rules."""
-    strip = cells[top_strip_index]
-    others = [c for i, c in enumerate(cells) if i != top_strip_index]
-    _sx, strip_y, strip_w, strip_h_design = strip
+    """Fit ``cells`` where ``cells[strip_index]`` is the orientation-
+    fixed status bar strip. Its thickness in the target (height of a
+    row, width of a column) scales proportionally to the target's short
+    axis vs the design's, so a 48 px design strip stays around 48 px on
+    similar-sized panels and proportionally on very different ones. The
+    remaining cells are fitted into the band beside the strip with the
+    normal rotate + scale rules, or into the whole target when the
+    strip is an overlay."""
+    strip = cells[strip_index]
+    others = [c for i, c in enumerate(cells) if i != strip_index]
+    strip_x, strip_y, strip_w, strip_h = strip
+    side = strip_side(strip)
+    thickness_design = strip_h if side == "top" else strip_w
 
     # Design short axis (height for a landscape design; width for a
-    # portrait design). The strip's h in the design is against the
-    # short axis; scale to the target's short axis so the ratio is
-    # preserved when the orientation flips.
-    design_bounds = _design_bounds(others)
-    design_w, design_h = (
-        design_bounds if design_bounds else (max(strip_w, 1), max(strip_h_design, 1))
-    )
+    # portrait design). The strip's thickness in the design is against
+    # the short axis; scale to the target's short axis so the ratio is
+    # preserved when the orientation flips. A column on the right is
+    # outside the other cells' bounding box, so it is counted in.
+    design_bounds = _design_bounds(others if side == "top" else cells)
+    design_w, design_h = design_bounds if design_bounds else (max(strip_w, 1), max(strip_h, 1))
     design_short = min(design_w, design_h)
     target_short = min(target_w, target_h)
     if design_short <= 0:
-        strip_h_target = strip_h_design
+        thickness = thickness_design
     else:
-        strip_h_target = max(1, round(strip_h_design * target_short / design_short))
-    strip_h_target = min(strip_h_target, max(1, target_h - 1))
+        thickness = max(1, round(thickness_design * target_short / design_short))
+    thickness = min(thickness, max(1, (target_h if side == "top" else target_w) - 1))
 
-    fitted_strip = (0, 0, target_w, strip_h_target)
+    if side == "top":
+        fitted_strip = (0, 0, target_w, thickness)
+    elif side == "left":
+        fitted_strip = (0, 0, thickness, target_h)
+    else:
+        fitted_strip = (target_w - thickness, 0, thickness, target_h)
 
     if not others:
         return [fitted_strip]
 
-    # Shift others so their coord system starts at y=0 (as if the
-    # strip wasn't there), then fit into the below-strip band. The
-    # shift amount is the strip's bottom edge in design coords.
-    y_offset = max(0, strip_y + strip_h_design)
-    shifted_others = [(x, max(0, y - y_offset), w, h) for (x, y, w, h) in others]
-    below_target_h = max(1, target_h - strip_h_target)
-    fitted_others = _fit_impl(shifted_others, target_w, below_target_h)
-    # Push them down into the below-strip band.
-    fitted_others = [(x, y + strip_h_target, w, h) for (x, y, w, h) in fitted_others]
+    # Shift others so their coord system starts at 0 (as if the strip
+    # wasn't there), then fit into the band beside the strip. The
+    # shift amount is the strip's inner edge in design coords; a column
+    # on the right has the cells starting at 0 already.
+    x_offset = max(0, strip_x + strip_w) if side == "left" else 0
+    y_offset = max(0, strip_y + strip_h) if side == "top" else 0
+    shifted_others = [(max(0, x - x_offset), max(0, y - y_offset), w, h) for (x, y, w, h) in others]
+    band_w, band_h = target_w, target_h
+    push_x = push_y = 0
+    if not overlay:
+        if side == "top":
+            band_h = max(1, target_h - thickness)
+            push_y = thickness
+        else:
+            band_w = max(1, target_w - thickness)
+            push_x = thickness if side == "left" else 0
+    fitted_others = _fit_impl(shifted_others, band_w, band_h)
+    # Push them into the band beside the strip.
+    fitted_others = [(x + push_x, y + push_y, w, h) for (x, y, w, h) in fitted_others]
 
     result = list(fitted_others)
-    result.insert(top_strip_index, fitted_strip)
+    result.insert(strip_index, fitted_strip)
     return result
 
 

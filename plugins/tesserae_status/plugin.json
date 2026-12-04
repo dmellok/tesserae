@@ -1,10 +1,10 @@
 {
   "tesserae_compat": "1.x",
   "name": "Tesserae, Status Bar",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "kind": "widget",
   "locales": ["en", "cs", "de", "es", "fr", "it", "lt", "nb", "nl", "pl", "pt", "sk", "sv", "zh-CN", "zh-TW"],
-  "description": "Dashboard status strip: identity on the left, ambient device telemetry on the right. Renders as a thin bar (48, 36 or 24 px tall) or a resizable block; the title and each chip switch between icon+text, icon-only, or text-only, and the icon and title can be left out. Temperature and humidity come from the target panel's status heartbeat. Auto-contrasts against a freeform background colour so it stays legible on 1-bit, 4-colour, and Spectra 6 panels. Update chips (app version, panel firmware) surface as a badge dot or accent text, never colour alone.",
+  "description": "Dashboard status strip: identity on the left, ambient device telemetry on the right. Renders as a thin bar (48, 36 or 24 px tall), a column down one side (72, 56 or 40 px wide) or a resizable block, and the dashboard's own bar can be drawn over the content instead of taking room from it; the title and each chip switch between icon+text, icon-only, or text-only, and the icon and title can be left out. Temperature and humidity come from the target panel's status heartbeat. Auto-contrasts against a freeform background colour so it stays legible on 1-bit, 4-colour, and Spectra 6 panels. Update chips (app version, panel firmware) surface as a badge dot or accent text, never colour alone.",
   "icon": "ph-squares-four",
   "category": "utility",
   "supports": { "sizes": ["xs", "sm", "md", "lg"] },
@@ -28,12 +28,81 @@
       ]
     },
     {
+      "name": "orientation",
+      "type": "select",
+      "label": "Orientation",
+      "default": "horizontal",
+      "show_if": {
+        "mode": "bar"
+      },
+      "help": "Horizontal: a row. Vertical: a column, each chip an icon over its value, for wide panels where a row costs too much of the height. The dashboard's own status bar moves to match: across the top, or down one side with the cells taking the width that is left.",
+      "choices": [
+        {
+          "value": "horizontal",
+          "label": "Horizontal (a row)"
+        },
+        {
+          "value": "vertical",
+          "label": "Vertical (a column)"
+        }
+      ]
+    },
+    {
+      "name": "bar_side",
+      "type": "select",
+      "label": "Side",
+      "default": "left",
+      "show_if": {
+        "mode": "bar",
+        "orientation": "vertical"
+      },
+      "help": "Which side of the dashboard its own status bar runs down. A status widget placed in a cell by hand draws its rule on the opposite edge.",
+      "choices": [
+        {
+          "value": "left",
+          "label": "Left"
+        },
+        {
+          "value": "right",
+          "label": "Right"
+        }
+      ]
+    },
+    {
+      "name": "bar_width",
+      "type": "select",
+      "label": "Width",
+      "default": "normal",
+      "show_if": {
+        "mode": "bar",
+        "orientation": "vertical"
+      },
+      "help": "How wide the vertical bar is. The dashboard's own status bar is resized to match, and the cells beside it take up the difference. A value too wide for the column is left out and its icon stands alone; chips that do not fit down the panel are left off the end.",
+      "choices": [
+        {
+          "value": "normal",
+          "label": "Normal (72 px)"
+        },
+        {
+          "value": "compact",
+          "label": "Compact (56 px)"
+        },
+        {
+          "value": "slim",
+          "label": "Slim (40 px)"
+        }
+      ]
+    },
+    {
       "name": "bar_height",
       "type": "select",
       "label": "Height",
       "default": "normal",
       "show_if": {
-        "mode": "bar"
+        "mode": "bar",
+        "orientation": {
+          "not": "vertical"
+        }
       },
       "help": "How tall the bar is. The shorter bars leave more room for the dashboard on small panels. The dashboard's own status bar is resized to match, and the cells under it take up the difference.",
       "choices": [
@@ -50,6 +119,16 @@
           "label": "Slim (24 px)"
         }
       ]
+    },
+    {
+      "name": "overlay",
+      "type": "boolean",
+      "label": "Draw over the dashboard",
+      "default": false,
+      "show_if": {
+        "mode": "bar"
+      },
+      "help": "The dashboard's own status bar takes no room: the cells fill the whole panel and the bar is drawn on top, as a plate just big enough for its contents in the top corner. Suits a dashboard that is one picture. The plate is solid with an outline, so it reads over any image on colour, greyscale and black-and-white panels."
     },
     {
       "name": "chipMode",

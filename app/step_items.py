@@ -177,7 +177,13 @@ def _item_ctx(page: Any, placement: Any, plugin_id: str, device_id: str | None) 
     the widget's data dir, the cell's size on the target display, the
     placement's id and the display's panel. ``device_id`` None means the
     dashboard's first bound display."""
-    from app.panel import device_panel, fit_cells_to_panel, frame_shapes, resolve_panel_for_page
+    from app.panel import (
+        device_panel,
+        fit_cells_to_panel,
+        frame_shapes,
+        resolve_panel_for_page,
+        strip_overlay_from_options,
+    )
 
     reg = current_app.config.get("PLUGIN_REGISTRY")
     plugin = reg.get(plugin_id) if reg is not None else None
@@ -202,7 +208,15 @@ def _item_ctx(page: Any, placement: Any, plugin_id: str, device_id: str | None) 
             coords = [(int(c.x), int(c.y), int(c.w), int(c.h)) for c in cells]
             strip = getattr(page, "status_bar_cell_id", None)
             top = next((i for i, c in enumerate(cells) if strip and c.id == strip), None)
-            fitted = fit_cells_to_panel(coords, panel_w, panel_h, top_strip_index=top)
+            fitted = fit_cells_to_panel(
+                coords,
+                panel_w,
+                panel_h,
+                top_strip_index=top,
+                # #639: an overlaid bar leaves the cells the whole panel.
+                strip_overlay=top is not None
+                and strip_overlay_from_options(getattr(cells[top], "options", None)),
+            )
             cell_w, cell_h = int(fitted[idx][2]), int(fitted[idx][3])
         else:
             cell_w, cell_h = int(cells[idx].w), int(cells[idx].h)
