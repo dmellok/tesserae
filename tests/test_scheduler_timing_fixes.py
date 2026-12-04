@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
-from app.deck_routes import _lineup_input
+from app.deck_routes import _lineup_input, _nav_badge
 from app.lineups_view import (
     DashboardInfo,
     DisplayInput,
@@ -16,7 +16,7 @@ from app.lineups_view import (
 )
 from app.next_update import MODE_CONNECTED, MODE_SLEEPS, Reach
 from app.push import PushResult
-from app.scheduler import Scheduler
+from app.scheduler import Scheduler, _deck_to_rotation
 from app.scheduler_conditions import ConditionEvaluator
 from app.state.conditions import ha_condition
 from app.state.deck_model import Deck, DeckPage
@@ -248,6 +248,72 @@ def test_the_lineups_page_draws_the_grid_the_engine_runs(tmp_path):
     # Nor is a hold no longer than the dwell.
     short = deck.model_copy(update={"advance_min_hold_minutes": 5})
     assert [s.dwell_minutes for s in _lineup_input(short, with_urls=False).steps] == [5, 5, 20]
+
+
+def test_the_lineup_badge_says_the_pace_the_lineup_runs_at(tmp_path):
+    """A timer lineup that also takes taps is badged with its cadence. Under a
+    hold longer than a dashboard's time that is the hold, the same length the
+    row's step chip and the engine's grid use, not the 3 minutes it was set
+    to and never keeps (#632)."""
+    _sched, _push, deck, _ds = _rig(tmp_path, dwells=(3, 3, 3))  # default hold: 5
+    both = deck.model_copy(update={"advance": "both"})
+    assert _nav_badge(both) == "Every 5 min + tap"
+    lineup = _view(_sched, both, T + timedelta(minutes=1)).lineups[0]
+    assert (lineup.step_minutes, lineup.step_label, lineup.cycle_label) == (5, "5m", "15m")
+    # Mixed times badge the whole loop, from the same lengths: 5 + 8 + 5.
+    mixed = both.model_copy(
+        update={
+            "pages": [
+                DeckPage(page_id=p, dwell_minutes=m) for p, m in zip("abc", (3, 8, 3), strict=True)
+            ]
+        }
+    )
+    assert _nav_badge(mixed) == "Loop 18 min + tap"
+    # Nothing is lengthened where the hold does not pace the lineup: a hold
+    # no longer than the time, priority mode, a single dashboard, or a
+    # trigger that is not the clock grid.
+    assert _nav_badge(both.model_copy(update={"advance_min_hold_minutes": 3})) == (
+        "Every 3 min + tap"
+    )
+    assert _nav_badge(both.model_copy(update={"advance_mode": "priority"})) == "Every 3 min + tap"
+    assert _nav_badge(both.model_copy(update={"pages": both.pages[:1]})) == "Every 3 min + tap"
+    interval = both.model_copy(update={"advance_trigger": "interval"})
+    assert _nav_badge(interval) == "Every 3 min + tap"
+    assert _nav_badge(both.model_copy(update={"advance": "manual"})) == "By hand"
+
+
+def test_fire_now_before_the_first_tick_does_not_pass_a_dashboard_over(tmp_path):
+    """Fire now on a lineup the clock has not sent yet (automation paused, a
+    server just started) is a send off the grid with no window on record. The
+    hold was then measured from the click, so the next boundary fell inside
+    it and was dropped: B's turn went by and the display jumped A to C. The
+    click is a send of the window it lands in, like any other, so the next
+    boundary clears the hold and every dashboard keeps its turn (#632)."""
+    sched, push, deck, _ds = _rig(tmp_path, dwells=(3, 3, 3))  # default hold: 5
+    rot = _deck_to_rotation(deck)
+    clicked = T + timedelta(minutes=3)
+    assert sched._fire_rotation(rot, 0, clicked, bypass_holds=True).status == "sent"
+    assert _tick(sched, clicked + timedelta(seconds=30)) == []
+    # The display's next-update readout agrees: B at 06:05, then C.
+    events = sched.upcoming_for_device("panel", now=clicked + timedelta(seconds=30), hours=1)
+    assert [(e.scheduled_at.strftime("%H:%M"), e.dashboard_id) for e in events[:2]] == [
+        ("06:05", "b"),
+        ("06:10", "c"),
+    ]
+    assert _tick(sched, T + timedelta(minutes=5)) == [("lu", 1)]
+    assert _tick(sched, T + timedelta(minutes=10)) == [("lu", 2)]
+    assert [c[0] for c in push.calls] == ["a", "b", "c"]
+
+
+def test_fire_now_on_a_dashboard_already_up_does_not_restart_the_hold(tmp_path):
+    """With a window on record the click is a refresh of what is showing and
+    leaves the hold where it was."""
+    sched, push, deck, _ds = _rig(tmp_path, dwells=(3, 3, 3))
+    assert _tick(sched, T) == [("lu", 0)]
+    rot = _deck_to_rotation(deck)
+    sched._fire_rotation(rot, 0, T + timedelta(minutes=3), bypass_holds=True)
+    assert _tick(sched, T + timedelta(minutes=5)) == [("lu", 1)]
+    assert [c[0] for c in push.calls] == ["a", "a", "b"]
 
 
 def test_next_countdown_runs_to_the_check_in_of_a_sleeping_display(tmp_path):

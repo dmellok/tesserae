@@ -844,14 +844,14 @@ def test_multi_step_transitions_still_respect_min_hold(tmp_path: Path) -> None:
 
 
 def test_min_hold_resumes_on_a_boundary_not_mid_window(tmp_path: Path) -> None:
-    """A held transition must resume on the next dwell boundary that
-    clears the hold. It used to fire the moment the hold lapsed, which
+    """After a fire that was not on the grid the rotation carries on at the
+    dwell boundaries. It used to fire the moment the hold lapsed, which
     re-anchored the gate to that off-grid moment; with the 5/5 default
-    pairing of dwell and min-hold, one off-grid fire (restart / enable /
-    manual play) re-paced the rotation permanently and it ran out of
-    phase with the anchor the Lineups card predicts from (#167)."""
+    pairing of dwell and min-hold, one off-grid fire (Fire now on a lineup
+    the clock had not sent yet) re-paced the rotation permanently and it
+    ran out of phase with the anchor the Lineups card predicts from (#167)."""
     scheduler, _push_manager, _s, _S = _selffire_harness(tmp_path, dwells=[("a", 5), ("b", 5)])
-    # Off-grid first fire, as a restart at 12:23 would produce.
+    # Off-grid first fire, with no window on record: Fire now at 12:23.
     scheduler._fire_rotation(
         scheduler._rotation_store.all()[0], 0, datetime(2026, 6, 15, 12, 23, tzinfo=UTC)
     )
@@ -863,11 +863,12 @@ def test_min_hold_resumes_on_a_boundary_not_mid_window(tmp_path: Path) -> None:
             fires.append(now.strftime("%H:%M"))
             scheduler._fire_rotation(rot, idx, now)
         now += timedelta(seconds=30)
-    # 12:25 is only 2 minutes after the off-grid fire, so the hold skips
-    # it; from the first boundary that clears the hold the rotation is
-    # back on the anchor grid and stays there. Before the fix this ran
-    # 12:28 / 12:33 / 12:38, permanently 2 minutes behind the card.
-    assert fires == ["12:30", "12:35", "12:40", "12:45"]
+    # The fire belongs to the window it landed in, [12:20, 12:25), so the
+    # 12:25 boundary clears the hold and the rotation is on the anchor grid
+    # from there. Measured from the click instead, 12:25 was inside the hold
+    # and dropped, which passed B over: A stayed up until 12:35 (#632).
+    # Before #167 this ran 12:28 / 12:33 / 12:38, permanently off the card.
+    assert fires == ["12:25", "12:30", "12:35", "12:40", "12:45"]
 
 
 def test_a_hold_longer_than_the_dwell_still_shows_every_step(tmp_path: Path) -> None:
