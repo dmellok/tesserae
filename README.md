@@ -54,6 +54,7 @@ specific to it and would need recreating here.
 install guides, [hardware quickstarts](https://docs.tesserae.ink/quickstart/),
 [widget gallery](https://docs.tesserae.ink/widgets/gallery/),
 [community catalog](https://tesserae.ink/catalog/),
+[community guides](https://docs.tesserae.ink/howtos/transit-board-embed/),
 [architecture deep dive](https://docs.tesserae.ink/dev/architecture/),
 [how to build a widget](https://docs.tesserae.ink/dev/writing-a-widget/),
 [how to add hardware support](https://docs.tesserae.ink/dev/adding-hardware/).

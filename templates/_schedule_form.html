@@ -127,12 +127,14 @@
   </div>
   {% endif %}
 
-  {# Smart sync (issue #10), only meaningful for interval schedules.
-     Hidden via the data-interval-only switch the existing form already
-     uses for the interval-only blocks above. #}
-  <div class="field-grid sf-meta" data-interval-only>
+  {# Smart sync (issue #10), only meaningful for interval schedules: a
+     daily fire happens at its time and never waits for a wake. The row
+     carries ``type-interval`` so the script below hides it for a daily
+     lineup. It used to be marked ``data-interval-only``, which nothing
+     read, so a daily lineup showed a switch that did nothing (#625). #}
+  <div class="field-grid sf-meta type-interval">
     {{ switch('sf-' ~ (s.id or 'new') ~ '-smart-sync', 'smart_sync', 'Smart sync (JIT)', checked=s.smart_sync,
-              help='When the bound devices report sleep timing (battery e-ink panels), render just before each predicted wake instead of on a fixed cadence. Falls back to the interval cadence when devices have no telemetry. Interval still acts as a ceiling.') }}
+              help='For displays that sleep (battery e-ink panels): render just before each predicted wake, not the moment the interval is up. The display is still told to wake for the change, so its own sleep interval is only the longest it waits. Until a display has reported a few on-time wakes, this renders on the interval.') }}
     <div class="field">
       <label for="sf-{{ s.id or 'new' }}-lead">Render lead (s)</label>
       <input type="number" id="sf-{{ s.id or 'new' }}-lead" name="smart_sync_lead_s"

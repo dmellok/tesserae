@@ -297,7 +297,7 @@ class Page(BaseModel):
     bleed_color: str = "#ffffff"
     icon: str | None = None
     # v0.71.0: page-level status bar. When enabled, an auto-managed
-    # status_bar cell sits at (0, 0, panel.w, STATUS_BAR_HEIGHT_PX) at
+    # status_bar cell sits at (0, 0, panel.w, <the bar's height>) at
     # the top of the layout; other cells are shifted / rescaled to
     # fit into the remaining vertical space. ``status_bar_cell_id``
     # points to the auto-managed cell so we can find + rescale + remove

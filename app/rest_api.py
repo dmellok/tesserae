@@ -947,7 +947,13 @@ def _deck_status_envelope(device: Device, body: dict[str, Any]) -> dict[str, Any
     advertised the deck-cache capability on this beat AND has a bound
     deck. Absent otherwise, so /status stays byte-identical for devices
     without the feature. Computed without warming (cheap); the manifest
-    endpoint is where cold pages get rendered."""
+    endpoint is where cold pages get rendered.
+
+    A lineup with a dashboard drawn "When requested" (#642) is not offered
+    for caching: its presses must reach the server. It is announced only to
+    a device that reports it is still painting from a cache it synced
+    earlier (``deck_page_id``), so that device fetches the manifest, gets
+    the 204 and drops its local navigation."""
     from app import deck_sync
 
     if deck_sync.advertised_deck_cache(body) is None:
@@ -956,6 +962,8 @@ def _deck_status_envelope(device: Device, body: dict[str, Any]) -> dict[str, Any
     push_mgr = current_app.config.get("PUSH_MANAGER")
     renders_dir = current_app.config.get("RENDERS_DIR")
     if deck is None or push_mgr is None or renders_dir is None:
+        return None
+    if not deck_sync.offers_cache(deck) and not body.get("deck_page_id"):
         return None
     version = deck_sync.current_version(deck, device.id, push_mgr=push_mgr, renders_dir=renders_dir)
     return {"version": version}
@@ -2105,7 +2113,14 @@ def get_deck_manifest(device_id: str) -> Response:
     if deck is None or push_mgr is None or renders_dir is None:
         return _error(204, "no deck bound to this device")
 
-    from app.deck_sync import build_manifest
+    from app.deck_sync import build_manifest, offers_cache
+
+    if not offers_cache(deck):
+        # A dashboard drawn "When requested" (#642) has no frame to cache
+        # and its press must reach the server, so the lineup is not synced:
+        # the same answer as no deck, and the device navigates through the
+        # server (docs/dev/client-protocol.md).
+        return _error(204, "this deck is rendered on request; nothing to cache")
 
     # The device's advertised card capacity (current-state, from its
     # heartbeats); pages beyond it get cache=false rather than letting

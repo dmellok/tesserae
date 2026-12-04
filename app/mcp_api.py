@@ -2814,7 +2814,7 @@ def mcp_list_decks() -> Response:
 def mcp_create_deck() -> Response:
     """Create / replace a deck. Body is a full Deck object
     (``{id, name, device_ids, pages:[{page_id, links:[{target_page_id, button|zone}]}],
-    entry_page_id?, refresh_interval_minutes?}``).
+    entry_page_id?, refresh_interval_minutes?, render_on_request?}``).
 
     When the submitted pages carry NO links at all (the common agent
     flow: name + page set, no hand-built graph), the graph is derived
@@ -2849,15 +2849,16 @@ def mcp_create_deck() -> Response:
             current_app.config["PAGE_STORE"].list(), [p.page_id for p in deck.pages]
         )
         if any(p.links for p in derived):
-            refresh_by_id = {p.page_id: p.refresh_interval_minutes for p in deck.pages}
+            ready_by_id = {
+                p.page_id: {
+                    "refresh_interval_minutes": p.refresh_interval_minutes,
+                    "render_on_request": p.render_on_request,
+                }
+                for p in deck.pages
+            }
             deck = deck.model_copy(
                 update={
-                    "pages": [
-                        p.model_copy(
-                            update={"refresh_interval_minutes": refresh_by_id.get(p.page_id)}
-                        )
-                        for p in derived
-                    ]
+                    "pages": [p.model_copy(update=ready_by_id.get(p.page_id, {})) for p in derived]
                 }
             )
     apply_consent(deck.device_ids, deck.page_ids, consent)

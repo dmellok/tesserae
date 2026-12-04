@@ -28,6 +28,9 @@ const PAPER = "#FCFBF7";
 const RED_LIGHT_BG = "#C24F2C";
 const RED_DARK_BG = "#E0663F";
 const LUM_THRESHOLD = 0.42;
+// Bar heights on offer (``bar_height``). app/page_routes.py sizes the
+// auto-managed status bar cell from the same table; keep the two in step.
+const BAR_HEIGHTS = { normal: 48, compact: 36, slim: 24 };
 
 export default function render(shadow, ctx) {
   const t = withPluralForms(ctx?.t, ctx?.locale || "en");
@@ -54,17 +57,19 @@ function paint(shadow, data, state) {
   const red = isLight ? RED_LIGHT_BG : RED_DARK_BG;
   const mode = data.mode === "block" ? "block" : "bar";
   const chipMode = normaliseChipMode(data.chipMode);
+  const barHeight = barHeightPx(data.bar_height);
   const chips = buildChips(data, state);
+  const identity = identityHtml(data, chipMode, state.t);
   // The <link> pulls Phosphor bold (font-face + .ph-bold rules) into
   // the shadow root; class selectors don't pierce the shadow boundary
   // so without it every <i class="ph-bold ph-..."> would render as a
   // bare square. Matches the pattern the weather widgets use.
   shadow.innerHTML = `
     <link rel="stylesheet" href="/static/style/spectra-widgets.css">
-    ${styles(bg, fg, red, mode)}
+    ${styles(bg, fg, red, barHeight)}
     <div class="frame" data-mode="${mode}" data-chipmode="${chipMode}">
-      ${identityHtml(data, chipMode, state.t)}
-      <span class="rule" aria-hidden="true"></span>
+      ${identity}
+      ${identity ? `<span class="rule" aria-hidden="true"></span>` : ""}
       <div class="chips" role="list">
         ${chips.map((c) => chipHtml(c, chipMode)).join("")}
       </div>
@@ -77,9 +82,20 @@ function normaliseChipMode(value) {
   return v === "icon-only" || v === "text-only" ? v : "icon-text";
 }
 
+function barHeightPx(value) {
+  return BAR_HEIGHTS[String(value || "normal").toLowerCase()] || BAR_HEIGHTS.normal;
+}
+
+// The identity follows the Style like every chip does: Icon only draws the
+// icon without the title, Text only the title without the icon (#638).
+// ``show_identity`` off drops both, leaving the bar to the chips (#639).
+// Returns "" when nothing is left to draw, so no empty box holds a gap.
 function identityHtml(data, chipMode, t) {
+  if (data.show_identity === false) return "";
   const name = String(data.dashboardName || data.page_name || t("dashboard", "Dashboard")).trim();
   const iconEnabled = data.leadingIcon !== false && chipMode !== "text-only";
+  const nameEnabled = chipMode !== "icon-only";
+  if (!iconEnabled && !nameEnabled) return "";
   // Inherit the dashboard's page-level icon (Settings → dashboard icon
   // picker) when available. ``page_icon`` arrives without the ``ph-``
   // prefix (the page-store strips it on write), so prepend it back
@@ -90,10 +106,13 @@ function identityHtml(data, chipMode, t) {
   const iconHtml = iconEnabled
     ? `<i class="ph-bold ${iconClass} leading-icon" aria-hidden="true"></i>`
     : "";
+  const nameHtml = nameEnabled ? `<span class="name">${escapeHtml(name)}</span>` : "";
+  // Without the title drawn, the icon alone still names the dashboard.
+  const label = nameEnabled ? "" : ` role="img" aria-label="${escapeHtml(name)}"`;
   return `
-    <div class="identity">
+    <div class="identity"${label}>
       ${iconHtml}
-      <span class="name">${escapeHtml(name)}</span>
+      ${nameHtml}
     </div>
   `;
 }
@@ -478,7 +497,9 @@ function escapeHtml(s) {
 // mid-DPR e-ink panel can legibly rasterise, never larger than the
 // design values from the handoff.
 
-function styles(bg, fg, red, mode) {
+function styles(bg, fg, red, barHeight) {
+  // The rule under a short bar thins with it; never below the 2 px floor.
+  const barRule = barHeight < 48 ? 2 : 3;
   return `
     <style>
       :host {
@@ -500,12 +521,12 @@ function styles(bg, fg, red, mode) {
         align-items: center;
         color: ${fg};
       }
-      /* Bar mode. clamp height to 48 px minimum so it never collapses
-         when a user drops it into a very short cell. */
+      /* Bar mode. Hold the chosen bar height as a minimum so it never
+         collapses when a user drops it into a very short cell. */
       .frame[data-mode="bar"] {
-        min-height: 48px;
+        min-height: ${barHeight}px;
         padding: 0 clamp(14px, 4cqh, 22px);
-        border-bottom: 3px solid ${fg};
+        border-bottom: ${barRule}px solid ${fg};
         gap: clamp(10px, 4cqh, 18px);
       }
       .frame[data-mode="block"] {

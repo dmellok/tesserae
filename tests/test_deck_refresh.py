@@ -272,3 +272,51 @@ def test_same_cadence_pages_dephase_after_first_pass(tmp_path: Path) -> None:
     pusher.warmed.clear()
     s._warm_decks(T0 + timedelta(minutes=20))
     assert pusher.warmed == [("three", "panel")]
+
+
+def test_a_lineup_drawn_when_requested_is_never_warmed(tmp_path: Path) -> None:
+    """#642: "When requested" draws nothing ahead, on the cadence or when a
+    dashboard's data changes; a dashboard with its own cadence still warms."""
+    store = DeckStore(tmp_path / "decks.json")
+    store.upsert(
+        Deck(
+            id="d",
+            name="D",
+            device_ids=["panel"],
+            refresh_interval_minutes=0,
+            render_on_request=True,
+            pages=[
+                DeckPage(page_id="asked"),
+                DeckPage(page_id="also", refresh_interval_minutes=0, render_on_request=True),
+                DeckPage(page_id="ahead", refresh_interval_minutes=5),
+            ],
+        )
+    )
+    deck = store.get("d")
+    assert deck is not None
+    assert [deck.renders_on_request(p) for p in ("asked", "also", "ahead", "gone")] == [
+        True,
+        True,
+        False,
+        False,
+    ]
+    pusher = FakePush()
+    s = _scheduler(tmp_path, store, pusher)
+    for minutes in (0, 5, 60, 1440):
+        s._warm_decks(T0 + timedelta(minutes=minutes))
+    assert {page for page, _ in pusher.warmed} == {"ahead"}
+
+
+def test_on_request_only_counts_where_the_cadence_is_zero() -> None:
+    deck = Deck(
+        id="d",
+        name="D",
+        refresh_interval_minutes=15,
+        render_on_request=True,  # ignored: the lineup has a cadence
+        pages=[
+            DeckPage(page_id="inherits"),
+            DeckPage(page_id="off", refresh_interval_minutes=0),
+            DeckPage(page_id="asked", refresh_interval_minutes=0, render_on_request=True),
+        ],
+    )
+    assert [deck.renders_on_request(p.page_id) for p in deck.pages] == [False, False, True]

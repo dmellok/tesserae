@@ -32,6 +32,10 @@
   const SHOW_FOR = [5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240];
   const UPDATES = [0, 1, 5, 10, 15, 30, 60, 120, 360, 720, 1440];
   const KEEP_READY = [0, 5, 15, 30, 60, 120, 360];
+  // "When requested" (#642): nothing drawn ahead, a press renders its
+  // dashboard. Posted in place of the minutes.
+  const ON_REQUEST = "request";
+  const readyValue = (raw) => (raw === ON_REQUEST ? ON_REQUEST : Number(raw) || 0);
   const RETURN_HOME = [0, 5, 15, 30, 60];
 
   /* ------------------------------------------------------------ helpers */
@@ -993,10 +997,13 @@
     );
   }
 
-  // Priority only matters where another lineup runs at the same time.
+  // Priority only matters where another lineup runs at the same time, but
+  // the field is always offered on a lineup with a time, as the dashboard's
+  // own lineup form offers it: hiding it until an overlap existed read as an
+  // option that had gone missing (#625). The note says whether it applies.
   function priorityHtml() {
     const over = overlaps().known;
-    if (!over.length) return "";
+    if (!over.length && st.when.mode === "manual") return "";
     const named = over.slice(0, 2).map(({ l, days }) => {
       const p = (S.priorities || {})[l.id];
       const on = days.length === 7 ? "" : daysText(DAYS.map((_, i) => days.includes(i)));
@@ -1006,10 +1013,13 @@
       return `${l.name} ${on ? `${on} ` : ""}${when}${p !== undefined ? ` (priority ${p})` : ""}`;
     });
     const more = over.length > 2 ? ` and ${over.length - 2} more` : "";
+    const why = over.length
+      ? `Overlaps ${named.join(" and ")}${more}. Higher number wins.`
+      : "Nothing else runs at this time. Where two lineups do, the higher number wins.";
     return (
       `<div class="dxe-field"><label class="dxe-label" for="dxe-prio">Priority</label><div class="dxe-ctl">` +
       `<input type="number" class="dxe-in dxe-num" id="dxe-prio" data-fk="prio" data-priority min="-1000" max="1000" value="${esc(st.priority)}" aria-describedby="dxe-prio-why">` +
-      `<p class="dxe-note" id="dxe-prio-why">${ico("layers")}<span>Overlaps ${esc(named.join(" and "))}${esc(more)}. Higher number wins.</span></p></div></div>`
+      `<p class="dxe-note" id="dxe-prio-why">${ico("layers")}<span>${esc(why)}</span></p></div></div>`
     );
   }
 
@@ -1651,6 +1661,22 @@
       `</select>`
     );
   }
+  // The "Ready for button presses" select: off, when requested, or a cadence.
+  function readySelectHtml(cur, label) {
+    const nums =
+      cur === ON_REQUEST || KEEP_READY.includes(cur)
+        ? KEEP_READY
+        : KEEP_READY.concat([cur]).sort((a, b) => a - b);
+    const opts = [nums[0], ON_REQUEST, ...nums.slice(1)];
+    const text = (v) => (v === ON_REQUEST ? "when requested" : v ? `every ${mins(v)}` : "off");
+    return (
+      `<select class="dxe-in dxe-select" data-fk="cadence" data-cadence aria-label="${esc(label)}">` +
+      opts
+        .map((v) => `<option value="${v}"${v === cur ? " selected" : ""}>${esc(text(v))}</option>`)
+        .join("") +
+      `</select>`
+    );
+  }
   function switchHtml(fk, attr, on, label) {
     return `<span class="switch dxe-switch"><input type="checkbox" data-fk="${fk}" ${attr}${on ? " checked" : ""} aria-label="${esc(label)}"><span class="switch-track"><span class="switch-thumb"></span></span></span>`;
   }
@@ -1859,15 +1885,10 @@
       rows.push(
         opt(
           esc(readyLabel()),
-          `Draws ahead so a ${caps.buttons ? "press" : "tap"} shows at once. Doesn't wake the display.`,
-          selectHtml(
-            "cadence",
-            "data-cadence",
-            KEEP_READY,
-            st.cadence,
-            `${readyLabel()} every`,
-            (v) => (v ? `every ${mins(v)}` : "off")
-          )
+          st.cadence === ON_REQUEST
+            ? `Draws each dashboard when a ${caps.buttons ? "press" : "tap"} asks for it, never ahead.`
+            : `Draws ahead so a ${caps.buttons ? "press" : "tap"} shows at once. Doesn't wake the display.`,
+          readySelectHtml(st.cadence, readyLabel())
         )
       );
     if (!rows.length) {
@@ -3243,13 +3264,13 @@
     }
     if (d.override) {
       const s = stepOf(d.override);
-      if (s) change(() => (s.override = t.value === "" ? null : Number(t.value)));
+      if (s) change(() => (s.override = t.value === "" ? null : readyValue(t.value)));
       return;
     }
     if (d.interval !== undefined) return change(() => (st.interval = Number(t.value) || 30));
     if (d.taps !== undefined) return change(() => (st.taps = t.checked));
     if (d.timeout !== undefined) return change(() => (st.timeout = Number(t.value) || 0));
-    if (d.cadence !== undefined) return change(() => (st.cadence = Number(t.value) || 0));
+    if (d.cadence !== undefined) return change(() => (st.cadence = readyValue(t.value)));
     if (d.modeSel !== undefined) return change(() => (st.mode = t.value));
     // Nothing else is drawn from these: the footer alone, so tabbing on
     // keeps the next field in place.

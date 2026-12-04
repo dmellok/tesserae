@@ -305,6 +305,42 @@ def test_push_warms_all_pages_and_sends_entry(app: Flask, monkeypatch: pytest.Mo
     assert nav is not None and nav["page_id"] == "overview" and nav["deck_id"] == deck.id
 
 
+def test_push_draws_nothing_ahead_for_a_lineup_drawn_when_requested(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#642: sending a "When requested" lineup shows its first dashboard and
+    warms none; each of the others is drawn when a press asks for it."""
+    client = app.test_client()
+    _sign_in(client)
+    client.post(
+        "/decks/new",
+        data={"name": "Live", "graph_json": GRAPH, "device_ids": "panel_a", "entry_page_id": ""},
+    )
+    deck = _decks(app)[0]
+    app.config["DECK_STORE"].upsert(
+        deck.model_copy(update={"refresh_interval_minutes": 0, "render_on_request": True})
+    )
+    warmed: list = []
+    pushed: list = []
+
+    class _Push:
+        @staticmethod
+        def warm_deck_page(page_id, device_id):
+            warmed.append(page_id)
+            return True
+
+        @staticmethod
+        def push(page_id, **kwargs):
+            pushed.append(page_id)
+            from app.push import PushResult
+
+            return PushResult(status="sent", page_id=page_id)
+
+    monkeypatch.setitem(app.config, "PUSH_MANAGER", _Push())
+    assert client.post(f"/decks/{deck.id}/push").status_code == 302
+    assert (warmed, pushed) == ([], ["overview"])
+
+
 def test_push_requires_bound_devices(app: Flask) -> None:
     client = app.test_client()
     _sign_in(client)
@@ -1071,3 +1107,37 @@ def test_duplicate_needs_sign_in(app: Flask) -> None:
     resp = app.test_client().post("/decks/door_frame/duplicate")
     assert resp.status_code in (302, 401, 403)
     assert len(_decks(app)) == 1
+
+
+def test_a_new_daily_lineup_on_a_sleeping_display_does_not_send_at_wake(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A daily send happens at its time and never waits for a wake, and the
+    editor offers no switch for it, so the flag is not set out of sight
+    (#625). A lineup that runs over a window still gets it."""
+    import app.deck_routes as deck_routes
+
+    monkeypatch.setattr(deck_routes, "_sleeps", lambda _device_id: True)
+    client = app.test_client()
+    _sign_in(client)
+    daily = client.post(
+        "/decks/new/lineup",
+        data={"name": "Morning", "when": "at", "start": "08:00", "page_ids": "overview"},
+    ).get_json()
+    assert daily["ok"] is True, daily
+    window = client.post(
+        "/decks/new/lineup",
+        data={
+            "name": "Day",
+            "when": "between",
+            "start": "09:00",
+            "end": "17:00",
+            "page_ids": "overview",
+        },
+    ).get_json()
+    assert window["ok"] is True, window
+    by_name = {d.name: d for d in _decks(app)}
+    assert by_name["Morning"].advance_trigger == "daily"
+    assert by_name["Morning"].advance_smart_sync is False
+    assert by_name["Day"].advance_trigger != "daily"
+    assert by_name["Day"].advance_smart_sync is True

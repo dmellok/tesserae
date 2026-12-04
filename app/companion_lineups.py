@@ -237,6 +237,9 @@ def lineup_dict(
                 # client can tell "inherits the Lineup's cadence" from "set to
                 # the same number".
                 "refresh_interval_minutes": page.refresh_interval_minutes,
+                # True when this dashboard is drawn only when a press or tap
+                # asks for it (#642), whether set here or by the Lineup.
+                "render_on_request": deck.renders_on_request(page.page_id),
                 "links": [link.model_dump(exclude_none=True) for link in page.links],
                 "conditions": [c.model_dump(exclude_none=True) for c in page.conditions],
             }
@@ -264,6 +267,9 @@ def lineup_dict(
         "home_page_id": deck.home_page_id,
         "home_timeout_minutes": deck.home_timeout_minutes,
         "refresh_interval_minutes": deck.refresh_interval_minutes,
+        # "When requested" (#642): with a cadence of 0, nothing is drawn
+        # ahead and a press renders the dashboard it asks for.
+        "render_on_request": deck.refresh_interval_minutes == 0 and deck.render_on_request,
         "end_at": deck.advance_end_at,
         "days_of_week": list(deck.advance_days_of_week),
         "priority": deck.advance_priority,

@@ -466,3 +466,48 @@ def test_deck_report_still_promotes_when_not_older(app: Flask) -> None:
     }
     _post_status(client, "frame01", token, {"deck_page_id": "weather"})
     assert push_mgr.latest_render_for("frame01")["digest"] == deck_digest
+
+
+# -- "When requested" (#642) ---------------------------------------------
+
+
+def _bind_on_request_deck(app: Flask, device_id: str) -> Deck:
+    deck = _bind_deck(app, device_id).model_copy(
+        update={"refresh_interval_minutes": 0, "render_on_request": True}
+    )
+    app.config["DECK_STORE"].upsert(deck)
+    return deck
+
+
+def test_a_lineup_drawn_when_requested_is_not_offered_for_caching(app: Flask, monkeypatch) -> None:
+    """Its presses must reach the server, so a caching device gets no deck:
+    no version on /status, 204 from the manifest, and nothing is rendered."""
+    client = app.test_client()
+    token = _register_esp32(app, client, "frame01")
+    _bind_on_request_deck(app, "frame01")
+    warmed: list[str] = []
+    monkeypatch.setattr(
+        app.config["PUSH_MANAGER"],
+        "warm_deck_page",
+        lambda page_id, device_id, **_kw: warmed.append(page_id) or False,
+    )
+
+    resp = _post_status(client, "frame01", token, {**CAP, "battery_mv": 4000})
+    assert "deck" not in resp.get_json()
+    assert client.get("/api/v1/device/frame01/deck", headers=_auth(token)).status_code == 204
+    assert warmed == []
+
+
+def test_a_device_still_painting_from_an_old_cache_is_told_to_drop_it(app: Flask) -> None:
+    """A device that synced the lineup before it was set to "When requested"
+    reports the page it painted locally; that beat carries a deck version so
+    it fetches the manifest and meets the 204."""
+    client = app.test_client()
+    token = _register_esp32(app, client, "frame01")
+    _bind_on_request_deck(app, "frame01")
+
+    resp = _post_status(
+        client, "frame01", token, {**CAP, "battery_mv": 4000, "deck_page_id": "weather"}
+    )
+    assert resp.get_json()["deck"]["version"]
+    assert client.get("/api/v1/device/frame01/deck", headers=_auth(token)).status_code == 204

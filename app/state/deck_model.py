@@ -102,6 +102,12 @@ class DeckPage(BaseModel):
     # same deck.
     refresh_interval_minutes: int | None = Field(default=None, ge=0, le=1440)
 
+    # "When requested" (#642), for a page whose own override is 0: nothing is
+    # drawn ahead, and a press or tap that asks for the page renders it then.
+    # Read only when ``refresh_interval_minutes`` is 0 here; a page that
+    # inherits takes the deck's ``render_on_request``.
+    render_on_request: bool = False
+
     # Timer-advance dwell (Phase 1 of the rotations merge): how long this page is
     # shown before the deck advances to the next, when the deck's ``advance`` is
     # ``timer`` / ``both``. None inherits ``Deck.advance_interval_minutes``. Unused
@@ -163,6 +169,13 @@ class Deck(BaseModel):
     # their data current. 0 disables periodic refresh (pages are warmed once
     # and only re-rendered when their data is pushed by other means).
     refresh_interval_minutes: int = Field(default=15, ge=0, le=1440)
+
+    # "When requested" (#642): with no cadence (``refresh_interval_minutes``
+    # 0), draw nothing ahead and render a page when a press or tap asks for
+    # it, instead of serving a frame that was warmed once and never redrawn.
+    # Read only when the cadence is 0. A page can say otherwise with its own
+    # ``refresh_interval_minutes`` / ``render_on_request``.
+    render_on_request: bool = False
 
     # How the deck advances between pages (Phase 1 of the rotations merge):
     #   manual — move on a tap / button / swipe (the classic deck).
@@ -327,6 +340,18 @@ class Deck(BaseModel):
             if p.page_id == page_id:
                 return p
         return None
+
+    def renders_on_request(self, page_id: str) -> bool:
+        """True when ``page_id`` is drawn only when asked for: its effective
+        cadence is 0 and "When requested" is set where that 0 comes from (the
+        page's own override, else the deck). Such a page is never warmed, so
+        every navigation to it renders it live."""
+        page = self.page(page_id)
+        if page is None:
+            return False
+        if page.refresh_interval_minutes is None:
+            return self.refresh_interval_minutes == 0 and self.render_on_request
+        return page.refresh_interval_minutes == 0 and page.render_on_request
 
     def resolve_button(self, page_id: str, button: str) -> str | None:
         """Target page id for a button press on ``page_id``, or None if this

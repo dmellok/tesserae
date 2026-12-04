@@ -424,7 +424,7 @@ Tesserae includes 37 widgets. To add your own, put its folder under `plugins/<id
 
     ---
 
-    Dashboard status strip: identity on the left, ambient device telemetry on the right. Renders as a fixed-height bar (48 px) or a resizable block; each chip switches between icon+text, icon-only, or text-only. Temperature and humidity come from the target panel's status heartbeat. Auto-contrasts against a freeform background colour so it stays legible on 1-bit, 4-colour, and Spectra 6 panels. Update chips (app version, panel firmware) surface as a badge dot or accent text, never colour alone.
+    Dashboard status strip: identity on the left, ambient device telemetry on the right. Renders as a thin bar (48, 36 or 24 px tall) or a resizable block; the title and each chip switch between icon+text, icon-only, or text-only, and the icon and title can be left out. Temperature and humidity come from the target panel's status heartbeat. Auto-contrasts against a freeform background colour so it stays legible on 1-bit, 4-colour, and Spectra 6 panels. Update chips (app version, panel firmware) surface as a badge dot or accent text, never colour alone.
 
     **Sizes:** `xs` `sm` `md` `lg`
 

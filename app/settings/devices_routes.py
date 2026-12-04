@@ -573,6 +573,35 @@ def devices_allow_repair(instance_id: str) -> Response:
     return redirect_to
 
 
+@bp.post("/settings/devices/<instance_id>/dismiss-repair")
+def devices_dismiss_repair(instance_id: str) -> Response:
+    """Drop a registered device's request to pair again without allowing
+    it (#640): the counterpart of dismissing a newly heard device.
+
+    Nothing about the device changes. Its MAC claim stays closed and its
+    token is the one it had. Like a dismissed new device, one that is
+    still asking shows up again on its next announce; nothing is blocked."""
+    from app import mac_claim
+
+    if request.form.get("back") == "list":
+        redirect_to = redirect(url_for("auth.settings_area", area="devices"))
+    else:
+        redirect_to = _device_page_redirect(instance_id, "connection")
+    device = devices().get(instance_id)
+    if device is None or device.kind_of is None:
+        flash(f"Unknown device {instance_id!r}.", "error")
+        return redirect_to
+    if mac_claim.dismiss_request(current_app, device.id):
+        flash(
+            f"Dismissed the request to pair {device.name!r} again. Its access token "
+            "is unchanged. The request returns if the display asks again.",
+            "ok",
+        )
+    else:
+        flash(f"{device.name!r} isn't asking to pair again.", "info")
+    return redirect_to
+
+
 @bp.post("/settings/devices/<instance_id>/reveal-token")
 def devices_reveal_token(instance_id: str) -> Response:
     """Reveal the full access token for a device (issue #20). The

@@ -1514,3 +1514,61 @@ def test_sidebar_edits_are_scoped_and_reject_stale_steps(app: Flask) -> None:
         == 400
     )
     assert _stored(app) == saved
+
+
+def _editor_state_of(app: Flask) -> dict[str, Any]:
+    html = app.test_client().get("/decks/lu/edit").get_data(as_text=True)
+    return json.loads(html.split('id="dxe-data">', 1)[1].split("</script>", 1)[0])
+
+
+def test_when_requested_round_trips_through_the_editor(app: Flask) -> None:
+    """#642: "Ready for button presses" takes "when requested" for the lineup
+    and for one dashboard, stores it, and shows it again."""
+    _register(app, "hall")
+    _deck(app, device_ids=["hall"], pages=[DeckPage(page_id="a"), DeckPage(page_id="b")])
+    assert _editor_state_of(app)["cadence"] == 15
+
+    resp = _save(app, pages="a,b", refresh_interval_minutes="request", **{"override[b]": "request"})
+    assert resp.get_json()["ok"]
+    d = _stored(app)
+    assert (d.refresh_interval_minutes, d.render_on_request) == (0, True)
+    assert (d.pages[0].refresh_interval_minutes, d.pages[0].render_on_request) == (None, False)
+    assert (d.pages[1].refresh_interval_minutes, d.pages[1].render_on_request) == (0, True)
+    assert all(d.renders_on_request(p) for p in ("a", "b"))
+    state = _editor_state_of(app)
+    assert state["cadence"] == "request"
+    assert [s["override"] for s in state["steps"]] == [None, "request"]
+
+    # A save that leaves the setting out keeps it.
+    assert _save(app, pages="a,b").get_json()["ok"]
+    assert _stored(app).render_on_request is True
+    # "off" and a cadence are still themselves, and clear it.
+    _save(app, pages="a,b", refresh_interval_minutes="0", **{"override[b]": "30"})
+    d = _stored(app)
+    assert (d.refresh_interval_minutes, d.render_on_request) == (0, False)
+    assert (d.pages[1].refresh_interval_minutes, d.pages[1].render_on_request) == (30, False)
+    assert _editor_state_of(app)["cadence"] == 0
+    _save(app, pages="a,b", refresh_interval_minutes="request")
+    _save(app, pages="a,b", refresh_interval_minutes="30")
+    d = _stored(app)
+    assert (d.refresh_interval_minutes, d.render_on_request) == (30, False)
+
+
+def test_the_sidebar_sets_one_dashboard_to_when_requested(app: Flask) -> None:
+    _register(app, "hall")
+    _deck(app, device_ids=["hall"], pages=[DeckPage(page_id="a"), DeckPage(page_id="b")])
+    client = app.test_client()
+    url = "/decks/lu/sidebar/a?index=0"
+
+    def post(value: Any) -> Any:
+        revision = client.get(url).get_json()["revision"]
+        return client.post(url, json={"field": "override", "value": value, "revision": revision})
+
+    assert post("request").status_code == 200
+    page = _stored(app).pages[0]
+    assert (page.refresh_interval_minutes, page.render_on_request) == (0, True)
+    assert client.get(url).get_json()["step"]["override"] == "request"
+    assert post(0).status_code == 200
+    page = _stored(app).pages[0]
+    assert (page.refresh_interval_minutes, page.render_on_request) == (0, False)
+    assert post("soon").status_code == 400
