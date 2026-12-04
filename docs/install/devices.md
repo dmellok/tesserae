@@ -189,13 +189,25 @@ In **Dashboards**, expand a dashboard and open **Refresh settings** below its st
 | Setting | Controls |
 |---|---|
 | Content updates | How often Tesserae updates the dashboard content, in minutes |
-| Device wake-up interval | How often the screen checks for new content, in seconds |
 
 A dashboard in a Lineup uses the Lineup's background refresh interval.
 Choose a preset to save immediately.
 For **custom**, enter the interval and press **Set**.
 
-Choose **device's own interval** to let the device decide when to wake.
+Beside it, **Display sleep interval** lists each display the dashboard is on and how often that display wakes.
+It is read-only here. How often a display wakes is set on the display: follow **Display settings** to its page and change the interval under **Timing**.
+
+A warning appears under a display when the dashboard is updated, or sent by a lineup, more often than that display wakes.
+Only the last update before each wake is ever shown, so either update less often or let the display wake more often.
+
+A dashboard that changes rarely does not need a setting of its own.
+Give its display a long sleep interval: a lineup's next change still wakes the display in time, so a daily dashboard on a display that sleeps a day wakes once per change.
+
+!!! note "Upgrading: the dashboard's Device wake-up interval is gone"
+    Dashboards used to have a **Device wake-up interval** here that replaced a display's own interval while the dashboard was on it.
+    On the first start after the upgrade, each display that showed such a dashboard is given the longest interval it had been sleeping on, so that none wakes more often than before.
+    A notice on the Dashboards page lists what changed, once.
+    Displays on MQTT, and displays set to stay on, were never affected by that setting and are left as they are.
 
 ### Unreadable Home Assistant conditions
 

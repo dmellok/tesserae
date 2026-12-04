@@ -1,14 +1,14 @@
-"""Page-level wake cadence (#144).
+"""How often a display wakes is the display's to say (#629).
 
-How often a device wakes has always been a device property, but the
-content is what knows how often it changes: a once-daily agenda on a
-five-minute panel woke roughly 288 times a day to collect 287 304s. A
-page may now declare its own ``sleep_interval_s``, and a sleeping device
-showing that page wakes on it.
+From #144 a dashboard could declare its own ``sleep_interval_s`` and a
+sleeping display showing it woke on that instead. One dashboard can be on
+several displays, each with its own interval and limits, so the override
+was retired (#625).
 
-What these pin: the resolution order, the clamp to what the kind's
-firmware accepts, the cases that must fall back rather than guess, and
-that an always-on panel is left alone.
+What these pin: the resolution order (always-on, the device's stored
+interval, the kind default) with a dashboard that still carries a stored
+value on the glass, and that every surface that used to set the field now
+accepts and ignores it.
 """
 
 from __future__ import annotations
@@ -75,103 +75,79 @@ def _next_poll_s(client, token: str, device_id: str) -> int:
     return int(resp.get_json()["next_poll_s"])
 
 
-def test_a_page_can_sleep_longer_than_the_device_interval(app: Flask) -> None:
-    """The case the issue is about: a daily dashboard on a panel set to
-    wake every five minutes."""
+def test_a_dashboard_no_longer_changes_how_long_its_display_sleeps(app: Flask) -> None:
+    """The #144 override, gone: a dashboard that still has a stored interval
+    (longer or shorter) leaves the display on its own."""
     client = app.test_client()
     token = _register(app, client, "panel")
     app.config["SETTINGS_STORE"].update_section("devices", {"panel": {"sleep_interval_s": 300}})
     assert _next_poll_s(client, token, "panel") == 300
 
     _show(app, "panel", Page(id="agenda", name="Agenda", sleep_interval_s=86400))
-    assert _next_poll_s(client, token, "panel") == 86400
-
-
-def test_a_page_can_also_wake_faster(app: Flask) -> None:
-    client = app.test_client()
-    token = _register(app, client, "panel")
-    app.config["SETTINGS_STORE"].update_section("devices", {"panel": {"sleep_interval_s": 3600}})
+    assert _next_poll_s(client, token, "panel") == 300
     _show(app, "panel", Page(id="transit", name="Transit", sleep_interval_s=120))
-    assert _next_poll_s(client, token, "panel") == 120
-
-
-def test_the_page_interval_is_clamped_to_what_the_firmware_accepts(app: Flask) -> None:
-    """Only the device knows what its firmware takes, so a dashboard
-    asking for a second is given the kind's floor rather than refused."""
-    client = app.test_client()
-    token = _register(app, client, "panel")
-    _show(app, "panel", Page(id="hot", name="Hot", sleep_interval_s=1))
-    # esp32_client declares min 5.
-    assert _next_poll_s(client, token, "panel") == 5
-
-
-def test_a_page_that_declares_nothing_leaves_the_device_alone(app: Flask) -> None:
-    client = app.test_client()
-    token = _register(app, client, "panel")
-    app.config["SETTINGS_STORE"].update_section("devices", {"panel": {"sleep_interval_s": 300}})
-    _show(app, "panel", Page(id="plain", name="Plain"))
     assert _next_poll_s(client, token, "panel") == 300
 
 
-def test_a_device_with_no_render_yet_keeps_its_own_interval(app: Flask) -> None:
-    """No render means no page on the glass, and nothing to read a
-    cadence from."""
+def test_the_order_is_always_on_then_the_device_then_the_kind_default(app: Flask) -> None:
     client = app.test_client()
     token = _register(app, client, "panel")
-    app.config["SETTINGS_STORE"].update_section("devices", {"panel": {"sleep_interval_s": 300}})
-    app.config["PAGE_STORE"].save(Page(id="agenda", name="Agenda", sleep_interval_s=86400))
-    assert _next_poll_s(client, token, "panel") == 300
-
-
-def test_a_deleted_page_falls_back_rather_than_stranding_the_device(app: Flask) -> None:
-    """The render outlives the page it was made from; a device must not
-    inherit an interval from a dashboard that no longer exists."""
-    client = app.test_client()
-    token = _register(app, client, "panel")
-    app.config["SETTINGS_STORE"].update_section("devices", {"panel": {"sleep_interval_s": 300}})
-    _show(app, "panel", Page(id="gone", name="Gone", sleep_interval_s=86400))
-    app.config["PAGE_STORE"].delete("gone")
-    assert _next_poll_s(client, token, "panel") == 300
-
-
-def test_an_always_on_panel_is_not_put_on_a_page_cadence(app: Flask) -> None:
-    """An always-on device is not on the sleep grid at all, so a page's
-    cadence says nothing about when it comes back — and honouring one
-    would slow the manual Send that always-on mode exists for."""
-    client = app.test_client()
-    token = _register(app, client, "panel")
-    app.config["SETTINGS_STORE"].update_section(
-        "devices", {"panel": {"always_on": True, "awake_poll_s": 10}}
-    )
     _show(app, "panel", Page(id="agenda", name="Agenda", sleep_interval_s=86400))
+    default = (
+        app.config["DEVICE_REGISTRY"].get("panel").config_schema["sleep_interval_s"]["default"]
+    )
+    # 3. nothing stored: the kind's default.
+    assert _next_poll_s(client, token, "panel") == default
+    # 2. the device's stored interval.
+    app.config["SETTINGS_STORE"].update_section("devices", {"panel": {"sleep_interval_s": 1800}})
+    assert _next_poll_s(client, token, "panel") == 1800
+    # 1. always on: its awake cadence, whatever the sleep interval says.
+    app.config["SETTINGS_STORE"].update_section(
+        "devices", {"panel": {"sleep_interval_s": 1800, "always_on": True, "awake_poll_s": 10}}
+    )
     assert _next_poll_s(client, token, "panel") == 10
 
 
-# -- the surfaces that set it -------------------------------------------
+def test_the_checkin_gap_ignores_the_dashboard_too(app: Flask) -> None:
+    """``next_update`` steps a sleeper's check-ins by the same interval the
+    device is told to sleep."""
+    from app import next_update
+
+    client = app.test_client()
+    _register(app, client, "panel")
+    _show(app, "panel", Page(id="agenda", name="Agenda", sleep_interval_s=86400))
+    device = app.config["DEVICE_REGISTRY"].get("panel")
+    with app.app_context():
+        assert next_update._checkin_gap_s(device, None, {"sleep_interval_s": 900}) == 900.0
 
 
-def test_the_dashboards_form_sets_and_clears_the_interval(app: Flask) -> None:
+def test_nothing_resolves_a_wake_from_a_dashboard() -> None:
+    from app import page_cadence
+
+    assert not hasattr(page_cadence, "page_sleep_interval_s")
+
+
+# -- the surfaces that used to set it ------------------------------------
+
+
+def test_the_dashboards_form_ignores_the_field(app: Flask) -> None:
+    """A form from a page loaded before the upgrade still posts it."""
     client = app.test_client()
     _register(app, client, "panel")
     app.config["PAGE_STORE"].save(Page(id="agenda", name="Agenda"))
+    resp = client.post("/pages/agenda", data={"sleep_interval_s": "86400", "refresh_minutes": "15"})
+    assert resp.status_code in (200, 302)
+    page = app.config["PAGE_STORE"].get("agenda")
+    assert page.sleep_interval_s is None
+    assert page.refresh_minutes == 15
 
-    client.post("/pages/agenda", data={"sleep_interval_s": "86400"})
-    assert app.config["PAGE_STORE"].get("agenda").sleep_interval_s == 86400
-
-    # Empty is the meaningful value: hand the device back its own interval.
-    client.post("/pages/agenda", data={"sleep_interval_s": ""})
-    assert app.config["PAGE_STORE"].get("agenda").sleep_interval_s is None
-
-    # "custom" with nothing typed is a stray submit, not a reset.
-    client.post("/pages/agenda", data={"sleep_interval_s": "3600"})
-    client.post(
-        "/pages/agenda",
-        data={"sleep_interval_s": "custom", "sleep_interval_s_custom": ""},
-    )
-    assert app.config["PAGE_STORE"].get("agenda").sleep_interval_s == 3600
+    # A value stored before the upgrade is kept as it was, not cleared.
+    app.config["PAGE_STORE"].save(Page(id="old", name="Old", sleep_interval_s=3600))
+    client.post("/pages/old", data={"sleep_interval_s": "", "refresh_minutes": "5"})
+    assert app.config["PAGE_STORE"].get("old").sleep_interval_s == 3600
 
 
-def test_an_agent_can_set_and_read_the_interval(app: Flask) -> None:
+def test_an_agent_setting_the_interval_is_accepted_and_ignored(app: Flask) -> None:
     client = app.test_client()
     app.config["SETTINGS_STORE"].patch_section("experiments", {"mcp": True, "composer": True})
     client.post("/setup", data={"password": "abcdefgh", "password_confirm": "abcdefgh"})
@@ -179,60 +155,68 @@ def test_an_agent_can_set_and_read_the_interval(app: Flask) -> None:
     assert created.status_code in (200, 201)
     page_id = created.get_json()["id"]
 
-    assert (
-        client.patch(
-            f"/api/mcp/pages/{page_id}/canvas", json={"sleep_interval_s": 86400}
-        ).status_code
-        == 200
+    # An older tesserae-mcp sends it with other fields: those still apply.
+    patched = client.patch(
+        f"/api/mcp/pages/{page_id}/canvas", json={"sleep_interval_s": 86400, "name": "Daily"}
     )
-    assert client.get(f"/api/mcp/pages/{page_id}/canvas").get_json()["sleep_interval_s"] == 86400
+    assert patched.status_code == 200
+    page = app.config["PAGE_STORE"].get(page_id)
+    assert page.name == "Daily" and page.sleep_interval_s is None
+    # What used to be refused as nonsense is ignored like any other value.
+    for value in (None, "daily", 0, True):
+        resp = client.patch(f"/api/mcp/pages/{page_id}/canvas", json={"sleep_interval_s": value})
+        assert resp.status_code == 200, value
+    assert app.config["PAGE_STORE"].get(page_id).sleep_interval_s is None
+
+    # And it is no longer read back.
+    assert "sleep_interval_s" not in client.get(f"/api/mcp/pages/{page_id}/canvas").get_json()
     listed = client.get("/api/mcp/pages").get_json()["pages"]
-    assert any(p["id"] == page_id and p["sleep_interval_s"] == 86400 for p in listed)
-
-    # null hands the device back its own interval; nonsense is refused rather
-    # than silently stored.
-    assert (
-        client.patch(
-            f"/api/mcp/pages/{page_id}/canvas", json={"sleep_interval_s": None}
-        ).status_code
-        == 200
-    )
-    assert client.get(f"/api/mcp/pages/{page_id}/canvas").get_json()["sleep_interval_s"] is None
-    assert (
-        client.patch(
-            f"/api/mcp/pages/{page_id}/canvas", json={"sleep_interval_s": "daily"}
-        ).status_code
-        == 422
-    )
+    assert all("sleep_interval_s" not in p for p in listed)
 
 
-def test_the_clamp_reads_the_trmnl_kind_bounds_too(app: Flask) -> None:
-    """The TRMNL kind declares its wake bounds under ``refresh_rate_s`` rather
-    than ``sleep_interval_s``; the clamp has to find them there, or a page
-    asking for one second reaches a TRMNL as ``refresh_rate: 1``."""
+def test_the_kind_bounds_are_read_for_the_trmnl_kind_too(app: Flask) -> None:
+    """The TRMNL kind declares its wake bounds under ``refresh_rate_s``."""
     from app import page_cadence
 
     kind = app.config["DEVICE_REGISTRY"].get("trmnl_client")
     assert kind is not None
-    assert page_cadence._schema_bounds(kind) == (5, 86400)
-
-    _show(app, kind.id, Page(id="hot", name="Hot", sleep_interval_s=1))
-    with app.test_request_context():
-        assert page_cadence.page_sleep_interval_s(kind) == 5
+    assert page_cadence.schema_bounds(kind) == (5, 86400)
 
 
-def test_an_unparseable_form_value_keeps_what_is_stored(app: Flask) -> None:
-    """Garbage in the custom box must not invent a one-second interval on a
-    page that had none; the stored value (or its absence) stays."""
+# -- what #144 was for ----------------------------------------------------
+
+
+def test_a_daily_lineup_on_a_long_sleeper_wakes_it_once_per_change(app: Flask) -> None:
+    """#144's case, answered without the dashboard field: a once-daily
+    dashboard used to collect 304s on a panel that woke every few minutes.
+    The panel's own interval is set long, and the lineup's next change caps
+    the sleep (#625, #649), so it wakes just after the change and not before.
+    Real scheduler, no stub."""
+    from datetime import datetime, timedelta
+
+    from app.state.deck_model import Deck, DeckPage
+    from app.tz_resolve import app_timezone
+
     client = app.test_client()
-    _register(app, client, "panel")
-    app.config["PAGE_STORE"].save(Page(id="agenda", name="Agenda"))
-
-    client.post(
-        "/pages/agenda", data={"sleep_interval_s": "custom", "sleep_interval_s_custom": "soon"}
+    token = _register(app, client, "panel")
+    app.config["SETTINGS_STORE"].update_section(
+        "devices", {"panel": {"sleep_interval_s": 86400, "always_on": False}}
     )
-    assert app.config["PAGE_STORE"].get("agenda").sleep_interval_s is None
+    app.config["PAGE_STORE"].save(Page(id="agenda", name="Agenda", device_ids=["panel"]))
+    assert _next_poll_s(client, token, "panel") == 86400  # nothing scheduled: its own day
 
-    client.post("/pages/agenda", data={"sleep_interval_s": "3600"})
-    client.post("/pages/agenda", data={"sleep_interval_s": "soon"})
-    assert app.config["PAGE_STORE"].get("agenda").sleep_interval_s == 3600
+    with app.app_context():
+        fires = datetime.now(app_timezone()) + timedelta(hours=3)
+    app.config["DECK_STORE"].upsert(
+        Deck(
+            id="morning",
+            name="Morning",
+            device_ids=["panel"],
+            pages=[DeckPage(page_id="agenda")],
+            advance="timer",
+            advance_trigger="daily",
+            advance_fires_at=fires.strftime("%H:%M"),
+        )
+    )
+    # Three hours (to the minute) plus the render margin, not the full day.
+    assert 3 * 3600 - 60 <= _next_poll_s(client, token, "panel") <= 3 * 3600 + 120

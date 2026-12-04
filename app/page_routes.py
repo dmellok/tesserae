@@ -207,19 +207,6 @@ def _coerce_float(
     return value
 
 
-def _coerce_optional_int(raw: str | None, default: int | None, *, lo: int, hi: int) -> int | None:
-    """Like :func:`_coerce_int` for a field whose stored value may be unset:
-    an unparseable submit keeps whatever is stored (including nothing) rather
-    than inventing a value at the bottom of the range."""
-    if raw is None or raw == "":
-        return default
-    try:
-        value = int(raw)
-    except (TypeError, ValueError):
-        return default
-    return min(hi, max(lo, value))
-
-
 def _coerce_int(
     raw: str | None, default: int, *, lo: int | None = None, hi: int | None = None
 ) -> int:
@@ -1331,8 +1318,14 @@ def index() -> Response:
     }
 
     lineup_members = _lineup_members() if tab == "active" else []
+    from app import dashboard_wake, wake_interval_migration
+
+    page_displays = dashboard_wake.bound_displays(pages, devices)
     html = render_template(
         "pages_list.html",
+        page_displays=page_displays,
+        page_wake={pid: dashboard_wake.wake_summary(rows_) for pid, rows_ in page_displays.items()},
+        wake_interval_notice=wake_interval_migration.notice(current_app),
         view=view,
         pages=pages,
         tab=tab,
@@ -1655,28 +1648,8 @@ def update(page_id: str) -> Response:
         if raw == "custom":
             raw = form.get("refresh_minutes_custom")
         updates["refresh_minutes"] = _coerce_int(raw, page.refresh_minutes, lo=0, hi=1440)
-    if "sleep_interval_s" in form:
-        # The other half of Updates (#144): how often a panel showing this
-        # dashboard wakes to collect the frame, rather than how often the frame
-        # is made. Empty is the meaningful value here — "leave the device's own
-        # interval in charge" — so it clears the field rather than falling back
-        # to the stored one, which is the opposite of the minutes box above.
-        # "custom" with nothing typed is the stray-submit case and keeps what is
-        # stored, matching Updates.
-        raw = form.get("sleep_interval_s")
-        if raw == "custom":
-            raw = form.get("sleep_interval_s_custom")
-            updates["sleep_interval_s"] = (
-                page.sleep_interval_s
-                if raw is None or raw == ""
-                else _coerce_optional_int(raw, page.sleep_interval_s, lo=1, hi=604800)
-            )
-        elif raw is None or raw == "":
-            updates["sleep_interval_s"] = None
-        else:
-            updates["sleep_interval_s"] = _coerce_optional_int(
-                raw, page.sleep_interval_s, lo=1, hi=604800
-            )
+    # "sleep_interval_s" used to be read here (#144). The wake interval is the
+    # display's now (#629); a form that still posts the field is ignored.
     if "gap" in form:
         updates["gap"] = _coerce_int(form.get("gap"), page.gap, lo=0)
     if "corner_radius" in form:
@@ -1885,6 +1858,16 @@ def _archive_one(page_id: str, lineups: dict[str, list[str]]) -> tuple[bool, str
         return False, None
     _store().save(page.model_copy(update={"archived": True}))
     return True, None
+
+
+@bp.post("/wake-interval-notice/dismiss")
+def dismiss_wake_interval_notice() -> Response:
+    """Stop showing the one-time note about the retired dashboard wake
+    interval (#629). What the migration did stays on record."""
+    from app import wake_interval_migration
+
+    wake_interval_migration.dismiss_notice(current_app)
+    return redirect(url_for("pages.index"))
 
 
 @bp.post("/<page_id>/archive")

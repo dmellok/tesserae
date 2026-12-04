@@ -1148,6 +1148,20 @@ def create_app(
     if not is_watcher:
         rebuild_transport()
 
+    # A dashboard's "Device wake-up interval" is retired (#629): the interval
+    # is set on the display only. Carry what dashboards had asked for onto
+    # the displays once, so that none starts waking more often than it did.
+    # After the transport is up, because the rule reads which dashboard is on
+    # each display's glass (the push manager) and saving a display's config
+    # delivers it. A no-op on every start after the first.
+    if not is_watcher:
+        from app import wake_interval_migration
+
+        try:
+            wake_interval_migration.run(app)
+        except Exception:
+            logger.exception("wake interval migration failed; no display was changed by it")
+
     # Docker bridge networking gives us an internal IP that LAN
     # clients can't reach. If TESSERAE_HOST_IP isn't set and the
     # auto-detected IP looks like a Docker bridge, panels will see

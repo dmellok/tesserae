@@ -60,9 +60,10 @@ CHAIN_SLOTS = 4
 # fire (a time written three and a half minutes ahead, give or take).
 MIN_FIRST_GAP_S = 180
 MIN_SLOT_GAP_S = 180
-# A page that declares its own wake interval is honoured down to this: the
-# operator didn't pick it for a battery frame whose every picture is a
-# full-panel redraw.
+# Until #629 a dashboard could declare its own wake interval, and a frame
+# honoured it down to this. Nothing plans from a dashboard any more; the
+# floor is kept for ``app.wake_interval_migration``, which has to know what a
+# frame was really doing to carry it onto the frame's own setting.
 PAGE_MIN_INTERVAL_S = 900
 DAY_S = 86400
 # Times repeat daily on the frame, so a slot a day or more out would fire
@@ -204,14 +205,12 @@ def plan_wakes(
     quiet: QuietHoursWindow | None = None,
     battery_pct: Any = None,
     changes: Iterable[float] = (),
-    page_interval_s: int | None = None,
 ) -> WakePlan:
     """The schedule the device's settings ask for right now.
 
     ``offset_s`` is the frame's UTC offset, None until it has been seen.
     ``changes`` are the instants the scheduler next means to push to the
-    frame (used by the "changes" mode). ``page_interval_s`` is the wake
-    interval the page on the glass declares, if it declares one.
+    frame (used by the "changes" mode).
     """
     mode = str(cfg.get("wake_mode") or MODE_INTERVAL)
     if mode == MODE_MANUAL:
@@ -264,12 +263,9 @@ def plan_wakes(
     anchor_hm = wake_alignment.parse_hhmm(str(cfg.get("wake_anchor") or "00:00")) or (0, 0)
     anchor = f"{anchor_hm[0]:02d}:{anchor_hm[1]:02d}"
     interval_s = minutes * 60
-    if page_interval_s is not None and page_interval_s > 0:
-        interval_s = max(PAGE_MIN_INTERVAL_S, round(page_interval_s / 60) * 60)
     native = (
         quiet is None
         and stretch == 1
-        and interval_s == minutes * 60
         and minutes in NATIVE_INTERVALS
         and anchor == "00:00"
         # The frame counts from its own midnight: the same grid as the

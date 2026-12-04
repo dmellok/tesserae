@@ -16,6 +16,10 @@ main [CHANGELOG](../../CHANGELOG.md) for the server side of each change.
 
 ## [Unreleased]
 
+### Changed
+
+- `patch_canvas`: the embedded description no longer offers `sleep_interval_s`. How often a display wakes is set on the display, not on a dashboard. A server from this change on accepts the key and ignores it, so an older bridge keeps working, and no longer returns it from `get_canvas` or `list_pages`.
+
 ## [0.22.0]
 
 ### Added
