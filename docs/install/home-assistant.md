@@ -38,6 +38,11 @@ option; enter the connection details yourself in that case.
 
 Change everything else in Tesserae's Settings. Those changes are saved in `/data`.
 
+The App's **Network** section sets the host ports. The web port (8765) is on by
+default. The Visionect sign port (`11113/tcp`, from App version 0.516.0) is off
+until you give it a host port: see
+[Visionect signs](../quickstart/visionect.md#on-the-home-assistant-app).
+
 ### What the App does for you
 
 - Keeps data in `/data` across App restarts and upgrades.
