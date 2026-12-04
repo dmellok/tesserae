@@ -3239,9 +3239,13 @@ def create_lineup() -> Response:
         # on an edit) gets that; the default is only for one that doesn't.
         smart = any(v in ("on", "true", "1") for v in form.getlist("advance_smart_sync"))
         deck = _merged_deck(deck, advance_smart_sync=smart)
-    elif _sleeps(deck.device_ids[0] if deck.device_ids else None):
+    elif deck.advance_trigger != "daily" and _sleeps(
+        deck.device_ids[0] if deck.device_ids else None
+    ):
         # A display that sleeps only shows the last send before each wake,
         # so a new lineup on one sends just before it wakes (smart sync).
+        # Not a daily lineup: its fire happens at its time and never waits,
+        # and the editor offers no switch to turn the flag back off (#625).
         deck = _merged_deck(deck, advance_smart_sync=True)
     consent = Consent.from_form(form)
     stranded = guard_change(deck.device_ids, deck.page_ids, consent)

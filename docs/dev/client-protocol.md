@@ -386,6 +386,10 @@ page and on Settings → Devices, and chooses **Allow re-pair**. The next
 its id, its pages and its history. The claim closes again on the
 device's next authenticated request.
 
+The owner can also choose **Dismiss**, which drops the request and
+changes nothing else: the claim stays closed and the token is the same.
+A device that keeps asking is shown again on its next `/discover`.
+
 A device that has not yet used its token (a lost `/discover` response,
 say) can ask again as often as it needs to.
 
@@ -1890,8 +1894,10 @@ next poll forward. It cannot wake a sleeping device.
     Home Assistant events and data-change refreshes cannot be predicted.
     Sleeping longer would delay all of them.
 
-- Only `scheduled` and `conditional` predictions count.
-    An `estimated` time is an unanchored guess and does not cause a wake.
+- Every predicted lineup change counts, including one from a lineup
+    that sends just before the display wakes (smart sync).
+    Earlier versions skipped those, so such a lineup never brought
+    a poll forward and the device kept its configured interval.
 
 - Widgets can report changes the schedule cannot see, such as a
     meeting ending at 15:00, a dawn bin collection or a countdown ending.
@@ -1951,8 +1957,10 @@ of prediction. The scheduler then renders `smart_sync_lead_s`
 (default 10s) before the predicted wake. Publishing `sleep_until`
 is the fastest, most reliable way to earn trust.
 
-Smart sync improves frame freshness. It never wakes the device or
-sets `next_poll_s`; content predictions set that separately.
+Smart sync improves frame freshness. It does not set `next_poll_s`
+itself; the lineup's predicted changes do that (see above), and smart
+sync then aims its render at the wake they produce. A daily lineup
+fires at its time and is never held for a wake.
 
 ### Synchronized wake (wake alignment)
 
