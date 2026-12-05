@@ -20,9 +20,18 @@
   <em>Nine panels, one Tesserae server.</em>
 </p>
 
-Self-hosted dashboard companion for e-ink displays. Compose tile-based
-dashboards in a browser, render the frame headless, push it to one or
-more panels over MQTT or HTTP.
+**Self-hosted dashboards for e-ink and LCD screens.** Compose a dashboard
+in a browser and one server puts it on every screen in the house. For
+e-ink, Tesserae renders the frame and the panel shows the picture. For
+LCD and touch screens, the device draws the dashboard itself, with live
+values and controls that answer a tap.
+
+**In development since 25 May 2026.** Tesserae started that day as a
+rebuild of [inky-dash](https://github.com/dmellok/inky-dash) (May 2026),
+and v0.1.0 was tagged the day after. Every commit since is in this
+repository's history. The name is the plural of
+[*tessera*](https://en.wikipedia.org/wiki/Tessera), one tile in a mosaic,
+because a dashboard is built from tiles.
 
 > [!NOTE]
 > **Available for contract work.** I'm Kayden. I created Tesserae and maintain
@@ -94,23 +103,38 @@ measurements come from [epdoptimize](https://github.com/paperlesspaper/epdoptimi
 then packing into the exact byte format the panel wants: packed 4-bit
 Spectra 6, 1-bit mono, or 4-bit grayscale.
 
-Devices are deliberately **thin clients** with no on-device image
-decoding. Always-on clients (a Pi driving an Inky) get frames pushed
-over MQTT the moment a page changes. Battery clients (ESP32) wake, `GET`
-their frame over REST with `If-None-Match` (a 304 skips both the
+E-ink devices are deliberately **thin clients** with no on-device image
+decoding, and everything travels over plain HTTP. Battery clients (ESP32)
+wake, `GET` their frame with `If-None-Match` (a 304 skips both the
 download and the slow e-ink refresh), `POST` battery + RSSI telemetry,
-and deep-sleep on a server-driven interval. Wall-clock time comes from
-the HTTP `Date` header, so there's no SNTP on-device.
+and deep-sleep on a server-driven interval. Mains-powered clients stay
+awake and check in every few seconds. Frames and art displays with an
+API of their own (Samsung The Frame, Meural, Fraimic) are sent the
+picture directly. Wall-clock time comes from the HTTP `Date` header, so
+there's no SNTP on-device.
+
+**LCD and touch screens draw their own dashboard.** A lit screen can
+animate and answer a finger, so a picture every few minutes wastes it.
+A native screen takes a *scene* from the server, a small JSON document
+saying what is on each page, plus a live stream of the values it shows,
+and reports back what a tap asks for. It draws with
+[tesserae-native](https://github.com/dmellok/tesserae-native), an LVGL
+renderer that is compiled three ways from one source: for the device,
+for the browser (the editor preview is the same code as the screen), and
+for the server. The same scene draws on e-paper too, without the
+animation. Native screens are experimental and off by default: turn them
+on in Settings → System → Features.
 
 ```
-browser editor          Tesserae server                    panels
-┌──────────┐   HTTP   ┌──────────────────────┐   MQTT   ┌─────────────┐
-│ composer │─────────▶│ headless render      │─────────▶│ Pi + Inky   │
-│ /compose │          │ dither (measured     │          ├─────────────┤
-└──────────┘          │   palettes)          │   REST   │ ESP32,      │
-                      │ pack panel-native    │◀────────▶│ Kindle,     │
-                      │ schedule / rotate    │          │ TRMNL       │
-                      └──────────────────────┘          └─────────────┘
+browser editor          Tesserae server                      screens
+┌──────────┐   HTTP   ┌──────────────────────┐  frames   ┌────────────────┐
+│ editor   │─────────▶│ headless render      │◀─────────▶│ e-ink: ESP32,  │
+└──────────┘          │ dither (measured     │   HTTP    │ Pi, Kindle,    │
+                      │   palettes)          │           │ TRMNL, frames  │
+                      │ pack panel-native    │           ├────────────────┤
+                      │ schedule / rotate    │  scene +  │ LCD and touch: │
+                      │ scenes, live values  │◀─────────▶│ native screens │
+                      └──────────────────────┘  values   └────────────────┘
 ```
 
 Every layer is a drop-a-folder plugin: widgets, themes, renderers,
@@ -127,7 +151,7 @@ machine (a remote agent needs the token from Settings → System → MCP). See [
 
 ## Design decisions
 
-**Server-side rendering, dumb firmware.** The server pre-renders each
+**Server-side rendering, dumb firmware.** For e-ink, the server pre-renders each
 frame into the exact bytes the panel controller wants; the
 [device firmware](https://github.com/dmellok/tesserae-device-firmware)
 streams them straight to the panel. Adding a new panel is a board header
@@ -153,8 +177,8 @@ tarballs, sha256-verified, schema-validated, PR-reviewed:
 
 ## Supported hardware
 
-Tesserae renders to one of several panel families through drop-a-folder
-device plugins. In the tables below, ✅ means the panel has been
+Tesserae drives e-ink panels, LCD frames and touch screens through
+drop-a-folder device plugins. In the tables below, ✅ means the panel has been
 confirmed on real hardware (on my bench or via a community report);
 TBD means a client and hardware profile ship but nobody has confirmed a
 frame on the physical panel yet. The per-renderer bench matrix lives at
@@ -171,7 +195,7 @@ frame on the physical panel yet. The per-renderer bench matrix lives at
 
 ### Seeed Studio
 
-The reTerminal E-Series and XIAO ePaper family run the [Tesserae-native firmware](https://github.com/dmellok/tesserae-device-firmware); flash from the browser in one click at [tesserae.ink/flash](https://tesserae.ink/flash) (Chrome / Edge, Web Serial, no toolchain). Battery-powered, no assembly required.
+The reTerminal E-Series and XIAO ePaper family run [Tesserae's own firmware](https://github.com/dmellok/tesserae-device-firmware); flash from the browser in one click at [tesserae.ink/flash](https://tesserae.ink/flash) (Chrome / Edge, Web Serial, no toolchain). Battery-powered, no assembly required.
 
 ![A family of Tesserae-driven e-ink displays on a shelf: reTerminal E1004 with a weather dashboard, reTerminal E1002 with a metrics view, XIAO ePaper panels, and a small colour Inky. Cat photobomb optional.](docs/screenshots/hero-family.jpg)
 
@@ -309,6 +333,22 @@ works against the `trmnl_png` renderer.
 | [TRMNL OG](https://shop.trmnl.com/products/trmnl) | 800×480 | TRMNL firmware | TBD via BYOS |
 | [TRMNL X](https://shop.trmnl.com/products/trmnl-x) | 1872×1404 (10.3"), 16-level grey | TRMNL firmware | ✅ via BYOS |
 | Amazon Kindle Paperwhite 2 (jailbroken) | 758×1024 | [KOReader trmnl-display plugin](https://github.com/koreader/koreader) (1-bit; see the KOReader section above for the Tesserae plugin) | ✅ |
+
+### LCD and touch screens
+
+Two kinds of lit screen work with Tesserae. Frames and TVs show a
+rendered dashboard as a picture, like an e-ink panel does. Native
+screens draw the dashboard on the device (see
+[How it works](#how-it-works)); they are experimental, their firmware is
+built from source for now, and the e-paper boards that can run a native
+screen (reTerminal E1003, reTerminal Sticky) are listed under Seeed above.
+
+| Screen | Resolution | How it is driven | Status |
+|---|---|---|---|
+| ESP32-32E 2.8" touch board ("Cheap Yellow Display") | 320×240 | Native screen, [tesserae-device-firmware](https://github.com/dmellok/tesserae-device-firmware) | ✅ experimental |
+| [Waveshare ESP32-S3-RLCD-4.2](https://www.waveshare.com/esp32-s3-rlcd-4.2.htm) (reflective LCD) | 400×300, mono | Rendered frames, [tesserae-device-firmware](https://github.com/dmellok/tesserae-device-firmware) | ✅ |
+| Samsung The Frame | 3840×2160 | Rendered frames, through the TV's Art Mode | TBD |
+| Netgear Meural | 1080×1920 | Rendered frames, through Netgear's cloud or the local network | TBD |
 
 ### Custom panels
 
