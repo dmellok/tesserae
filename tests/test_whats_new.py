@@ -173,3 +173,19 @@ def test_the_sign_in_page_never_carries_it(app: Flask) -> None:
 
     html = client.get("/login").get_data(as_text=True)
     assert "data-whats-new" not in html
+
+
+def test_the_last_page_is_the_community_and_ways_to_support(app: Flask) -> None:
+    client = _existing_install(app)
+
+    html = client.get("/settings/about").get_data(as_text=True)
+    dialog = html[html.index("data-whats-new") :]
+
+    assert "Join the Discord" in dialog
+    assert "https://discord.gg/" in dialog
+    assert "https://github.com/sponsors/dmellok" in dialog
+    assert "https://ko-fi.com/dmellok" in dialog
+    # It comes after every entry, and the count includes it.
+    last = len(whats_new.pending(_store(app), NEWEST_VERSION))
+    assert f'data-whats-new-panel="{last}"' in dialog
+    assert f"1 of {last + 1}" in dialog

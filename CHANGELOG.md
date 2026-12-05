@@ -6,10 +6,12 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+## [0.517.0], 2026-12-06
+
 ### Added
 
 - **Agent** has a page of its own in the sidebar, for connecting an AI agent over MCP and seeing what it has built. Until an agent has connected it is three steps: pick the agent, copy what the page gives, say hello. The text to copy is written for Claude Code, Claude Desktop, Codex, Gemini CLI, Kimi Code, Cursor, VS Code, Windsurf and OpenCode, with this server's address already in it, and a token made on the page is written into it too (shown once). Pick the agent, not the model: DeepSeek, Qwen or a local model works through any agent that lets you choose one. An agent on the same computer as Tesserae is given the loopback address and no token. The page waits for the first call and then turns over by itself to what the agent is doing now (with a link to watch it in the canvas editor), requests to copy that name your own displays, and the dashboards it has made.
-- **What's new.** The first page opened after an update shows a short list of what the new version brought, each with a picture, a few lines and where to find it. Closing it is remembered, and **Show this after each update** in the dialog turns it off; Settings › System › What's new turns it back on and can open the list again. A new install is not shown it. The full list of changes is still this file.
+- **What's new.** The first page opened after an update shows a short list of what the new version brought, each with a picture, a few lines and where to find it. Closing it is remembered, and **Show this after each update** in the dialog turns it off; Settings › System › What's new turns it back on and can open the list again. A new install is not shown it. Its last page links to the Discord, GitHub Sponsors and Ko-fi. The full list of changes is still this file.
 - Setup: the last step offers two ways to a first dashboard, the starter clock as before or **Ask an agent to build it**, which shows the Agent page's connect steps inside the wizard and lists the dashboard the agent makes, ready to push.
 
 - Native screens: a control panel is no longer tucked away on the device page. With the experiment on, **New dashboard** offers **Control panel** beside Grid and Freeform: pick the screen and its editor opens. And the Dashboards list shows each screen's control panel under that screen, with how many pages it has and whether the screen is set to draw it, even when no dashboard is on that screen. A screen is offered when its hardware has touch or its firmware says it can draw its own page.
