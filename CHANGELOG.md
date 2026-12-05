@@ -6,6 +6,8 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+## [0.517.0], 2026-12-06
+
 ### Added
 
 - **Agent** has a page of its own in the sidebar, for connecting an AI agent over MCP and seeing what it has built. Until an agent has connected it is three steps: pick the agent, copy what the page gives, say hello. The text to copy is written for Claude Code, Claude Desktop, Codex, Gemini CLI, Kimi Code, Cursor, VS Code, Windsurf and OpenCode, with this server's address already in it, and a token made on the page is written into it too (shown once). Pick the agent, not the model: DeepSeek, Qwen or a local model works through any agent that lets you choose one. An agent on the same computer as Tesserae is given the loopback address and no token. The page waits for the first call and then turns over by itself to what the agent is doing now (with a link to watch it in the canvas editor), requests to copy that name your own displays, and the dashboards it has made.
