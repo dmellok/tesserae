@@ -2385,6 +2385,31 @@ input[type="range"].slider:focus::-moz-range-thumb {
   margin: 0;
   padding: 0;
 }
+/* The dashboard step's two ways in: a starter, or an agent. */
+.wizard-ways {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 0.75rem;
+  margin-top: 1rem;
+}
+.wizard-way {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.6rem;
+  padding: 1rem;
+  border: 1px solid var(--t-border);
+  border-radius: var(--t-radius-md);
+  background: var(--t-surface);
+}
+.wizard-way .wizard-subhead,
+.wizard-way p {
+  margin: 0;
+}
+.wizard-way p {
+  flex: 1;
+  color: var(--t-fg-soft);
+}
 .wizard-discovered li,
 .wizard-pages li {
   display: flex;

@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300" width="480" height="300" role="img" aria-label="Six ready-made dashboards in a grid, one of them picked">
+  <title>Six ready-made dashboards in a grid, one of them picked</title>
+  <rect width="480" height="300" fill="#f1ece1"/>
+  <rect x="40" y="44" width="124" height="80" fill="#ffffff" stroke="#111111" stroke-width="3"/>
+  <rect x="50" y="54" width="44" height="60" fill="#f5d400"/>
+  <rect x="102" y="60" width="50" height="5" fill="#111111"/><rect x="102" y="74" width="38" height="5" fill="#111111"/><rect x="102" y="88" width="44" height="5" fill="#111111"/>
+  <text x="40" y="142" font-family="Helvetica, Arial, sans-serif" font-size="9" font-weight="700" letter-spacing="1" fill="#55524b">WEATHER NOW</text>
+  <rect x="178" y="44" width="124" height="80" fill="#ffffff" stroke="#111111" stroke-width="6"/>
+  <rect x="188" y="54" width="44" height="60" fill="#111111"/>
+  <rect x="240" y="60" width="50" height="5" fill="#111111"/><rect x="240" y="74" width="38" height="5" fill="#111111"/><rect x="240" y="88" width="44" height="5" fill="#111111"/>
+  <text x="178" y="142" font-family="Helvetica, Arial, sans-serif" font-size="9" font-weight="700" letter-spacing="1" fill="#55524b">WEATHER TODAY</text>
+  <rect x="316" y="44" width="124" height="80" fill="#ffffff" stroke="#111111" stroke-width="3"/>
+  <rect x="326" y="56" width="11" height="56" fill="none" stroke="#111111" stroke-width="2"/>
+  <rect x="341" y="56" width="11" height="56" fill="none" stroke="#111111" stroke-width="2"/>
+  <rect x="356" y="56" width="11" height="56" fill="#c8261d" stroke="#111111" stroke-width="2"/>
+  <rect x="371" y="56" width="11" height="56" fill="none" stroke="#111111" stroke-width="2"/>
+  <rect x="386" y="56" width="11" height="56" fill="none" stroke="#111111" stroke-width="2"/>
+  <rect x="401" y="56" width="11" height="56" fill="none" stroke="#111111" stroke-width="2"/>
+  <rect x="416" y="56" width="11" height="56" fill="none" stroke="#111111" stroke-width="2"/>
+  <text x="316" y="142" font-family="Helvetica, Arial, sans-serif" font-size="9" font-weight="700" letter-spacing="1" fill="#55524b">WEEK</text>
+  <rect x="40" y="156" width="124" height="80" fill="#ffffff" stroke="#111111" stroke-width="3"/>
+  <rect x="52" y="170" width="10" height="10" fill="#111111" stroke="#111111" stroke-width="2"/><rect x="70" y="173" width="78" height="5" fill="#111111"/>
+  <rect x="52" y="188" width="10" height="10" fill="#111111" stroke="#111111" stroke-width="2"/><rect x="70" y="191" width="64" height="5" fill="#111111"/>
+  <rect x="52" y="206" width="10" height="10" fill="#111111" stroke="#111111" stroke-width="2"/><rect x="70" y="209" width="50" height="5" fill="#111111"/>
+  <text x="40" y="254" font-family="Helvetica, Arial, sans-serif" font-size="9" font-weight="700" letter-spacing="1" fill="#55524b">AGENDA TODAY</text>
+  <rect x="178" y="156" width="124" height="80" fill="#ffffff" stroke="#111111" stroke-width="3"/>
+  <rect x="190" y="170" width="10" height="10" fill="#111111" stroke="#111111" stroke-width="2"/><rect x="208" y="173" width="78" height="5" fill="#111111"/>
+  <rect x="190" y="188" width="10" height="10" fill="none" stroke="#111111" stroke-width="2"/><rect x="208" y="191" width="64" height="5" fill="#111111"/>
+  <rect x="190" y="206" width="10" height="10" fill="none" stroke="#111111" stroke-width="2"/><rect x="208" y="209" width="50" height="5" fill="#111111"/>
+  <text x="178" y="254" font-family="Helvetica, Arial, sans-serif" font-size="9" font-weight="700" letter-spacing="1" fill="#55524b">TODO</text>
+  <rect x="316" y="156" width="124" height="80" fill="#ffffff" stroke="#111111" stroke-width="3"/>
+  <rect x="324" y="164" width="108" height="64" fill="#111111"/><circle cx="392" cy="192" r="16" fill="#f5d400"/><circle cx="346" cy="180" r="2" fill="#ffffff"/><circle cx="360" cy="210" r="2" fill="#ffffff"/>
+  <text x="316" y="254" font-family="Helvetica, Arial, sans-serif" font-size="9" font-weight="700" letter-spacing="1" fill="#55524b">APOD</text>
+</svg>

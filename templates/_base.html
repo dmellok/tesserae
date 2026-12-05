@@ -250,6 +250,13 @@
          class="{% if request.blueprint == 'pages' %}is-active{% endif %}" data-tab>
          <i class="ph ph-squares-four" aria-hidden="true"></i><span>Dashboards</span>
       </a>
+      {# The Agent page: connecting an AI agent over MCP, and what it has
+         built. In the sidebar because it is a way of making dashboards, not
+         a setting. Shown with the switch off too: the page turns it on. #}
+      <a href="{{ url_for('agent_page.index') }}"
+         class="{% if request.blueprint == 'agent_page' %}is-active{% endif %}">
+         <i class="ph ph-robot" aria-hidden="true"></i><span>Agent</span>
+      </a>
       {# #167 Phase 3: Schedules + Rotations fold into one surface (now
          titled Lineups); their old routes redirect there. #}
       <a href="{{ url_for('decks.index') }}"
@@ -389,8 +396,8 @@
       {% if mcp_bridge_update %}
       {# The connected tesserae-mcp bridge is behind the one this server
          ships with. Same treatment as the app update badge; links to the
-         MCP card in Settings -> System, which carries the upgrade command. #}
-      <a href="{{ url_for('auth.settings_area', area='system') }}#mcp"
+         Agent page, which carries the upgrade command. #}
+      <a href="{{ url_for('agent_page.index') }}#agent-bridge"
          class="topbar-update topbar-update--mcp"
          title="MCP bridge update available: tesserae-mcp v{{ mcp_bridge_update.version }} connected, v{{ mcp_bridge_update.expected }} ships with this Tesserae"
          aria-label="MCP bridge update available: version {{ mcp_bridge_update.expected }}">
@@ -586,7 +593,7 @@
       </a>
       {% endif %}
       {% if mcp_bridge_update %}
-      <a class="shell-notice" href="{{ url_for('auth.settings_area', area='system') }}#mcp">
+      <a class="shell-notice" href="{{ url_for('agent_page.index') }}#agent-bridge">
         <i class="ph-bold ph-plug" aria-hidden="true"></i>
         <span class="shell-notice-text"><b>MCP bridge update</b> <span>v{{ mcp_bridge_update.expected }} ships with this Tesserae</span></span>
         <i class="ph ph-caret-right" aria-hidden="true"></i>
@@ -676,6 +683,9 @@
     </a>
   </footer>
   {% include "_restart_modal.html" %}
+  {# What a new version brought, with pictures: raised once after an update
+     (app/whats_new decides; None on every other request). #}
+  {% if whats_new %}{% include "partials/_whats_new.html" %}{% endif %}
   {# Follow-the-agent toast: raised when the MCP agent starts building a canvas
      dashboard, so whichever page you're on tells you and offers to jump to the
      editor. Only wired when the MCP feature is on and an agent has connected

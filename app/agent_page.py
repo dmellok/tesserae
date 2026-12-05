@@ -1,0 +1,289 @@
+"""The Agent page at ``/agent``: connecting an AI agent, and what it has done.
+
+MCP used to be one card far down Settings, System, which is where a switch
+lives and not where a feature does. This page is its place in the sidebar. It
+has two faces, and which one shows depends only on whether an agent has ever
+called this server:
+
+* nothing connected: three steps (pick the agent, paste what the page gives,
+  say hello) and a line that waits for the first call, then turns the page
+  over by itself;
+* connected: what the agent is doing now, requests to try that are written
+  for this server's own displays, and the dashboards it has made.
+
+The switch, the token and the bridge's version live here too. The routes that
+change them stay where they were (``app/settings/system_routes.py``), and
+send the browser back here.
+
+``connect_context`` is shared with the setup wizard, whose last step offers
+the same three steps (``templates/partials/_agent_connect.html``).
+
+mypy --strict applies to this module, see pyproject.toml.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+from urllib.parse import urlencode, urlsplit
+
+from flask import Blueprint, Flask, current_app, jsonify, render_template, request, session
+from werkzeug.wrappers import Response
+
+from app import agent_activity, agent_clients, experiments, mcp_bridge
+from app.state.settings_store import SettingsStore
+
+# Same prefix as the activity feed (``/agent/activity.json``): one place in
+# the address bar for everything about the agent.
+bp = Blueprint("agent_page", __name__, url_prefix="/agent")
+
+_EXPERIMENT = "mcp"
+
+# Where the token routes leave a new token for the next page to show once.
+REVEAL_KEY = "_mcp_token_reveal"
+
+_BUILT_MAX = 6
+_PROMPTS_MAX = 4
+
+
+def _settings() -> SettingsStore:
+    store: SettingsStore = current_app.config["SETTINGS_STORE"]
+    return store
+
+
+def _server_url() -> str:
+    """The address an agent on another computer reaches this server on: the
+    one panels are given, not the browser's, which under a proxy is wrong."""
+    fn = current_app.config.get("BASE_URL_FN")
+    if fn is not None:
+        try:
+            base = str(fn() or "").rstrip("/")
+        except Exception:
+            base = ""
+        if base:
+            return base
+    return f"{request.scheme}://{request.host}"
+
+
+def _loopback_url(server_url: str) -> str:
+    """The same server as an agent on this computer must address it. Only a
+    caller that arrives over loopback is trusted without a token, so the
+    address has to be the loopback one, whatever name the server also has."""
+    port = urlsplit(server_url).port
+    return f"http://127.0.0.1:{port}" if port else "http://127.0.0.1"
+
+
+def connect_context(*, back_to: str, keep: dict[str, str] | None = None) -> dict[str, Any]:
+    """What the three connect steps need, for the Agent page and the wizard.
+
+    ``back_to`` is the path the token and switch forms return to, and ``keep``
+    the query the page needs to stay as it is (``connect=1``). Reading this
+    consumes a token that was just made: it is put in the snippets this once
+    and is gone on the next load.
+    """
+    settings = _settings()
+    app_section = settings.get_section("app")
+    token_set = bool(str(app_section.get("mcp_token_secret") or "").strip())
+    revealed = str(session.pop(REVEAL_KEY, "") or "")
+
+    same_computer = request.args.get("where") == "same"
+    server_url = _server_url()
+    if same_computer:
+        url, token = _loopback_url(server_url), None
+    else:
+        url, token = server_url, revealed or agent_clients.TOKEN_PLACEHOLDER
+
+    wanted = request.args.get("agent") or ""
+    found = agent_clients.snippets(url, token)
+    current = wanted if any(s.key == wanted for s in found) else found[0].key
+    kept = dict(keep or {})
+    forward = {**kept, **({"where": "same"} if same_computer else {})}
+    return {
+        # Where the token and switch forms come back to, with the page's own
+        # query, and that query again for the links inside the steps.
+        "agent_next": back_to + (f"?{urlencode(forward)}" if forward else ""),
+        "agent_keep_q": f"&{urlencode(kept)}" if kept else "",
+        "agent_snippets": found,
+        "agent_current": current,
+        "agent_same_computer": same_computer,
+        # none: nothing to paste yet; set: one exists but is not shown again;
+        # shown: this page load carries a new one in its snippets.
+        "agent_token_state": "shown" if revealed else ("set" if token_set else "none"),
+        "agent_bridge": mcp_bridge.status(settings),
+        "agent_enabled": experiments.is_enabled(_EXPERIMENT),
+        "agent_forced": experiments.env_override(_EXPERIMENT) is not None,
+    }
+
+
+def _displays() -> list[dict[str, Any]]:
+    """Registered displays with their size, for prompts that name them."""
+    from app.panel import device_panel
+
+    registry = current_app.config.get("DEVICE_REGISTRY")
+    if registry is None:
+        return []
+    out: list[dict[str, Any]] = []
+    for device in registry.all():
+        if device.kind_of is None:
+            continue
+        entry: dict[str, Any] = {"name": device.display_name, "size": ""}
+        try:
+            panel = device_panel(device)
+        except Exception:
+            panel = None
+        if panel is not None:
+            entry["size"] = f"{panel.w} × {panel.h}"
+        out.append(entry)
+    return sorted(out, key=lambda d: str(d["name"]).lower())
+
+
+def _agent_pages() -> list[Any]:
+    """Dashboards an agent made (``created_by == "mcp"``), newest first."""
+    store = current_app.config.get("PAGE_STORE")
+    if store is None:
+        return []
+    try:
+        pages = [p for p in store.list() if getattr(p, "created_by", None) == "mcp"]
+    except Exception:
+        return []
+    pages = [p for p in pages if not getattr(p, "archived", False)]
+    return sorted(pages, key=lambda p: str(getattr(p, "updated_at", "") or ""), reverse=True)
+
+
+def _prompts(displays: list[dict[str, Any]], pages: list[Any]) -> list[dict[str, str]]:
+    """Requests to copy into an agent, naming what this server really has.
+
+    A prompt that says "my Kitchen frame" works as pasted; one that says
+    "your display" makes the person edit it first, and most will not.
+    """
+    out: list[dict[str, str]] = []
+    if displays:
+        first = displays[0]
+        out.append(
+            {
+                "for": f"{first['name']} · {first['size']}" if first["size"] else first["name"],
+                "text": (
+                    f"Build a dashboard for my {first['name']} in Tesserae: today's "
+                    "weather, the next three calendar events and the date."
+                ),
+            }
+        )
+    if len(displays) > 1:
+        second = displays[1]
+        out.append(
+            {
+                "for": f"{second['name']} · {second['size']}" if second["size"] else second["name"],
+                "text": (
+                    f"Make a board for my {second['name']} with a large clock and "
+                    "tomorrow's forecast. Show me the preview before you send it."
+                ),
+            }
+        )
+    if pages:
+        out.append(
+            {
+                "for": "A dashboard you have",
+                "text": (
+                    f"Look at my {pages[0].name} dashboard in Tesserae and tighten the "
+                    "layout so nothing is clipped."
+                ),
+            }
+        )
+    if not displays:
+        out.append(
+            {
+                "for": "No display yet",
+                "text": (
+                    "Build an 800 by 480 dashboard in Tesserae with a clock and the "
+                    "weather, and show me the preview."
+                ),
+            }
+        )
+    out.append(
+        {
+            "for": "To look around",
+            "text": "List my Tesserae displays and the widgets I can use on them.",
+        }
+    )
+    return out[:_PROMPTS_MAX]
+
+
+def _working() -> dict[str, Any] | None:
+    """The run in flight, or None when the agent has gone quiet.
+
+    A run is over once the surface has been silent for as long as the activity
+    feed itself takes to close one, so this page and the editor's rail agree
+    on what "now" means.
+    """
+    if not experiments.is_enabled(_EXPERIMENT):
+        return None
+    activity = agent_activity.bus()
+    if activity.idle_for() >= agent_activity._RUN_IDLE_S:
+        return None
+    steps = activity.current_run()
+    if not steps:
+        return None
+    names = agent_activity._page_names()
+    for step in reversed(steps):
+        if step.page_id and step.page_id in names:
+            return {"page_id": step.page_id, "name": names[step.page_id], "label": steps[-1].label}
+    return {"page_id": None, "name": "", "label": steps[-1].label}
+
+
+def _state_key(seen: bool, working: dict[str, Any] | None, pages: int) -> str:
+    """What the page was drawn from, as one string. The page asks for it again
+    every few seconds and reloads when it differs, so a first connection, a
+    run starting or a new dashboard all show without a click."""
+    page_id = (working or {}).get("page_id") or ""
+    return f"{int(seen)}|{int(working is not None)}|{page_id}|{pages}"
+
+
+def poll_state() -> str:
+    """The state key as it stands now, for a page that is not this one (the
+    wizard's last step) to carry and compare against ``/agent/status.json``."""
+    bridge = mcp_bridge.status(_settings())
+    return _state_key(bool(bridge["seen"]), _working(), len(_agent_pages()))
+
+
+@bp.get("")
+def index() -> str:
+    again = request.args.get("connect") == "1"
+    ctx = connect_context(back_to=request.path, keep={"connect": "1"} if again else None)
+    bridge = ctx["agent_bridge"]
+    displays = _displays()
+    pages = _agent_pages()
+    working = _working()
+    composer = experiments.is_enabled("composer")
+    return render_template(
+        "agent.html",
+        **ctx,
+        # ``?connect=1`` shows the three steps to someone who is already
+        # connected and wants a second agent on it.
+        agent_show_connect=not bridge["seen"] or again,
+        agent_working=working,
+        agent_prompts=_prompts(displays, pages),
+        agent_pages=pages[:_BUILT_MAX],
+        agent_canvas_editor=composer,
+        agent_state=_state_key(bool(bridge["seen"]), working, len(pages)),
+    )
+
+
+@bp.get("/status.json")
+def status() -> Response:
+    """The page's own state key, and whether an agent has connected. Polled by
+    the Agent page and the wizard's last step. Cheap: a settings read, the
+    in-memory activity bus and the page list."""
+    bridge = mcp_bridge.status(_settings())
+    working = _working()
+    pages = _agent_pages()
+    return jsonify(
+        {
+            "seen": bool(bridge["seen"]),
+            "working": working is not None,
+            "pages": len(pages),
+            "state": _state_key(bool(bridge["seen"]), working, len(pages)),
+        }
+    )
+
+
+def register(app: Flask) -> None:
+    app.register_blueprint(bp)

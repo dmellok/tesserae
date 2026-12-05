@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300" width="480" height="300" role="img" aria-label="One dashboard on two displays, each with its own wake interval">
+  <title>One dashboard on two displays, each with its own wake interval</title>
+  <rect width="480" height="300" fill="#f1ece1"/>
+  <rect x="170" y="24" width="140" height="56" fill="#fffdf8" stroke="#cfc8b8"/>
+  <text x="240" y="48" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9" font-weight="700" letter-spacing="1" fill="#55524b">ONE DASHBOARD</text>
+  <text x="240" y="68" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="700" fill="#1c1b19">Morning</text>
+  <path d="M210 80L135 146M270 80l75 66" fill="none" stroke="#1c1b19" stroke-width="3" stroke-linecap="round"/>
+  <rect x="60" y="150" width="150" height="96" fill="#ffffff" stroke="#111111" stroke-width="6"/>
+  <rect x="72" y="162" width="56" height="72" fill="#f5d400"/><rect x="138" y="168" width="58" height="5" fill="#111111"/><rect x="138" y="182" width="44" height="5" fill="#111111"/><rect x="138" y="196" width="52" height="5" fill="#111111"/>
+  <text x="60" y="268" font-family="Helvetica, Arial, sans-serif" font-size="10" font-weight="700" letter-spacing="1" fill="#55524b">KITCHEN FRAME</text>
+  <text x="60" y="284" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#1c1b19">Wakes every 15 min</text>
+  <rect x="270" y="150" width="150" height="96" fill="#ffffff" stroke="#111111" stroke-width="6"/>
+  <rect x="282" y="162" width="56" height="72" fill="#f5d400"/><rect x="348" y="168" width="58" height="5" fill="#111111"/><rect x="348" y="182" width="44" height="5" fill="#111111"/><rect x="348" y="196" width="52" height="5" fill="#111111"/>
+  <text x="270" y="268" font-family="Helvetica, Arial, sans-serif" font-size="10" font-weight="700" letter-spacing="1" fill="#55524b">HALLWAY FRAME</text>
+  <text x="270" y="284" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#1c1b19">Wakes every 2 h</text>
+</svg>

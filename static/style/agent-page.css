@@ -1,0 +1,372 @@
+/* The Agent page (templates/agent.html) and the connect steps it shares with
+   the setup wizard (templates/partials/_agent_connect.html). Colours and
+   radii come from the theme tokens, so both designs and dark mode follow. */
+
+.agent-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--t-space-5);
+}
+.agent-page > .dx-section-card,
+.agent-cols > .dx-section-card {
+  margin: 0;
+}
+
+.agent-cols {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--t-space-5);
+}
+.agent-main {
+  flex: 999 1 460px;
+  min-width: 0;
+}
+.agent-side {
+  flex: 1 1 280px;
+  min-width: 0;
+}
+
+.agent-card-title {
+  margin: 0 0 var(--t-space-3);
+  font-size: var(--t-size-lg);
+  font-weight: 700;
+}
+.agent-eyebrow {
+  margin: 0 0 4px;
+  font-family: var(--t-font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--t-fg-soft);
+}
+
+/* -- the three steps -------------------------------------------------- */
+
+.agent-steps {
+  list-style: none;
+  margin: var(--t-space-4) 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--t-space-5);
+}
+.agent-step {
+  display: flex;
+  flex-direction: column;
+  gap: var(--t-space-3);
+}
+.agent-step > *,
+.agent-panel > * {
+  margin: 0;
+}
+.agent-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--t-space-3);
+}
+.agent-panel[hidden] {
+  display: none;
+}
+.agent-step-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: var(--t-size-md);
+  font-weight: 700;
+}
+.agent-step-n {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--t-radius-sm);
+  background: var(--t-fg);
+  color: var(--t-surface);
+  font-family: var(--t-font-mono);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.agent-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.agent-tab {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--t-border-strong);
+  border-radius: var(--t-radius-sm);
+  background: var(--t-surface);
+  color: var(--t-fg);
+  font-size: var(--t-size-sm);
+  font-weight: 600;
+  text-decoration: none;
+}
+.agent-tab:hover {
+  background: var(--t-surface-soft);
+}
+.agent-tab.is-on,
+.agent-tab.is-on:hover {
+  background: var(--t-fg);
+  border-color: var(--t-fg);
+  color: var(--t-surface);
+}
+
+.agent-where {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  font-size: var(--t-size-sm);
+  font-weight: 600;
+}
+
+.agent-token {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--t-border);
+  border-radius: var(--t-radius-sm);
+  background: var(--t-surface-soft);
+  font-size: var(--t-size-sm);
+  line-height: 1.5;
+}
+.agent-token > span {
+  flex: 1 1 260px;
+}
+.agent-token--ok {
+  border-color: var(--t-pill-ok-border);
+  background: var(--t-pill-ok-bg);
+  color: var(--t-pill-ok-fg);
+  font-weight: 600;
+}
+
+/* A block of text to copy, with its button in the corner. */
+.agent-code {
+  position: relative;
+  border: 1px solid var(--t-code-border);
+  border-radius: var(--t-radius-sm);
+  background: var(--t-code-bg);
+}
+.agent-code pre {
+  margin: 0;
+  padding: 14px 92px 14px 16px;
+  overflow-x: auto;
+  font-family: var(--t-font-mono);
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--t-fg);
+  white-space: pre;
+}
+.agent-code code {
+  /* The shared inline-code chip (padding, tint) would push the first line in. */
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+}
+.agent-code .agent-copy {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+}
+.agent-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  min-height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--t-border-strong);
+  border-radius: var(--t-radius-sm);
+  background: var(--t-surface);
+  color: var(--t-fg);
+  font-family: var(--t-font);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.agent-copy:hover {
+  background: var(--t-surface-soft);
+}
+
+.agent-prompt {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--t-border);
+  border-radius: var(--t-radius-sm);
+}
+.agent-prompt > :first-child {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+.agent-prompt p {
+  margin: 0;
+  line-height: 1.5;
+}
+.agent-prompts {
+  list-style: none;
+  margin: var(--t-space-3) 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.agent-wait,
+.agent-status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 11px 14px;
+  border-radius: var(--t-radius-sm);
+  background: var(--t-pill-warn-bg);
+  color: var(--t-pill-warn-fg);
+  font-size: var(--t-size-sm);
+  font-weight: 600;
+}
+.agent-wait--ok,
+.agent-status {
+  background: var(--t-pill-ok-bg);
+  color: var(--t-pill-ok-fg);
+}
+.agent-wait-dot,
+.agent-status-dot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: currentColor;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .agent-wait-dot {
+    animation: agent-wait-pulse 1.6s ease-in-out infinite;
+  }
+}
+@keyframes agent-wait-pulse {
+  50% {
+    opacity: 0.25;
+  }
+}
+
+/* -- connected -------------------------------------------------------- */
+
+.agent-now {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--t-space-5);
+  padding: var(--t-space-5);
+  border: 2px solid var(--t-fg);
+  border-radius: var(--t-radius-md);
+  background: var(--t-surface);
+}
+.agent-now-text {
+  flex: 1 1 280px;
+  min-width: 0;
+}
+.agent-now h2 {
+  margin: 0 0 6px;
+  font-size: var(--t-size-xl);
+}
+.agent-now p {
+  margin: 0;
+  color: var(--t-fg-soft);
+}
+.agent-now .agent-eyebrow {
+  color: var(--t-accent-ink);
+}
+
+.agent-built {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.agent-built a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  border-top: 1px solid var(--t-border);
+  color: var(--t-fg);
+  text-decoration: none;
+}
+.agent-built a:hover .agent-built-name {
+  text-decoration: underline;
+}
+.agent-built-name {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.agent-built-when {
+  font-size: var(--t-size-sm);
+  color: var(--t-fg-soft);
+}
+
+.agent-picture {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--t-border);
+  border-radius: var(--t-radius-sm);
+}
+.agent-points {
+  margin: var(--t-space-3) 0 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: var(--t-size-sm);
+  line-height: 1.45;
+  color: var(--t-fg-soft);
+}
+
+/* -- access ----------------------------------------------------------- */
+
+.agent-access-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 0;
+  border-top: 1px solid var(--t-border);
+}
+.agent-access-row > :first-child {
+  flex: 1 1 280px;
+  min-width: 0;
+}
+.agent-access-row p {
+  margin: 0;
+}
+.agent-access-name {
+  font-weight: 600;
+}
+.agent-access-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.agent-access .agent-code {
+  margin-top: 8px;
+}
+.agent-access > .actions {
+  margin-top: var(--t-space-3);
+}
