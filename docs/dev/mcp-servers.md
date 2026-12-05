@@ -23,7 +23,7 @@ Build canvas dashboards, preview them, and push them to panels.
 See [Build dashboards with AI (MCP)](mcp.md) for all tools.
 
 **1. Get a token (remote agents only).** The API is on by default. If the agent runs on a
-*different* machine from Tesserae, open Settings → System → MCP, **Regenerate token** and
+*different* machine from Tesserae, open **Agent** in the sidebar, **Create a token** and
 copy it.
 
 **2. Install the bridge** on the machine where your *agent* runs:
@@ -245,5 +245,5 @@ Reload/restart Tesserae and render again. Already-registered widgets never need 
 - Same-machine loopback connections need no token.
   Remote / Home Assistant targets need `TESSERAE_MCP_TOKEN`, or `STUDIO_TESSERAE_MCP_TOKEN`
   for Studio's connection to remote Tesserae. The port must be reachable; ingress-only HA setups won't work.
-- The `tesserae-mcp` surface is on by default. If it 404s, it has been switched off in
-  Settings → System → MCP (or by `TESSERAE_EXPERIMENT_MCP=0`).
+- The `tesserae-mcp` surface is on by default. If it 404s, it has been switched off on
+  the Agent page (or by `TESSERAE_EXPERIMENT_MCP=0`).

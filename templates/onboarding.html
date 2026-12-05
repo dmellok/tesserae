@@ -3,6 +3,10 @@
 {% block title %}Setup, Tesserae{% endblock %}
 {% block page_class %}page-narrow{% endblock %}
 
+{% block head_extra %}
+{% if via_agent %}<link rel="stylesheet" href="{{ url_for('static', filename='style/agent-page.css') }}">{% endif %}
+{% endblock %}
+
 {# Focused flow: hide the main nav so the wizard is the only thing to do. #}
 {% block topnav %}{% endblock %}
 
@@ -313,7 +317,7 @@
     {% elif step == 'dashboard' %}
     <h1>Your first dashboard</h1>
     {% if pages %}
-    <p class="lede">A starter dashboard is ready. Push it to your panel to confirm everything's wired up, then finish, or open the editor to make it yours.</p>
+    <p class="lede">Your first dashboard is ready. Push it to your panel to confirm everything's wired up, then finish, or open the editor to make it yours.</p>
     <ul class="wizard-pages">
       {% for p in pages %}
       <li>
@@ -365,15 +369,42 @@
         <button type="submit" class="primary"><i class="ph ph-check" aria-hidden="true"></i><span>Finish setup</span></button>
       </form>
     </div>
+    {% elif via_agent %}
+    {# The other way in: an AI agent builds the first dashboard. The same
+       three steps as the Agent page; this step reloads itself when the agent
+       connects, and again when it has made a dashboard, which then shows
+       above with its Push button. #}
+    <p class="lede">Connect an AI agent and ask it for a dashboard. When it has made one, it appears on this page ready to push.</p>
+    <div data-agent-poll data-status-url="{{ url_for('agent_page.status') }}"
+         data-state="{{ agent_state }}" data-seen="{{ 1 if agent_bridge.seen else 0 }}">
+      {% include "partials/_agent_connect.html" %}
+    </div>
+    <div class="wizard-nav">
+      <a class="dx-btn" href="{{ url_for('onboarding.step', step='dashboard') }}"><i class="ph ph-arrow-left" aria-hidden="true"></i><span>Back</span></a>
+      <form method="post" action="{{ url_for('onboarding.finish') }}" class="form form--inline">
+        <button type="submit" class="ghost"><span>Finish, I'll carry on from the Agent page</span></button>
+      </form>
+    </div>
+    <script src="{{ url_for('static', filename='agent-page.js') }}" defer></script>
     {% else %}
-    <p class="lede">Create a ready-made dashboard, a clean clock sized to your panel and bound to the device you just registered. You can edit it later.</p>
+    <p class="lede">Choose how to make your first dashboard. You can do the other later.</p>
+    <div class="wizard-ways">
+      <form method="post" action="{{ url_for('onboarding.create_starter') }}" class="wizard-way">
+        <h2 class="wizard-subhead"><i class="ph ph-sparkle" aria-hidden="true"></i> Start with a clock</h2>
+        <p>A ready-made dashboard, a clean clock sized to your panel and bound to the device you just registered. You can edit it later.</p>
+        {{ button('Create a starter dashboard', icon='sparkle') }}
+      </form>
+      <div class="wizard-way">
+        <h2 class="wizard-subhead"><i class="ph ph-robot" aria-hidden="true"></i> Ask an agent to build it</h2>
+        <p>Describe the dashboard to Claude, Codex, Gemini or another AI agent. It lays out a canvas from your widgets and sends it to the panel.</p>
+        <a class="dx-btn" href="{{ url_for('onboarding.step', step='dashboard', via='agent') }}"><i class="ph ph-robot" aria-hidden="true"></i><span>Connect an agent</span></a>
+      </div>
+    </div>
     <div class="wizard-nav">
       <form method="post" action="{{ url_for('onboarding.finish') }}" class="form form--inline">
         <button type="submit" class="ghost"><span>I'll set this up later</span></button>
       </form>
-      <form method="post" action="{{ url_for('onboarding.create_starter') }}" class="form form--inline">
-        {{ button('Create a starter dashboard', icon='sparkle') }}
-      </form>
+      <span></span>
     </div>
     {% endif %}
 

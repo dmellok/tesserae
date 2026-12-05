@@ -88,6 +88,15 @@ def _fresh_item_hook_cache() -> None:
 
 
 @pytest.fixture(autouse=True)
+def _no_whats_new_dialog(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep the "what's new" dialog from rising over every test app's pages.
+    Test apps are finished installs with no version recorded as seen, which is
+    the case the dialog is for, and it would cover what browser tests click.
+    ``tests/test_whats_new.py`` turns it back on for itself."""
+    monkeypatch.setattr("app.whats_new.AUTOSHOW", False)
+
+
+@pytest.fixture(autouse=True)
 def _no_visionect_listener(monkeypatch: pytest.MonkeyPatch) -> None:
     """Keep ``app.visionect.register`` from binding TCP 11113 for any test app
     that holds a Visionect device. Tests that need a listener start one

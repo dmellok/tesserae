@@ -473,7 +473,7 @@
           {% if not entry.enabled %}<span class="tg tg--sm">disabled</span>{% endif %}
         </div>
         <div class="timetable-edit">
-          <a class="button ghost" href="{{ url_for('schedules.index') }}#schedule-{{ entry.schedule_id }}">
+          <a class="dx-btn" href="{{ url_for('schedules.index') }}#schedule-{{ entry.schedule_id }}">
             <i class="ph ph-pencil-simple" aria-hidden="true"></i><span>Edit</span>
           </a>
         </div>
@@ -822,7 +822,7 @@ docker compose up -d</code></pre>
     </p>
 
     <div class="migrate-row">
-      <a class="button ghost" href="{{ url_for('auth.system_data_export') }}">
+      <a class="dx-btn" href="{{ url_for('auth.system_data_export') }}">
         <i class="ph ph-download-simple" aria-hidden="true"></i>
         <span>Export data zip</span>
       </a>
@@ -1001,7 +1001,7 @@ docker compose up -d</code></pre>
             {% if b.note %}<div class="backup-note">{{ b.note }}</div>{% endif %}
           </div>
           <div class="backup-actions">
-            <a class="button ghost" href="{{ url_for('auth.system_backup_download', backup_id=b.id) }}"><i class="ph ph-download-simple"></i> Download</a>
+            <a class="dx-btn" href="{{ url_for('auth.system_backup_download', backup_id=b.id) }}"><i class="ph ph-download-simple"></i> Download</a>
             <form method="post" action="{{ url_for('auth.system_backup_restore', backup_id=b.id) }}" class="inline" onsubmit="return confirm('Restore from {{ b.id }}? Current data/ will be replaced and the server will restart.');">
               <button type="submit" class="button ghost" {% if system_dev_mode %}disabled{% endif %}><i class="ph ph-arrow-counter-clockwise"></i> Restore</button>
             </form>
@@ -1173,162 +1173,39 @@ docker compose up -d</code></pre>
     </div>{# /features-body #}
   </section>
 
-  <section class="dx-section-card" data-collapsible id="mcp">
-    {{ card_head('MCP (agent access)', icon_name='robot', blurb='Let an AI agent build freeform (canvas) dashboards for you: it lists your widgets, lays out a canvas, renders a preview to check its work, and pushes to a panel.', collapse='mcp') }}
-    <div id="mcp-body" data-collapsible-body>
-
-    <p>
-      Status:
-      {% if system_mcp_enabled %}<span class="tg tg--ok">enabled</span>
-      {% else %}<span class="tg">disabled</span>
-        <span class="muted">- the /api/mcp API 404s until you enable it.</span>
-      {% endif %}
-    </p>
-
-    <form method="post" action="{{ url_for('auth.system_mcp_toggle') }}" class="form">
-      <input type="hidden" name="enable" value="{{ 0 if system_mcp_enabled else 1 }}">
-      <p class="field-help">The <code>/api/mcp</code> surface the MCP bridge talks to. On by default; remote agents need the token below, and only a direct connection from this machine is trusted without one.</p>
+  {# What's new: the pictured list raised once after an update. The dialog
+     has its own "show this after each update" tick; this is where it is
+     turned back on, and where the list can be opened again. #}
+  <section class="dx-section-card" id="whats-new" data-collapsible>
+    {{ card_head("What's new", icon_name='sparkle', blurb='After an update, the first page you open shows a short list of what the new version brought, with pictures. The full list of changes is always in the changelog.', collapse='whats-new') }}
+    <div id="whats-new-body" data-collapsible-body>
+    <form method="post" action="{{ url_for('whats_new.setting') }}" class="form">
+      {{ switch('whats-new-show', 'show', "Show what's new after an update", checked=not app_settings.get('whats_new_off')) }}
       <div class="actions">
-        {% if system_mcp_enabled %}
-        {{ button('Disable MCP API', icon='power', variant='ghost') }}
-        {% else %}
-        {{ button('Enable MCP API', icon='power') }}
-        {% endif %}
+        <a class="dx-btn" href="{{ url_for('auth.settings_area', area='system') }}?whats-new=1"><i class="ph ph-sparkle" aria-hidden="true"></i><span>See what's new in this version</span></a>
+        {{ button('Save', icon='check') }}
       </div>
     </form>
-
-    {% if system_mcp_enabled %}
-    <p>
-      Token:
-      {% if system_mcp_token_set %}<span class="tg tg--ok">set</span>
-        <span class="muted">- masked. Loopback callers work without it; remote agents present it as a bearer token.</span>
-      {% else %}<span class="tg">none</span>
-        <span class="muted">- an agent on this machine works without one; generate a token for a remote agent.</span>
-      {% endif %}
-    </p>
-
-    {% if system_mcp_bridge.seen %}
-    {# Only rendered once something has actually called /api/mcp, and opened by
-       default when that client is behind, so a current bridge stays a quiet
-       one-line status and an outdated one asks to be dealt with. #}
-    <details{% if system_mcp_bridge.update_available %} open{% endif %}>
-      <summary>
-        <i class="ph ph-plug" aria-hidden="true"></i> Connected bridge
-        {% if system_mcp_bridge.unknown_client %}
-          &middot; <span class="tg">{{ system_mcp_bridge.client }}</span>
-        {% elif system_mcp_bridge.update_available %}
-          &middot; <span class="tg tg--warn">v{{ system_mcp_bridge.version }} &rarr; v{{ system_mcp_bridge.expected }}</span>
-        {% else %}
-          &middot; <span class="tg tg--ok">v{{ system_mcp_bridge.version }}</span>
-        {% endif %}
-      </summary>
-
-      <p class="field-help">
-        Last seen {{ system_mcp_bridge.at | fmt_time }}.
-        {% if system_mcp_bridge.unknown_client %}
-          This client doesn't identify itself as <code>tesserae-mcp</code>, so there's no version to compare.
-        {% endif %}
-      </p>
-
-      {% if system_mcp_bridge.update_available %}
-      <p>Your agent is running <code>tesserae-mcp {{ system_mcp_bridge.version }}</code>; this Tesserae ships with <code>{{ system_mcp_bridge.expected }}</code>.</p>
-      <p class="field-help">The handshake instructions and canvas doc-shape are served from here, so those are already current. What only a release moves is the tool list, each tool's own description, and how the bridge trims big results, so an older bridge can miss tools or mis-call the ones it has. Run this on the machine your <em>agent</em> runs on, then restart the agent:</p>
-      <pre class="code-snippet"><code>{{ system_mcp_bridge.upgrade_command }}</code></pre>
-      {% elif not system_mcp_bridge.unknown_client %}
-      <p class="field-help">Matches the bridge this Tesserae ships with. Nothing to do.</p>
-      {% endif %}
-    </details>
-    {% endif %}
-
-    <details>
-      <summary>Connect an agent (Claude Desktop / Claude Code)</summary>
-      <pre class="code-snippet"><code>{
-  "mcpServers": {
-    "tesserae": {
-      "command": "tesserae-mcp",
-      "env": {
-        "TESSERAE_URL": "http://127.0.0.1:8765",
-        "TESSERAE_MCP_TOKEN": "&lt;your-token&gt;"
-      }
-    }
-  }
-}</code></pre>
-      <p class="field-help">Install the bridge on your agent's machine with <code>pipx install tesserae-mcp</code> (upgrade later with <code>pipx upgrade tesserae-mcp</code>). On the same machine as Tesserae you can omit the token (loopback is trusted).</p>
-    </details>
-
-    <form method="post" action="{{ url_for('auth.system_mcp_regenerate') }}" class="form" onsubmit="return confirm('Generate a new MCP token? Any agent using the old token will stop authenticating.');">
-      <div class="actions">
-        {% if system_mcp_token_set %}
-        <button type="submit" class="ghost" formaction="{{ url_for('auth.system_mcp_clear') }}"
-                onclick="return confirm('Clear the MCP token? Remote agents can no longer authenticate.');">
-          <i class="ph ph-x" aria-hidden="true"></i><span>Clear</span>
-        </button>
-        {% endif %}
-        {{ button('Regenerate token', icon='arrows-clockwise') }}
-      </div>
-    </form>
-    {% endif %}
-    </div>{# /mcp-body #}
+    </div>{# /whats-new-body #}
   </section>
 
-{% if system_mcp_reveal_token %}
-<div class="modal" data-modal role="dialog" aria-modal="true" aria-labelledby="mcp-reveal-title">
-  <div class="modal-card">
-    <header class="modal-head">
-      <h2 id="mcp-reveal-title"><i class="ph ph-robot"></i> New MCP token</h2>
-      <button type="button" class="modal-close" data-modal-close aria-label="Close">
-        <i class="ph ph-x"></i>
-      </button>
-    </header>
-    <div class="modal-body">
-      <p class="lede">Copy this now, it won't be shown in plaintext again. Put it in your agent's <code>TESSERAE_MCP_TOKEN</code>.</p>
-      <div class="token-row">
-        <input type="text" class="token-input" value="{{ system_mcp_reveal_token }}" readonly data-modal-token aria-label="MCP token">
-        <button type="button" class="button" data-modal-copy>
-          <i class="ph ph-copy"></i> Copy
-        </button>
-      </div>
+  {# Agent access (MCP) has a page of its own, in the sidebar. This card
+     keeps the old anchor (#mcp) alive for links and bookmarks, and says
+     where the switch, the token and the bridge's version went. #}
+  <section class="dx-section-card" id="mcp" data-collapsible>
+    {{ card_head('Agent access (MCP)', icon_name='robot', blurb='Let an AI agent build freeform (canvas) dashboards for you: it lists your widgets, lays out a canvas, renders a preview to check its work, and pushes to a panel.', collapse='mcp') }}
+    <div id="mcp-body" data-collapsible-body>
+    <p>
+      Status:
+      {% if system_mcp_enabled %}<span class="tg tg--ok">on</span>{% else %}<span class="tg">off</span>{% endif %}
+      {% if system_mcp_bridge.seen %}<span class="muted">- an agent has connected.</span>{% endif %}
+    </p>
+    <p class="field-help">The switch, the token and the instructions for each agent are on the Agent page.</p>
+    <div class="actions">
+      <a class="dx-btn" href="{{ url_for('agent_page.index') }}"><i class="ph ph-robot" aria-hidden="true"></i><span>Open the Agent page</span></a>
     </div>
-    <footer class="modal-foot">
-      <button type="button" class="button ghost" data-modal-close>Done</button>
-    </footer>
-  </div>
-</div>
-<script>
-  (function () {
-    const modal = document.querySelector('[data-modal]');
-    if (!modal) return;
-    const input = modal.querySelector('[data-modal-token]');
-    const copyBtn = modal.querySelector('[data-modal-copy]');
-    document.body.classList.add('modal-open');
-    function close() {
-      modal.remove();
-      document.body.classList.remove('modal-open');
-    }
-    modal.addEventListener('click', (ev) => {
-      if (ev.target === modal || ev.target.closest('[data-modal-close]')) close();
-    });
-    document.addEventListener('keydown', (ev) => {
-      if (ev.key === 'Escape' && document.body.contains(modal)) close();
-    });
-    if (copyBtn && input) {
-      copyBtn.addEventListener('click', async () => {
-        const value = input.value;
-        let ok = false;
-        try { await navigator.clipboard.writeText(value); ok = true; }
-        catch {
-          input.select();
-          input.setSelectionRange(0, value.length);
-          try { ok = document.execCommand('copy'); } catch { ok = false; }
-        }
-        const original = copyBtn.innerHTML;
-        copyBtn.innerHTML = ok ? '<i class="ph ph-check"></i> Copied' : '<i class="ph ph-warning"></i> Copy failed';
-        setTimeout(() => { copyBtn.innerHTML = original; }, 1800);
-      });
-    }
-  })();
-</script>
-{% endif %}
+    </div>{# /mcp-body #}
+  </section>
 
 {# v0.70.0: Install identifier. Random UUID minted on first startup and
    persisted at ``data/core/install_id.json``. Widgets that declare

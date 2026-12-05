@@ -503,6 +503,17 @@ def system_experiments_toggle() -> Response:
 # -- MCP ----------------------------------------------------------------
 
 
+def _agent_redirect() -> Response:
+    """Back to where the form was: the Agent page, or the setup wizard's last
+    step, which shows the same connect steps. The switch and the token moved
+    out of this Settings page; their routes kept their addresses. Relative
+    paths only, as the other ``next`` fields here."""
+    nxt = str(request.form.get("next") or "")
+    if nxt.startswith("/") and not nxt.startswith("//"):
+        return redirect(request.script_root + nxt)
+    return redirect(url_for("agent_page.index"))
+
+
 @bp.post("/settings/system/mcp/toggle")
 def system_mcp_toggle() -> Response:
     """Enable or disable the ``mcp`` feature (the agent-facing canvas API).
@@ -511,18 +522,18 @@ def system_mcp_toggle() -> Response:
     # bool("0") is True, which used to re-enable instead of disabling.
     enable = request.form.get("enable") == "1"
     settings_store().patch_section("experiments", {"mcp": enable})
-    flash("MCP API enabled." if enable else "MCP API disabled.", "ok")
-    return system_redirect()
+    flash("Agent access is on." if enable else "Agent access is off.", "ok")
+    return _agent_redirect()
 
 
 @bp.post("/settings/system/mcp/regenerate")
 def system_mcp_regenerate() -> Response:
     """Mint a fresh MCP token, persist it, and stash it in the session so the
-    Settings GET that follows the redirect can show it once in a copy modal."""
+    Agent page that follows the redirect can put it in its snippets, once."""
     from app.mcp_api import rotate_token
 
     session["_mcp_token_reveal"] = rotate_token(settings_store())
-    return system_redirect()
+    return _agent_redirect()
 
 
 @bp.post("/settings/system/mcp/clear")
@@ -530,8 +541,8 @@ def system_mcp_clear() -> Response:
     """Clear the MCP token. Remote agents can no longer authenticate; loopback
     callers still work while the feature is on."""
     settings_store().patch_section("app", {"mcp_token_secret": ""})
-    flash("MCP token cleared. Remote agents can no longer authenticate.", "ok")
-    return system_redirect()
+    flash("Token cleared. Agents on other computers can no longer connect.", "ok")
+    return _agent_redirect()
 
 
 # -- install identifier ------------------------------------------------

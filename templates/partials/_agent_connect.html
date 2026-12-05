@@ -1,0 +1,100 @@
+{# The three steps that connect an AI agent: pick the agent, paste what this
+   page gives, say hello. Shared by the Agent page and the last step of the
+   setup wizard. Expects what ``app.agent_page.connect_context`` returns.
+
+   Every agent's text is in the page; static/agent-page.js shows one at a
+   time. Without the script the agent names are plain links that load the
+   page again with the one asked for. #}
+{% from "_components.html" import button %}
+{% set _where_q = '&where=same' if agent_same_computer else '' %}
+{% set _next = agent_next %}
+<div class="agent-connect" data-agent-connect>
+  {% if not agent_enabled %}
+  <p class="lede">Agent access is switched off, so nothing can connect yet.</p>
+  {% if agent_forced %}
+  <p class="field-help">It is held off by <code>TESSERAE_EXPERIMENT_MCP</code>. Unset that variable to turn it on here.</p>
+  {% else %}
+  <form method="post" action="{{ url_for('auth.system_mcp_toggle') }}" class="form">
+    <input type="hidden" name="enable" value="1">
+    <input type="hidden" name="next" value="{{ _next }}">
+    <div class="actions">{{ button('Turn on agent access', icon='power') }}</div>
+  </form>
+  {% endif %}
+  {% else %}
+  <ol class="agent-steps">
+    <li class="agent-step">
+      <h3 class="agent-step-title"><span class="agent-step-n" aria-hidden="true">1</span>Which agent do you use?</h3>
+      <div class="agent-tabs" role="tablist" aria-label="Agent">
+        {% for s in agent_snippets %}
+        <a href="?agent={{ s.key }}{{ _where_q }}{{ agent_keep_q }}" role="tab" id="agent-tab-{{ s.key }}"
+           class="agent-tab{% if s.key == agent_current %} is-on{% endif %}"
+           aria-selected="{{ 'true' if s.key == agent_current else 'false' }}"
+           aria-controls="agent-panel-{{ s.key }}" data-agent-tab="{{ s.key }}">{{ s.label }}</a>
+        {% endfor %}
+      </div>
+      <p class="field-help">Pick the app you type into, not the model behind it. DeepSeek, Qwen or a local model works through any of these that lets you choose a model, such as OpenCode.</p>
+      <div class="agent-where">
+        <span class="agent-where-label">It runs on</span>
+        <span class="seg">
+          <a class="seg-item{% if not agent_same_computer %} is-on{% endif %}" href="?agent={{ agent_current }}{{ agent_keep_q }}" data-agent-where>another computer</a>
+          <a class="seg-item{% if agent_same_computer %} is-on{% endif %}" href="?agent={{ agent_current }}&where=same{{ agent_keep_q }}" data-agent-where="same">the same computer as Tesserae</a>
+        </span>
+      </div>
+      {% if agent_same_computer %}
+      <p class="field-help">No token is needed when Tesserae runs straight on that computer. In Docker or the Home Assistant App the agent arrives from outside the container, so choose another computer and use a token.</p>
+      {% elif agent_token_state == 'shown' %}
+      <p class="agent-token agent-token--ok" role="status" data-agent-token-shown>
+        <i class="ph-bold ph-check-circle" aria-hidden="true"></i>
+        <span>A new token is in the text below. Copy it now: this page will not show it again.</span>
+      </p>
+      {% elif agent_token_state == 'set' %}
+      <form method="post" action="{{ url_for('auth.system_mcp_regenerate') }}" class="agent-token"
+            onsubmit="return confirm('Make a new token? Any agent using the old one stops working until it is given the new one.');">
+        <input type="hidden" name="next" value="{{ _next }}">
+        <span>A token exists and was shown once, when it was made. The text below says <code>&lt;your-token&gt;</code>: put yours there, or make a new one.</span>
+        {{ button('Make a new token', icon='arrows-clockwise', variant='ghost') }}
+      </form>
+      {% else %}
+      <form method="post" action="{{ url_for('auth.system_mcp_regenerate') }}" class="agent-token">
+        <input type="hidden" name="next" value="{{ _next }}">
+        <span>An agent on another computer needs a token to get in. Make one and it is written into the text below.</span>
+        {{ button('Create a token', icon='key') }}
+      </form>
+      {% endif %}
+    </li>
+
+    <li class="agent-step">
+      {% for s in agent_snippets %}
+      <div class="agent-panel" role="tabpanel" id="agent-panel-{{ s.key }}" aria-labelledby="agent-tab-{{ s.key }}"
+           data-agent-panel="{{ s.key }}"{% if s.key != agent_current %} hidden{% endif %}>
+        <h3 class="agent-step-title"><span class="agent-step-n" aria-hidden="true">2</span>{{ s.heading }}</h3>
+        <div class="agent-code">
+          <pre><code data-copy-source>{{ s.code }}</code></pre>
+          <button type="button" class="agent-copy" data-copy><i class="ph ph-copy" aria-hidden="true"></i><span>Copy</span></button>
+        </div>
+        <p class="field-help">{{ s.hint }}</p>
+      </div>
+      {% endfor %}
+    </li>
+
+    <li class="agent-step">
+      <h3 class="agent-step-title"><span class="agent-step-n" aria-hidden="true">3</span>Say hello</h3>
+      <div class="agent-prompt">
+        <p data-copy-source>List my Tesserae displays.</p>
+        <button type="button" class="agent-copy" data-copy><i class="ph ph-copy" aria-hidden="true"></i><span>Copy</span></button>
+      </div>
+      {% if agent_bridge.seen %}
+      <p class="agent-wait agent-wait--ok" role="status">
+        <i class="ph-bold ph-check-circle" aria-hidden="true"></i>
+        <span>An agent has connected to this server. Another one works as soon as it makes its first call.</span>
+      </p>
+      {% else %}
+      <p class="agent-wait" role="status">
+        <span class="agent-wait-dot" aria-hidden="true"></span>
+        <span>Waiting for your agent to connect. This page updates on its own.</span>
+      </p>
+      {% endif %}
+    </li>
+  </ol>
+  {% endif %}
+</div>

@@ -90,7 +90,7 @@ def _gate() -> Response | None:
         return _err(
             401,
             "unauthorized: present the MCP token as 'Authorization: Bearer <token>' "
-            "(generate one in Settings → System → MCP), or call from localhost.",
+            "(make one on the Agent page), or call from localhost.",
         )
     mcp_bridge.record_request(_settings(), request.headers.get("User-Agent", ""))
     g.mcp_started = time.monotonic()

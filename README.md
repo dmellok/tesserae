@@ -147,7 +147,7 @@ transports, and device kinds. The seams are real directories:
 dashboard, render a preview to check its work, and push it to a panel. It's on
 by default; run the
 [`tesserae-mcp`](https://github.com/dmellok/tesserae-mcp) bridge on your agent's
-machine (a remote agent needs the token from Settings → System → MCP). See [the docs](https://docs.tesserae.ink/dev/mcp/).
+machine (a remote agent needs a token from the Agent page). See [the docs](https://docs.tesserae.ink/dev/mcp/).
 
 ## Design decisions
 

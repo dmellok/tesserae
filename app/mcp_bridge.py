@@ -15,7 +15,7 @@ Every bridge call already identifies itself as ``User-Agent:
 tesserae-mcp/<version>``, so the answer is on the wire.
 :func:`record_request` stashes what called and when, :func:`status` compares it
 against :data:`EXPECTED_VERSION` (the bridge that ships in this repo), and
-Settings → System → MCP reveals a card once something has actually connected.
+the Agent page shows a row for it once something has actually connected.
 Nothing is shown before then, so an install that never uses MCP never sees it.
 """
 
@@ -81,7 +81,7 @@ def record_request(settings: SettingsStore, user_agent: str) -> None:
 
 
 def status(settings: SettingsStore) -> dict[str, Any]:
-    """What to show in Settings → System → MCP.
+    """What the Agent page shows about the connected bridge.
 
     ``seen`` is False until a client has actually connected, which is what keeps
     the card hidden on an install that has enabled MCP but never used it.
