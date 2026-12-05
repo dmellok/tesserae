@@ -347,8 +347,8 @@ screen (reTerminal E1003, reTerminal Sticky) are listed under Seeed above.
 |---|---|---|---|
 | ESP32-32E 2.8" touch board ("Cheap Yellow Display") | 320×240 | Native screen, [tesserae-device-firmware](https://github.com/dmellok/tesserae-device-firmware) | ✅ experimental |
 | [Waveshare ESP32-S3-RLCD-4.2](https://www.waveshare.com/esp32-s3-rlcd-4.2.htm) (reflective LCD) | 400×300, mono | Rendered frames, [tesserae-device-firmware](https://github.com/dmellok/tesserae-device-firmware) | ✅ |
-| Samsung The Frame | 3840×2160 | Rendered frames, through the TV's Art Mode | TBD |
-| Netgear Meural | 1080×1920 | Rendered frames, through Netgear's cloud or the local network | TBD |
+| Samsung The Frame | 3840×2160 | Rendered frames, through the TV's Art Mode | ✅ |
+| Netgear Meural | 1080×1920 | Rendered frames, through Netgear's cloud or the local network | ✅ |
 
 ### Custom panels
 
