@@ -750,3 +750,34 @@ def test_a_logo_is_uploaded_and_stands_whole_on_its_ground(app: Flask) -> None:
         native_pictures.picture_bytes(app, {"picture": {"file": "none.png"}}, 80, 80, 0, files)
         is None
     )
+
+
+def test_a_control_panel_is_offered_and_listed_under_its_screen(app: Flask) -> None:
+    client = app.test_client()
+    _register(app, client)
+    device = app.config["DEVICE_REGISTRY"].get("sticky")
+    # A screen that cannot draw one, and has none: not offered, not listed.
+    listing = client.get("/pages").get_data(as_text=True)
+    assert 'value="native"' not in listing
+    assert "data-native-row" not in listing
+    # Its firmware says it can: it is offered on the create form.
+    app.config["NATIVE_HUB"].note_firmware("sticky", True, True)
+    listing = client.get("/pages").get_data(as_text=True)
+    assert 'value="native"' in listing
+    assert "data-native-row" not in listing
+    # Choosing it opens that screen's editor.
+    made = client.post("/pages/new", data={"layout_kind": "native", "native_device": "sticky"})
+    assert made.status_code == 302
+    assert made.headers["Location"].endswith("/devices/native/sticky")
+    assert client.post("/pages/new", data={"layout_kind": "native"}).status_code == 302
+    # With a scene saved it is listed under the screen, though no dashboard is.
+    client.put("/devices/native/sticky/scene.json", json=SCENE)
+    native_routes.set_device_enabled(device, True)
+    listing = client.get("/pages").get_data(as_text=True)
+    assert "data-native-row" in listing
+    assert "On the panel" in listing
+    # And none of it without the experiment.
+    app.config["SETTINGS_STORE"].patch_section("experiments", {"native_screens": False})
+    listing = client.get("/pages").get_data(as_text=True)
+    assert 'value="native"' not in listing
+    assert "data-native-row" not in listing

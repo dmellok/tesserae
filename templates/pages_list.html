@@ -64,12 +64,25 @@
       <input type="text" name="name" class="dx-input" placeholder="e.g. Home dashboard"
              autocomplete="off" aria-label="New dashboard name" data-new-dashboard-input>
     </div>
-    {% if composer_enabled %}
-    {# Grid = preset-cell layout (default); Freeform = the composer canvas. #}
+    {% if composer_enabled or native_devices %}
+    {# Grid = preset-cell layout (default); Freeform = the composer canvas;
+       Control panel = a screen that draws its own page (native screens). #}
     <div class="dx-pair-input dx-dash-create-kind">
       <select name="layout_kind" class="dx-input" aria-label="Layout" data-layout-kind>
         <option value="grid">Grid layout</option>
-        <option value="canvas"{% if request.args.get('layout_kind') == 'canvas' %} selected{% endif %}>Freeform canvas</option>
+        {% if composer_enabled %}<option value="canvas"{% if request.args.get('layout_kind') == 'canvas' %} selected{% endif %}>Freeform canvas</option>{% endif %}
+        {% if native_devices %}<option value="native"{% if request.args.get('layout_kind') == 'native' %} selected{% endif %}>Control panel</option>{% endif %}
+      </select>
+    </div>
+    {% endif %}
+    {% if native_devices %}
+    {# A control panel is made for one screen: which one. Shown with that choice. #}
+    <div class="dx-pair-input dx-dash-create-kind" data-native-device hidden>
+      <select name="native_device" class="dx-input" aria-label="Which screen is the control panel for?"
+              title="The screen this control panel is for">
+        {% for d in native_devices %}
+        <option value="{{ d.id }}">{{ d.name }}</option>
+        {% endfor %}
       </select>
     </div>
     {% endif %}
@@ -92,9 +105,10 @@
       </button>
     </div>
   </form>
-  {% if composer_enabled %}<p class="dx-dash-create-help" data-layout-kind-help aria-live="polite"
+  {% if composer_enabled or native_devices %}<p class="dx-dash-create-help" data-layout-kind-help aria-live="polite"
      data-help-grid="Grid: split the panel into cells from a preset and give each cell one widget."
-     data-help-canvas="Freeform: drag widgets, text and shapes anywhere on the panel and size them by hand."></p>{% endif %}
+     data-help-canvas="Freeform: drag widgets, text and shapes anywhere on the panel and size them by hand."
+     data-help-native="Control panel: a touch screen draws its own page and answers a tap at once. It is made for one screen and opens that screen's editor. Experimental."></p>{% endif %}
 </div>
 {% endif %}
 
@@ -157,7 +171,7 @@
     <p class="dx-empty-title">Nothing archived</p>
     <p class="dx-empty-help">Archive a dashboard from the Active tab to park it here without deleting it. Dashboards in a lineup can't be archived until they leave it.</p>
   </div>
-  {% elif not pages %}
+  {% elif not pages and not control_panels_listed %}
   <div class="dx-empty">
     <div class="dx-empty-icon"><i class="ph ph-cube" aria-hidden="true"></i></div>
     <p class="dx-empty-title">No dashboards yet</p>
@@ -209,6 +223,35 @@
     </div>
     {% endif %}
     <div class="dx-dashgroup-rows" id="dashg-{{ g.key }}">
+  {% if g.native %}
+  {# This display's control panel (a native screen): not a dashboard, so it
+     has no checkbox and no drawer; its name opens its editor. #}
+  {% set _nstate = 'live' if g.native.enabled else 'idle' %}
+  <div class="dx-dashrow dx-dashboard-row dx-native-row is-{{ _nstate }}" data-native-row>
+    <span class="dx-dc dx-dc-sel"></span>
+    <span class="dx-dc dx-dc-name">
+      <span class="dx-dot dx-dash-dot is-{{ _nstate }}" aria-hidden="true"></span>
+      <span class="thumb-frame dx-dash-thumb is-empty" aria-hidden="true"><i class="ph ph-hand-tap"></i></span>
+      <a class="dx-dash-name" href="{{ g.native.url }}" title="Open {{ g.name }}'s control panel">Control panel</a>
+      <span class="dx-dash-chips">
+        <span class="tg tg--sm" title="Drawn by the screen itself and answers a tap at once. Experimental.">{{ g.native.pages }} page{{ '' if g.native.pages == 1 else 's' }}</span>
+      </span>
+    </span>
+    <span class="dx-dc-meta">
+      <span class="dx-dc dx-dc-size dx-dash-mono">{{ g.size or '-' }}</span>
+      <span class="dx-dc dx-dc-updates">live</span>
+      <span class="dx-dc dx-dc-wake">-</span>
+      <span class="dx-dc dx-dc-pushed dx-dash-mono dx-dash-muted">-</span>
+      <span class="dx-dc dx-dc-state">
+        {% if g.native.enabled %}<span class="dx-dash-state is-live" title="{{ g.name }} is set to draw its control panel"><span class="dx-dot" aria-hidden="true"></span><span class="dx-dash-ellip">On the panel</span></span>
+        {% else %}<span class="dx-dash-muted" title="Saved, but {{ g.name }} is set to show dashboards">off</span>{% endif %}
+      </span>
+    </span>
+    <span class="dx-dc dx-dc-chev">
+      <a class="dx-dash-chev" href="{{ g.native.url }}" aria-label="Edit {{ g.name }}'s control panel"><i class="ph ph-caret-right" aria-hidden="true"></i></a>
+    </span>
+  </div>
+  {% endif %}
   {% for page in g.pages %}
   {% set _first = page.id not in seen.ids %}
   {% if _first %}{% set seen.ids = seen.ids + [page.id] %}{% endif %}
@@ -580,8 +623,23 @@
     const input = document.querySelector('[data-new-dashboard-input]');
     const btn = document.querySelector('[data-new-dashboard-btn]');
     if (!input || !btn) return;
-    const sync = () => { btn.disabled = !input.value.trim(); };
+    // A control panel takes a screen, not a name: the name box and the size
+    // picker make way for the screen picker, and the button says what it does.
+    const kind = document.querySelector('[data-layout-kind]');
+    const screen = document.querySelector('[data-native-device]');
+    const label = btn.querySelector('span');
+    const words = label ? label.textContent : '';
+    const sync = () => {
+      const native = !!(kind && kind.value === 'native');
+      btn.disabled = !native && !input.value.trim();
+      input.closest('.dx-pair-input').hidden = native;
+      if (screen) screen.hidden = !native;
+      const size = document.querySelector('.dx-dash-create-size');
+      if (size) size.hidden = native;
+      if (label) label.textContent = native ? 'Open its editor' : words;
+    };
     input.addEventListener('input', sync);
+    if (kind) kind.addEventListener('change', sync);
     sync();
   })();
 

@@ -32,7 +32,15 @@ PARTS (lay these out yourself inside a card, a row or a col: any layout is a sce
   text   text | bind, style (caption label body strong title number hero), muted, align (left center right)
   icon   icon, size, muted
   key    icon, size, action; with bind + icon_on it shows icon_on while the value is on or "playing"
-  bar    bind, min, max, size; with action (+ step) it can be dragged and sends the number
+  bar    bind, min, max, size; with action (+ step) it can be dragged and sends the number.
+         With "of" it goes on by itself, for how far a record has played: bind is the seconds it stood at
+         when read, "of" a key holding the whole, "since" a key holding when it was read and "running" a
+         key that is on while it goes on. The screen counts the seconds in between (paper shows the last word):
+           sources {"pos": {"ha": "media_player.x", "attribute": "media_position"},
+                    "length": {"ha": "media_player.x", "attribute": "media_duration"},
+                    "pos_at": {"ha": "media_player.x", "attribute": "media_position_updated_at"},
+                    "playing": {"ha": "media_player.x", "on_state": "playing"}}
+           {"type": "bar", "bind": "pos", "of": "length", "since": "pos_at", "running": "playing"}
   space  takes the room that is left
 
 FREE DRAWING (a fully custom interface: a cassette player, a hi-fi, a console; nothing built in shows)
@@ -56,6 +64,16 @@ FREE DRAWING (a fully custom interface: a cassette player, a hi-fi, a console; n
   color; and "when": key / "unless": key (+ "is") to be there only while a value is on, or is not.
   "spin": {"bind": key, "period": ms, "origin": [x, y], "reverse": false} on a line or an arc turns it
   while the value is on (a tape reel is a round box with three lines that spin). Nothing moves on paper.
+  "turn" stands a node at an angle instead: {"bind": key, "min": 0, "max": 100, "from": -135, "to": 135}
+  (degrees, clockwise, added to how it is drawn) is a dial's needle; "wrap": true a compass. By the
+  clock: {"time": "hour" | "minute" | "second"} on a hand drawn pointing at twelve ("sweep": true and
+  the second hand glides). A line turns about "origin", an arc about its centre, anything else
+  (an icon, a box, a picture) about its middle. An analogue clock is three lines with "turn".
+  polygon   points [[x, y], ...] (up to 24), fill, fill_opa, border, border_width, down: {fill},
+            action, value, do: a pointer, a tab, a chevron. Filled flat.
+  A box also takes "cut": n or [top-left, top-right, bottom-right, bottom-left]: corners cut off
+  instead of rounded (filled flat, no shadow, children not clipped to the cut); "grad": "radial"
+  with "grad_at": [x%, y%] and "grad_size"; and "glow": colour (+ glow_size, glow_opa) for light around it.
   The whole cards, parts and pictures below can stand inside a box too. An image node or a page
   "background" shows server-rendered artwork (any HTML/CSS/SVG as a dashboard); lay boxes with actions over it.
   PAPER prints four inks only: #000000 #555555 #AAAAAA #FFFFFF (two on some). list_devices says which
@@ -75,8 +93,39 @@ LIVE STACK (tiles that are only there while they matter)
     {"ha": "sensor.battery", "below": 20}            also "above"
   "linger": seconds it stays true after it stops, so a pause does not take the tile away.
   A sleeping paper screen learns of a change at its next wake, so a stack there can lag by "wake_every".
+  "settle": seconds a tile stays once shown (30 on paper, 0 lit), so paper does not print over and over.
+
+REST (a lit screen that dims when nobody is there)
+  "rest": {"after": 60, "level": 30, "off_after": 900, "wake": "<value key>",
+           "night": {"from": "22:00", "to": "07:00", "level": 5, "awake": 60}}       on the document
+  After "after" seconds untouched it goes to "level" percent, after "off_after" dark. At night the
+  night's own numbers stand in. A touch wakes it and does nothing else. While the value under "wake"
+  is on (a motion or presence sensor) it stays awake. Paper ignores this.
+
+ALERTS (shown over every page while a value is on; they wake a resting screen)
+  "alerts": [{"while": "<value key>", "is": <value>?, "kind": "banner" | "page", "icon", "title",
+              "text" | "text_bind", "accent": "#RRGGBB", "for": seconds?, "action"?, "opens"?, "node"?}]
+  A doorbell, the washing done, a smoke alarm. A tap puts it away (and sends "action", turns to
+  "opens"); it returns when the value has been off and is on again. "node" draws it your own way.
+  Feed "while" with a source that answers true or false: {"ha": "binary_sensor.doorbell"} or
+  {"ha": "sensor.washer", "on_states": ["finished"], "linger": 600}.
+
+DONE ON THE GLASS (no round trip to the house)
+  "do" on any node is what a tap changes at once: a source selector, plus and minus, your own tabs.
+    {"set": key, "to": value} | {"set": key, "by": 1, "min": 0, "max": 10, "wrap": false}
+    {"set": key, "cycle": ["a", "b", "c"]} | {"set": key}            (on to off, off to on)
+  One, or a list. On a box or polygon with "action" and no "value", the action is sent WITH the new
+  value, so the house hears what the screen already shows. Use it instead of a server
+  {"set": ...} action whenever the value only matters to the screen. "do" works inside "hold" too.
+  "map" on a node looks what it says up from a value, instead of two nodes with when / unless:
+    {"type": "text", "map": {"bind": "door", "text": {"on": "LOCKED", "off": "OPEN"},
+                             "color": {"on": "accent", "off": "muted"}}}
+  "text" (a text), "icon" (an icon), "color" (text, icon, line, arc), "fill" (a box). A value is
+  looked up as written ("playing", "42", "true"), then as "on" / "off", then under "else".
 
 MORE PARTS
+  dial      bind, action, min, max, step, start (135), end (45), width, color, track, knob:
+            a ring with a knob to take round; sends the number where the finger lifts
   graph     history (a key holding a list of numbers), history2 (a second series behind it),
             kind ("line" | "bars"), range (true: its highest and lowest written beside it), unit, base
   heatmap   bind (a list of numbers, or of lists: weeks of days), rows (7), gap, radius, color, empty:
@@ -107,7 +156,7 @@ WHOLE CARDS (fixed layout, each takes label and icon)
   list     bind, max, action                       with action, rows can be ticked
   chart    bind, unit, history
   clock    hours ("24" | "12"), date, caption_bind
-  image    bind, frame                             bind names a picture key
+  image    bind, frame, every                      bind names a picture key; "every": seconds asks again (a camera)
   print    bind (0..100), state, remaining (+ remaining_in: min|h|s), layer, layers, nozzle, bed, title, art
            a print job on one card; leave out what the printer does not say
   button   action | page
