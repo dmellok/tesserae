@@ -232,6 +232,7 @@
           <label class="tile send-tile{% if _ticked %} is-on{% endif %}">
             <input type="checkbox" name="device_id" value="{{ d.id }}"
                    data-panel-w="{{ d.w }}" data-panel-h="{{ d.h }}" data-label="{{ d.label }}"
+                   {% if d.in_lineup %}data-in-lineup{% endif %}
                    {% if _ticked %}checked{% endif %}>
             <span class="tile-check" aria-hidden="true"><i class="ph-bold ph-check"></i></span>
             <span class="tile-body">
@@ -246,6 +247,31 @@
         <p class="field-help">No displays registered yet, add one in <a href="{{ url_for('auth.settings_area', area='devices') }}">Settings → Devices</a> before pushing.</p>
         {% endif %}
       </div>
+
+      {# Hold for (#663): how long the lineup leaves the sent picture alone.
+         It only means something for a display that is in a lineup, so the
+         choice is switched off (and says why) until one of those is ticked.
+         A switched-off select posts nothing, which is "no hold". The page
+         script keeps this in step with the ticks; the state rendered here
+         is the right one for the ticks the page loads with. #}
+      {% if device_options %}
+      {% set _hold = form_values.get('hold_minutes', '') %}
+      {% set _hold_ticked = namespace(any=false) %}
+      {% for d in device_options %}
+        {% if d.in_lineup and ((d.id in form_device_ids) if form_device_ids else (d.id == sole_device)) %}{% set _hold_ticked.any = true %}{% endif %}
+      {% endfor %}
+      <div class="field send-hold" data-send-hold-field>
+        <label for="send-hold">Hold for{{ info_pop("How long the display's lineup leaves this alone. When the time is up the display goes back to its lineup. Play on the Lineups page ends it early. For a display that sleeps, the time is counted from when it collects the picture.") }}</label>
+        <select id="send-hold" name="hold_minutes" data-send-hold {% if not _hold_ticked.any %}disabled{% endif %}>
+          {% for value, label in hold_choices %}
+          <option value="{{ value }}" {% if _hold == value %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+        <p class="field-help" data-send-hold-help
+           data-help-on="The lineup replaces this at its next step unless you pick a time."
+           data-help-off="None of the ticked displays is in a lineup, so this stays until you send something else.">{% if _hold_ticked.any %}The lineup replaces this at its next step unless you pick a time.{% else %}None of the ticked displays is in a lineup, so this stays until you send something else.{% endif %}</p>
+      </div>
+      {% endif %}
 
       <div class="send-actions">
         <button type="submit" class="dx-btn-primary send-push" data-send-push disabled>

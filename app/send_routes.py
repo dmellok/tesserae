@@ -14,6 +14,10 @@ Endpoints:
 * ``/send/page`` / ``/send/pages``, saved dashboards (posted from the
   Dashboards page)
 
+Every send endpoint takes an optional ``hold_minutes`` (the page's "Hold
+for"): the lineup leaves each display the send reached alone for that long
+(#663, :mod:`app.send_hold`). Left out, a send does what it always did.
+
 The standalone History page (``history_routes``) shows the push log and
 hosts resend / delete actions that POST back to ``/send/resend/...`` and
 ``/send/delete/...`` defined here.
@@ -55,8 +59,15 @@ from app.note_render import (
     theme_variables,
 )
 from app.panel import device_panel, resolve_settings_panel
-from app.push import PushManager, PushResult
+from app.push import DELIVERED_STATUSES, PushManager, PushResult
 from app.push_delivery import flash_delivery, page_targets
+from app.send_hold import (
+    SEND_HOLD_CHOICES,
+    HoldError,
+    apply_hold,
+    lineup_device_ids,
+    parse_hold_minutes,
+)
 from app.state.community_themes import emit_css as emit_community_css
 from app.state.event_log import EventLog
 from app.state.page_store import PageStore
@@ -100,6 +111,7 @@ def _device_options() -> list[dict[str, Any]]:
     registry = _devices()
     if registry is None:
         return []
+    in_lineup = lineup_device_ids()
     opts: list[dict[str, Any]] = []
     for dev in sorted(registry.devices.values(), key=lambda d: d.name.lower()):
         if dev.kind_of is None or dev.panel is None:
@@ -131,6 +143,9 @@ def _device_options() -> list[dict[str, Any]]:
                 "w": panel.w,
                 "h": panel.h,
                 "dims": f"{panel.w}×{panel.h}",
+                # Whether a lineup steps on this display: "Hold for" is only
+                # offered when one of the ticked displays has one.
+                "in_lineup": dev.id in in_lineup,
             }
         )
     return opts
@@ -197,6 +212,7 @@ def _send_page_context(*, kind: str, gallery: dict[str, str] | None) -> dict[str
         "gallery": gallery,
         "note_themes": _theme_picker_options(),
         "note_default_theme": DEFAULT_NOTE_THEME,
+        "hold_choices": SEND_HOLD_CHOICES,
     }
 
 
@@ -257,6 +273,19 @@ def _require_target_devices(tab: str) -> list[str] | Response:
     return _render_send_with_form(_KIND_ALIASES.get(tab, tab))
 
 
+def _form_hold(tab: str) -> int | None | Response:
+    """The "Hold for" choice: minutes, or ``None`` for "until the lineup's
+    next step" (and for a form that has no such field). A value the page
+    could not have sent re-renders it with the reason, like any other bad
+    field, rather than being rounded to something the sender did not ask
+    for."""
+    try:
+        return parse_hold_minutes(request.form.get("hold_minutes"))
+    except HoldError:
+        flash("Hold for: pick one of the listed times.", "error")
+        return _render_send_with_form(_KIND_ALIASES.get(tab, tab))
+
+
 def _run_in_background(work: Callable[[], object], *, label: str) -> None:
     """Run a push off the request thread so the browser isn't blocked on
     the render + transport round-trip (5–15 s for a 1600×1200 panel).
@@ -300,20 +329,31 @@ def _device_label(device_id: str | None) -> str:
 
 
 def _push_to_targets(
-    label: str, targets: list[str], push: Callable[[str | None], PushResult]
+    label: str,
+    targets: list[str],
+    push: Callable[[str | None], PushResult],
+    *,
+    hold_minutes: int | None = None,
 ) -> None:
     """Queue a push once per selected device (or once with ``None``, the
     virtual-panel fan-out, when none are selected). Each call logs its
     own History row via the push manager, so the user sees per-target
     results stream into the History tab without the request thread
-    waiting for the render + transport round-trip."""
+    waiting for the render + transport round-trip.
+
+    ``hold_minutes`` is the page's "Hold for". It is recorded display by
+    display as each push lands, so a display whose push failed is not held
+    on a picture it never got; with none chosen, a hold an earlier send left
+    on the display is dropped."""
     ids: list[str | None] = list(targets) if targets else [None]
     target_count = len(ids)
     target_summary = ", ".join(_device_label(t) for t in ids) if targets else "all renderers"
 
     def _work() -> None:
         for tid in ids:
-            push(tid)
+            result = push(tid)
+            if tid is not None and result.status in DELIVERED_STATUSES:
+                apply_hold([tid], hold_minutes)
 
     _run_in_background(_work, label=label)
     flash(
@@ -402,12 +442,16 @@ def send_file() -> Response:
     targets = _require_target_devices("file")
     if isinstance(targets, Response):
         return targets
+    hold = _form_hold("file")
+    if isinstance(hold, Response):
+        return hold
     _push_to_targets(
         f"File {filename!r}",
         targets,
         lambda tid: _push().push_image(
             image_bytes, source_label=filename, device_id=tid, fit=fit, rotate=rotate
         ),
+        hold_minutes=hold,
     )
     return redirect(url_for("history.index"))
 
@@ -419,6 +463,11 @@ def send_page() -> Response:
         flash("Pick a saved dashboard first.", "error")
         return _redirect_after_page_push(page_id, on_error=True)
     page_name = next((p.name for p in _pages().list() if p.id == page_id), page_id)
+    try:
+        hold = parse_hold_minutes(request.form.get("hold_minutes"))
+    except HoldError as err:
+        flash(str(err), "error")
+        return _redirect_after_page_push(page_id, on_error=True)
     # User-initiated click; skip coalescing so the panel never silently
     # gets superseded by a schedule firing on the same device.
     _run_in_background(
@@ -427,7 +476,7 @@ def send_page() -> Response:
         # bit-identical to the last render (widget data cached, weather
         # value unchanged, etc.). The content-checksum push skip only
         # applies to scheduled / automated refires (issue #81).
-        lambda: _push().push(page_id, bypass_coalesce=True, force_publish=True),
+        functools.partial(_push_one_page, page_id, hold),
         label=f"page:{page_id}",
     )
     return_to = (request.form.get("return_to") or "").strip()
@@ -445,11 +494,15 @@ def send_page() -> Response:
     return _redirect_after_page_push(page_id)
 
 
-def _push_one_page(page_id: str) -> None:
+def _push_one_page(page_id: str, hold_minutes: int | None = None) -> None:
     """Force-publish one page to its bound devices. Module-level so the bulk
     loop can bind it per id via ``functools.partial`` (a default-arg lambda
-    trips mypy's inference)."""
-    _push().push(page_id, bypass_coalesce=True, force_publish=True)
+    trips mypy's inference). ``hold_minutes`` holds the dashboard on the
+    displays it went to; with none, a hold an earlier send left there is
+    dropped."""
+    result = _push().push(page_id, bypass_coalesce=True, force_publish=True)
+    if result.status in DELIVERED_STATUSES:
+        apply_hold(page_targets(page_id), hold_minutes, page_id=page_id)
 
 
 @bp.post("/pages")
@@ -461,8 +514,13 @@ def send_pages() -> Response:
     if not ids:
         flash("Select at least one dashboard.", "error")
         return redirect(url_for("pages.index"))
+    try:
+        hold = parse_hold_minutes(request.form.get("hold_minutes"))
+    except HoldError as err:
+        flash(str(err), "error")
+        return redirect(url_for("pages.index"))
     for pid in ids:
-        _run_in_background(functools.partial(_push_one_page, pid), label=f"page:{pid}")
+        _run_in_background(functools.partial(_push_one_page, pid, hold), label=f"page:{pid}")
     flash(f"Sending {len(ids)} dashboard{'s' if len(ids) != 1 else ''}.", "ok")
     flash_delivery(did for pid in ids for did in page_targets(pid))
     return redirect(url_for("pages.index"))
@@ -497,10 +555,14 @@ def send_url() -> Response:
     targets = _require_target_devices("url")
     if isinstance(targets, Response):
         return targets
+    hold = _form_hold("url")
+    if isinstance(hold, Response):
+        return hold
     _push_to_targets(
         f"URL {url}",
         targets,
         lambda tid: _push().push_url_image(url, device_id=tid, fit=fit, rotate=rotate),
+        hold_minutes=hold,
     )
     return redirect(url_for("history.index"))
 
@@ -534,6 +596,9 @@ def send_webpage() -> Response:
     targets = _require_target_devices("webpage")
     if isinstance(targets, Response):
         return targets
+    hold = _form_hold("webpage")
+    if isinstance(hold, Response):
+        return hold
     _push_to_targets(
         f"Webpage {url}",
         targets,
@@ -545,6 +610,7 @@ def send_webpage() -> Response:
             fit=fit,
             headers=headers or None,
         ),
+        hold_minutes=hold,
     )
     return redirect(url_for("history.index"))
 
@@ -576,6 +642,9 @@ def send_note() -> Response:
     targets = _require_target_devices("note")
     if isinstance(targets, Response):
         return targets
+    hold = _form_hold("note")
+    if isinstance(hold, Response):
+        return hold
     registry = _devices()
     pool = current_app.config.get("BROWSER_POOL")
     events = _events()
@@ -610,7 +679,7 @@ def send_note() -> Response:
             return PushResult(status="failed", page_id=label, error=f"render: {err}")
         return push.push_image(png, source_label=label, device_id=tid, source="note")
 
-    _push_to_targets(f"Note {label!r}", targets, _push_one)
+    _push_to_targets(f"Note {label!r}", targets, _push_one, hold_minutes=hold)
     return redirect(url_for("history.index"))
 
 
@@ -654,12 +723,16 @@ def send_gallery() -> Response:
     targets = _require_target_devices("gallery")
     if isinstance(targets, Response):
         return targets
+    hold = _form_hold("gallery")
+    if isinstance(hold, Response):
+        return hold
     _push_to_targets(
         f"Gallery {filename!r}",
         targets,
         lambda tid: _push().push_image(
             image_bytes, source_label=label, device_id=tid, fit=fit, rotate=rotate
         ),
+        hold_minutes=hold,
     )
     return redirect(url_for("history.index"))
 

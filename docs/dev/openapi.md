@@ -53,6 +53,42 @@ EXIF orientation is applied, so phone photos match their camera-roll orientation
 For a panel mounted the other way around, set **Rotation** under Settings → Devices.
 This also rotates dashboards.
 
+### Keeping a push on screen
+
+A display that is in a lineup shows a pushed image or dashboard only until the lineup's next step.
+That can be a minute away, and a battery display that wakes about as often as the lineup steps may never show it.
+
+Add `hold_minutes` to either push route to keep it there:
+
+```sh
+curl -sS -X POST http://tesserae.local:8765/api/v1/push/image \
+  -H "Authorization: Bearer $TESSERAE_TOKEN" \
+  -F image=@visitors.jpg \
+  -F device_ids=hallway \
+  -F hold_minutes=240
+```
+
+```json
+{"status": "sent", "sent": ["hallway"], "quiet": [], "failed": [],
+ "held_until": {"hallway": "2026-07-04T13:30:00+00:00"}}
+```
+
+- The value is a whole number of minutes from 1 to 10080 (seven days). Anything else is a 400 that says so; it is never rounded to fit.
+- While the hold lasts, lineup steps and home returns skip each display the push reached. When it ends, the display goes back to its lineup's current dashboard.
+- It is the same hold a button press sets. The Lineups card shows **held**, Home Assistant's Hold number counts it down, and **Play** on the lineup ends it early.
+- A display that was skipped (quiet hours) or failed gets no hold and is left out of `held_until`.
+- A later push to the same display replaces the picture and takes its own hold. If it sends no `hold_minutes`, the earlier push's hold is cleared.
+- Without `hold_minutes` nothing changes: the reply has no `held_until` and the lineup's next step replaces the picture.
+
+The hold is counted from the push.
+A display that sleeps and had not collected the frame yet is the exception: its hold is kept until it wakes, then counted again from the moment it collects the frame, so the picture is on screen for the time asked.
+The server stops waiting after seven days, or as soon as something else replaces the frame before the display has taken it.
+This needs a display whose fetches the server can see (a REST client, a Visionect sign, a Meural). For any other display the hold is counted from the push.
+
+A hold does not stop a daily or interval schedule from firing on the display, the same as a button's hold.
+
+`POST /api/v1/push` takes `hold_minutes` in its JSON or form body in the same way.
+
 With the Home Assistant App, call the instance's port directly.
 The ingress URL needs a browser login session.
 
