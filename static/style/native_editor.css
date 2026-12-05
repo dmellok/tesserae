@@ -1354,3 +1354,23 @@ button.ne-swatch-lamp {
     #f5a524
   );
 }
+
+/* Alerts: what the screen says, how, and a way to take one out again. */
+.ne-alerts:empty {
+  display: none;
+}
+.ne-alerts {
+  margin-bottom: 6px;
+}
+.ne-alert-row {
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px;
+}
+.ne-alert-row input {
+  flex: 1 0 100%;
+  min-width: 0;
+}
+.ne-alert-row select {
+  flex: 1;
+}

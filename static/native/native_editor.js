@@ -523,7 +523,13 @@ function drawThumbs() {
   if (!mini || !doc) return;
   const canvases = [...root.querySelectorAll("canvas[data-ne-thumb]")];
   if (!canvases.length) return;
-  if (!inMini(JSON.stringify(doc), (p) => mini._tnw_load(p))) return;
+  // The little pictures are of the pages themselves: never dimmed, nothing laid over them.
+  if (
+    !inMini(JSON.stringify({ ...doc, rest: undefined, alerts: undefined }), (p) =>
+      mini._tnw_load(p)
+    )
+  )
+    return;
   for (const [key, value] of shown)
     inMini(key, (k) => inMini(JSON.stringify(value), (v) => mini._tnw_set(k, v)));
   const shot = miniShot.getContext("2d"),
@@ -1335,6 +1341,22 @@ function refresh() {
     }
     wake.value = asked;
   }
+  {
+    // Resting is a lit screen's business: paper has no light to turn down.
+    const rest = doc.rest ?? {},
+      after = Number(rest.after) > 0 ? String(Math.round(Number(rest.after))) : "",
+      select = $("rest");
+    $("rest-wrap").hidden = $("night-wrap").hidden = kind !== 0;
+    select.querySelector("[data-own]")?.remove();
+    if (after && ![...select.options].some((o) => o.value === after)) {
+      const own = new Option(`After ${after} s`, after);
+      own.dataset.own = "";
+      select.add(own);
+    }
+    select.value = after;
+    $("night").value = !rest.night ? "" : Number(rest.night.level) > 0 ? "dim" : "off";
+  }
+  drawAlerts();
   $("orient").value = doc.orientation === "portrait" ? "portrait" : "landscape";
   $("theme").value = doc.theme_id ?? (doc.theme === "light" ? "=light" : "=dark");
   if (!$("theme").value) $("theme").value = "=dark";
@@ -3414,8 +3436,14 @@ const peeks = new Map();
 const peekOf = (stack) =>
   Math.min(peeks.get(stack.id) ?? 0, Math.max(0, (stack.children?.length ?? 1) - 1));
 function rendered() {
-  if (!peeks.size || tryIt) return JSON.stringify(doc);
-  return JSON.stringify(doc, (key, value) =>
+  if (tryIt) return JSON.stringify(doc);
+  // While arranging, the page is not dimmed for being left alone and nothing is
+  // laid over it: resting and alerts are seen when the page is tried.
+  const shown = { ...doc };
+  delete shown.rest;
+  delete shown.alerts;
+  if (!peeks.size) return JSON.stringify(shown);
+  return JSON.stringify(shown, (key, value) =>
     value && value.type === "stack" && peeks.has(value.id)
       ? { ...value, peek: peekOf(value) }
       : value
@@ -3874,6 +3902,7 @@ $("try").addEventListener("change", (e) => {
   tryIt = e.target.checked;
   sel = -1;
   deep = null;
+  refresh(); // resting and alerts are part of the page only while it is tried
   drawOverlay();
   drawInspector();
 });
@@ -3961,6 +3990,113 @@ $("wake").addEventListener("change", (e) =>
     else delete doc.wake_every;
   })
 );
+$("rest").addEventListener("change", (e) =>
+  change(() => {
+    const after = Number(e.target.value);
+    const rest = { ...(doc.rest ?? {}) };
+    if (after) Object.assign(rest, { after, level: rest.level ?? 30 });
+    else {
+      delete rest.after;
+      delete rest.level;
+      delete rest.off_after;
+    }
+    if (Object.keys(rest).length) doc.rest = rest;
+    else delete doc.rest;
+  })
+);
+$("night").addEventListener("change", (e) =>
+  change(() => {
+    const rest = { ...(doc.rest ?? {}) };
+    if (e.target.value === "dim")
+      rest.night = { from: "22:00", to: "07:00", after: 15, level: 5, awake: 60 };
+    else if (e.target.value === "off")
+      rest.night = { from: "22:00", to: "07:00", after: 15, level: 0, awake: 40 };
+    else delete rest.night;
+    if (Object.keys(rest).length) doc.rest = rest;
+    else delete doc.rest;
+  })
+);
+// What is shown over every page while something in the house is on.
+function drawAlerts() {
+  const list = Array.isArray(doc.alerts) ? doc.alerts : [];
+  $("alerts").replaceChildren(
+    ...list.map((alert, i) =>
+      el(
+        "div",
+        { className: "ne-stack-row ne-alert-row" },
+        el("input", {
+          type: "text",
+          value: alert.title ?? "",
+          placeholder: "What it says",
+          "aria-label": "What the alert says",
+          onchange: (e) => change(() => (alert.title = e.target.value)),
+        }),
+        el(
+          "select",
+          {
+            "aria-label": "How it is shown",
+            value: alert.kind === "page" ? "page" : "banner",
+            onchange: (e) =>
+              change(() => {
+                if (e.target.value === "page") alert.kind = "page";
+                else delete alert.kind;
+              }),
+          },
+          el("option", { value: "banner", textContent: "Banner", selected: alert.kind !== "page" }),
+          el("option", {
+            value: "page",
+            textContent: "Whole screen",
+            selected: alert.kind === "page",
+          })
+        ),
+        el(
+          "button",
+          {
+            type: "button",
+            title: "Remove this alert",
+            onclick: () =>
+              change(() => {
+                doc.alerts.splice(i, 1);
+                if (!doc.alerts.length) delete doc.alerts;
+                // Its value goes with it, unless something else still reads it.
+                if (!JSON.stringify(doc.pages).includes(`"${alert.while}"`)) {
+                  delete doc.sources[alert.while];
+                  delete doc.data[alert.while];
+                }
+              }),
+          },
+          phIcon("x")
+        )
+      )
+    )
+  );
+}
+const ALERT_ICONS = {
+  lock: "lock-open",
+  cover: "garage",
+  alarm_control_panel: "warning",
+  timer: "timer",
+};
+$("alert-add").addEventListener("click", async () => {
+  const entity = await pickEntity(null, "Alert while this is on");
+  if (!entity) return;
+  change(() => {
+    let n = 1;
+    while (doc.sources[`alert_${n}`] || doc.data[`alert_${n}`] !== undefined) n++;
+    const key = `alert_${n}`;
+    const rule = liveRules(entity)[0]?.spec ?? { on_states: ["on"] };
+    doc.sources[key] = { ha: entity.entity_id, ...rule };
+    doc.data[key] = false;
+    doc.alerts = [
+      ...(Array.isArray(doc.alerts) ? doc.alerts : []),
+      {
+        while: key,
+        icon: ALERT_ICONS[entity.domain] ?? "bell",
+        title: entity.name || entity.entity_id,
+      },
+    ];
+  });
+});
 $("look").addEventListener("change", (e) =>
   change(() => {
     if (e.target.value === "soft") delete doc.look;

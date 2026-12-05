@@ -184,3 +184,24 @@ def test_the_map_says_each_touch_in_words() -> None:
     assert rows["n3"]["hold"] == "Turn on: scene.reading"
     # The pages a hold opens are not listed as tiles of their own.
     assert all(row["page"] == "home" for row in rows.values())
+
+
+def test_a_hold_page_is_in_its_tile_s_colour() -> None:
+    scene = _scene()
+    scene["pages"][0]["root"]["children"][0]["accent"] = "@sofa_colour"
+    native_kit.auto_map(scene, {"light.sofa": LAMP})
+    page = next(p for p in scene["pages"] if p["id"] == "n1_more")
+    assert page["root"]["accent"] == "@sofa_colour"
+
+
+def test_the_map_says_what_is_done_on_the_glass() -> None:
+    scene = _scene()
+    scene["pages"][0]["root"]["children"] += [
+        {"type": "box", "id": "up", "do": {"set": "level", "by": 5, "max": 100}},
+        {"type": "icon", "id": "src", "icon": "plus", "do": {"set": "source", "cycle": ["a", "b"]}},
+        {"type": "dial", "id": "heat", "bind": "target", "action": "n3.scene"},
+    ]
+    rows = {row["id"]: row for row in native_kit.touch_map(scene)}
+    assert rows["up"]["tap"] == "Steps level by 5"
+    assert rows["src"]["tap"] == "Turns source to the next of 2"
+    assert rows["heat"]["tap"] == "Turn to set"

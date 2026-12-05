@@ -1434,6 +1434,22 @@ def index() -> Response:
     for device_id, page_id in shown.items():
         page_live_ids.setdefault(page_id, []).append(device_id)
     names_by_id = {p.id: p.name for p in all_pages}
+    # Control panels (native screens, an experiment): the screens one can be
+    # made for, offered on the create form, and the ones that have one, listed
+    # under their display.
+    from app import native_routes
+
+    native_devices: list[dict[str, str]] = []
+    native_panels: dict[str, dict[str, Any]] = {}
+    if tab == "active" and devices is not None and native_routes.is_on():
+        for d in sorted(devices.all(), key=lambda d: d.display_name.lower()):
+            if d.kind_of is None:
+                continue
+            if native_routes.can_draw(d):
+                native_devices.append({"id": d.id, "name": d.display_name})
+            panel_row = native_routes.panel_of(d)
+            if panel_row is not None:
+                native_panels[d.id] = panel_row
     # One group per display the list's dashboards are bound to (a dashboard
     # bound to several shows under each), then "Not on a panel".
     dash_groups: list[dict[str, Any]] = []
@@ -1442,7 +1458,17 @@ def index() -> Response:
         dash_groups.append(
             {"key": "all", "device": None, "name": "All dashboards", "flat": True, "pages": rows}
         )
-    for device, group in [] if view == "all" else page_groups:
+    # A display with a control panel has a group even with no dashboard on it.
+    grouped = {d.id for d, _group in page_groups if d is not None}
+    panel_only: list[tuple[Any, list[Page]]] = [
+        (d, [])
+        for d in (sorted(devices.all(), key=lambda d: d.display_name.lower()) if devices else [])
+        if d.id in native_panels and d.id not in grouped
+    ]
+    bound_groups = [g for g in page_groups if g[0] is not None] + panel_only
+    bound_groups.sort(key=lambda g: g[0].display_name.lower())
+    unbound_groups = [g for g in page_groups if g[0] is None]
+    for device, group in [] if view == "all" else bound_groups + unbound_groups:
         if device is None:
             dash_groups.append(
                 {"key": "-", "device": None, "name": "Not on a panel", "pages": group}
@@ -1466,6 +1492,7 @@ def index() -> Response:
                 "showing": names_by_id.get(showing, showing) if showing else "",
                 "url": url_for("auth.device_page", instance_id=device.id),
                 "pages": group,
+                "native": native_panels.get(device.id),
             }
         )
     # "Last pushed" per page for the redesigned Dashboards list. One
@@ -1526,6 +1553,9 @@ def index() -> Response:
         page_last_pushed=page_last_pushed,
         page_live_ids=page_live_ids,
         dash_groups=dash_groups,
+        native_devices=native_devices,
+        # With no dashboard at all, a control panel still gives the list a row.
+        control_panels_listed=bool(native_panels) and view != "all",
         page_preview_tokens=page_preview_tokens,
         composer_enabled=experiments.is_enabled("composer"),
         # No panel registered yet: the create form asks what the dashboard is for.
@@ -1556,6 +1586,18 @@ def create() -> Response:
 
     Panel dims come from app settings, pages aren't panel-specific."""
     form = request.form
+    # A control panel (native screen, an experiment) is not a dashboard: it
+    # belongs to one screen, which draws it itself. Choosing it here opens that
+    # screen's editor.
+    if (form.get("layout_kind") or "").strip() == "native":
+        from app import native_routes
+
+        registry = _devices()
+        device = registry.get(form.get("native_device") or "") if registry is not None else None
+        if native_routes.is_on() and device is not None and native_routes.can_draw(device):
+            return redirect(url_for("native_admin.editor", device_id=device.id))
+        flash("Pick a screen that can draw a control panel.", "error")
+        return redirect(url_for("pages.index", create=1))
     name = (form.get("name") or "").strip() or "Untitled dashboard"
     # Chosen on the create form when the install has no panel yet: the size to
     # design at until the dashboard is bound to a device.

@@ -350,6 +350,32 @@ def usage(settings: Any, instances: list[Any]) -> dict[str, bool]:
     return {"native_on": on, "native": used, "native_custom": custom}
 
 
+def can_draw(device: Device) -> bool:
+    """A device a control panel can be made for: one whose hardware has a touch
+    screen, one whose firmware has said it draws its own screen, or one that
+    was set to before."""
+    if device.kind_of is None:
+        return False
+    if device.manifest.get("touch") or _state_path(device).exists():
+        return True
+    known = _hub().firmware(device.id)
+    return bool(known and known.get("native"))
+
+
+def panel_of(device: Device) -> dict[str, Any] | None:
+    """A device's control panel as the Dashboards list shows it, or None when
+    it has none: no scene was ever saved for it and it is not set to draw one."""
+    enabled = device_enabled(device)
+    if not enabled and not _scene_path(device).exists():
+        return None
+    pages = load_scene(device).get("pages")
+    return {
+        "url": url_for("native_admin.editor", device_id=device.id),
+        "enabled": enabled,
+        "pages": len(pages) if isinstance(pages, list) else 0,
+    }
+
+
 def note_heartbeat(device_id: str, body: Any) -> None:
     """Remember what a heartbeat says of the device's firmware: whether it can
     draw its own screen (``native``, the scene format it reads) and whether it

@@ -214,6 +214,26 @@
                   <option value="10800">Every 3 hours</option>
                 </select>
               </label>
+              <label class="prow" data-ne-rest-wrap title="A lit screen nobody has touched goes dim, and a touch wakes it without doing anything else."><span class="plab">Dims</span>
+                <select data-ne-rest>
+                  <option value="">Never</option>
+                  <option value="30">After 30 seconds</option>
+                  <option value="60">After a minute</option>
+                  <option value="300">After 5 minutes</option>
+                  <option value="900">After 15 minutes</option>
+                </select>
+              </label>
+              <label class="prow" data-ne-night-wrap title="Between 22:00 and 07:00."><span class="plab">At night</span>
+                <select data-ne-night>
+                  <option value="">As by day</option>
+                  <option value="dim">Dimmer</option>
+                  <option value="off">Dark until touched</option>
+                </select>
+              </label>
+              <h3>Alerts</h3>
+              <p class="ne-says">Shown over every page while something is on: a doorbell, the washing done, an alarm. Try the page to see them.</p>
+              <div class="ne-stack ne-alerts" data-ne-alerts></div>
+              <button type="button" class="pbtn" data-ne-alert-add><i class="ph-bold ph-plus"></i> Add an alert</button>
               <details class="ne-json">
                 <summary>Scene JSON</summary>
                 <textarea data-ne-json spellcheck="false" aria-label="Scene JSON"></textarea>

@@ -549,6 +549,7 @@ _TAPS = {
     "stepper": "The keys change the number",
     "slider": "Drag to set",
     "hue": "Drag to set",
+    "dial": "Turn to set",
     "segments": "Picks one",
     "chips": "Picks one",
     "actions": "Each key does its own thing",
@@ -634,10 +635,32 @@ def _tap(node: dict[str, Any], scene: dict[str, Any], pages: dict[str, str]) -> 
         said = _does(actions.get(node["action"])) if node.get("action") else None
     elif kind in _TAPS:
         said = _TAPS[kind]
+    if kind == "polygon" and node.get("action"):
+        said = _does(actions.get(node["action"]))
+    if said is None and node.get("do"):
+        said = _done(node["do"])
     if node.get("opens"):
         opens = f"Opens {pages.get(str(node['opens']), node['opens'])}"
         said = f"{said}, then {opens.lower()}" if said else opens
     return said
+
+
+def _done(do: Any) -> str | None:
+    """What a node's ``do`` changes on the glass itself, in a few words."""
+    said: list[str] = []
+    for one in do if isinstance(do, list) else [do]:
+        if not isinstance(one, dict) or not one.get("set"):
+            continue
+        key = one["set"]
+        if "to" in one:
+            said.append(f"Sets {key} to {one['to']}")
+        elif "by" in one:
+            said.append(f"Steps {key} by {one['by']}")
+        elif "cycle" in one:
+            said.append(f"Turns {key} to the next of {len(one['cycle'])}")
+        else:
+            said.append(f"Switches {key}")
+    return ", ".join(said) if said else None
 
 
 def _name(node: dict[str, Any]) -> str:
@@ -759,6 +782,9 @@ def auto_map(
         made = sheet(state, node_id, landscape=landscape, ink=ink)
         if made is None:
             continue
+        if isinstance(node.get("accent"), str):
+            # The page a tile opens is in the tile's own colour, a lamp's included.
+            made["page"]["root"]["accent"] = node["accent"]
         scene.setdefault("pages", []).append(made["page"])
         for part in ("sources", "actions"):
             scene.setdefault(part, {}).update(made[part])
