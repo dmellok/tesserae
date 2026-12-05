@@ -284,9 +284,18 @@
           first.focus();
         }
       });
-      // A click on the backdrop (the dialog element itself) cancels too.
+      // A click on the backdrop cancels too. The backdrop reports the dialog
+      // as its target, and so does a click inside the box that lands on no
+      // child (the body is not hit while it fades in), so go by where it fell.
       dlg.addEventListener("click", (e) => {
-        if (e.target === dlg) dlg.close();
+        if (e.target !== dlg) return;
+        const r = dlg.getBoundingClientRect();
+        const inside =
+          e.clientX >= r.left &&
+          e.clientX <= r.right &&
+          e.clientY >= r.top &&
+          e.clientY <= r.bottom;
+        if (!inside) dlg.close();
       });
       dlg.showModal();
       ok.focus();

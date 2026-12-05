@@ -223,11 +223,12 @@ def test_updates_while_shown_faster_than_the_wakes_warns_where_it_is_set(
         words = "Art updates every 5 min while shown. The door wakes every 60 min, so only the last of every 12 updates is ever shown."
         # In the Timing card...
         assert words in page.locator(".dxe-pace .dxe-wake-warn").inner_text()
-        # ...and under the dashboard's own control.
+        # ...and under the dashboard's own control, in the Timing section of
+        # the sidebar its tile opens.
         page.locator('[data-expand="art"]').click()
-        page.locator('[data-edit="art"]').click()
-        assert page.locator('[data-updates="art"]').count() == 1
-        under = page.locator(".dxe-edit + .dxe-wake-warn")
+        timing = page.locator("#dashboard-sidebar #ds-timing")
+        assert timing.locator('[data-updates="art"]').count() == 1
+        under = timing.locator(".ds-setting:has([data-updates]) ~ .dxe-wake-warn")
         assert words in under.inner_text()
         assert "Each update may make a new AI picture" in under.inner_text()
         assert page.evaluate("document.documentElement.scrollWidth") <= width
@@ -235,6 +236,8 @@ def test_updates_while_shown_faster_than_the_wakes_warns_where_it_is_set(
         under.locator("[data-wake-updates]").click()
         assert page.locator(".dxe-wake-warn").count() == 0
         assert page.locator('[data-updates="art"]').count() == 0
+        # On a phone the sidebar is a sheet over the page: close it to reach Save.
+        page.locator("#dashboard-sidebar button[data-ds-close]").click()
         _save(page)
         assert pages.get("art").refresh_minutes == 0
         assert errors == []
