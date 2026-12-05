@@ -25,6 +25,14 @@
           <span class="whats-new-item-title">{{ e.title }}</span>
         </button>
         {% endfor %}
+        {# The last page is not news: where to find the other people who use
+           Tesserae, and how to support the work. Same links as the footer. #}
+        <button type="button" role="tab" id="whats-new-tab-community" class="whats-new-item"
+                aria-selected="false" aria-controls="whats-new-panel-community"
+                data-whats-new-tab="{{ whats_new.entries | length }}">
+          <span class="whats-new-tag">Community</span>
+          <span class="whats-new-item-title">Join in, or support the work</span>
+        </button>
       </div>
 
       <div class="whats-new-stage">
@@ -41,6 +49,34 @@
           {% endif %}
         </article>
         {% endfor %}
+        <article class="whats-new-panel" role="tabpanel" id="whats-new-panel-community"
+                 aria-labelledby="whats-new-tab-community" data-whats-new-panel="{{ whats_new.entries | length }}" hidden>
+          <h3>Join in, or support the work</h3>
+          <p>Tesserae is free, self-hosted and built in spare time. If it has earned a place on your wall, come and say hello, or help keep it growing. Nothing here is gated either way.</p>
+          <ul class="community-cta-list">
+            <li>
+              <a href="{{ community_discord_url }}" target="_blank" rel="noreferrer noopener" class="community-cta">
+                <i class="ph ph-discord-logo" aria-hidden="true"></i>
+                <span class="community-cta-title">Join the Discord</span>
+                <span class="community-cta-sub">Live chat with other Tesserae users and the maintainer.</span>
+              </a>
+            </li>
+            <li>
+              <a href="{{ community_sponsor_url }}" target="_blank" rel="noreferrer noopener" class="community-cta">
+                <i class="ph ph-heart" aria-hidden="true"></i>
+                <span class="community-cta-title">Sponsor on GitHub</span>
+                <span class="community-cta-sub">A monthly or one-time sponsorship through GitHub Sponsors.</span>
+              </a>
+            </li>
+            <li>
+              <a href="{{ community_kofi_url }}" target="_blank" rel="noreferrer noopener" class="community-cta">
+                <i class="ph ph-coffee" aria-hidden="true"></i>
+                <span class="community-cta-title">Support on Ko-fi</span>
+                <span class="community-cta-sub">A one-off tip, no account needed.</span>
+              </a>
+            </li>
+          </ul>
+        </article>
       </div>
     </div>
 
@@ -52,9 +88,9 @@
       </label>
       <a href="https://github.com/dmellok/tesserae/blob/main/CHANGELOG.md" target="_blank" rel="noreferrer noopener">Full changelog</a>
       <span class="whats-new-spacer"></span>
-      <span class="whats-new-count" data-whats-new-count aria-live="polite">1 of {{ whats_new.entries | length }}</span>
+      <span class="whats-new-count" data-whats-new-count aria-live="polite">1 of {{ whats_new.entries | length + 1 }}</span>
       <button type="button" class="ghost" data-whats-new-back hidden>Back</button>
-      <button type="submit" class="primary" data-whats-new-next>{{ 'Done' if whats_new.entries | length == 1 else 'Next' }}</button>
+      <button type="submit" class="primary" data-whats-new-next>Next</button>
     </form>
   </div>
 </div>
