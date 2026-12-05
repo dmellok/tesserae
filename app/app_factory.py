@@ -1619,6 +1619,7 @@ def create_app(
                 "community_discussions_url": "https://github.com/dmellok/tesserae/discussions",
                 "community_discord_url": "https://discord.gg/6qmwkGhGR7",
                 "community_sponsor_url": "https://github.com/sponsors/dmellok",
+                "community_kofi_url": "https://ko-fi.com/dmellok",
                 "update_status": None,
                 "mcp_bridge_update": None,
                 "nav_widget_updates": None,
@@ -1665,6 +1666,7 @@ def create_app(
             "community_discussions_url": "https://github.com/dmellok/tesserae/discussions",
             "community_discord_url": "https://discord.gg/6qmwkGhGR7",
             "community_sponsor_url": "https://github.com/sponsors/dmellok",
+            "community_kofi_url": "https://ko-fi.com/dmellok",
             # Cached "update available" status for the topbar icon. Reads the
             # last background-refreshed result (never blocks the render); off
             # entirely when online features are disabled. See app/version_check.
