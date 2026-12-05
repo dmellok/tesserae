@@ -250,6 +250,11 @@
   max-width: none;
   height: auto;
 }
+/* A portrait panel is drawn narrower, or its thumbnail alone takes a fifth
+   of the rail's height and the rail no longer fits a laptop screen. */
+.dx-devpage .dx-dp .dx-now-thumb:where(.dx-thumb--portrait) {
+  width: 60px;
+}
 .dx-dp .dx-now-thumb .dx-thumb-empty {
   display: grid;
   place-items: center;
@@ -347,11 +352,18 @@
   text-transform: uppercase;
   letter-spacing: 0.06em;
 }
+/* A caption is a sentence of any length (the Next update tile's can name two
+   check-ins): three lines at most here, the whole of it in the tile's tooltip. */
 .dx-dp .dx-vital-s {
   color: var(--t-fg-soft);
   font-size: var(--t-type-help);
   line-height: 1.3;
   overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
 }
 .dx-dp .dx-vital-v {
   display: flex;

@@ -377,6 +377,26 @@ def _prompt(page: Any) -> Any:
     return dlg
 
 
+def _click_locked(page: Any, box: Any) -> None:
+    """Click a checkbox that is aria-disabled. Playwright will not click a
+    disabled control unless forced, and a forced click skips its waits for
+    the control to hold still and to be what the click would hit. The prompt
+    eases in (it grows into place, its body fades in), and a click sent
+    before that is over lands beside the checkbox; so wait here for it to be
+    at rest and on top."""
+    page.wait_for_function(
+        """(el) => {
+          const moving = document.getAnimations().some(
+            (a) => a.playState === 'running' && a.effect?.target?.contains(el));
+          const r = el.getBoundingClientRect();
+          return !moving
+            && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === el;
+        }""",
+        arg=box.element_handle(),
+    )
+    box.click(force=True)
+
+
 def _rows(dlg: Any) -> list[tuple[str, bool]]:
     return [
         (r.locator(".bind-row-name").inner_text(), r.locator("input").is_checked())
@@ -415,7 +435,15 @@ def test_unticking_a_display_takes_the_dashboard_off_it(
         # The lineup's display can't be dropped: the tick stays, a hint says why.
         target = dlg.get_by_role("checkbox", name="hallway")
         assert target.get_attribute("aria-disabled") == "true"
-        target.click(force=True)
+        # A click inside the prompt that lands on no control is not a click on
+        # the backdrop: the prompt stays.
+        at = dlg.bounding_box()
+        dlg.dispatch_event(
+            "click",
+            {"clientX": at["x"] + at["width"] / 2, "clientY": at["y"] + 4, "bubbles": True},
+        )
+        assert dlg.is_visible()
+        _click_locked(page, target)
         assert target.is_checked()
         assert "stays ticked" in dlg.locator(".bind-dialog-hint").inner_text()
         assert ok.is_enabled()

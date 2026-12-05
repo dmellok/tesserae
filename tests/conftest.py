@@ -143,3 +143,40 @@ def _block_live_api() -> Any:
     """
     with patch("urllib.request.urlopen", _guarded_urlopen):
         yield
+
+
+def _closing(app: Any) -> Any:
+    """``app`` as a WSGI app whose response is closed however the request ends."""
+
+    def guarded(environ: Any, start_response: Any) -> Any:
+        body = app(environ, start_response)
+        try:
+            yield from body
+        finally:
+            close = getattr(body, "close", None)
+            if close is not None:
+                close()
+
+    return guarded
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _live_servers_close_dropped_responses() -> Any:
+    """A live test server closes a response the browser walked away from.
+
+    Werkzeug's development server does not close the response when the client
+    drops the connection part-way (a browser test closing its page while a
+    thumbnail is still arriving), so the file ``send_file`` opened is left for
+    the garbage collector, and its ResourceWarning fails whichever test is
+    running by then. Every ``make_server`` a test calls serves through
+    ``_closing``, which closes the response when the server lets go of it.
+    """
+    from werkzeug import serving
+
+    real = serving.make_server
+
+    def make_server(host: str, port: int, app: Any, *args: Any, **kwargs: Any) -> Any:
+        return real(host, port, _closing(app), *args, **kwargs)
+
+    with patch.object(serving, "make_server", make_server):
+        yield
