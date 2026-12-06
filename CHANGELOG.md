@@ -6,6 +6,10 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Native screens: the tap that puts away a picture sent to the screen, or any alert, no longer also presses the control panel under it. After an alert is put away by a touch, nothing answers until the finger has lifted and for a moment after (longer on paper, which takes a second or more to show the alert has gone). The editor's preview has it now; a device needs firmware with the present renderer.
+
 ## [0.518.0], 2026-12-06
 
 ### Added
