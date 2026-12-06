@@ -76,6 +76,68 @@ class Entry:
 # Newest release first; within a release, in the order they are shown.
 ENTRIES: tuple[Entry, ...] = (
     Entry(
+        version="0.519.0",
+        key="panels",
+        tag="Experimental",
+        title="Several control panels",
+        body=(
+            "A touch screen can have several control panels, each with its own "
+            "name and picture on the Dashboards page. Put one on the screen with "
+            "a click, or give the screen a timetable: one panel for the day, "
+            "another for the evening, its dashboards overnight."
+        ),
+        where="Dashboards, New dashboard, Control panel.",
+        image="panels.svg",
+        alt="Three control panels under one display, each with a time of day beside it.",
+        endpoint="pages.index",
+        link="Open Dashboards",
+    ),
+    Entry(
+        version="0.519.0",
+        key="sent",
+        tag="Experimental",
+        title="Pictures over a panel",
+        body=(
+            "Something sent to a screen that is drawing a control panel is shown "
+            "over it on the whole glass, then the panel comes back. Each panel "
+            "says how long it stays and whether a tap, a double tap or only the "
+            "clock puts it away."
+        ),
+        where="Send, and Screen in a panel's editor.",
+        image="sent.svg",
+        alt="A photo covering a control panel, with a timer and a tap to close it.",
+    ),
+    Entry(
+        version="0.519.0",
+        key="send-pan",
+        tag="Send",
+        title="Hold and pan on Send",
+        body=(
+            "Hold for keeps what you send by hand on the display for as long as "
+            "you pick, before its lineup takes over again. With Fill, drag the "
+            "picture in the live preview to choose which part is shown."
+        ),
+        where="Send.",
+        image="send-pan.svg",
+        alt="A wide photo with a frame over part of it and arrows showing it can be dragged.",
+        endpoint="send.index",
+        link="Open Send",
+    ),
+    Entry(
+        version="0.519.0",
+        key="buttons",
+        tag="Experimental",
+        title="Buttons with jobs",
+        body=(
+            "On a control panel the screen's own buttons can turn to a page of "
+            "your choosing or switch something in Home Assistant. Left alone "
+            "they still turn the page. Needs firmware that reads them."
+        ),
+        where="Screen, Buttons in a panel's editor.",
+        image="buttons.svg",
+        alt="A screen with three buttons on its edge, each with a job beside it.",
+    ),
+    Entry(
         version="0.517.0",
         key="agent",
         tag="Agent",

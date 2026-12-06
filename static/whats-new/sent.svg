@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300" width="480" height="300" role="img" aria-label="A photo covering a control panel, with a timer and a tap to close it">
+  <title>A photo covering a control panel, with a timer and a tap to close it</title>
+  <rect width="480" height="300" fill="#f1ece1"/>
+  <rect x="70" y="40" width="340" height="220" rx="14" fill="#1c1b19"/>
+  <rect x="84" y="54" width="312" height="192" fill="#fffdf8"/>
+  <rect x="96" y="66" width="130" height="76" fill="#f5d400"/><rect x="234" y="66" width="150" height="76" fill="none" stroke="#111111" stroke-width="3"/><rect x="96" y="150" width="288" height="84" fill="#111111"/>
+  <rect x="84" y="54" width="312" height="192" fill="#2980b9"/>
+  <circle cx="330" cy="100" r="22" fill="#f5d400"/>
+  <path d="M84 246l86-96 54 60 40-34 132 70z" fill="#1c1b19"/>
+  <path d="M84 246l150-60 70 30 92-20v50z" fill="#27ae60"/>
+  <rect x="300" y="208" width="84" height="26" rx="13" fill="#fffdf8"/>
+  <text x="342" y="226" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="800" text-anchor="middle" fill="#111111">30 min</text>
+  <circle cx="126" cy="96" r="14" fill="none" stroke="#fffdf8" stroke-width="3"/><circle cx="126" cy="96" r="5" fill="#fffdf8"/>
+</svg>

@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300" width="480" height="300" role="img" aria-label="A wide photo with a frame over part of it and arrows showing it can be dragged">
+  <title>A wide photo with a frame over part of it and arrows showing it can be dragged</title>
+  <rect width="480" height="300" fill="#f1ece1"/>
+  <rect x="40" y="80" width="400" height="140" fill="#2980b9"/>
+  <circle cx="120" cy="120" r="20" fill="#f5d400"/>
+  <path d="M40 220l90-70 60 40 70-60 180 90z" fill="#27ae60"/>
+  <path d="M260 220l80-90 100 90z" fill="#1c1b19"/>
+  <rect x="40" y="80" width="150" height="140" fill="#f1ece1" opacity="0.72"/><rect x="330" y="80" width="110" height="140" fill="#f1ece1" opacity="0.72"/>
+  <rect x="190" y="70" width="140" height="160" fill="none" stroke="#111111" stroke-width="5"/>
+  <path d="M150 150h-34m0 0l10-8m-10 8l10 8M370 150h34m0 0l-10-8m10 8l-10 8" stroke="#111111" stroke-width="4" fill="none" stroke-linecap="round"/>
+  <rect x="190" y="244" width="140" height="28" rx="14" fill="#111111"/>
+  <text x="260" y="263" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="800" text-anchor="middle" fill="#fffdf8">Hold for 1 hour</text>
+</svg>

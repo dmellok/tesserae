@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300" width="480" height="300" role="img" aria-label="Three control panels under one display, each with a time of day beside it">
+  <title>Three control panels under one display, each with a time of day beside it</title>
+  <rect width="480" height="300" fill="#f1ece1"/>
+  <rect x="60" y="36" width="360" height="228" fill="#fffdf8" stroke="#111111" stroke-width="3"/>
+  <text x="78" y="62" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="700" letter-spacing="1" fill="#111111">HALL DISPLAY</text>
+  <rect x="78" y="76" width="64" height="40" fill="#111111"/><rect x="84" y="82" width="24" height="28" fill="#f5d400"/><rect x="112" y="82" width="24" height="28" fill="#fffdf8"/>
+  <text x="156" y="94" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="800" fill="#111111">Daytime</text>
+  <text x="156" y="110" font-family="Helvetica, Arial, sans-serif" font-size="10" fill="#55524b">on the panel</text>
+  <text x="402" y="102" font-family="Helvetica, Arial, sans-serif" font-size="14" font-weight="700" text-anchor="end" fill="#111111">07:00</text>
+  <rect x="78" y="136" width="64" height="40" fill="#111111"/><rect x="84" y="142" width="52" height="12" fill="#c0392b"/><rect x="84" y="158" width="52" height="12" fill="#fffdf8"/>
+  <text x="156" y="154" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="800" fill="#111111">Evening lights</text>
+  <text x="156" y="170" font-family="Helvetica, Arial, sans-serif" font-size="10" fill="#55524b">weekdays</text>
+  <text x="402" y="162" font-family="Helvetica, Arial, sans-serif" font-size="14" font-weight="700" text-anchor="end" fill="#111111">18:30</text>
+  <rect x="78" y="196" width="64" height="40" fill="none" stroke="#111111" stroke-width="3"/><path d="M90 226l14-18 10 12 8-8 14 14z" fill="#111111"/>
+  <text x="156" y="214" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="800" fill="#111111">Dashboards</text>
+  <text x="156" y="230" font-family="Helvetica, Arial, sans-serif" font-size="10" fill="#55524b">overnight</text>
+  <text x="402" y="222" font-family="Helvetica, Arial, sans-serif" font-size="14" font-weight="700" text-anchor="end" fill="#111111">23:00</text>
+</svg>

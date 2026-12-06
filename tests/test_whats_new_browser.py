@@ -81,6 +81,15 @@ def _box(page: Any, selector: str) -> tuple[float, float, float, float]:
     return (round(box["x"]), round(box["y"]), round(box["width"]), round(box["height"]))
 
 
+def _near(a: tuple[float, float, float, float], b: tuple[float, float, float, float]) -> bool:
+    """The same box, give or take a pixel. A button under the pointer lifts by
+    half a pixel (its hover style), and where the dialog happens to sit on a
+    half pixel that rounds to one: measured, 733.53 at rest and 733.03 under
+    the pointer, with nothing else in the dialog changing. A click aimed at
+    the middle of a 34 px button does not miss by that."""
+    return all(abs(x - y) <= 1 for x, y in zip(a, b, strict=True))
+
+
 @pytest.mark.parametrize(
     ("width", "height"),
     [(1280, 900), (1280, 560), (390, 844)],
@@ -117,13 +126,13 @@ def test_the_dialog_and_its_next_button_stay_put(
         page.mouse.click(button[0] + button[2] / 2, button[1] + button[3] / 2)
         assert page.locator(f'[data-whats-new-panel="{index}"]').is_visible()
         assert _box(page, ".whats-new-card") == card, f"the dialog changed size on page {index + 1}"
-        assert _box(page, "[data-whats-new-next]") == button, f"Next moved on page {index + 1}"
+        assert _near(_box(page, "[data-whats-new-next]"), button), f"Next moved on page {index + 1}"
         # The keyboard is still on the button that was clicked.
         assert page.evaluate("document.activeElement.hasAttribute('data-whats-new-next')")
 
     # Back, which was not there on the first page, has not pushed anything.
     page.click("[data-whats-new-back]")
-    assert _box(page, "[data-whats-new-next]") == button
+    assert _near(_box(page, "[data-whats-new-next]"), button)
 
     # And one more click on the last page, in the same place, closes it.
     for _ in range(pages - 1):
