@@ -102,8 +102,22 @@ REST (a lit screen that dims when nobody is there)
   night's own numbers stand in. A touch wakes it and does nothing else. While the value under "wake"
   is on (a motion or presence sensor) it stays awake. Paper ignores this.
 
+KEYS (what the device's own buttons do; the Sticky and the E1003 have "left", "right", "refresh")
+  "keys": {"left": {"page": "home"}, "right": {"action": "<action id>"}, "refresh": false}
+  Each is one or more of "page" ("prev", "next", "home", a page id or number), "action" (an id in
+  "actions", sent like a button's; "value" is what it sends with it) and "do" (what it changes at
+  once, as on a node). false: the button does nothing. A button left out keeps what it always did:
+  left the page before, right the next. A long hold of refresh is the device's own (Bluetooth
+  setup) and cannot be given away.
+
+A SENT PICTURE (something sent to the screen from the Send page while it draws a control panel)
+  It is shown over the panel on the whole glass; the server adds it to the scene the device is
+  handed and takes it out again, so never write it yourself. A panel may say how it leaves:
+  "sent": {"for": <seconds, 0 = until it is closed, default 60>, "close": "tap" | "double" | "none"}
+  Keys beginning with "_sent" are the server's.
+
 ALERTS (shown over every page while a value is on; they wake a resting screen)
-  "alerts": [{"while": "<value key>", "is": <value>?, "kind": "banner" | "page", "icon", "title",
+  "alerts": [{"while": "<value key>", "is": <value>?, "kind": "banner" | "page", "icon", "title", "close": "tap" | "double" | "none",
               "text" | "text_bind", "accent": "#RRGGBB", "for": seconds?, "action"?, "opens"?, "node"?}]
   A doorbell, the washing done, a smoke alarm. A tap puts it away (and sends "action", turns to
   "opens"); it returns when the value has been off and is on again. "node" draws it your own way.
@@ -262,4 +276,7 @@ WORKFLOW
   keeps showing its dashboards (the result's "enabled" says how it stands). It changes over at its
   next check-in. Saving sends the scene to a connected screen at once. A type the device's firmware does not
   know is left out, so the rest still draws. Keep get_native_scene's keys you did not mean to change.
+  A screen can have several control panels, each a scene with a name; one of them is the one it
+  draws. get_native_scene lists them ("panels", "shown"). Asked for a new panel, save it with
+  set_native_scene(device_id, scene, new_panel="Its name") so the ones already there are kept.
 """

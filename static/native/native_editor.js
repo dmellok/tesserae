@@ -1356,6 +1356,8 @@ function refresh() {
     select.value = after;
     $("night").value = !rest.night ? "" : Number(rest.night.level) > 0 ? "dim" : "off";
   }
+  drawKeys();
+  drawSent();
   drawAlerts();
   $("orient").value = doc.orientation === "portrait" ? "portrait" : "landscape";
   $("theme").value = doc.theme_id ?? (doc.theme === "light" ? "=light" : "=dark");
@@ -3907,6 +3909,42 @@ $("try").addEventListener("change", (e) => {
   drawInspector();
 });
 $("save").addEventListener("click", save);
+// The panel's name, in the bar: typed over in place, kept when it is left.
+{
+  const title = $("title");
+  let kept = title.textContent.trim();
+  title.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      title.blur();
+    } else if (e.key === "Escape") {
+      title.textContent = kept;
+      title.blur();
+    }
+  });
+  title.addEventListener("blur", async () => {
+    const name = title.textContent.replace(/\s+/g, " ").trim();
+    if (!name || name === kept) {
+      title.textContent = kept;
+      return;
+    }
+    const resp = await fetch(root.dataset.renameUrl, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name }),
+    });
+    const got = resp.ok ? await resp.json() : null;
+    if (got && got.ok) {
+      kept = got.name;
+      document.title = document.title.replace(/^.*? · /, kept + " · ");
+      status("Renamed.");
+    } else {
+      status("Could not rename it.");
+    }
+    title.textContent = kept;
+  });
+}
 $("enabled").addEventListener("change", async (e) => {
   const resp = await fetch(urls.enabled, {
     method: "POST",
@@ -3918,7 +3956,7 @@ $("enabled").addEventListener("change", async (e) => {
     !resp.ok
       ? "Could not change that."
       : e.target.checked
-        ? "On. The screen changes over at its next check-in."
+        ? "On. The screen draws this panel from its next check-in."
         : "Off. The screen goes back to dashboards at its next check-in."
   );
 });
@@ -4016,6 +4054,113 @@ $("night").addEventListener("change", (e) =>
     else delete doc.rest;
   })
 );
+// What the device's own buttons do ("keys" on the scene). A button the scene
+// does not name keeps what it always did, which is the first choice here.
+const KEYS = [
+  ["left", "Previous page"],
+  ["right", "Next page"],
+  ["refresh", "Nothing"],
+];
+const KEY_PAGES = { prev: "Previous page", next: "Next page", home: "First page" };
+const KEY_SERVICES = {
+  scene: "scene.turn_on",
+  script: "script.turn_on",
+  button: "button.press",
+  input_button: "input_button.press",
+  automation: "automation.trigger",
+};
+function keyChoice(spec) {
+  if (spec === undefined) return "";
+  if (!spec || typeof spec !== "object") return "none";
+  if (typeof spec.action === "string" && !spec.do && spec.page === undefined)
+    return `action:${spec.action}`;
+  if (typeof spec.page === "string" && !spec.do && !spec.action)
+    return KEY_PAGES[spec.page] ? `page:${spec.page}` : `to:${spec.page}`;
+  return "own";
+}
+function drawKeys() {
+  const keys = doc.keys && typeof doc.keys === "object" ? doc.keys : {};
+  for (const [name, usual] of KEYS) {
+    const select = $(`key-${name}`),
+      now = keyChoice(keys[name]),
+      options = [new Option(usual, "")];
+    if (usual !== "Nothing") options.push(new Option("Nothing", "none"));
+    for (const [to, says] of Object.entries(KEY_PAGES))
+      if (says !== usual) options.push(new Option(says, `page:${to}`));
+    for (const [i, p] of doc.pages.entries())
+      if (p.id && !p.detail)
+        options.push(new Option(`Go to ${p.title || `Page ${i + 1}`}`, `to:${p.id}`));
+    if (now.startsWith("action:")) {
+      const spec = doc.actions?.[keys[name].action];
+      options.push(new Option(`Switches ${spec?.entity_id ?? keys[name].action}`, now));
+    }
+    if (now === "own") options.push(new Option("As the scene JSON says", "own"));
+    options.push(new Option("Something in Home Assistant…", "ha"));
+    select.replaceChildren(...options);
+    select.value = now;
+  }
+}
+for (const [name] of KEYS) {
+  $(`key-${name}`).addEventListener("change", async (e) => {
+    const value = e.target.value,
+      own = `key.${name}`;
+    let entity = null;
+    if (value === "ha") {
+      entity = await pickEntity(null, "What this button switches");
+      if (!entity) return drawKeys();
+    }
+    change(() => {
+      const keys = { ...(doc.keys ?? {}) };
+      if (value !== `action:${own}`) delete doc.actions?.[own];
+      if (value === "") delete keys[name];
+      else if (value === "none") keys[name] = false;
+      else if (value.startsWith("page:")) keys[name] = { page: value.slice(5) };
+      else if (value.startsWith("to:")) keys[name] = { page: value.slice(3) };
+      else if (entity) {
+        doc.actions ??= {};
+        doc.actions[own] = {
+          ha: KEY_SERVICES[entity.domain] ?? "homeassistant.toggle",
+          entity_id: entity.entity_id,
+        };
+        keys[name] = { action: own };
+      }
+      if (Object.keys(keys).length) doc.keys = keys;
+      else delete doc.keys;
+    });
+  });
+}
+// A picture sent to the screen from the Send page ("sent" on the scene): how
+// long it stays over the panel and which touch puts it away. The usual, a
+// minute and a tap, is left out of the scene.
+function drawSent() {
+  const rules = doc.sent && typeof doc.sent === "object" ? doc.sent : {},
+    stays = String(Number.isFinite(Number(rules.for)) ? Math.round(Number(rules.for)) : 60),
+    select = $("sent-for");
+  select.querySelector("[data-own]")?.remove();
+  if (![...select.options].some((o) => o.value === stays)) {
+    const own = new Option(`${stays} seconds`, stays);
+    own.dataset.own = "";
+    select.add(own);
+  }
+  select.value = stays;
+  $("sent-close").value = ["double", "none"].includes(rules.close) ? rules.close : "tap";
+  // Something has to end it: with no closing touch it cannot stay until closed.
+  select.querySelector('option[value="0"]').disabled = $("sent-close").value === "none";
+}
+function setSent() {
+  change(() => {
+    const close = $("sent-close").value;
+    let stays = Number($("sent-for").value);
+    if (!stays && close === "none") stays = 60;
+    const rules = {};
+    if (stays !== 60) rules.for = stays;
+    if (close !== "tap") rules.close = close;
+    if (Object.keys(rules).length) doc.sent = rules;
+    else delete doc.sent;
+  });
+}
+$("sent-for").addEventListener("change", setSent);
+$("sent-close").addEventListener("change", setSent);
 // What is shown over every page while something in the house is on.
 function drawAlerts() {
   const list = Array.isArray(doc.alerts) ? doc.alerts : [];

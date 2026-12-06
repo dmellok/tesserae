@@ -6,6 +6,16 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+## [0.518.0], 2026-12-06
+
+### Added
+
+- Native screens: a screen can have as many control panels as you like, each with a name. **New dashboard**, **Control panel** makes another under the name typed. Each is a row under its display on the Dashboards page with its own picture, and opens in place like a dashboard: a larger picture, **Rename**, **Show on** the display (which makes it the one the screen draws), **Back to dashboards** on the one that is showing, delete, and **Open in editor**. In the editor the name is in the bar and is typed over in place, and **Use on this screen** puts that panel on the glass. Only the panel the screen draws is sent to it; saving another changes nothing on the device. A control panel made before this is the first in the list, called Control panel, with nothing to move. Agents: `get_native_scene` lists a screen's panels and takes `panel`, `set_native_scene` takes `panel` or `new_panel` (a name, to add one beside the others), `render_native_preview` takes `panel`.
+- Native screens: a screen's control panels can go by the clock. Under a display's control panels on the Dashboards page, **Timetable** takes a time, the days it holds on (none ticked is every day) and what the display shows from then: one of its control panels, or its dashboards. Each time acts once as it passes, so what is chosen by hand in between stands until the next one; the display changes over at its next check-in. Times follow the server's time zone. A time that passes while the server is not running is missed, and a deleted panel's times go with it.
+- Native screens: something sent from the **Send** page to a screen that is drawing a control panel is now seen. It is shown over the panel on the whole glass, then the panel comes back. **Screen**, **A sent picture** in the control panel editor sets how long it stays (30 seconds to an hour, or until it is closed; a minute by default) and which touch puts it away sooner (a tap, a double tap, or none). The time counts from when the screen first gets the picture, so a screen that was asleep still shows it in full, and a sleeping screen keeps it until it next wakes. An uploaded picture is fitted to the glass as the panel lies; anything else is the frame as it was composed for the screen. Scheduled and automatic pushes are left alone: only a send from the Send page does this. The double tap, the no-touch choice and the picture reaching the edges need firmware with the present renderer; older firmware closes it on one tap and leaves a margin.
+- Native screens: the device's own buttons can be given jobs. **Screen**, **Buttons** in the control panel editor sets what left (or up), right (or down) and a short press of refresh do: nothing, the page before or after, the first page, a page of your choosing, or something in Home Assistant (a light or switch is toggled, a scene, script or button is run). The scene's `"keys"` holds it (see the scene guide). A button left alone still turns the page. Needs firmware with the renderer that reads `keys`; older firmware keeps turning pages.
+- Dashboards page: every row says what it is with an icon beside its name, a dashboard or a control panel.
+
 ## [0.517.1], 2026-12-06
 
 ### Fixed

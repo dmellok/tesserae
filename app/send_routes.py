@@ -21,6 +21,7 @@ hosts resend / delete actions that POST back to ``/send/resend/...`` and
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import logging
 import threading
@@ -299,8 +300,33 @@ def _device_label(device_id: str | None) -> str:
     return dev.display_name if dev is not None else device_id
 
 
+def _show_on_control_panel(
+    device_id: str | None, result: PushResult, original: bytes | None
+) -> None:
+    """A screen that draws a control panel fetches no frames, so what was sent
+    to it is shown over the panel instead (native_routes.show_sent): the
+    picture that was uploaded where there is one, or else the frame as it was
+    composed for the screen."""
+    from app import native_routes
+
+    registry = _devices()
+    device = registry.get(device_id) if registry is not None and device_id else None
+    if device is None or not (native_routes.is_on() and native_routes.device_enabled(device)):
+        return
+    raw = original
+    if raw is None and result.composition_digest:
+        with contextlib.suppress(OSError):
+            raw = (_push()._renders_dir / f"{result.composition_digest}.png").read_bytes()
+    if raw:
+        native_routes.show_sent(device, raw)
+
+
 def _push_to_targets(
-    label: str, targets: list[str], push: Callable[[str | None], PushResult]
+    label: str,
+    targets: list[str],
+    push: Callable[[str | None], PushResult],
+    *,
+    original: bytes | None = None,
 ) -> None:
     """Queue a push once per selected device (or once with ``None``, the
     virtual-panel fan-out, when none are selected). Each call logs its
@@ -313,7 +339,11 @@ def _push_to_targets(
 
     def _work() -> None:
         for tid in ids:
-            push(tid)
+            result = push(tid)
+            try:
+                _show_on_control_panel(tid, result, original)
+            except Exception:
+                logger.exception("send (%s): could not show it on the control panel", label)
 
     _run_in_background(_work, label=label)
     flash(
@@ -408,6 +438,7 @@ def send_file() -> Response:
         lambda tid: _push().push_image(
             image_bytes, source_label=filename, device_id=tid, fit=fit, rotate=rotate
         ),
+        original=image_bytes,
     )
     return redirect(url_for("history.index"))
 
