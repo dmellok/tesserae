@@ -14,6 +14,15 @@ All notable changes to Tesserae are recorded here. Format loosely follows
   - **Icons that move.** `"motion"` on a node: `spin`, `pulse`, `beat`, `swing`, `shake`, `bounce` or `float`, always or only while a value is on. Lit screens only.
   - **A camera as it is.** `"live": true` on an `image` asks for the next picture as soon as the last has come, while the picture is seen. Paper takes one a minute.
   - Eight more icons: `backspace`, `arrow-fat-up`, `keyboard`, `magnifying-glass`, `spinner`, `circle-notch`, `arrows-clockwise`, `video-camera`.
+- Native screens: resting, timers and every icon. In the editor's preview at once; a device needs firmware with the present renderer.
+  - **What a resting screen shows.** `"rest"` takes a page (or several, turned in order) to show while nobody is touching the screen, a night that follows a sensor, a switch Home Assistant can turn the screen off with, and a slow shift of the page against burn-in. A page marked `"hidden"` has no dot and no swipe lands on it.
+  - **A timer, a time picker and an alarm.** `timer` is a kitchen timer that counts on the screen whatever page is up; `picker` sets a time of day; `"alarm"` rings the screen at that time with Snooze and Stop.
+  - **Every Phosphor icon.** A panel may name any of the 1,530, where it had 88.
+  - A line of text with `"roll": true` rolls round on a lit screen when it is too long for its place.
+- Native screens: three more things a control panel can say. They are in the editor's preview at once; a device needs firmware with the present renderer.
+  - **A page that follows a value.** `"page_bind"` turns the screen to the page a value names: a night page after sunset, a room's page when somebody walks in, any page from an automation.
+  - **Guards.** `"guard"` on a tile asks before its tap counts: a question with two keys, or the panel's code on the pad.
+  - **A lock.** `"lock"` stops every touch from reaching the page while a value is on, or after it has been left alone, with a code to open it. The code is written in the panel, so this is a fence against a slip or a child, not a safe.
 - Native screens: the renderer draws for six-colour paper (Spectra 6). The six inks print solid and any other colour as a fine regular weave of them; a scene's palette, accent and its nodes' own colours hold, and nothing moves. The editor's preview of a screen with such a panel is in those inks. No firmware carries the native UI for a six-colour board yet, so this is the preview and the renderer only.
 
 ### Changed
