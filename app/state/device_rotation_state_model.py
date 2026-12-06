@@ -35,6 +35,37 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict, Field
 
 
+class SentHold(BaseModel):
+    """A hold that a picture sent by hand carries (#663): the Send page's
+    "Hold for", or ``hold_minutes`` on a webhook push.
+
+    It is the same hold a button press sets, ``override_until`` on the record
+    below; this only remembers that the hold in force came from a send, and
+    what the send asked for. ``until`` is a copy of the ``override_until``
+    this hold wrote, and the hold counts as a sent one only while the two are
+    equal. A button press, Home Assistant's Hold number or Play each write
+    ``override_until`` on their own, so they end a sent hold without having
+    to know this model exists.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    until: datetime
+    # The length asked for. Kept so the hold can be counted again from the
+    # moment a sleeping display collects the frame.
+    minutes: int = Field(ge=1)
+    # When the send set the hold; the wait for a display to collect its
+    # frame is bounded from here.
+    set_at: datetime
+    # Digest of the frame the display had not collected yet when the hold
+    # was set. ``None`` once it has, or for a display that takes a push
+    # right away or does not say what it fetched.
+    awaiting_digest: str | None = None
+    # The dashboard that was sent, so its own refreshes still reach the
+    # display during the hold. ``None`` for a loose image.
+    page_id: str | None = None
+
+
 class DeviceRotationState(BaseModel):
     """One device's manual rotation position + button dedup state."""
 
@@ -60,6 +91,12 @@ class DeviceRotationState(BaseModel):
     # scheduler.
     override_until: datetime | None = None
 
+    # Set when the hold above came from a picture sent by hand rather than a
+    # button press; see :class:`SentHold`. Read it through
+    # :meth:`live_sent_hold`, which checks it still describes
+    # ``override_until``.
+    sent_hold: SentHold | None = None
+
     # UTC timestamp; while ``datetime.now(UTC) < automation_pause_until``
     # the scheduler delivers nothing automated to this display (lineup
     # steps, daily / interval fires, rotations, schedules, page refreshes,
@@ -81,3 +118,12 @@ class DeviceRotationState(BaseModel):
     last_button: str | None = None
     last_button_event_id: int | None = None
     last_button_at: datetime | None = None
+
+    def live_sent_hold(self) -> SentHold | None:
+        """The sent hold, when it is the hold in force: ``override_until``
+        is still the value the send wrote. ``None`` once anything else has
+        set or cleared the hold since."""
+        sent = self.sent_hold
+        if sent is None or self.override_until is None or sent.until != self.override_until:
+            return None
+        return sent

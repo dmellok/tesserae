@@ -523,3 +523,227 @@ def test_quiet_hours_override_reads_the_spellings_form_encoders_send(app: Flask)
         assert (
             _post_image(app, device_ids="kitchen", override_quiet_hours=raw).status_code == 202
         ), raw
+
+
+# -- hold_minutes on both routes (#663) ----------------------------------
+#
+# A push can ask for what it sent to stay: the lineup leaves each display
+# the push reached alone for that long. It is the hold a button press sets
+# (``override_until``), so these read the per-display rotation state.
+
+
+def _hold_on(app: Flask, device_id: str) -> object:
+    state = app.config["DEVICE_ROTATION_STATE_STORE"].get(device_id)
+    return state.override_until if state is not None else None
+
+
+def _minutes_left(app: Flask, device_id: str) -> float:
+    from datetime import UTC, datetime
+
+    until = _hold_on(app, device_id)
+    assert until is not None
+    return (until - datetime.now(UTC)).total_seconds() / 60  # type: ignore[operator]
+
+
+def _push_page(app: Flask, **body: object) -> object:
+    return app.test_client().post(
+        "/api/v1/push", headers={"Authorization": "Bearer real-token"}, json=body
+    )
+
+
+def _sent_images(app: Flask) -> None:
+    app.config["PUSH_MANAGER"].push_image = lambda b, **kw: PushResult(  # type: ignore[method-assign]
+        status="sent", page_id="", error=None
+    )
+
+
+def test_image_push_with_hold_minutes_holds_each_display_it_reached(app: Flask) -> None:
+    _set_token(app, "real-token")
+    _register(app, "kitchen")
+    _register(app, "hallway")
+    _sent_images(app)
+    resp = _post_image(app, device_ids="kitchen,hallway", hold_minutes="90")
+    assert resp.status_code == 200
+    body = resp.get_json()
+    assert sorted(body["held_until"]) == ["hallway", "kitchen"]
+    for device_id in ("kitchen", "hallway"):
+        assert 89 < _minutes_left(app, device_id) <= 90
+    # The scheduler now leaves them out of lineup steps.
+    from datetime import UTC, datetime
+
+    held = app.config["SCHEDULER"]._all_held_device_ids(datetime.now(UTC))
+    assert held == {"kitchen", "hallway"}
+
+
+def test_image_push_without_hold_minutes_is_unchanged(app: Flask) -> None:
+    _set_token(app, "real-token")
+    _register(app, "kitchen")
+    _sent_images(app)
+    resp = _post_image(app, device_ids="kitchen")
+    assert resp.status_code == 200
+    assert "held_until" not in resp.get_json()
+    assert _hold_on(app, "kitchen") is None
+
+
+def test_image_push_skipped_for_quiet_hours_sets_no_hold(app: Flask) -> None:
+    _set_token(app, "real-token")
+    _register(app, "kitchen")
+    app.config["SETTINGS_STORE"].patch_section(
+        "app",
+        {"quiet_hours_enabled": True, "quiet_hours_start": "00:00", "quiet_hours_end": "23:59"},
+    )
+    _sent_images(app)
+    resp = _post_image(app, device_ids="kitchen", hold_minutes="90")
+    assert resp.status_code == 202
+    body = resp.get_json()
+    assert body["quiet"] == ["kitchen"] and body["held_until"] == {}
+    assert _hold_on(app, "kitchen") is None
+
+
+def test_image_push_that_failed_sets_no_hold(app: Flask) -> None:
+    _set_token(app, "real-token")
+    _register(app, "kitchen")
+    app.config["PUSH_MANAGER"].push_image = lambda b, **kw: PushResult(  # type: ignore[method-assign]
+        status="failed", page_id="", error="boom"
+    )
+    resp = _post_image(app, device_ids="kitchen", hold_minutes="90")
+    assert resp.status_code == 500
+    assert _hold_on(app, "kitchen") is None
+
+
+def test_a_later_image_push_takes_the_new_hold_or_clears_it(app: Flask) -> None:
+    _set_token(app, "real-token")
+    _register(app, "kitchen")
+    _sent_images(app)
+    _post_image(app, device_ids="kitchen", hold_minutes="600")
+    assert _minutes_left(app, "kitchen") > 599
+
+    _post_image(app, device_ids="kitchen", hold_minutes="5")
+    assert 4 < _minutes_left(app, "kitchen") <= 5
+
+    # None asked for: the newest push decides, so the hold goes.
+    resp = _post_image(app, device_ids="kitchen")
+    assert resp.status_code == 200
+    assert _hold_on(app, "kitchen") is None
+
+
+def test_a_push_without_a_hold_leaves_a_buttons_hold_alone(app: Flask) -> None:
+    """A caller that sends no hold sees what it always saw: a hold a button
+    press set is not this push's to clear."""
+    from datetime import UTC, datetime, timedelta
+
+    from app.state.device_rotation_state_model import DeviceRotationState
+
+    _set_token(app, "real-token")
+    _register(app, "kitchen")
+    _sent_images(app)
+    until = datetime.now(UTC) + timedelta(minutes=30)
+    app.config["DEVICE_ROTATION_STATE_STORE"].upsert(
+        DeviceRotationState(device_id="kitchen", rotation_id="loop", override_until=until)
+    )
+    _post_image(app, device_ids="kitchen")
+    assert _hold_on(app, "kitchen") == until
+
+
+@pytest.mark.parametrize("bad", ["0", "-1", "10081", "soon", "1.5", "1e3"])
+def test_image_push_refuses_a_bad_hold_and_says_what_is_allowed(app: Flask, bad: str) -> None:
+    _set_token(app, "real-token")
+    _register(app, "kitchen")
+    calls: list[object] = []
+    app.config["PUSH_MANAGER"].push_image = lambda b, **kw: calls.append(kw)  # type: ignore[method-assign]
+    resp = _post_image(app, device_ids="kitchen", hold_minutes=bad)
+    assert resp.status_code == 400
+    body = resp.get_json()
+    assert body["status"] == "bad_request"
+    assert "whole number of minutes from 1 to 10080" in body["error"]
+    # Refused before anything was sent, not sent and then clamped.
+    assert calls == []
+    assert _hold_on(app, "kitchen") is None
+
+
+def _page_push_manager(app: Flask, status: str = "sent") -> MagicMock:
+    pm = MagicMock()
+    pm.push.return_value = PushResult(status=status, page_id="home")  # type: ignore[arg-type]
+    pm.device_in_quiet_hours.return_value = False
+    app.config["PUSH_MANAGER"] = pm
+    return pm
+
+
+def test_page_push_with_hold_minutes_holds_the_displays_it_reached(app: Flask) -> None:
+    _set_token(app, "real-token")
+    _register(app, "kitchen")
+    _register(app, "hallway")
+    pm = _page_push_manager(app)
+    # The hallway display is in quiet hours: the push skipped it.
+    pm.device_in_quiet_hours.side_effect = lambda d: d == "hallway"
+
+    resp = _push_page(app, page_id="home", device_ids=["kitchen", "hallway"], hold_minutes=45)
+    assert resp.status_code == 200
+    assert list(resp.get_json()["held_until"]) == ["kitchen"]
+    assert 44 < _minutes_left(app, "kitchen") <= 45
+    assert _hold_on(app, "hallway") is None
+    # The dashboard sent is remembered, so its own refreshes still land.
+    state = app.config["DEVICE_ROTATION_STATE_STORE"].get("kitchen")
+    assert state.live_sent_hold().page_id == "home"
+    # hold_minutes is not passed down: the push itself is the one it always was.
+    pm.push.assert_called_once_with(
+        "home", device_ids={"kitchen", "hallway"}, respect_quiet_hours=True, source="webhook"
+    )
+
+
+def test_page_push_without_hold_minutes_is_unchanged(app: Flask) -> None:
+    _set_token(app, "real-token")
+    _register(app, "kitchen")
+    _page_push_manager(app)
+    resp = _push_page(app, page_id="home", device_ids=["kitchen"])
+    assert resp.status_code == 200
+    assert "held_until" not in resp.get_json()
+    assert _hold_on(app, "kitchen") is None
+
+
+def test_page_push_skipped_as_quiet_sets_no_hold(app: Flask) -> None:
+    _set_token(app, "real-token")
+    _register(app, "kitchen")
+    _page_push_manager(app, status="quiet")
+    resp = _push_page(app, page_id="home", device_ids=["kitchen"], hold_minutes=45)
+    assert resp.status_code == 202
+    assert "held_until" not in resp.get_json()
+    assert _hold_on(app, "kitchen") is None
+
+
+def test_a_later_page_push_takes_the_new_hold_or_clears_it(app: Flask) -> None:
+    _set_token(app, "real-token")
+    _register(app, "kitchen")
+    _page_push_manager(app)
+    _push_page(app, page_id="home", device_ids=["kitchen"], hold_minutes=600)
+    _push_page(app, page_id="home", device_ids=["kitchen"], hold_minutes=10)
+    assert 9 < _minutes_left(app, "kitchen") <= 10
+    _push_page(app, page_id="home", device_ids=["kitchen"])
+    assert _hold_on(app, "kitchen") is None
+
+
+@pytest.mark.parametrize("bad", [0, -1, 10081, "soon", 1.5, True, [30]])
+def test_page_push_refuses_a_bad_hold_and_says_what_is_allowed(app: Flask, bad: object) -> None:
+    _set_token(app, "real-token")
+    _register(app, "kitchen")
+    pm = _page_push_manager(app)
+    resp = _push_page(app, page_id="home", device_ids=["kitchen"], hold_minutes=bad)
+    assert resp.status_code == 400
+    body = resp.get_json()
+    assert body["status"] == "bad_request"
+    assert "whole number of minutes from 1 to 10080" in body["error"]
+    pm.push.assert_not_called()
+    assert _hold_on(app, "kitchen") is None
+
+
+def test_page_push_reads_hold_minutes_from_a_form_body(app: Flask) -> None:
+    _set_token(app, "real-token")
+    _register(app, "kitchen")
+    _page_push_manager(app)
+    resp = app.test_client().post(
+        "/api/v1/push",
+        headers={"Authorization": "Bearer real-token"},
+        data={"page_id": "home", "device_ids": "kitchen", "hold_minutes": "20"},
+    )
+    assert resp.status_code == 200
+    assert 19 < _minutes_left(app, "kitchen") <= 20

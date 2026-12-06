@@ -1063,3 +1063,38 @@ def test_a_sent_picture_is_fitted_for_the_panel_as_the_send_page_says(app: Flask
     # Kept from its left edge, the red half reaches past the middle (x = 480);
     # left in the middle it would end at 400.
     assert kept.getpixel((440, 240))[0] > 200 and kept.getpixel((520, 240))[2] > 200
+
+
+def test_hold_for_on_the_send_page_is_how_long_it_stays_over_a_panel(app: Flask) -> None:
+    import io
+
+    from PIL import Image
+
+    client = app.test_client()
+    token = _register(app, client)
+    device = app.config["DEVICE_REGISTRY"].get("sticky")
+    client.put("/devices/native/sticky/scene.json", json=SCENE)
+    native_routes.set_device_enabled(device, True)
+    # A display drawing a control panel is offered "Hold for".
+    assert "data-in-lineup" in client.get("/send").get_data(as_text=True)
+    buf = io.BytesIO()
+    Image.new("RGB", (64, 48), "blue").save(buf, format="PNG")
+    client.post(
+        "/send/file",
+        data={
+            "image": (io.BytesIO(buf.getvalue()), "b.png"),
+            "device_id": "sticky",
+            "hold_minutes": "30",
+        },
+        content_type="multipart/form-data",
+    )
+    got = client.get("/api/v1/device/sticky/native/scene", headers=token).get_json()
+    assert got["alerts"][-1]["for"] == 30 * 60
+    # With none chosen it stays as long as the panel's scene says (a minute, usually).
+    client.post(
+        "/send/file",
+        data={"image": (io.BytesIO(buf.getvalue()), "b.png"), "device_id": "sticky"},
+        content_type="multipart/form-data",
+    )
+    got = client.get("/api/v1/device/sticky/native/scene", headers=token).get_json()
+    assert got["alerts"][-1]["for"] == 60

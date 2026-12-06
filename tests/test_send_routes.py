@@ -790,3 +790,157 @@ def test_send_target_chips_use_each_displays_icon(app: Flask) -> None:
     # Nothing falls back to the generic glyph unless a kind really uses it.
     if "monitor" not in icons:
         assert "ph ph-monitor tile-icon" not in body
+
+
+# -- "Hold for" (#663) ----------------------------------------------------
+
+
+def _lineup_on(app: Flask, device_id: str) -> None:
+    """Put the display in a lineup: "Hold for" is only offered for those."""
+    from app.state.rotation_model import Rotation, RotationStep
+
+    app.config["ROTATION_STORE"].upsert(
+        Rotation(
+            id="loop",
+            name="Kitchen loop",
+            device_ids=[device_id],
+            steps=[
+                RotationStep(page_id="kitchen", dwell_minutes=15),
+                RotationStep(page_id="hall", dwell_minutes=15),
+            ],
+        )
+    )
+
+
+def _hold_minutes_left(app: Flask, device_id: str) -> float | None:
+    from datetime import UTC, datetime
+
+    state = app.config["DEVICE_ROTATION_STATE_STORE"].get(device_id)
+    if state is None or state.override_until is None:
+        return None
+    return float((state.override_until - datetime.now(UTC)).total_seconds() / 60)
+
+
+def _send_file(client, dev: str, **fields: str):
+    return client.post(
+        "/send/file",
+        data={"image": (io.BytesIO(_png_bytes()), "x.png"), "device_id": dev, **fields},
+        content_type="multipart/form-data",
+        follow_redirects=False,
+    )
+
+
+def test_send_page_offers_hold_for_when_a_ticked_display_is_in_a_lineup(app: Flask) -> None:
+    client = app.test_client()
+    _sign_in(client)
+    dev = _register_device(client)
+    # Not in a lineup: the choice is there but switched off, with the reason.
+    body = client.get("/send").get_data(as_text=True)
+    assert 'name="hold_minutes" data-send-hold disabled' in body
+    assert "None of the ticked displays is in a lineup" in body
+    assert "data-in-lineup" not in body
+
+    _lineup_on(app, dev)
+    body = client.get("/send").get_data(as_text=True)
+    assert 'name="hold_minutes" data-send-hold >' in body
+    assert "data-in-lineup" in body
+    # No hold is the default, and it is the first thing listed.
+    assert '<option value="" selected>Until the lineup&#39;s next step</option>' in body
+    assert '<option value="60" >1 hour</option>' in body
+
+
+def test_send_with_hold_for_holds_the_display(app: Flask) -> None:
+    client = app.test_client()
+    _sign_in(client)
+    dev = _register_device(client)
+    _lineup_on(app, dev)
+    pm = MagicMock()
+    pm.push_image.return_value = PushResult(status="sent", page_id="x.png")
+    app.config["PUSH_MANAGER"] = pm
+    resp = _send_file(client, dev, hold_minutes="120")
+    assert resp.status_code == 302
+    left = _hold_minutes_left(app, dev)
+    assert left is not None and 119 < left <= 120
+    state = app.config["DEVICE_ROTATION_STATE_STORE"].get(dev)
+    assert state.rotation_id == "loop" and state.live_sent_hold() is not None
+    # The push itself is the one it always was.
+    assert "hold_minutes" not in pm.push_image.call_args.kwargs
+
+
+def test_send_without_hold_for_sets_none_and_drops_an_earlier_one(app: Flask) -> None:
+    client = app.test_client()
+    _sign_in(client)
+    dev = _register_device(client)
+    _lineup_on(app, dev)
+    pm = MagicMock()
+    pm.push_image.return_value = PushResult(status="sent", page_id="x.png")
+    app.config["PUSH_MANAGER"] = pm
+    _send_file(client, dev)
+    assert _hold_minutes_left(app, dev) is None
+    _send_file(client, dev, hold_minutes="60")
+    assert _hold_minutes_left(app, dev) is not None
+    # "Until the lineup's next step" posts an empty value.
+    _send_file(client, dev, hold_minutes="")
+    assert _hold_minutes_left(app, dev) is None
+
+
+def test_send_that_failed_sets_no_hold(app: Flask) -> None:
+    client = app.test_client()
+    _sign_in(client)
+    dev = _register_device(client)
+    pm = MagicMock()
+    pm.push_image.return_value = PushResult(status="failed", page_id="x.png", error="boom")
+    app.config["PUSH_MANAGER"] = pm
+    _send_file(client, dev, hold_minutes="60")
+    assert _hold_minutes_left(app, dev) is None
+
+
+def test_send_refuses_a_hold_the_page_never_offers(app: Flask) -> None:
+    client = app.test_client()
+    _sign_in(client)
+    dev = _register_device(client)
+    pm = MagicMock()
+    app.config["PUSH_MANAGER"] = pm
+    resp = _send_file(client, dev, hold_minutes="99999")
+    # Re-rendered with the reason, nothing sent, nothing held.
+    assert resp.status_code == 200
+    assert "Hold for: pick one of the listed times." in resp.get_data(as_text=True)
+    pm.push_image.assert_not_called()
+    assert _hold_minutes_left(app, dev) is None
+
+
+def test_note_and_url_sends_carry_the_hold_too(app: Flask) -> None:
+    client = app.test_client()
+    _sign_in(client)
+    dev = _register_device(client)
+    pm = MagicMock()
+    pm.push_url_image.return_value = PushResult(status="sent", page_id="u")
+    app.config["PUSH_MANAGER"] = pm
+    client.post(
+        "/send/url",
+        data={"url": "https://example.com/img.png", "device_id": dev, "hold_minutes": "30"},
+    )
+    left = _hold_minutes_left(app, dev)
+    assert left is not None and 29 < left <= 30
+
+
+def test_sending_a_dashboard_with_a_hold_holds_its_displays(app: Flask) -> None:
+    from app.state.page_store import Page
+
+    client = app.test_client()
+    _sign_in(client)
+    dev = _register_device(client)
+    app.config["PAGE_STORE"].save(Page(id="guests", name="Guests", device_ids=[dev], cells=[]))
+    pm = MagicMock()
+    pm.push.return_value = PushResult(status="sent", page_id="guests")
+    app.config["PUSH_MANAGER"] = pm
+    client.post("/send/page", data={"page_id": "guests", "hold_minutes": "240"})
+    left = _hold_minutes_left(app, dev)
+    assert left is not None and 239 < left <= 240
+    state = app.config["DEVICE_ROTATION_STATE_STORE"].get(dev)
+    assert state.live_sent_hold().page_id == "guests"
+    pm.push.assert_called_once_with("guests", bypass_coalesce=True, force_publish=True)
+
+    resp = client.post("/send/page", data={"page_id": "guests", "hold_minutes": "nope"})
+    assert resp.status_code == 302
+    assert pm.push.call_count == 1

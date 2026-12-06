@@ -142,6 +142,21 @@ During a hold, the Lineups card shows **held** and the timer skips that display.
 
 Click **Play** on the lineup to release the hold.
 
+## Holding something you send
+
+Something sent by hand can set the same hold.
+On the **Send** page, **Hold for** keeps the picture, note or web page on the ticked displays for the time you pick, from 15 minutes to 7 days.
+The default, **Until the lineup's next step**, sets no hold.
+The choice is switched off when none of the ticked displays is in a lineup, because nothing would replace the picture there anyway.
+
+While the hold lasts the lineup skips the display, and the display's **Next update** names the end of the hold.
+When the time is up the display goes back to its lineup's current dashboard.
+**Play** on the lineup ends the hold early, and so does sending something else without a hold.
+
+For a display that sleeps, the time is counted from when it collects the picture, not from when you pressed Push.
+
+A script can do the same with `hold_minutes` on the webhook push routes. See [the API reference](../dev/openapi.md#keeping-a-push-on-screen).
+
 ## Duplicate presses are dropped
 
 Tesserae ignores a `button_event_id` equal to the last processed id, so a network retry doesn't run the action twice.

@@ -984,17 +984,21 @@ def sent_size(device: Device) -> tuple[int, int]:
     return long_side, short_side
 
 
-def show_sent(device: Device, raw: bytes) -> bool:
+def show_sent(device: Device, raw: bytes, *, stays_s: int | None = None) -> bool:
     """Show a picture over the panel this screen draws. False when the screen
     is not drawing one (it shows frames, and gets the picture that way) or the
-    bytes are not a picture."""
+    bytes are not a picture. `stays_s` is how long this one stays (the Send
+    page's "Hold for"); without it, as long as the panel's scene says."""
     if not (is_on() and device_enabled(device)):
         return False
     name = save_asset(device, raw)
     if name is None:
         return False
     doc = _state(device)
-    doc["sent"] = {"file": name, "at": time.time()}
+    sent: dict[str, Any] = {"file": name, "at": time.time()}
+    if stays_s and stays_s > 0:
+        sent["for"] = int(stays_s)
+    doc["sent"] = sent
     _write_state(device, doc)
     hub = _hub()
     hub.forget(f"picture:{device.id}:{SENT_PICTURE}:")
@@ -1011,6 +1015,16 @@ def clear_sent(device: Device) -> bool:
     return True
 
 
+def _sent_stays(sent: dict[str, Any], scene: dict[str, Any]) -> tuple[int, str]:
+    """How long this sent picture stays and which touch closes it: its own
+    time when the send gave one, else the scene's."""
+    stays, close = sent_rules(scene)
+    own = sent.get("for")
+    if isinstance(own, int) and own > 0:
+        stays = own
+    return stays, close
+
+
 def _sent_now(device: Device, *, seen: bool = False) -> dict[str, Any] | None:
     """The picture waiting to be shown or showing, or None. Its time counts
     from when the device was first handed it (`seen`), not from the send: a
@@ -1019,7 +1033,7 @@ def _sent_now(device: Device, *, seen: bool = False) -> dict[str, Any] | None:
     sent = doc.get("sent")
     if not isinstance(sent, dict) or not sent.get("file"):
         return None
-    stays, _close = sent_rules(load_scene(device))
+    stays, _close = _sent_stays(sent, load_scene(device))
     shown = sent.get("shown")
     if isinstance(shown, int | float) and stays and time.time() > shown + stays + _SENT_GRACE_S:
         clear_sent(device)
@@ -1044,7 +1058,7 @@ def device_scene(device: Device, *, seen: bool = False) -> dict[str, Any]:
     sent = _sent_now(device, seen=seen)
     if sent is None:
         return scene
-    stays, close = sent_rules(scene)
+    stays, close = _sent_stays(sent, scene)
     scene = dict(json.loads(json.dumps(scene)))
     for name in ("sources", "data", "actions"):
         if not isinstance(scene.get(name), dict):

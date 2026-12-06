@@ -100,6 +100,8 @@
   const rotateSelect = q("[data-send-rotate]");
   const noteOpts = Array.from(form.querySelectorAll("[data-send-note-opt]"));
   const checklist = q("[data-send-device-checklist]");
+  const holdSelect = q("[data-send-hold]");
+  const holdHelp = q("[data-send-hold-help]");
   const pushBtn = q("[data-send-push]");
   const pushLabel = q("[data-send-push-label]");
   const galleryFields = Array.from(form.querySelectorAll("[data-send-gallery-field]"));
@@ -623,9 +625,23 @@
     });
   }
   syncTiles();
+
+  // "Hold for" keeps a lineup off the display, so it is only on offer while
+  // a ticked display is in one. Switched off, the select posts nothing: no
+  // hold, which is what a send does anyway.
+  function syncHold() {
+    if (!checklist || !holdSelect) return;
+    const any = !!checklist.querySelector('input[name="device_id"][data-in-lineup]:checked');
+    holdSelect.disabled = !any;
+    // Back to "no hold", so a greyed choice does not read as still chosen.
+    if (!any) holdSelect.value = "";
+    if (holdHelp) holdHelp.textContent = any ? holdHelp.dataset.helpOn : holdHelp.dataset.helpOff;
+  }
+  syncHold();
   if (checklist) {
     checklist.addEventListener("change", (ev) => {
       syncTiles();
+      syncHold();
       if (!ev.target || !ev.target.matches('input[name="device_id"]')) return;
       // Follow the tick into the preview when the shown display isn't ticked.
       if (previewDevice && ev.target.checked) {
