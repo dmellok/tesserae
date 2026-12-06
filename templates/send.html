@@ -157,6 +157,10 @@
         {% set _fit = form_values.get('fit', 'fit') %}
         {% set _rotate = form_values.get('rotate', '0') %}
         <fieldset class="send-options-pane" data-send-pane="image" disabled hidden>
+          {# The part of the picture kept by "Fill": set by dragging it in the
+             live preview (send.js). The middle is the plain fill. #}
+          <input type="hidden" name="focus_x" value="0.5" data-send-focus-x>
+          <input type="hidden" name="focus_y" value="0.5" data-send-focus-y>
           <div class="send-options-grid">
             <div class="field">
               <label for="send-fit">Image fit{{ info_pop("How the image maps onto the panel when it isn't already panel-sized.") }}</label>
@@ -297,6 +301,12 @@
           <p data-send-preview-placeholder-text>Preview appears once there is something to send</p>
         </div>
       </div>
+      <p class="muted preview-pan" data-send-pan hidden>
+        <i class="ph ph-hand-grabbing" aria-hidden="true"></i>
+        <span>Drag the picture to choose what is kept.</span>
+        <span class="preview-pan-at" data-send-pan-at aria-live="polite"></span>
+        <button type="button" class="dx-btn-ghost-sm" data-send-pan-reset hidden>Centre it</button>
+      </p>
       <p class="muted preview-dims" data-send-preview-dims>{{ panel.w }} × {{ panel.h }}</p>
     </div>
   </section>

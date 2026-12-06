@@ -975,6 +975,15 @@ def sent_rules(scene: dict[str, Any]) -> tuple[int, str]:
     return stays, close
 
 
+def sent_size(device: Device) -> tuple[int, int]:
+    """The glass as the panel this screen draws lies on it, width and height:
+    what a picture sent to it is fitted to."""
+    long_side, short_side, _kind = _glass(device)
+    if load_scene(device).get("orientation") == "portrait":
+        return short_side, long_side
+    return long_side, short_side
+
+
 def show_sent(device: Device, raw: bytes) -> bool:
     """Show a picture over the panel this screen draws. False when the screen
     is not drawing one (it shows frames, and gets the picture that way) or the

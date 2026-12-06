@@ -300,19 +300,60 @@ def _device_label(device_id: str | None) -> str:
     return dev.display_name if dev is not None else device_id
 
 
+def _fitted_for_control_panel(
+    original: bytes,
+    w: int,
+    h: int,
+    fit: str | None,
+    rotate: str | None,
+    framing: dict[str, float] | None,
+) -> bytes:
+    """An uploaded picture as the Send page's options say, for a glass of
+    `w` by `h`: the same turn, fit and chosen part a frame would get, at the
+    shape the control panel lies in and not the frame's."""
+    import io
+
+    from PIL import Image
+
+    from app.image_upload import orient_for_panel
+    from app.push import _apply_framing
+    from app.quantizer import fit_to_panel
+
+    turned = orient_for_panel(original, rotate=rotate, target_w=w, target_h=h)
+    if framing:
+        return _apply_framing(turned, {"w": w, "h": h}, framing)
+    with Image.open(io.BytesIO(turned)) as img:
+        fitted = fit_to_panel(img, target_w=w, target_h=h, scale=fit or "fit")
+    out = io.BytesIO()
+    fitted.save(out, format="PNG")
+    return out.getvalue()
+
+
 def _show_on_control_panel(
-    device_id: str | None, result: PushResult, original: bytes | None
+    device_id: str | None,
+    result: PushResult,
+    original: bytes | None,
+    *,
+    fit: str | None = None,
+    rotate: str | None = None,
+    framing: dict[str, float] | None = None,
 ) -> None:
     """A screen that draws a control panel fetches no frames, so what was sent
     to it is shown over the panel instead (native_routes.show_sent): the
-    picture that was uploaded where there is one, or else the frame as it was
-    composed for the screen."""
+    picture that was uploaded where there is one, fitted as the Send page was
+    told to fit it, or else the frame as it was composed for the screen."""
     from app import native_routes
 
     registry = _devices()
     device = registry.get(device_id) if registry is not None and device_id else None
     if device is None or not (native_routes.is_on() and native_routes.device_enabled(device)):
         return
+    if original is not None:
+        w, h = native_routes.sent_size(device)
+        try:
+            original = _fitted_for_control_panel(original, w, h, fit, rotate, framing)
+        except Exception:
+            logger.info("send: could not fit the picture for %s; sent as it is", device.id)
     raw = original
     if raw is None and result.composition_digest:
         with contextlib.suppress(OSError):
@@ -327,6 +368,9 @@ def _push_to_targets(
     push: Callable[[str | None], PushResult],
     *,
     original: bytes | None = None,
+    fit: str | None = None,
+    rotate: str | None = None,
+    framing: dict[str, float] | None = None,
 ) -> None:
     """Queue a push once per selected device (or once with ``None``, the
     virtual-panel fan-out, when none are selected). Each call logs its
@@ -341,7 +385,9 @@ def _push_to_targets(
         for tid in ids:
             result = push(tid)
             try:
-                _show_on_control_panel(tid, result, original)
+                _show_on_control_panel(
+                    tid, result, original, fit=fit, rotate=rotate, framing=framing
+                )
             except Exception:
                 logger.exception("send (%s): could not show it on the control panel", label)
 
@@ -362,6 +408,25 @@ def _form_fit() -> str | None:
     or not a recognised mode."""
     raw = (request.form.get("fit") or "").strip().lower()
     return raw if raw in _FIT_MODES else None
+
+
+def _form_framing(fit: str | None) -> dict[str, float] | None:
+    """The part of the picture chosen by dragging it in the live preview
+    (focus_x, focus_y: the point of the picture kept at the middle of the
+    glass, 0 to 1). Only "fill" crops, so only it has a part to choose; left
+    in the middle it is the plain fill."""
+    if fit != "fill":
+        return None
+    try:
+        fx = float(request.form.get("focus_x", "0.5"))
+        fy = float(request.form.get("focus_y", "0.5"))
+    except ValueError:
+        return None
+    if not (0.0 <= fx <= 1.0 and 0.0 <= fy <= 1.0):
+        return None
+    if abs(fx - 0.5) < 0.005 and abs(fy - 0.5) < 0.005:
+        return None
+    return {"focus_x": fx, "focus_y": fy, "zoom": 1.0}
 
 
 def _form_rotate() -> str | None:
@@ -429,6 +494,7 @@ def send_file() -> Response:
     filename = upload.filename
     fit = _form_fit()
     rotate = _form_rotate()
+    framing = _form_framing(fit)
     targets = _require_target_devices("file")
     if isinstance(targets, Response):
         return targets
@@ -436,9 +502,17 @@ def send_file() -> Response:
         f"File {filename!r}",
         targets,
         lambda tid: _push().push_image(
-            image_bytes, source_label=filename, device_id=tid, fit=fit, rotate=rotate
+            image_bytes,
+            source_label=filename,
+            device_id=tid,
+            fit=fit,
+            rotate=rotate,
+            framing=framing,
         ),
         original=image_bytes,
+        fit=fit,
+        rotate=rotate,
+        framing=framing,
     )
     return redirect(url_for("history.index"))
 
