@@ -164,6 +164,42 @@ TYPING (a field, and keys that come up over the page)
               {"type": "entry", "kind": "pin", "max": 4, "title": "Alarm code", "action": "alarm.off"}
             An action of {"set": "<key>"} keeps a typed text or number on the server.
 
+A PAGE THAT FOLLOWS A VALUE, GUARDS, THE LOCK (all on the document unless said)
+  "page_bind": "<key>" turns the screen to the page the value names (a page id) when it changes, and
+  on start. To map another value to pages:
+    "page_bind": {"bind": "sun", "pages": {"below_horizon": "night", "else": "home"}}
+    "sources": {"sun": {"ha": "sun.sun"}}
+  "guard" ON A NODE that is tapped (toggle, button, key, a box with an action): "confirm" asks
+  first; "pin" wants the scene's code. Object form: {"kind": "confirm" | "pin", "title", "text",
+  "yes", "no", "code"}. Use confirm for what is annoying to do by accident (a garage door, all
+  off) and pin for what children should not do.
+    "pin": "2580"                                                    the scene's code
+    {"type": "toggle", ..., "guard": {"kind": "pin", "title": "Code for the garage"}}
+    {"type": "button", ..., "guard": {"title": "Turn everything off?", "yes": "Turn off"}}
+  "lock": {"bind": "<key>", "after": seconds, "pin": "<code>", "title"}: no touch reaches the page
+  while the value is on, or after that long untouched (needs a code). With a code a touch brings
+  the pad. Feed "bind" from an input_boolean for a cleaning or child lock.
+  The code is written in the scene: a fence against a slip or a child, not a safe. An alarm's own
+  code goes in an "entry" of kind "pin", which Home Assistant checks.
+
+RESTING, TIMERS, THE ALARM
+  "rest" (lit screens) also takes: "page": "<page id>" or "pages": [ids] + "every": seconds, the
+  page(s) shown while it rests (a clock, what is playing); "switch": "<key>" (dark while the value
+  is off: feed it an input_boolean to turn the screen off from Home Assistant); "now": "<key>"
+  (rests at once while on); "shift": true (moves the page a pixel a minute against burn-in).
+  "night" takes "page" / "pages" too, and "bind": "<key>" to be the night while a value is on.
+  Give the resting page "hidden": true so it has no dot and no swipe lands on it.
+  timer    key, label, icon, presets [1, 5, 10], action, action_done: a kitchen timer that counts on
+           the screen whatever page is up. Show "<key>.left" anywhere; ring the house with
+           "alerts": [{"while": "<key>.done", "title": "The tea is ready"}].
+  picker   bind ("07:30"), action, step (5): a time of day set with a key above and below each figure.
+           Give the action {"ha": "input_datetime.set_datetime", "entity_id": ..., "value_key": "time"}.
+  "alarm": {"at": "<key holding 07:30>", "on": "<key>", "title", "action", "snooze": 9} on the
+  document rings over every page with Snooze and Stop, and sends the action "ringing" / "snoozed"
+  / "stopped" so an automation can sound it.
+  text     "roll": true keeps a long line to one line that rolls round on a lit screen.
+  ICONS    any Phosphor icon name works (phosphoricons.com), not only the common ones.
+
 MOVING ICONS (lit screens; paper stands still)
   "motion" on any node, an icon most of all: "spin" (a fan, a wait), "pulse", "beat" (a heart),
   "swing", "shake" (a bell), "bounce", "float". As a word it runs always; to run only while
