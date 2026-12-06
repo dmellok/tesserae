@@ -1210,14 +1210,27 @@ def build_server() -> Any:
         and how values, Home Assistant sources and actions are named."""
         return _json("GET", "/native/guide")
 
-    def get_native_scene(device_id: str) -> Any:
-        """Read a device's native scene. Returns {scene, enabled, firmware}:
-        "enabled" says whether the screen is set to draw it, "firmware" what the
-        screen's firmware last said of itself (native: false means it cannot draw
-        one). 404 when native screens are turned off on this server."""
-        return _json("GET", f"/native/{urllib.parse.quote(device_id, safe='')}/scene")
+    def get_native_scene(device_id: str, panel: str = "") -> Any:
+        """Read a device's native scene. Returns {scene, enabled, firmware, panel,
+        panels, shown}: "enabled" says whether the screen is set to draw it,
+        "firmware" what the screen's firmware last said of itself (native: false
+        means it cannot draw one). A screen can have several control panels, each a
+        scene with a name: "panels" lists them ({id, name}), "shown" is the id of
+        the one the screen draws, and "panel" the one this scene is. Pass "panel"
+        (an id) to read another; without it you get the one shown. 404 when native
+        screens are turned off on this server."""
+        path = f"/native/{urllib.parse.quote(device_id, safe='')}/scene"
+        if panel:
+            path += "?panel=" + urllib.parse.quote(panel, safe="")
+        return _json("GET", path)
 
-    def set_native_scene(device_id: str, scene: dict[str, Any], enabled: bool | None = None) -> Any:
+    def set_native_scene(
+        device_id: str,
+        scene: dict[str, Any],
+        enabled: bool | None = None,
+        panel: str = "",
+        new_panel: str = "",
+    ) -> Any:
         """Save a device's native scene (the whole document; see native_scene_guide)
         and send it to the screen at once if it is connected. Start from
         get_native_scene and keep the keys you did not mean to change. A custom
@@ -1227,14 +1240,29 @@ def build_server() -> Any:
         The screen only draws a native scene while the device is set to; until
         then it keeps showing its dashboards. Pass enabled=True to set it (the
         result's "enabled" says how it stands); the device changes over at its
-        next check-in. enabled=False sends it back to dashboards."""
+        next check-in. enabled=False sends it back to dashboards.
+
+        A screen can have several control panels. Without "panel" the scene is
+        saved as the one the screen draws. "panel" (an id from get_native_scene)
+        saves over that one; "new_panel" (a name) makes another and saves the
+        scene as it. Only the panel the screen draws is sent to the screen:
+        enabled=True also makes the saved panel that one. The result names the
+        panel saved ("panel") and the one shown ("shown")."""
         body: dict[str, Any] = {"scene": scene}
         if enabled is not None:
             body["enabled"] = enabled
+        if new_panel:
+            body["new_panel"] = new_panel
+        elif panel:
+            body["panel"] = panel
         return _json("PUT", f"/native/{urllib.parse.quote(device_id, safe='')}/scene", body)
 
     def render_native_preview(
-        device_id: str, scene: dict[str, Any] | None = None, page: int = 0, glass: str = ""
+        device_id: str,
+        scene: dict[str, Any] | None = None,
+        page: int = 0,
+        glass: str = "",
+        panel: str = "",
     ) -> Any:
         """A picture of a native scene exactly as the device would draw it: the same renderer,
         the values its sources say right now, its pictures. This is the feedback loop for a
@@ -1243,7 +1271,8 @@ def build_server() -> Any:
         render again. Do this after every meaningful change; do not hand a page over unseen.
 
         Pass "scene" to see a draft before saving it (nothing is saved or sent to the screen);
-        leave it out for the saved scene. "page" is the page's index. "glass" overrides the
+        leave it out for the saved scene ("panel", an id, picks which of the screen's control
+        panels; without it the one the screen draws). "page" is the page's index. "glass" overrides the
         device's own: "lcd" (lit, colour), "ink4" (four greys), "ink2" (black and white), so a
         page can be checked for another kind of screen."""
         body: dict[str, Any] = {"page": page}
@@ -1251,6 +1280,8 @@ def build_server() -> Any:
             body["scene"] = scene
         if glass:
             body["glass"] = glass
+        if panel:
+            body["panel"] = panel
         status, raw, ctype = _request(
             "POST", f"/native/{urllib.parse.quote(device_id, safe='')}/preview.png", body
         )

@@ -108,7 +108,7 @@
   {% if composer_enabled or native_devices %}<p class="dx-dash-create-help" data-layout-kind-help aria-live="polite"
      data-help-grid="Grid: split the panel into cells from a preset and give each cell one widget."
      data-help-canvas="Freeform: drag widgets, text and shapes anywhere on the panel and size them by hand."
-     data-help-native="Control panel: a touch screen draws its own page and answers a tap at once. It is made for one screen and opens that screen's editor. Experimental."></p>{% endif %}
+     data-help-native="Control panel: a touch screen draws its own page and answers a tap at once. It is made for one screen, which can have as many as you like. Experimental."></p>{% endif %}
 </div>
 {% endif %}
 
@@ -223,34 +223,159 @@
     </div>
     {% endif %}
     <div class="dx-dashgroup-rows" id="dashg-{{ g.key }}">
-  {% if g.native %}
-  {# This display's control panel (a native screen): not a dashboard, so it
-     has no checkbox and no drawer; its name opens its editor. #}
-  {% set _nstate = 'live' if g.native.enabled else 'idle' %}
-  <div class="dx-dashrow dx-dashboard-row dx-native-row is-{{ _nstate }}" data-native-row>
+  {# This display's control panels (native screens): each a page the screen
+     draws itself, not a dashboard, so no checkbox. A row opens like a
+     dashboard's, onto its picture, its name and what can be done with it. #}
+  {% for cp in g.natives %}
+  {% set _nstate = 'live' if cp.enabled else 'idle' %}
+  {% set _cpid = 'cp-' ~ g.key ~ '-' ~ cp.id %}
+  {% set _cpopen = _opened == _cpid %}
+  <div class="dx-dashrow dx-dashboard-row dx-native-row is-{{ _nstate }}{% if _cpopen %} is-open{% endif %}"
+       id="dash-{{ _cpid }}" data-native-row data-dashrow data-page-id="{{ _cpid }}"
+       data-preview-png="{{ cp.thumb }}" data-preview-w="{{ cp.w }}" data-preview-h="{{ cp.h }}">
     <span class="dx-dc dx-dc-sel"></span>
     <span class="dx-dc dx-dc-name">
       <span class="dx-dot dx-dash-dot is-{{ _nstate }}" aria-hidden="true"></span>
-      <span class="thumb-frame dx-dash-thumb is-empty" aria-hidden="true"><i class="ph ph-hand-tap"></i></span>
-      <a class="dx-dash-name" href="{{ g.native.url }}" title="Open {{ g.name }}'s control panel">Control panel</a>
+      <span class="thumb-frame dx-dash-thumb{% if cp.h > cp.w %} is-portrait{% endif %}"
+            style="--thumb-ar: {{ cp.w }} / {{ cp.h }}; --thumb-r: {{ '%.4f'|format(cp.w / cp.h) }}" aria-hidden="true">
+        <img src="{{ cp.thumb }}" alt="" loading="lazy" decoding="async" data-dash-thumb>
+        <i class="ph ph-hand-tap"></i>
+      </span>
+      <i class="ph ph-hand-tap dx-dash-kind is-panel" title="Control panel: the screen draws it itself and answers a tap at once" aria-label="Control panel"></i>
+      <a class="dx-dash-name" href="{{ cp.url }}" title="Open {{ cp.name }} in the editor">{{ cp.name }}</a>
       <span class="dx-dash-chips">
-        <span class="tg tg--sm" title="Drawn by the screen itself and answers a tap at once. Experimental.">{{ g.native.pages }} page{{ '' if g.native.pages == 1 else 's' }}</span>
+        <span class="tg tg--sm" title="Drawn by the screen itself and answers a tap at once. Experimental.">{{ cp.pages }} page{{ '' if cp.pages == 1 else 's' }}</span>
       </span>
     </span>
     <span class="dx-dc-meta">
-      <span class="dx-dc dx-dc-size dx-dash-mono">{{ g.size or '-' }}</span>
+      <span class="dx-dc dx-dc-size dx-dash-mono">{{ cp.w }}×{{ cp.h }}</span>
       <span class="dx-dc dx-dc-updates">live</span>
       <span class="dx-dc dx-dc-wake">-</span>
       <span class="dx-dc dx-dc-pushed dx-dash-mono dx-dash-muted">-</span>
       <span class="dx-dc dx-dc-state">
-        {% if g.native.enabled %}<span class="dx-dash-state is-live" title="{{ g.name }} is set to draw its control panel"><span class="dx-dot" aria-hidden="true"></span><span class="dx-dash-ellip">On the panel</span></span>
-        {% else %}<span class="dx-dash-muted" title="Saved, but {{ g.name }} is set to show dashboards">off</span>{% endif %}
+        {% if cp.enabled %}<span class="dx-dash-state is-live" title="{{ g.name }} is set to draw this control panel"><span class="dx-dot" aria-hidden="true"></span><span class="dx-dash-ellip">On the panel</span></span>
+        {% else %}<span class="dx-dash-muted" title="Saved, but {{ g.name }} is not drawing it">off</span>{% endif %}
       </span>
     </span>
     <span class="dx-dc dx-dc-chev">
-      <a class="dx-dash-chev" href="{{ g.native.url }}" aria-label="Edit {{ g.name }}'s control panel"><i class="ph ph-caret-right" aria-hidden="true"></i></a>
+      <button type="button" class="dx-dash-chev" data-dash-toggle aria-controls="dashq-{{ _cpid }}"
+              aria-expanded="{{ 'true' if _cpopen else 'false' }}" aria-label="{{ 'Close' if _cpopen else 'Open' }} {{ cp.name }}">
+        <i class="ph ph-caret-right" aria-hidden="true"></i>
+      </button>
     </span>
   </div>
+  <div class="dx-devquick dx-dashquick" id="dashq-{{ _cpid }}" data-dashquick{% if not _cpopen %} hidden{% endif %}>
+    <div class="thumb-frame dx-dashquick-preview{% if cp.h > cp.w %} is-portrait{% endif %}"
+         style="aspect-ratio: {{ cp.w }} / {{ cp.h }}" data-dashquick-preview>
+      <span class="dx-thumb-empty"><i class="ph ph-image" aria-hidden="true"></i><span>Rendering preview</span></span>
+    </div>
+    <div class="dx-devquick-body">
+      <div class="dx-dashquick-meta">
+        <span class="tg tg--sm"><i class="ph ph-hand-tap" aria-hidden="true"></i>Control panel</span>
+        <span class="dx-dash-meta-item">{{ cp.pages }} page{{ '' if cp.pages == 1 else 's' }}</span>
+        <span class="dx-dash-meta-item">on {{ g.name }}</span>
+      </div>
+      <div class="dx-devquick-tiles dx-dashquick-tiles">
+        <div class="dx-qtile">
+          <span class="dx-qtile-label">On the panel</span>
+          {% if cp.enabled %}
+          <span class="dx-qtile-value">{{ g.name }}</span>
+          <span class="dx-qtile-sub">drawing it now</span>
+          {% else %}
+          <span class="dx-qtile-value is-muted">Not showing</span>
+          <span class="dx-qtile-sub">saved for {{ g.name }}</span>
+          {% endif %}
+        </div>
+        <div class="dx-qtile">
+          <span class="dx-qtile-label">Updates</span>
+          <span class="dx-qtile-value">live</span>
+          <span class="dx-qtile-sub">as values change</span>
+        </div>
+      </div>
+      <form method="post" action="{{ url_for('native_admin.panel_rename', device_id=g.key, panel_id=cp.id) }}" class="dx-pair-row dx-native-rename">
+        <input type="hidden" name="return_to" value="dashboards">
+        <div class="dx-pair-input">
+          <input type="text" name="name" class="dx-input" value="{{ cp.name }}" maxlength="60" required
+                 autocomplete="off" aria-label="This control panel's name">
+        </div>
+        <div class="dx-pair-action">
+          <button type="submit" class="dx-btn-ghost-sm" title="Keep this name"><i class="ph ph-pencil-simple-line" aria-hidden="true"></i><span>Rename</span></button>
+        </div>
+      </form>
+      <div class="dx-devquick-actions dx-discovered-actions dx-dashquick-actions">
+        {% if cp.enabled %}
+        <form method="post" action="{{ url_for('native_admin.panel_stop', device_id=g.key) }}" class="form form--inline">
+          <input type="hidden" name="return_to" value="dashboards">
+          <button type="submit" class="dx-btn-ghost-sm dx-btn-push" title="{{ g.name }} goes back to showing its dashboards at its next check-in (a tap wakes it sooner). The control panel is kept.">
+            <i class="ph ph-layout" aria-hidden="true"></i><span>Back to dashboards</span>
+          </button>
+        </form>
+        {% else %}
+        <form method="post" action="{{ url_for('native_admin.panel_show', device_id=g.key, panel_id=cp.id) }}" class="form form--inline">
+          <input type="hidden" name="return_to" value="dashboards">
+          <button type="submit" class="dx-btn-ghost-sm dx-btn-push" title="{{ g.name }} draws this control panel from its next check-in">
+            <i class="ph ph-monitor-arrow-up" aria-hidden="true"></i><span>Show on {{ g.name }}</span>
+          </button>
+        </form>
+        {% endif %}
+        <span class="dx-action-slot"></span>
+        <form method="post" action="{{ url_for('native_admin.panel_delete', device_id=g.key, panel_id=cp.id) }}" class="form form--inline"
+              data-native-delete="Delete the control panel {{ cp.name }}? This cannot be undone.{% if cp.enabled %} {{ g.name }} is drawing it now.{% endif %}">
+          <input type="hidden" name="return_to" value="dashboards">
+          <button type="submit" class="dx-btn-ghost-sm dx-btn-icon-only" title="Delete control panel" aria-label="Delete">
+            <i class="ph ph-trash" aria-hidden="true"></i>
+          </button>
+        </form>
+        <a class="dx-btn-primary-sm dx-devquick-open" href="{{ cp.url }}">
+          <i class="ph ph-pencil-simple" aria-hidden="true"></i><span>Open in editor</span>
+        </a>
+      </div>
+    </div>
+  </div>
+  {% endfor %}
+  {% if g.natives %}
+  {# This display's timetable: what it shows from which time of day, one of
+     its control panels or its dashboards. #}
+  <details class="dx-native-timetable" data-native-timetable{% if g.timetable %} open{% endif %}>
+    <summary><i class="ph ph-clock-clockwise" aria-hidden="true"></i><span>Timetable</span>
+      <span class="dx-dash-muted">{% if g.timetable %}{{ g.timetable|length }} time{{ '' if g.timetable|length == 1 else 's' }}{% else %}show a control panel or the dashboards by the clock{% endif %}</span></summary>
+    <div class="dx-native-timetable-body">
+      {% if g.timetable %}
+      <ul class="dx-native-times">
+        {% for t in g.timetable %}
+        <li>
+          <span class="dx-dash-mono">{{ t.at }}</span>
+          <span class="dx-dash-muted">{{ t.when }}</span>
+          <i class="ph ph-arrow-right" aria-hidden="true"></i>
+          <strong>{{ t.what }}</strong>
+          <form method="post" action="{{ url_for('native_admin.timetable_delete', device_id=g.key, entry_id=t.id) }}" class="form form--inline">
+            <input type="hidden" name="return_to" value="dashboards">
+            <button type="submit" class="dx-btn-ghost-sm dx-btn-icon-only" title="Remove this time" aria-label="Remove {{ t.at }}"><i class="ph ph-x" aria-hidden="true"></i></button>
+          </form>
+        </li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+      <form method="post" action="{{ url_for('native_admin.timetable_add', device_id=g.key) }}" class="dx-native-time-add">
+        <input type="hidden" name="return_to" value="dashboards">
+        <label><span>At</span><input type="time" name="at" class="dx-input" required aria-label="At what time"></label>
+        <fieldset class="dx-native-days" title="Leave them all clear for every day">
+          <legend>On</legend>
+          {% for _d in ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] %}
+          <label><input type="checkbox" name="days" value="{{ loop.index0 }}"><span>{{ _d }}</span></label>
+          {% endfor %}
+        </fieldset>
+        <label><span>Show</span>
+          <select name="show" class="dx-input" aria-label="What {{ g.name }} shows from then">
+            {% for cp in g.natives %}<option value="{{ cp.id }}">{{ cp.name }}</option>{% endfor %}
+            <option value="dashboards">Dashboards</option>
+          </select>
+        </label>
+        <button type="submit" class="dx-btn-ghost-sm"><i class="ph ph-plus" aria-hidden="true"></i><span>Add time</span></button>
+      </form>
+      <p class="dx-native-timetable-help">{{ g.name }} changes over at its next check-in after the time (a tap wakes it sooner). Days left clear mean every day. What you choose by hand in between stands until the next time.</p>
+    </div>
+  </details>
   {% endif %}
   {% for page in g.pages %}
   {% set _first = page.id not in seen.ids %}
@@ -313,6 +438,7 @@
         {% if pv_w and pv_h and _png %}<img src="{{ _png }}" alt="" loading="lazy" decoding="async" {{ color_attrs(_cdev) }} data-dash-thumb>{% endif %}
         <i class="ph ph-{{ page.icon or 'cube' }}"></i>
       </span>
+      <i class="ph ph-layout dx-dash-kind is-dashboard" title="Dashboard: drawn by Tesserae and sent to the screen as a picture" aria-label="Dashboard"></i>
       <a class="dx-dash-name" href="{{ url_for('pages.edit', page_id=page.id) }}" title="{{ page.name }}">{{ page.name }}</a>
       {% if g.flat %}
       <span class="dx-dash-chips">
@@ -614,6 +740,24 @@
   .dx-bulk-count { font-size: 13px; font-weight: 600; color: var(--t-fg, inherit); white-space: nowrap; }
   .dx-bulk-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .dx-bulk-actions .form { margin: 0; }
+  /* What a row is, at a glance: a dashboard or a control panel. */
+  .dx-dash-kind { flex: none; font-size: 15px; color: var(--dx-faint); }
+  .dx-dash-kind.is-panel { color: var(--accent, var(--dx-accent, currentColor)); }
+  .dx-native-rename { margin: 4px 0 10px; max-width: 420px; }
+  .dx-native-timetable { border-top: 1px solid var(--dx-line, rgba(0,0,0,.08)); padding: 10px 16px 10px 52px; }
+  .dx-native-timetable > summary { display: flex; align-items: center; gap: 8px; cursor: pointer; font-weight: 600; list-style: none; }
+  .dx-native-timetable > summary::-webkit-details-marker { display: none; }
+  .dx-native-timetable > summary .dx-dash-muted { font-weight: 400; }
+  .dx-native-timetable-body { padding-top: 10px; display: grid; gap: 10px; }
+  .dx-native-times { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+  .dx-native-times li { display: flex; align-items: center; gap: 10px; }
+  .dx-native-times li .form { margin: 0 0 0 auto; }
+  .dx-native-time-add { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
+  .dx-native-time-add label { display: grid; gap: 4px; font-size: 12px; }
+  .dx-native-days { border: 0; margin: 0; padding: 0; display: flex; gap: 8px; align-items: center; font-size: 12px; }
+  .dx-native-days legend { float: left; margin-right: 8px; padding: 0; }
+  .dx-native-days label { display: inline-flex; grid-auto-flow: column; align-items: center; gap: 3px; }
+  .dx-native-timetable-help { margin: 0; font-size: 12px; color: var(--dx-faint); }
   .dx-dash-preview iframe { border: 0; transform-origin: top left; pointer-events: none; background: #fff; }
   @media (hover: none), (max-width: 720px) { .dx-dash-preview { display: none; } }
 </style>
@@ -623,20 +767,22 @@
     const input = document.querySelector('[data-new-dashboard-input]');
     const btn = document.querySelector('[data-new-dashboard-btn]');
     if (!input || !btn) return;
-    // A control panel takes a screen, not a name: the name box and the size
-    // picker make way for the screen picker, and the button says what it does.
+    // A control panel takes a screen as well as a name (a name is not needed:
+    // without one it is "Control panel"). The size picker makes way for the
+    // screen picker, and the button says what it does.
     const kind = document.querySelector('[data-layout-kind]');
     const screen = document.querySelector('[data-native-device]');
     const label = btn.querySelector('span');
     const words = label ? label.textContent : '';
+    const placeholder = input.placeholder;
     const sync = () => {
       const native = !!(kind && kind.value === 'native');
       btn.disabled = !native && !input.value.trim();
-      input.closest('.dx-pair-input').hidden = native;
+      input.placeholder = native ? 'e.g. Living room controls' : placeholder;
       if (screen) screen.hidden = !native;
       const size = document.querySelector('.dx-dash-create-size');
       if (size) size.hidden = native;
-      if (label) label.textContent = native ? 'Open its editor' : words;
+      if (label) label.textContent = native ? 'Create control panel' : words;
     };
     input.addEventListener('input', sync);
     if (kind) kind.addEventListener('change', sync);
@@ -690,6 +836,13 @@
       });
     });
   })();
+
+  // Deleting a control panel asks first.
+  document.querySelectorAll('form[data-native-delete]').forEach(function (form) {
+    form.addEventListener('submit', function (ev) {
+      if (!window.confirm(form.getAttribute('data-native-delete'))) ev.preventDefault();
+    });
+  });
 
   // Row thumbnails: the cached preview PNG. A dashboard with no cached image
   // yet answers 202 (its render is queued), so the thumb shows its icon and

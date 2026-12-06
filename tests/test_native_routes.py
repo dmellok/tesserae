@@ -765,10 +765,10 @@ def test_a_control_panel_is_offered_and_listed_under_its_screen(app: Flask) -> N
     listing = client.get("/pages").get_data(as_text=True)
     assert 'value="native"' in listing
     assert "data-native-row" not in listing
-    # Choosing it opens that screen's editor.
+    # Choosing it makes a panel for that screen and opens its editor.
     made = client.post("/pages/new", data={"layout_kind": "native", "native_device": "sticky"})
     assert made.status_code == 302
-    assert made.headers["Location"].endswith("/devices/native/sticky")
+    assert made.headers["Location"].endswith("/devices/native/sticky?panel=main")
     assert client.post("/pages/new", data={"layout_kind": "native"}).status_code == 302
     # With a scene saved it is listed under the screen, though no dashboard is.
     client.put("/devices/native/sticky/scene.json", json=SCENE)
@@ -781,3 +781,226 @@ def test_a_control_panel_is_offered_and_listed_under_its_screen(app: Flask) -> N
     listing = client.get("/pages").get_data(as_text=True)
     assert 'value="native"' not in listing
     assert "data-native-row" not in listing
+
+
+def test_a_screen_has_as_many_control_panels_as_it_likes(app: Flask) -> None:
+    client = app.test_client()
+    token = _register(app, client)
+    device = app.config["DEVICE_REGISTRY"].get("sticky")
+    app.config["NATIVE_HUB"].note_firmware("sticky", True, True)
+    # The one from before there were several is the first, under its old file.
+    client.put("/devices/native/sticky/scene.json", json=SCENE)
+    assert native_routes.panels(device) == [{"id": "main", "name": "Control panel"}]
+    # Another, by name, from the create form.
+    made = client.post(
+        "/pages/new",
+        data={"layout_kind": "native", "native_device": "sticky", "name": "  Evening  lights "},
+    )
+    second = made.headers["Location"].rsplit("panel=", 1)[1]
+    assert second != "main"
+    assert [p["name"] for p in native_routes.panels(device)] == ["Control panel", "Evening lights"]
+    # It has a scene of its own, and saving it leaves the first alone.
+    other = json.loads(json.dumps(SCENE))
+    other["data"] = {"marker": "second"}
+    assert (
+        client.put(f"/devices/native/sticky/scene.json?panel={second}", json=other).status_code
+        == 200
+    )
+    assert native_routes.load_scene(device, second)["data"] == {"marker": "second"}
+    assert native_routes.load_scene(device, "main").get("data") != {"marker": "second"}
+    # The screen draws the first until told otherwise.
+    assert native_routes.active_panel(device) == "main"
+    assert native_routes.load_scene(device).get("data") != {"marker": "second"}
+    # Turned on from the second's editor, the second is the one it draws.
+    client.post(f"/devices/native/sticky/enabled.json?panel={second}", json={"enabled": True})
+    assert native_routes.active_panel(device) == second
+    assert native_routes.panel_shown(device, second)
+    assert not native_routes.panel_shown(device, "main")
+    got = client.get("/api/v1/device/sticky/native/scene", headers=token)
+    assert got.get_json()["data"] == {"marker": "second"}
+    # The screen is sent back to dashboards from the list, and its panels are kept.
+    stopped = client.post("/devices/native/sticky/dashboards", data={"return_to": "dashboards"})
+    assert stopped.status_code == 302
+    assert not native_routes.device_enabled(device)
+    assert len(native_routes.panels(device)) == 2
+    # Shown again from the list.
+    client.post(f"/devices/native/sticky/panels/{second}/show", data={"return_to": "dashboards"})
+    assert native_routes.panel_shown(device, second)
+    # It is renamed, from the editor and from the list.
+    renamed = client.post(f"/devices/native/sticky/panels/{second}/rename", json={"name": "Night"})
+    assert renamed.get_json() == {"ok": True, "name": "Night"}
+    back = client.post(
+        "/devices/native/sticky/panels/main/rename",
+        data={"name": "Day", "return_to": "dashboards"},
+    )
+    assert back.status_code == 302 and "opened=cp-sticky-main" in back.headers["Location"]
+    assert (
+        client.post("/devices/native/sticky/panels/main/rename", json={"name": " "}).status_code
+        == 400
+    )
+    listing = client.get("/pages").get_data(as_text=True)
+    assert listing.count("data-native-row") == 2
+    assert ">Day<" in listing and ">Night<" in listing
+    assert "thumb.png?panel=main" in listing
+    # A panel that is not there is not found.
+    assert client.get("/devices/native/sticky/scene.json?panel=nope").status_code == 404
+    # Deleting the one on the screen hands the screen to the next.
+    assert client.post(f"/devices/native/sticky/panels/{second}/delete").get_json() == {"ok": True}
+    assert native_routes.panels(device) == [{"id": "main", "name": "Day"}]
+    assert native_routes.active_panel(device) == "main"
+    assert native_routes.device_enabled(device)
+    # Deleting the last sends it back to dashboards.
+    client.post("/devices/native/sticky/panels/main/delete")
+    assert native_routes.panels(device) == []
+    assert not native_routes.device_enabled(device)
+
+
+def test_a_scene_can_say_what_the_device_s_buttons_do(app: Flask) -> None:
+    client = app.test_client()
+    _register(app, client)
+    scene = json.loads(json.dumps(SCENE))
+    scene["keys"] = {"left": {"page": "home"}, "right": False}
+    assert client.put("/devices/native/sticky/scene.json", json=scene).status_code == 200
+    device = app.config["DEVICE_REGISTRY"].get("sticky")
+    assert native_routes.load_scene(device)["keys"] == scene["keys"]
+    scene["keys"] = ["left"]
+    refused = client.put("/devices/native/sticky/scene.json", json=scene)
+    assert refused.status_code == 400 and "keys" in refused.get_json()["error"]
+
+
+def test_a_picture_sent_to_a_screen_drawing_a_panel_is_shown_over_it(app: Flask) -> None:
+    import io
+
+    from PIL import Image
+
+    client = app.test_client()
+    token = _register(app, client)
+    device = app.config["DEVICE_REGISTRY"].get("sticky")
+    scene = json.loads(json.dumps(SCENE))
+    scene["sent"] = {"for": 30, "close": "double"}
+    client.put("/devices/native/sticky/scene.json", json=scene)
+    buf = io.BytesIO()
+    Image.new("RGB", (40, 30), "red").save(buf, format="PNG")
+    with app.test_request_context():
+        # A screen that shows frames gets its picture as a frame, not this way.
+        assert not native_routes.show_sent(device, buf.getvalue())
+        native_routes.set_device_enabled(device, True)
+        assert not native_routes.show_sent(device, b"not a picture")
+        assert native_routes.show_sent(device, buf.getvalue())
+    # The device is handed its panel with the picture over it; the panel's own scene is as it was.
+    got = client.get("/api/v1/device/sticky/native/scene", headers=token).get_json()
+    alert = got["alerts"][-1]
+    assert alert["kind"] == "page" and alert["bare"] is True
+    assert alert["for"] == 30 and alert["close"] == "double"
+    assert alert["node"] == {"type": "image", "bind": "_sent", "frame": False}
+    assert got["data"]["_sent_on"] is True and "file" in got["sources"]["_sent"]["picture"]
+    assert "alerts" not in native_routes.load_scene(device)
+    picture = client.get(
+        "/api/v1/device/sticky/native/image/_sent?w=800&h=480&inks=4", headers=token
+    )
+    assert picture.status_code == 200 and len(picture.data) > 0
+    # Put away on the glass: the panel alone again.
+    closed = client.post(
+        "/api/v1/device/sticky/native/action",
+        headers=token,
+        json={"id": "_sent.close", "value": None},
+    )
+    assert closed.status_code == 200
+    got = client.get("/api/v1/device/sticky/native/scene", headers=token).get_json()
+    assert "alerts" not in got and "_sent" not in got.get("sources", {})
+    # Left alone, it goes when its time is up, counted from when the device first had it.
+    with app.test_request_context():
+        native_routes.show_sent(device, buf.getvalue())
+    assert not native_routes.sent_is_over(device)
+    client.get("/api/v1/device/sticky/native/scene", headers=token)
+    state = native_routes._state(device)
+    state["sent"]["shown"] -= 60
+    native_routes._write_state(device, state)
+    assert native_routes.sent_is_over(device)
+    assert "sent" not in native_routes._state(device)
+    # With no touch to close it and no time, it is given a time.
+    assert native_routes.sent_rules({"sent": {"for": 0, "close": "none"}}) == (60, "none")
+    assert native_routes.sent_rules({}) == (60, "tap")
+
+
+def test_the_send_page_reaches_a_screen_that_draws_a_panel(app: Flask) -> None:
+    import io
+
+    from PIL import Image
+
+    client = app.test_client()
+    _register(app, client)
+    device = app.config["DEVICE_REGISTRY"].get("sticky")
+    client.put("/devices/native/sticky/scene.json", json=SCENE)
+    native_routes.set_device_enabled(device, True)
+    buf = io.BytesIO()
+    Image.new("RGB", (64, 48), "blue").save(buf, format="PNG")
+    sent = client.post(
+        "/send/file",
+        data={"image": (io.BytesIO(buf.getvalue()), "blue.png"), "device_id": "sticky"},
+        content_type="multipart/form-data",
+    )
+    assert sent.status_code == 302
+    assert native_routes._state(device).get("sent", {}).get("file")
+
+
+def test_a_screen_s_panels_go_by_a_timetable(app: Flask) -> None:
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    client = app.test_client()
+    _register(app, client)
+    device = app.config["DEVICE_REGISTRY"].get("sticky")
+    app.config["NATIVE_HUB"].note_firmware("sticky", True, True)
+    client.put("/devices/native/sticky/scene.json", json=SCENE)
+    made = client.post(
+        "/pages/new", data={"layout_kind": "native", "native_device": "sticky", "name": "Evening"}
+    )
+    evening = made.headers["Location"].rsplit("panel=", 1)[1]
+    add = "/devices/native/sticky/timetable"
+    assert client.post(add, json={"at": "07:00", "show": "main"}).status_code == 200
+    assert (
+        client.post(add, json={"at": "18:30", "days": [0, 1, 2, 3, 4], "show": evening}).status_code
+        == 200
+    )
+    assert client.post(add, json={"at": "23:00", "show": "dashboards"}).status_code == 200
+    assert client.post(add, json={"at": "25:00", "show": "main"}).status_code == 400
+    assert client.post(add, json={"at": "08:00", "show": "nope"}).status_code == 400
+    assert [r["at"] for r in native_routes.timetable(device)] == ["07:00", "18:30", "23:00"]
+    zone = ZoneInfo("UTC")
+
+    def at(day: int, hh: int, mm: int) -> datetime:
+        return datetime(2026, 12, day, hh, mm, tzinfo=zone)  # the 7th is a Monday
+
+    # Nothing passes: nothing changes.
+    assert native_routes.timetable_tick(app, at(7, 6, 0), at(7, 6, 59)) == 0
+    assert not native_routes.device_enabled(device)
+    # Seven o'clock passes: the day panel, and the screen draws it.
+    assert native_routes.timetable_tick(app, at(7, 6, 59), at(7, 7, 0)) == 1
+    assert native_routes.panel_shown(device, "main")
+    # Chosen by hand in between, it stands.
+    native_routes.set_device_enabled(device, False)
+    assert native_routes.timetable_tick(app, at(7, 7, 0), at(7, 12, 0)) == 0
+    assert not native_routes.device_enabled(device)
+    # Monday evening: the evening panel.
+    assert native_routes.timetable_tick(app, at(7, 18, 29), at(7, 18, 31)) == 1
+    assert native_routes.panel_shown(device, evening)
+    # Eleven at night: back to dashboards, its panels kept.
+    assert native_routes.timetable_tick(app, at(7, 22, 59), at(7, 23, 0)) == 1
+    assert not native_routes.device_enabled(device)
+    # Saturday the 12th has no evening entry.
+    native_routes.show_panel(device, "main")
+    native_routes.set_device_enabled(device, True)
+    assert native_routes.timetable_tick(app, at(12, 18, 29), at(12, 18, 31)) == 0
+    assert native_routes.panel_shown(device, "main")
+    # It is listed under the display, and a time can be taken out from there.
+    listing = client.get("/pages").get_data(as_text=True)
+    assert "data-native-timetable" in listing and "weekdays" in listing and "18:30" in listing
+    first = native_routes.timetable(device)[0]["id"]
+    gone = client.post(
+        f"/devices/native/sticky/timetable/{first}/delete", data={"return_to": "dashboards"}
+    )
+    assert gone.status_code == 302 and len(native_routes.timetable(device)) == 2
+    # A deleted panel's times go with it.
+    client.post(f"/devices/native/sticky/panels/{evening}/delete")
+    assert [r["show"] for r in native_routes.timetable(device)] == ["dashboards"]

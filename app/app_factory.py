@@ -1385,6 +1385,8 @@ def create_app(
     logs_routes.register(app)
     touch_monitor_routes.register(app)
     native_routes.register(app)
+    if not testing and not is_watcher:
+        native_routes.start_timetable(app)
     page_routes.register(app)
     onboarding.register(app)
     themes_routes.register(app)

@@ -2922,6 +2922,18 @@ def _native_device(device_id: str) -> Any:
     return device
 
 
+def _native_panel(device: Any, asked: Any) -> Any:
+    """The control panel a call names, or the one the screen draws when it
+    names none; a Response when the device has no such panel."""
+    from app import native_routes
+
+    if not asked:
+        return native_routes.active_panel(device)
+    if not isinstance(asked, str) or not native_routes.has_panel(device, asked):
+        return _err(404, f"{device.id} has no control panel {asked!r}")
+    return asked
+
+
 @bp.get("/native/guide")
 def native_guide() -> Response:
     """The native scene format: nodes, values, sources and actions."""
@@ -2937,11 +2949,18 @@ def native_scene_get(device_id: str) -> Response:
     device = _native_device(device_id)
     if isinstance(device, Response):
         return device
+    panel_id = _native_panel(device, request.args.get("panel"))
+    if isinstance(panel_id, Response):
+        return panel_id
     return jsonify(
         {
-            "scene": native_routes.load_scene(device),
+            "scene": native_routes.load_scene(device, panel_id),
             "enabled": native_routes.device_enabled(device),
             "firmware": native_routes._hub().firmware(device.id),
+            # Every control panel this screen has, and which one it draws.
+            "panel": panel_id,
+            "panels": native_routes.panels(device),
+            "shown": native_routes.active_panel(device),
         }
     )
 
@@ -2954,23 +2973,37 @@ def native_scene_put(device_id: str) -> Response:
     device = _native_device(device_id)
     if isinstance(device, Response):
         return device
-    doc = (request.get_json(silent=True) or {}).get("scene")
+    body = request.get_json(silent=True) or {}
+    doc = body.get("scene")
     problem = native_routes.scene_problem(doc)
     if problem or not isinstance(doc, dict):
         return _err(422, problem or "the scene must be a JSON object")
+    # "new_panel": a name, makes another control panel and saves the scene as
+    # that one; "panel": an id, saves over that one; neither, the one shown.
+    if isinstance(body.get("new_panel"), str) and body["new_panel"].strip():
+        panel_id = native_routes.add_panel(device, body["new_panel"])
+    else:
+        panel_id = _native_panel(device, body.get("panel"))
+        if isinstance(panel_id, Response):
+            return panel_id
     app_obj: Flask = current_app._get_current_object()  # type: ignore[attr-defined]
     touches = native_routes.apply_touches(app_obj, device, doc)
-    native_routes.save_scene(device, doc)
+    native_routes.save_scene(device, doc, panel_id)
     # An agent that builds a page can also put it on the glass: the device
-    # leaves its dashboards for it at its next check-in.
-    enabled = (request.get_json(silent=True) or {}).get("enabled")
+    # leaves its dashboards for it at its next check-in, and draws this panel.
+    enabled = body.get("enabled")
     if isinstance(enabled, bool):
+        if enabled:
+            native_routes.show_panel(device, panel_id)
         native_routes.set_device_enabled(device, enabled)
     hub = native_routes._hub()
-    hub.publish(device.id, "scene", {})
+    if native_routes.active_panel(device) == panel_id:
+        hub.publish(device.id, "scene", {})
     return jsonify(
         {
             "ok": True,
+            "panel": panel_id,
+            "shown": native_routes.active_panel(device),
             "connected": hub.connected(device.id),
             "enabled": native_routes.device_enabled(device),
             "hold_pages_made_for": touches["given"],
@@ -2990,7 +3023,10 @@ def native_scene_preview(device_id: str) -> Response:
     body = request.get_json(silent=True) or {}
     scene = body.get("scene")
     if scene is None:
-        scene = native_routes.load_scene(device)
+        panel_id = _native_panel(device, body.get("panel"))
+        if isinstance(panel_id, Response):
+            return panel_id
+        scene = native_routes.load_scene(device, panel_id)
     problem = native_routes.scene_problem(scene)
     if problem or not isinstance(scene, dict):
         return _err(422, problem or "the scene must be a JSON object")

@@ -15,7 +15,7 @@
   {% else %}
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   {% endif %}
-  <title>{{ server_mark.tab_prefix(_si) }}Native screen · {{ device_name }}, Tesserae</title>
+  <title>{{ server_mark.tab_prefix(_si) }}{{ panel_name }} · {{ device_name }}, Tesserae</title>
   {% include "_ui_font_preloads.html" %}
   <link rel="icon" type="image/svg+xml" href="{{ server_mark.favicon_href(_si, url_for('static', filename='brand/favicon.svg')) }}">
   <link rel="alternate icon" type="image/png" sizes="32x32" href="{{ url_for('static', filename='brand/favicon-32.png') }}">
@@ -90,16 +90,17 @@
      the same sheets either side, the same inspector. What stands on the desk is
      the device's own renderer (tn.js), and under it every page of the screen. #}
   <div class="ed ne{% if _paper %} ed--paper{% endif %}" data-ne
-       data-scene-url="{{ url_for('native_admin.editor_scene', device_id=device_id) }}"
-       data-values-url="{{ url_for('native_admin.editor_values', device_id=device_id) }}"
-       data-entities-url="{{ url_for('native_admin.editor_entities', device_id=device_id) }}"
-       data-enabled-url="{{ url_for('native_admin.editor_set_enabled', device_id=device_id) }}"
-       data-preview-url="{{ url_for('native_admin.editor_preview', device_id=device_id) }}"
-       data-picture-url="{{ url_for('native_admin.editor_picture', device_id=device_id) }}"
-       data-tesserae-url="{{ url_for('native_admin.editor_tesserae', device_id=device_id) }}"
-       data-widget-data-url="{{ url_for('native_admin.editor_widget_data', device_id=device_id) }}"
-       data-upload-url="{{ url_for('native_admin.editor_upload', device_id=device_id) }}"
-       data-touches-url="{{ url_for('native_admin.editor_touches', device_id=device_id) }}"
+       data-scene-url="{{ url_for('native_admin.editor_scene', device_id=device_id, panel=panel_id) }}"
+       data-values-url="{{ url_for('native_admin.editor_values', device_id=device_id, panel=panel_id) }}"
+       data-entities-url="{{ url_for('native_admin.editor_entities', device_id=device_id, panel=panel_id) }}"
+       data-enabled-url="{{ url_for('native_admin.editor_set_enabled', device_id=device_id, panel=panel_id) }}"
+       data-preview-url="{{ url_for('native_admin.editor_preview', device_id=device_id, panel=panel_id) }}"
+       data-picture-url="{{ url_for('native_admin.editor_picture', device_id=device_id, panel=panel_id) }}"
+       data-tesserae-url="{{ url_for('native_admin.editor_tesserae', device_id=device_id, panel=panel_id) }}"
+       data-widget-data-url="{{ url_for('native_admin.editor_widget_data', device_id=device_id, panel=panel_id) }}"
+       data-upload-url="{{ url_for('native_admin.editor_upload', device_id=device_id, panel=panel_id) }}"
+       data-touches-url="{{ url_for('native_admin.editor_touches', device_id=device_id, panel=panel_id) }}"
+       data-rename-url="{{ url_for('native_admin.panel_rename', device_id=device_id, panel_id=panel_id) }}"
        data-glass-w="{{ glass_w }}" data-glass-h="{{ glass_h }}" data-glass-kind="{{ glass_kind }}" data-fresh="{{ '1' if fresh else '0' }}">
 
     {% if _paper %}
@@ -118,11 +119,12 @@
 
     <div class="ed-main" id="panels-main">
       <header class="tbar" id="panels-tbar">
-        <a class="tbtn" href="{{ back_url }}" title="Back to the device" aria-label="Back to the device"><i class="ph-bold ph-arrow-left"></i></a>
+        <a class="tbtn" href="{{ back_url }}" title="Back to Dashboards" aria-label="Back to Dashboards"><i class="ph-bold ph-arrow-left"></i></a>
         {% if not _paper %}<span class="bmark" aria-hidden="true">{{ brand_mark.mark() }}</span>{% endif %}
         <div class="ed-name">
-          <span class="ed-title">{{ device_name }}</span>
-          <span class="ed-sub"><span>native screen</span><span aria-hidden="true"> · </span><span data-ne-dims></span><span aria-hidden="true"> · </span><span data-ne-status role="status">loading…</span></span>
+          <span class="ed-title" data-ne-title contenteditable="plaintext-only" spellcheck="false" role="textbox"
+                aria-label="This control panel's name" title="Rename this control panel">{{ panel_name }}</span>
+          <span class="ed-sub"><span>control panel on {{ device_name }}</span><span aria-hidden="true"> · </span><span data-ne-dims></span><span aria-hidden="true"> · </span><span data-ne-status role="status">loading…</span></span>
         </div>
         <span class="tdiv"></span>
         <button type="button" class="tbtn" data-ne-undo title="Undo (Cmd/Ctrl+Z)" aria-label="Undo"><i class="ph-bold ph-arrow-counter-clockwise"></i></button>
@@ -228,6 +230,30 @@
                   <option value="">As by day</option>
                   <option value="dim">Dimmer</option>
                   <option value="off">Dark until touched</option>
+                </select>
+              </label>
+              <h3>Buttons</h3>
+              <p class="ne-says">What the device's own buttons do. A long hold of the refresh button stays the way into Bluetooth setup.</p>
+              <label class="prow"><span class="plab">Left / up</span><select data-ne-key-left aria-label="What the left or up button does"></select></label>
+              <label class="prow"><span class="plab">Right / down</span><select data-ne-key-right aria-label="What the right or down button does"></select></label>
+              <label class="prow"><span class="plab">Refresh</span><select data-ne-key-refresh aria-label="What a short press of the refresh button does"></select></label>
+              <h3>A sent picture</h3>
+              <p class="ne-says">Something sent to this screen from the Send page is shown over the panel, on the whole glass.</p>
+              <label class="prow" title="How long a sent picture stays before the panel comes back. A screen that sleeps keeps it until it next wakes."><span class="plab">Stays</span>
+                <select data-ne-sent-for>
+                  <option value="30">30 seconds</option>
+                  <option value="60">A minute</option>
+                  <option value="300">5 minutes</option>
+                  <option value="900">15 minutes</option>
+                  <option value="3600">An hour</option>
+                  <option value="0">Until it is closed</option>
+                </select>
+              </label>
+              <label class="prow" title="Which touch puts a sent picture away before its time is up."><span class="plab">Closes on</span>
+                <select data-ne-sent-close>
+                  <option value="tap">A tap</option>
+                  <option value="double">A double tap</option>
+                  <option value="none">Only when its time is up</option>
                 </select>
               </label>
               <h3>Alerts</h3>
