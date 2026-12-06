@@ -16,6 +16,8 @@ main [CHANGELOG](../../CHANGELOG.md) for the server side of each change.
 
 ## [Unreleased]
 
+## [0.23.0]
+
 ### Added
 
 - `get_native_scene`, `set_native_scene` and `render_native_preview` take `panel`, the id of one of a screen's control panels, and `set_native_scene` takes `new_panel`, a name, to add one beside the others. Needs Tesserae 0.518.0.
