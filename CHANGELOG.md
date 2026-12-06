@@ -6,8 +6,17 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+## [0.519.0], 2026-12-06
+
+### Added
+
+- What's new has entries for control panels, the timetable, sent pictures, **Hold for**, dragging a picture in the Send preview and the device's buttons, which 0.518.0 shipped without.
+- **Hold for**, on something you send by hand. A picture or dashboard sent to a display that is in a lineup used to stay only until the lineup's next step, and a battery display that wakes about as often as the lineup steps might never show it. The **Send** page now has **Hold for** (15 minutes to 7 days; the default, **Until the lineup's next step**, is what it always did), and the webhook routes `POST /api/v1/push/image` and `POST /api/v1/push` take an optional `hold_minutes` (1 to 10080; anything else is a 400). While the hold lasts, lineup steps and home returns skip each display the send reached, and when it ends the display goes back to its lineup. It is the hold a button press sets, so the Lineups card shows **held**, **Play** ends it early, and a display's **Next update** names the end of the hold. For a display that sleeps, the time is counted from when it collects the picture. A push that was skipped for quiet hours sets no hold, and a later push to the same display takes its own hold or clears the earlier one. Callers that send no hold see no change. (#663) On a display that is drawing a control panel, the time chosen is how long what was sent stays over the panel; with none chosen it stays as long as the panel's own **A sent picture** setting says.
+- Send: with **Fill, crop to cover**, the picture can be dragged in the live preview to choose which part is kept. Where it is left is shown under the preview and goes with the push to every display ticked.
+
 ### Fixed
 
+- Native screens: a picture sent to a display that is drawing a control panel is fitted as the Send page's **Image fit** and **Image rotation** say, at the shape the panel lies in. It was always shown whole with margins, whatever was chosen.
 - Native screens: the tap that puts away a picture sent to the screen, or any alert, no longer also presses the control panel under it. After an alert is put away by a touch, nothing answers until the finger has lifted and for a moment after (longer on paper, which takes a second or more to show the alert has gone). The editor's preview has it now; a device needs firmware with the present renderer.
 
 ## [0.518.0], 2026-12-06

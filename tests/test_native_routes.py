@@ -1004,3 +1004,97 @@ def test_a_screen_s_panels_go_by_a_timetable(app: Flask) -> None:
     # A deleted panel's times go with it.
     client.post(f"/devices/native/sticky/panels/{evening}/delete")
     assert [r["show"] for r in native_routes.timetable(device)] == ["dashboards"]
+
+
+def test_a_sent_picture_is_fitted_for_the_panel_as_the_send_page_says(app: Flask) -> None:
+    import io
+
+    from PIL import Image
+
+    from app.send_routes import _fitted_for_control_panel
+
+    # Left half red, right half blue, twice as wide as it is tall.
+    src = Image.new("RGB", (400, 200), "red")
+    src.paste(Image.new("RGB", (200, 200), "blue"), (200, 0))
+    buf = io.BytesIO()
+    src.save(buf, format="PNG")
+    raw = buf.getvalue()
+
+    def made(fit: str | None, framing: dict[str, float] | None = None) -> Image.Image:
+        out = _fitted_for_control_panel(raw, 200, 200, fit, None, framing)
+        return Image.open(io.BytesIO(out)).convert("RGB")
+
+    # Fit: all of it, with margins above and below.
+    fitted = made("fit")
+    assert fitted.size == (200, 200)
+    assert fitted.getpixel((100, 5)) == (255, 255, 255)
+    assert fitted.getpixel((20, 100))[0] > 200 and fitted.getpixel((180, 100))[2] > 200
+    # Fill: the middle, no margins.
+    filled = made("fill")
+    assert filled.getpixel((100, 5)) != (255, 255, 255)
+    assert filled.getpixel((20, 100))[0] > 200 and filled.getpixel((180, 100))[2] > 200
+    # Fill, dragged to the picture's left: all red.
+    left = made("fill", {"focus_x": 0.25, "focus_y": 0.5, "zoom": 1.0})
+    assert left.getpixel((20, 100))[0] > 200 and left.getpixel((180, 100))[0] > 200
+    # Stretch: both halves, squashed, no margins.
+    squashed = made("stretch")
+    assert squashed.getpixel((100, 5)) != (255, 255, 255)
+
+    # The Send page's own post: fill with a chosen part reaches the panel that way.
+    client = app.test_client()
+    _register(app, client)
+    device = app.config["DEVICE_REGISTRY"].get("sticky")
+    client.put("/devices/native/sticky/scene.json", json=SCENE)
+    native_routes.set_device_enabled(device, True)
+    client.post(
+        "/send/file",
+        data={
+            "image": (io.BytesIO(raw), "halves.png"),
+            "device_id": "sticky",
+            "fit": "fill",
+            "focus_x": "0.2",
+            "focus_y": "0.5",
+        },
+        content_type="multipart/form-data",
+    )
+    name = native_routes._state(device)["sent"]["file"]
+    kept = Image.open(native_routes.assets_dir(device) / name).convert("RGB")
+    assert kept.size == native_routes.sent_size(device) == (800, 480)
+    # Kept from its left edge, the red half reaches past the middle (x = 480);
+    # left in the middle it would end at 400.
+    assert kept.getpixel((440, 240))[0] > 200 and kept.getpixel((520, 240))[2] > 200
+
+
+def test_hold_for_on_the_send_page_is_how_long_it_stays_over_a_panel(app: Flask) -> None:
+    import io
+
+    from PIL import Image
+
+    client = app.test_client()
+    token = _register(app, client)
+    device = app.config["DEVICE_REGISTRY"].get("sticky")
+    client.put("/devices/native/sticky/scene.json", json=SCENE)
+    native_routes.set_device_enabled(device, True)
+    # A display drawing a control panel is offered "Hold for".
+    assert "data-in-lineup" in client.get("/send").get_data(as_text=True)
+    buf = io.BytesIO()
+    Image.new("RGB", (64, 48), "blue").save(buf, format="PNG")
+    client.post(
+        "/send/file",
+        data={
+            "image": (io.BytesIO(buf.getvalue()), "b.png"),
+            "device_id": "sticky",
+            "hold_minutes": "30",
+        },
+        content_type="multipart/form-data",
+    )
+    got = client.get("/api/v1/device/sticky/native/scene", headers=token).get_json()
+    assert got["alerts"][-1]["for"] == 30 * 60
+    # With none chosen it stays as long as the panel's scene says (a minute, usually).
+    client.post(
+        "/send/file",
+        data={"image": (io.BytesIO(buf.getvalue()), "b.png"), "device_id": "sticky"},
+        content_type="multipart/form-data",
+    )
+    got = client.get("/api/v1/device/sticky/native/scene", headers=token).get_json()
+    assert got["alerts"][-1]["for"] == 60

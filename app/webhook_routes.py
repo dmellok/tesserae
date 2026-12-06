@@ -22,7 +22,8 @@ Request body (JSON or form):
 
     {
         "page_id": "hallway",
-        "device_ids": ["pi_kitchen", "pi_bedroom"]   // optional
+        "device_ids": ["pi_kitchen", "pi_bedroom"],  // optional
+        "hold_minutes": 60                           // optional
     }
 
 ``device_ids`` is optional. When omitted, the push fans out to every
@@ -34,6 +35,12 @@ the underlying push goes through with ``respect_quiet_hours=True``;
 when every bound device is currently quiet the response is a 202 with
 ``status="quiet"`` rather than a 200 ``"sent"``. The caller can
 distinguish.
+
+``hold_minutes`` (both endpoints, optional, #663) keeps what was sent on
+each display it reached for that long: lineup steps and home returns skip
+the display, as they do after a button press, and it rejoins its lineup
+when the hold lapses. Without it nothing changes: the picture stays until
+the lineup's next step. See :mod:`app.send_hold`.
 """
 
 from __future__ import annotations
@@ -59,6 +66,7 @@ from app.image_upload import (
 from app.push import PushManager
 from app.push_delivery import delivery_notices, page_targets
 from app.quiet_hours import device_is_quiet
+from app.send_hold import HoldError, apply_hold, parse_hold_minutes
 from app.state.settings_store import SettingsStore
 
 logger = logging.getLogger(__name__)
@@ -138,6 +146,13 @@ def _body() -> dict[str, Any]:
     return dict(request.form)
 
 
+def _held_until(held: dict[str, datetime]) -> dict[str, str]:
+    """When each display's hold ends, as the reply carries it: display id to
+    an ISO 8601 UTC time. Present only when the caller sent
+    ``hold_minutes``, so a reply to a caller that did not is unchanged."""
+    return {device_id: until.isoformat() for device_id, until in sorted(held.items())}
+
+
 @bp.post("/push")
 def push() -> tuple[Response, int] | Response:
     """Render + publish a saved Page. Authenticated by token; honours
@@ -172,6 +187,11 @@ def push() -> tuple[Response, int] | Response:
         if not device_ids:
             device_ids = None
 
+    try:
+        hold_minutes = parse_hold_minutes(body.get("hold_minutes"))
+    except HoldError as err:
+        return jsonify({"status": "bad_request", "error": str(err)}), 400
+
     result = _push_manager().push(
         page_id,
         device_ids=device_ids,
@@ -198,13 +218,19 @@ def push() -> tuple[Response, int] | Response:
     }
     if result.warning:
         payload["warning"] = result.warning
-    if result.status == "sent":
+    if result.status in ("sent", "no_change"):
         targets = sorted(device_ids) if device_ids else page_targets(page_id)
         quiet_fn = getattr(_push_manager(), "device_in_quiet_hours", None)
         # Quiet displays were skipped (this push respects quiet hours).
-        payload["delivery"] = delivery_notices(
-            d for d in targets if not (callable(quiet_fn) and quiet_fn(d) is True)
-        )
+        reached = [d for d in targets if not (callable(quiet_fn) and quiet_fn(d) is True)]
+        if result.status == "sent":
+            payload["delivery"] = delivery_notices(reached)
+        # The hold goes on the displays the dashboard reached, and only on
+        # those. A push that asked for none drops a hold an earlier push
+        # left there, so the newest push decides.
+        held = apply_hold(reached, hold_minutes, page_id=page_id)
+        if hold_minutes is not None:
+            payload["held_until"] = _held_until(held)
     return jsonify(payload), http_status
 
 
@@ -225,6 +251,14 @@ def push_image() -> tuple[Response, int] | Response:
         rotate                 auto | 90 | 180 | 270, clockwise (optional)
         label                  History label, default "Webhook image"
         override_quiet_hours   send anyway during quiet hours (optional)
+        hold_minutes           keep the image up this long (optional)
+
+    ``hold_minutes`` is for the display that sits in a lineup. Without it
+    the image lasts until the lineup's next step, which may be a minute
+    away, and on a battery display that wakes about as often as the lineup
+    steps it may never be seen at all. With it, the lineup leaves each
+    display the image reached alone for that many minutes (1 to 10080).
+    A display skipped for quiet hours got no image and gets no hold.
 
     ``device_ids`` is required here, unlike ``/push``. A dashboard knows
     which displays it belongs to; a loose image does not, and defaulting
@@ -336,6 +370,10 @@ def push_image() -> tuple[Response, int] | Response:
         )
     label = (request.form.get("label") or "").strip() or "Webhook image"
     override = _truthy(request.form.get("override_quiet_hours"))
+    try:
+        hold_minutes = parse_hold_minutes(request.form.get("hold_minutes"))
+    except HoldError as err:
+        return jsonify({"status": "bad_request", "error": str(err)}), 400
 
     # Quiet hours are honoured per display, matching /push: a webhook call
     # is automation rather than someone standing at the panel. Displays that
@@ -346,6 +384,7 @@ def push_image() -> tuple[Response, int] | Response:
     now = datetime.now(UTC)
     tz = _timezone(settings)
     sent: list[str] = []
+    held: dict[str, datetime] = {}
     quiet: list[str] = []
     failed: list[dict[str, str]] = []
     for device_id in device_ids:
@@ -363,6 +402,9 @@ def push_image() -> tuple[Response, int] | Response:
         )
         if result.status in ("sent", "no_change"):
             sent.append(device_id)
+            # Set (or, with none asked for, drop) the hold display by
+            # display, as each one takes the image.
+            held.update(apply_hold([device_id], hold_minutes))
         else:
             failed.append({"device_id": device_id, "error": result.error or result.status})
 
@@ -375,18 +417,16 @@ def push_image() -> tuple[Response, int] | Response:
     else:
         http_status = 202
         status = "quiet"
-    return (
-        jsonify(
-            {
-                "status": status,
-                "sent": sent,
-                "quiet": quiet,
-                "failed": failed,
-                "delivery": delivery_notices(sent),
-            }
-        ),
-        http_status,
-    )
+    reply: dict[str, Any] = {
+        "status": status,
+        "sent": sent,
+        "quiet": quiet,
+        "failed": failed,
+        "delivery": delivery_notices(sent),
+    }
+    if hold_minutes is not None:
+        reply["held_until"] = _held_until(held)
+    return jsonify(reply), http_status
 
 
 def register(app: Flask) -> None:

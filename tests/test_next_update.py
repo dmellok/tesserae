@@ -672,3 +672,95 @@ def test_a_change_after_the_next_checkin_names_both_checkins() -> None:
     assert "after it" not in nu.describe(soon, reach, tz=UTC, now=NOW)["detail"]
     # Nothing scheduled: the next check-in is still the one reported.
     assert _compute(None, reach).next_checkin_at == NOW + 11 * 60 * MIN
+
+
+# -- a display's own hold (#663) ---------------------------------------------
+
+
+def test_next_update_names_the_end_of_a_sent_hold(app: Flask) -> None:
+    """A picture sent with "Hold for" keeps the lineup off the display, and
+    the display goes back to its lineup when the hold ends: that moment is
+    the next update, not the step the lineup takes in the meantime."""
+    client = app.test_client()
+    _sign_in(client)
+    _register(app, client, "panel")
+    _seed_loop(app, "panel")  # steps every 15 minutes
+    device = app.config["DEVICE_REGISTRY"].devices["panel"]
+    until = app.config["SCHEDULER"].hold_sent("panel", 90)
+    with app.test_request_context("/"):
+        timing = nu.DeviceTiming(device)
+        assert timing.hold is not None
+        assert timing.hold.reason == nu.REASON_MANUAL_HOLD and timing.hold.rejoins
+        assert timing.hold.until == pytest.approx(until.timestamp())
+        said = timing.view()
+    assert said["held"] is True
+    assert said["reason"] == "held by a manual hold"
+    assert "held until " in said["text"] and "by a manual hold" in said["text"]
+    # The lineup's next step is at most 15 minutes off; the update is not.
+    assert said["at"] >= until.timestamp()
+
+
+def test_next_update_is_unchanged_once_the_hold_is_released(app: Flask) -> None:
+    client = app.test_client()
+    _sign_in(client)
+    _register(app, client, "panel")
+    _seed_loop(app, "panel")
+    device = app.config["DEVICE_REGISTRY"].devices["panel"]
+    app.config["SCHEDULER"].hold_sent("panel", 90)
+    app.config["SCHEDULER"].clear_sent_hold("panel")
+    with app.test_request_context("/"):
+        timing = nu.DeviceTiming(device)
+        assert timing.hold is None
+        assert timing.view()["held"] is False
+
+
+def test_a_button_hold_reads_the_same_as_a_sent_one(app: Flask) -> None:
+    from datetime import timedelta
+
+    from app.state.device_rotation_state_model import DeviceRotationState
+
+    client = app.test_client()
+    _sign_in(client)
+    _register(app, client, "panel")
+    _seed_loop(app, "panel")
+    device = app.config["DEVICE_REGISTRY"].devices["panel"]
+    until = datetime.now(UTC) + timedelta(minutes=40)
+    app.config["DEVICE_ROTATION_STATE_STORE"].upsert(
+        DeviceRotationState(device_id="panel", rotation_id="loop", override_until=until)
+    )
+    with app.test_request_context("/"):
+        said = nu.DeviceTiming(device).view()
+    assert said["reason"] == "held by a manual hold"
+    assert said["at"] >= until.timestamp() - 1
+
+
+def test_a_hold_waiting_for_a_sleeping_display_ends_after_its_check_in(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The display has not collected the frame, so the hold will be counted
+    again from when it does: its end is told from the next check-in."""
+    client = app.test_client()
+    _sign_in(client)
+    _register(app, client, "panel")
+    _seed_loop(app, "panel")
+    device = app.config["DEVICE_REGISTRY"].devices["panel"]
+    now = time.time()
+    checkin = now + 3 * 3600
+    monkeypatch.setattr(
+        nu,
+        "reach_for_device",
+        lambda d, now=None: nu.Reach(nu.MODE_SLEEPS, next_checkin_at=checkin, gap_s=4 * 3600),
+    )
+    app.config["SCHEDULER"].hold_sent("panel", 60, awaiting_digest="abc123")
+    with app.test_request_context("/"):
+        hold = nu.hold_for_device(device, now=now)
+    assert hold is not None and hold.reason == nu.REASON_MANUAL_HOLD
+    # Sixty minutes from the check-in, not from the push.
+    assert hold.until == pytest.approx(checkin + 3600)
+
+
+def test_the_longest_hold_still_wins() -> None:
+    reach = nu.Reach(nu.MODE_CONNECTED, live=True)
+    said = _say(NOW + 5 * MIN, reach, nu.Hold(NOW + 30 * MIN, nu.REASON_MANUAL_HOLD, rejoins=True))
+    assert said["at"] == NOW + 30 * MIN
+    assert said["held"] is True and said["reason"] == "held by a manual hold"

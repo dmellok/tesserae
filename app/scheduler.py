@@ -47,6 +47,7 @@ from app.state.deck_migration import deck_to_schedule
 from app.state.deck_model import Deck
 from app.state.deck_nav_store import navigation_locked
 from app.state.deck_store import DeckStore
+from app.state.device_rotation_state_model import DeviceRotationState, SentHold
 from app.state.event_log import EventLog
 from app.state.rotation_model import Rotation, RotationStep
 from app.state.schedule_model import Schedule
@@ -93,6 +94,32 @@ def _pause_active(until: object, now: datetime) -> bool:
     if until.tzinfo is None:
         until = until.replace(tzinfo=UTC)
     return now < until
+
+
+# How long a hold set by a send waits for a sleeping display to collect the
+# frame before it stops waiting and runs out. The same seven days that cap
+# the hold itself, so a display that never comes back is not held for good.
+_SENT_HOLD_MAX_WAIT = timedelta(days=7)
+
+
+def _sent_hold(state: Any) -> SentHold | None:
+    """The hold a send set on this display, while it is the hold in force
+    (see :meth:`DeviceRotationState.live_sent_hold`). Tolerates the plain
+    stand-ins tests use for a state record."""
+    read = getattr(state, "live_sent_hold", None)
+    return read() if callable(read) else None
+
+
+def _store_patch(store: Any, device_id: str, fields: dict[str, Any]) -> None:
+    """Write ``fields`` of one display's record, leaving every other field
+    as stored. Falls back to a whole-record write for stores without
+    ``patch`` (test fakes)."""
+    patch = getattr(store, "patch", None)
+    if callable(patch):
+        patch(device_id, fields)
+        return
+    state = store.get(device_id) or DeviceRotationState(device_id=device_id)
+    store.upsert(state.model_copy(update=fields))
 
 
 def _local(now: datetime, tz: tzinfo | None) -> datetime:
@@ -976,6 +1003,10 @@ class Scheduler:
         # that ran out are cleared first and their displays queued for a
         # catch-up on what they missed, display-targeted, before the fire
         # pass so anything newer due this tick lands last.
+        # Holds set by a send (#663) are settled before anything reads who
+        # is held: one whose display has just collected its frame is counted
+        # again from that moment, and one still waiting is kept alive.
+        self._settle_sent_holds(now)
         pause_states = self._pause_states()
         self._release_lapsed_pauses(now, pause_states)
         paused = self._pause_ids(now, pause_states)
@@ -1656,9 +1687,9 @@ class Scheduler:
         lapsed = [
             s
             for s in states.values()
-            if s.rotation_id is not None
-            and s.override_until is not None
+            if s.override_until is not None
             and now >= s.override_until
+            and (s.rotation_id is not None or _sent_hold(s) is not None)
         ]
         if not lapsed:
             return
@@ -1666,7 +1697,24 @@ class Scheduler:
         for state in lapsed:
             if state.device_id in paused:
                 continue  # rejoins once the display's own pause is over
+            sent = _sent_hold(state)
             rotation = rotations.get(state.rotation_id or "")
+            if sent is not None:
+                # A hold set by a send (#663) kept the display out of every
+                # lineup it is in, so it rejoins whichever one is running
+                # now. With none running there is nothing to put back: the
+                # hold is dropped and the next step that fires paints it.
+                rotation = next(
+                    (
+                        r
+                        for r in self._lineups_reaching(state.device_id)
+                        if self.compute_step_state(r, now) is not None
+                    ),
+                    None,
+                )
+                if rotation is None:
+                    self._patch_state(state, {"override_until": None, "sent_hold": None})
+                    continue
             if rotation is None or not rotation.enabled or not rotation.steps:
                 # Rotation gone or off: just drop the stale hold.
                 self._patch_state(state, {"override_until": None})
@@ -1680,8 +1728,10 @@ class Scheduler:
             page_id = rotation.steps[picked].page_id
             if self._page_exists is not None and not self._page_exists(page_id):
                 continue
-            if state.step_index == picked:
-                # Already showing the current step; nothing to push.
+            if sent is None and state.step_index == picked:
+                # Already showing the current step; nothing to push. (After
+                # a send the display shows what was sent, whatever step is
+                # recorded, so that one is always pushed back.)
                 self._patch_state(state, {"override_until": None})
                 continue
             result = self._push_factory().push(
@@ -1699,7 +1749,15 @@ class Scheduler:
                 result.status,
             )
             if result.status in ("sent", "quiet", "no_change"):
-                self._patch_state(state, {"override_until": None, "step_index": picked})
+                self._patch_state(
+                    state,
+                    {
+                        "override_until": None,
+                        "sent_hold": None,
+                        "rotation_id": rotation.id,
+                        "step_index": picked,
+                    },
+                )
             if result.status in DELIVERED_STATUSES:
                 self._catchup_satisfied({state.device_id})
             if self._event_log is not None:
@@ -1728,6 +1786,13 @@ class Scheduler:
         showing: dict[str, set[str]] = {}
         claimed: set[str] = set()
         held_devices = self._all_held_device_ids(now)
+        # A display holding something sent by hand (#663) shows that, not
+        # the lineup page recorded for it: only the dashboard that was sent
+        # may refresh there, and a loose image has no page to refresh.
+        for device_id, sent in self._sent_held(now).items():
+            claimed.add(device_id)
+            if sent.page_id:
+                showing.setdefault(sent.page_id, set()).add(device_id)
 
         def ruled_out(page_id: str, device_id: str) -> bool:
             """A page the display's own automations rule out right now (a
@@ -2149,12 +2214,17 @@ class Scheduler:
         if self._deck_store is None or self._deck_nav_store is None:
             return
         paused = self._paused_or_read(now, paused)
+        sent_held = self._sent_held(now)
         for deck in self._deck_store.all():
             if not deck.enabled or deck.home_timeout_minutes <= 0 or not deck.device_ids:
                 continue
             for device_id in deck.device_ids:
                 if device_id in paused:
                     continue  # returns home once the display's pause is over
+                if device_id in sent_held:
+                    # Someone sent this display a picture and asked for it
+                    # to stay (#663); it returns home once that hold is over.
+                    continue
                 # Read the position, deliver and record under the display's
                 # navigation lock, so a button press or Home Assistant's
                 # Next / Previous can't interleave with the return.
@@ -3243,13 +3313,257 @@ class Scheduler:
             states = self._rotation_state_store.all()
         except Exception:
             return set()
+        # A hold set by a send keeps the display out of every lineup it is
+        # in, not only the one recorded beside it: a display can sit in a
+        # morning lineup and an evening one.
         return {
             s.device_id
             for s in states.values()
-            if s.rotation_id == rotation_id
-            and s.override_until is not None
+            if s.override_until is not None
             and now < s.override_until
+            and (s.rotation_id == rotation_id or _sent_hold(s) is not None)
         }
+
+    # -- holds set by a send (#663) --------------------------------------
+
+    def _lineups_reaching(self, device_id: str) -> list[Rotation]:
+        """The enabled lineups that step on ``device_id``."""
+        return [
+            r
+            for r in self._cycle_records()
+            if r.enabled and r.steps and self._cycle_reaches(r, device_id)
+        ]
+
+    def lineup_device_ids(self) -> set[str]:
+        """Every display some enabled lineup steps on. The Send page offers
+        "Hold for" only for these: on any other display nothing would
+        replace the picture anyway."""
+        out: set[str] = set()
+        for rotation in self._cycle_records():
+            if not rotation.enabled or not rotation.steps:
+                continue
+            deck = self._deck_store.get(rotation.id) if self._deck_store is not None else None
+            if deck is not None and deck.device_ids:
+                out.update(deck.device_ids)
+            elif rotation.device_ids:
+                out.update(rotation.device_ids)
+            elif self._device_ids_for_page is not None:
+                for step in rotation.steps:
+                    try:
+                        out.update(self._device_ids_for_page(step.page_id) or [])
+                    except Exception:
+                        continue
+        return out
+
+    def hold_sent(
+        self,
+        device_id: str,
+        minutes: int,
+        *,
+        now: datetime | None = None,
+        page_id: str | None = None,
+        awaiting_digest: str | None = None,
+    ) -> datetime | None:
+        """Hold what was just sent to ``device_id`` for ``minutes``: lineup
+        steps, home returns and refreshes of other dashboards leave the
+        display alone until then, and the rejoin pass brings it back to its
+        lineup when the hold lapses.
+
+        This is the hold a button press sets (``override_until``), marked as
+        coming from a send. It replaces any hold already there. ``page_id``
+        is the dashboard sent (``None`` for a loose image).
+        ``awaiting_digest`` is the frame's digest when the display has not
+        collected it yet; the hold is then counted again from the moment it
+        does (see :meth:`_settle_sent_holds`). Returns when the hold ends, or
+        ``None`` when no state store is wired."""
+        store = self._rotation_state_store
+        if store is None:
+            return None
+        now = now or datetime.now(UTC)
+        until = now + timedelta(minutes=minutes)
+        fields: dict[str, Any] = {
+            "override_until": until,
+            "sent_hold": SentHold(
+                until=until,
+                minutes=minutes,
+                set_at=now,
+                awaiting_digest=awaiting_digest or None,
+                page_id=page_id or None,
+            ),
+        }
+        # Record the lineup the display is in and the step it shows now, so
+        # a button press during the hold steps on from there. A display in
+        # no lineup keeps no lineup: the hold still stops a home return.
+        reaching = self._lineups_reaching(device_id)
+        current = next(
+            ((r, i) for r in reaching if (i := self.live_step_index(r, now)) is not None),
+            None,
+        )
+        if current is not None:
+            fields["rotation_id"], fields["step_index"] = current[0].id, current[1]
+        else:
+            fields["rotation_id"] = reaching[0].id if reaching else None
+        _store_patch(store, device_id, fields)
+        logger.info(
+            "sent hold: device=%s held for %d min, until %s%s",
+            device_id,
+            minutes,
+            until.isoformat(),
+            " (counted again once the display collects the frame)" if awaiting_digest else "",
+        )
+        return until
+
+    def clear_sent_hold(self, device_id: str) -> bool:
+        """Drop a hold an earlier send set, because a later send to the same
+        display asked for none: the picture then stays until the lineup's
+        next step, as a send without a hold always has. A button's hold is
+        not touched. Returns whether a sent hold was dropped."""
+        store = self._rotation_state_store
+        if store is None:
+            return False
+        try:
+            state = store.get(device_id)
+        except Exception:
+            return False
+        if state is None or _sent_hold(state) is None:
+            return False
+        self._patch_state(state, {"override_until": None, "sent_hold": None})
+        return True
+
+    def release_hold(self, device_id: str, *, now: datetime | None = None) -> bool:
+        """End ``device_id``'s hold now, whoever set it (a send, a button
+        press, a touch). The display rejoins its lineup on the next tick,
+        exactly as if the hold had run out: the hold is stored as lapsed
+        rather than removed, which is what the rejoin pass looks for.
+        Returns whether there was a hold to end."""
+        store = self._rotation_state_store
+        if store is None:
+            return False
+        now = now or datetime.now(UTC)
+        try:
+            state = store.get(device_id)
+        except Exception:
+            return False
+        if state is None or state.override_until is None or now >= state.override_until:
+            return False
+        fields: dict[str, Any] = {"override_until": now}
+        sent = _sent_hold(state)
+        if sent is not None:
+            fields["sent_hold"] = sent.model_copy(update={"until": now, "awaiting_digest": None})
+        self._patch_state(state, fields)
+        logger.info("hold released early: device=%s", device_id)
+        return True
+
+    def manual_hold_for_device(
+        self, device_id: str, now: datetime | None = None
+    ) -> tuple[datetime, int | None, bool] | None:
+        """The hold on ``device_id`` right now, for the Next update line:
+        ``(until, restart_minutes, rejoins)``. ``restart_minutes`` is set
+        while a sent hold still waits for the display to collect its frame
+        (the hold will be counted again, for that long, from the moment it
+        does). ``rejoins`` says the display goes back to a lineup when the
+        hold ends. ``None`` when nothing holds it."""
+        store = self._rotation_state_store
+        if store is None:
+            return None
+        now = now or datetime.now(UTC)
+        try:
+            state = store.get(device_id)
+        except Exception:
+            return None
+        if state is None or state.override_until is None or now >= state.override_until:
+            return None
+        sent = _sent_hold(state)
+        waiting = sent.minutes if sent is not None and sent.awaiting_digest else None
+        return state.override_until, waiting, state.rotation_id is not None
+
+    def _sent_held(self, now: datetime) -> dict[str, SentHold]:
+        """Displays inside a hold that a send set, with what was asked."""
+        if self._rotation_state_store is None:
+            return {}
+        try:
+            states = self._rotation_state_store.all()
+        except Exception:
+            return {}
+        return {
+            s.device_id: sent
+            for s in states.values()
+            if s.override_until is not None
+            and now < s.override_until
+            and (sent := _sent_hold(s)) is not None
+        }
+
+    def _settle_sent_holds(self, now: datetime) -> None:
+        """Count a sent hold from the moment its display collects the frame.
+
+        A hold is first counted from the push. A sleeping battery display
+        may not wake until after that has run out, and the lineup would then
+        replace a picture nobody saw. So while the display has not collected
+        the frame the hold is kept alive (extended by its own length each
+        time it would lapse), and once the push manager records the frame as
+        served the hold is set to end ``minutes`` after that moment.
+
+        The wait ends early when something else replaces the frame before
+        the display takes it, and after ``_SENT_HOLD_MAX_WAIT`` for a display
+        that never comes back; the hold then runs out as counted."""
+        store = self._rotation_state_store
+        if store is None:
+            return
+        try:
+            states = store.all()
+        except Exception:
+            logger.exception("sent holds: state store read failed")
+            return
+        waiting = [
+            (s, sent)
+            for s in states.values()
+            if (sent := _sent_hold(s)) is not None and sent.awaiting_digest
+        ]
+        if not waiting:
+            return
+        pusher = self._push_factory()
+        served_for = getattr(pusher, "last_served_render_for", None)
+        parked_for = getattr(pusher, "held_render_for", None)
+        latest_for = getattr(pusher, "latest_render_for", None)
+        for state, sent in waiting:
+            try:
+                served = served_for(state.device_id) if callable(served_for) else None
+                newest = (parked_for(state.device_id) if callable(parked_for) else None) or (
+                    latest_for(state.device_id) if callable(latest_for) else None
+                )
+            except Exception:
+                logger.exception("sent holds: render lookup for %s failed", state.device_id)
+                continue
+            served = served if isinstance(served, dict) else {}
+            newest = newest if isinstance(newest, dict) else {}
+            until = state.override_until
+            if served.get("digest") == sent.awaiting_digest:
+                at = served.get("served_at")
+                collected = (
+                    datetime.fromtimestamp(float(at), UTC) if isinstance(at, (int, float)) else now
+                )
+                until = collected + timedelta(minutes=sent.minutes)
+                logger.info(
+                    "sent hold: device=%s collected its frame, held until %s",
+                    state.device_id,
+                    until.isoformat(),
+                )
+                done = True
+            elif newest.get("digest") != sent.awaiting_digest:
+                done = True  # replaced before it was collected: stop waiting
+            elif now - sent.set_at >= _SENT_HOLD_MAX_WAIT:
+                done = True  # the display never came for it
+            elif now >= state.override_until:
+                until = now + timedelta(minutes=sent.minutes)
+                done = False
+            else:
+                continue
+            update: dict[str, Any] = {"until": until}
+            if done:
+                update["awaiting_digest"] = None
+            self._patch_state(
+                state, {"override_until": until, "sent_hold": sent.model_copy(update=update)}
+            )
 
     def _all_held_device_ids(self, now: datetime) -> set[str]:
         """Devices inside a manual hold for any rotation."""
@@ -3282,11 +3596,21 @@ class Scheduler:
             return
         for state in states.values():
             if (
-                state.rotation_id == rotation_id
+                (state.rotation_id == rotation_id or _sent_hold(state) is not None)
                 and state.device_id in held
                 and state.device_id in bound
             ):
-                self._patch_state(state, {"override_until": None, "step_index": step_index})
+                # A hold set by a send goes the same way, and the display is
+                # recorded on the lineup that was just played.
+                self._patch_state(
+                    state,
+                    {
+                        "override_until": None,
+                        "sent_hold": None,
+                        "rotation_id": rotation_id,
+                        "step_index": step_index,
+                    },
+                )
 
     def _fire_rotation(
         self,

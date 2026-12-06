@@ -157,6 +157,10 @@
         {% set _fit = form_values.get('fit', 'fit') %}
         {% set _rotate = form_values.get('rotate', '0') %}
         <fieldset class="send-options-pane" data-send-pane="image" disabled hidden>
+          {# The part of the picture kept by "Fill": set by dragging it in the
+             live preview (send.js). The middle is the plain fill. #}
+          <input type="hidden" name="focus_x" value="0.5" data-send-focus-x>
+          <input type="hidden" name="focus_y" value="0.5" data-send-focus-y>
           <div class="send-options-grid">
             <div class="field">
               <label for="send-fit">Image fit{{ info_pop("How the image maps onto the panel when it isn't already panel-sized.") }}</label>
@@ -232,6 +236,7 @@
           <label class="tile send-tile{% if _ticked %} is-on{% endif %}">
             <input type="checkbox" name="device_id" value="{{ d.id }}"
                    data-panel-w="{{ d.w }}" data-panel-h="{{ d.h }}" data-label="{{ d.label }}"
+                   {% if d.in_lineup %}data-in-lineup{% endif %}
                    {% if _ticked %}checked{% endif %}>
             <span class="tile-check" aria-hidden="true"><i class="ph-bold ph-check"></i></span>
             <span class="tile-body">
@@ -246,6 +251,31 @@
         <p class="field-help">No displays registered yet, add one in <a href="{{ url_for('auth.settings_area', area='devices') }}">Settings → Devices</a> before pushing.</p>
         {% endif %}
       </div>
+
+      {# Hold for (#663): how long the lineup leaves the sent picture alone.
+         It only means something for a display that is in a lineup, so the
+         choice is switched off (and says why) until one of those is ticked.
+         A switched-off select posts nothing, which is "no hold". The page
+         script keeps this in step with the ticks; the state rendered here
+         is the right one for the ticks the page loads with. #}
+      {% if device_options %}
+      {% set _hold = form_values.get('hold_minutes', '') %}
+      {% set _hold_ticked = namespace(any=false) %}
+      {% for d in device_options %}
+        {% if d.in_lineup and ((d.id in form_device_ids) if form_device_ids else (d.id == sole_device)) %}{% set _hold_ticked.any = true %}{% endif %}
+      {% endfor %}
+      <div class="field send-hold" data-send-hold-field>
+        <label for="send-hold">Hold for{{ info_pop("How long the display's lineup leaves this alone. When the time is up the display goes back to its lineup. Play on the Lineups page ends it early. For a display that sleeps, the time is counted from when it collects the picture.") }}</label>
+        <select id="send-hold" name="hold_minutes" data-send-hold {% if not _hold_ticked.any %}disabled{% endif %}>
+          {% for value, label in hold_choices %}
+          <option value="{{ value }}" {% if _hold == value %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+        <p class="field-help" data-send-hold-help
+           data-help-on="The lineup replaces this at its next step unless you pick a time. On a display drawing a control panel, the time is how long this stays over the panel."
+           data-help-off="None of the ticked displays is in a lineup, so this stays until you send something else.">{% if _hold_ticked.any %}The lineup replaces this at its next step unless you pick a time.{% else %}None of the ticked displays is in a lineup, so this stays until you send something else.{% endif %}</p>
+      </div>
+      {% endif %}
 
       <div class="send-actions">
         <button type="submit" class="dx-btn-primary send-push" data-send-push disabled>
@@ -297,6 +327,12 @@
           <p data-send-preview-placeholder-text>Preview appears once there is something to send</p>
         </div>
       </div>
+      <p class="muted preview-pan" data-send-pan hidden>
+        <i class="ph ph-hand-grabbing" aria-hidden="true"></i>
+        <span>Drag the picture to choose what is kept.</span>
+        <span class="preview-pan-at" data-send-pan-at aria-live="polite"></span>
+        <button type="button" class="dx-btn-ghost-sm" data-send-pan-reset hidden>Centre it</button>
+      </p>
       <p class="muted preview-dims" data-send-preview-dims>{{ panel.w }} × {{ panel.h }}</p>
     </div>
   </section>

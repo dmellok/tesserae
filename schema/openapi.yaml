@@ -479,6 +479,15 @@ paths:
         `status: "quiet"` so the caller can tell that apart from a
         real failure.
 
+        `hold_minutes` is optional. A dashboard pushed to a display that
+        is in a lineup stays only until the lineup's next step; with
+        `hold_minutes` the lineup leaves each display the push reached
+        alone for that long, then the display rejoins its lineup. It is
+        the hold a button press sets: Home Assistant's Hold number shows
+        it counting down, and Play on the lineup ends it early. A display
+        skipped for quiet hours gets no hold. The reply then carries
+        `held_until`.
+
         Status code map:
 
         | `status`     | HTTP |
@@ -569,6 +578,16 @@ paths:
         `failed`, so a partial result is readable without inferring it
         from a count.
 
+        On a display that is in a lineup the image stays only until the
+        lineup's next step, and a battery display that wakes about as
+        often as the lineup steps may never show it. `hold_minutes` keeps
+        the lineup off each display the image reached for that long; the
+        display rejoins its lineup afterwards. It is the hold a button
+        press sets, so Play on the lineup ends it early. For a display
+        that sleeps, the time is counted again from the moment it collects
+        the image, so the image is on screen for the time asked. A display
+        listed under `quiet` or `failed` gets no hold.
+
         Status code map:
 
         | `status`  | HTTP | Meaning                                  |
@@ -627,6 +646,19 @@ paths:
                     hours. Off by default; set it for images that are worth
                     a refresh at 3am (a doorbell snapshot, an alarm frame)
                     rather than for ambient content.
+                hold_minutes:
+                  type: integer
+                  minimum: 1
+                  maximum: 10080
+                  description: >-
+                    Keep what was sent on each display the push reached for this
+                    many minutes: the display's lineup skips it (steps and home returns)
+                    and it rejoins the lineup when the time is up. A whole number from 1
+                    to 10080 (seven days); anything else is a 400, not clamped. Omitted,
+                    the picture stays until the lineup's next step, as before. A later
+                    push to the same display takes its own hold, or clears this one if
+                    it sends none.
+                  example: 240
       responses:
         '200':
           description: The image was published to at least one display.
@@ -1564,6 +1596,19 @@ components:
             Subset of device ids to push to. Omit to fan out to every
             device the page is bound to.
           example: [pi_kitchen, pi_bedroom]
+        hold_minutes:
+          type: integer
+          minimum: 1
+          maximum: 10080
+          description: >-
+            Keep what was sent on each display the push reached for this
+            many minutes: the display's lineup skips it (steps and home returns)
+            and it rejoins the lineup when the time is up. A whole number from 1
+            to 10080 (seven days); anything else is a 400, not clamped. Omitted,
+            the picture stays until the lineup's next step, as before. A later
+            push to the same display takes its own hold, or clears this one if
+            it sends none.
+          example: 240
 
     WebhookPushResponse:
       type: object
@@ -1587,6 +1632,20 @@ components:
           type: string
           nullable: true
           description: Failure detail when `status` is `failed` / `bad_request` / `not_found`.
+        held_until:
+          type: object
+          description: >-
+            Present only when the request carried `hold_minutes`: when the
+            hold on each display the push reached ends, display id to an
+            ISO 8601 UTC time. A display that was skipped is not listed.
+            For a sleeping display that has not collected the frame yet
+            this is counted from the push, and it moves once the display
+            does collect it.
+          additionalProperties:
+            type: string
+            format: date-time
+          example:
+            pi_kitchen: "2026-07-04T09:30:00+00:00"
 
     WebhookImagePushResponse:
       type: object
@@ -1619,3 +1678,17 @@ components:
           type: string
           nullable: true
           description: Failure detail when the request itself was rejected.
+        held_until:
+          type: object
+          description: >-
+            Present only when the request carried `hold_minutes`: when the
+            hold on each display the push reached ends, display id to an
+            ISO 8601 UTC time. A display that was skipped is not listed.
+            For a sleeping display that has not collected the frame yet
+            this is counted from the push, and it moves once the display
+            does collect it.
+          additionalProperties:
+            type: string
+            format: date-time
+          example:
+            pi_kitchen: "2026-07-04T09:30:00+00:00"
