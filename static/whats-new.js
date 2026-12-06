@@ -27,11 +27,16 @@
       tab.setAttribute("aria-selected", i === at ? "true" : "false");
       tab.tabIndex = i === at ? 0 : -1;
     });
+    // A page that is not showing keeps its room (the stage is as tall as the
+    // tallest page, so the dialog never changes size) and is only put out of
+    // sight; see whats-new.css.
     panels.forEach((panel, i) => {
-      panel.hidden = i !== at;
+      panel.hidden = false;
+      panel.classList.toggle("is-off", i !== at);
+      panel.setAttribute("aria-hidden", i !== at ? "true" : "false");
     });
     if (count) count.textContent = at + 1 + " of " + panels.length;
-    if (back) back.hidden = at === 0;
+    if (back) back.disabled = at === 0;
     if (next) next.textContent = at === last ? "Done" : "Next";
   }
 
@@ -96,7 +101,14 @@
     // Keep the keyboard inside the dialog while it is open.
     const stops = Array.from(
       dialog.querySelectorAll('button:not([hidden]), a[href], input:not([type="hidden"])')
-    ).filter((el) => el.tabIndex !== -1 && el.offsetParent !== null);
+    ).filter(
+      (el) =>
+        el.tabIndex !== -1 &&
+        !el.disabled &&
+        el.offsetParent !== null &&
+        // Pages that are not showing keep their room but are not visible.
+        window.getComputedStyle(el).visibility !== "hidden"
+    );
     if (!stops.length) return;
     const first = stops[0];
     const end = stops[stops.length - 1];

@@ -6,6 +6,12 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+## [0.517.1], 2026-12-06
+
+### Fixed
+
+- What's new: the dialog keeps one size from its first page to its last. It grew and shrank with each page, so the **Next** button moved out from under the pointer between clicks. Every page now takes the room of the tallest, **Next** keeps its width when it becomes **Done**, and **Back** keeps its place on the first page. In a short window the pages scroll and the buttons stay where they are.
+
 ## [0.517.0], 2026-12-06
 
 ### Added
