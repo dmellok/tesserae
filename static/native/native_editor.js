@@ -40,13 +40,14 @@ const canvas = $("canvas"),
 
 // The icons the renderer carries (tesserae-native/assets/fonts/build_icons.py).
 const ICONS =
-  `alarm arrow-down arrow-left arrow-right arrow-up battery-charging battery-full battery-low battery-medium
-bell bicycle calendar camera car caret-left caret-right chart-line chat-circle check clock cloud cloud-lightning
-cloud-rain cloud-snow cloud-sun door drop envelope fan fire garage gauge gear heart house info key leaf lightbulb
-lightbulb-filament lightning list-checks lock lock-open map-pin minus moon music-notes package pause play plug plus
-power robot shield-check skip-back skip-forward sliders snowflake speaker-high speaker-none star sun sun-horizon
-television thermometer thermometer-cold thermometer-hot thermometer-simple timer train user users warning
-washing-machine wifi-high wifi-slash wind x`.split(/\s+/);
+  `alarm arrow-down arrow-fat-up arrow-left arrow-right arrow-up arrows-clockwise backspace battery-charging
+battery-full battery-low battery-medium bell bicycle calendar camera car caret-left caret-right chart-line
+chat-circle check circle-notch clock cloud cloud-lightning cloud-rain cloud-snow cloud-sun door drop envelope
+fan fire garage gauge gear heart house info key keyboard leaf lightbulb lightbulb-filament lightning list-checks
+lock lock-open magnifying-glass map-pin minus moon music-notes package pause play plug plus power robot
+shield-check skip-back skip-forward sliders snowflake speaker-high speaker-none spinner star sun sun-horizon
+television thermometer thermometer-cold thermometer-hot thermometer-simple timer train user users video-camera
+warning washing-machine wifi-high wifi-slash wind x`.split(/\s+/);
 
 const text = (prop, label, placeholder = "") => ({ prop, label, kind: "text", placeholder });
 const number = (prop, label, fallback) => ({ prop, label, kind: "number", fallback });
@@ -616,20 +617,34 @@ async function makeGlass() {
   miniShot.height = H;
   canvas.dataset.paper = kind === 0 ? "0" : "1";
   $("theme-wrap").hidden = kind !== 0;
-  $("accent-wrap").hidden = kind !== 0 || !doc?.theme_id;
+  $("accent-wrap").hidden = (kind !== 0 && kind !== 3) || !doc?.theme_id;
 }
 
 // A picture the renderer asks for: fetched in the glass's own pixels, of the
 // source the document gives its key, saved or not. Kept a short while, since
 // every change to the document builds the page again and asks again.
 const pictures = new Map();
-const INKS = [0, 4, 2];
+// Six-colour paper (kind 3) is drawn in colour like a lit glass, so its pictures come the same way.
+const INKS = [0, 4, 2, 0];
+// Is the picture under this key shown live somewhere in the document? Such a
+// picture is not kept: the renderer asks for the next one only when the last
+// has come, and each ask is for a new one.
+function shownLive(key) {
+  let found = false;
+  (function walk(node) {
+    if (found || !node || typeof node !== "object") return;
+    if (node.type === "image" && node.bind === key && node.live) found = true;
+    else for (const inner of Object.values(node)) walk(inner);
+  })(doc.pages);
+  return found;
+}
 async function loadPicture(glass, key, w, h) {
   const source = doc.sources?.[key];
   if (!source?.picture) return;
   const name = JSON.stringify([source, w, h, kind]);
+  const keep = shownLive(key) ? 100 : 20000;
   let got = pictures.get(name);
-  if (!got || Date.now() - got.at > 20000) {
+  if (!got || Date.now() - got.at > keep) {
     got = {
       at: Date.now(),
       bytes: fetch(urls.picture, {
@@ -1363,7 +1378,7 @@ function refresh() {
   $("theme").value = doc.theme_id ?? (doc.theme === "light" ? "=light" : "=dark");
   if (!$("theme").value) $("theme").value = "=dark";
   $("accent").value = String(doc.theme_accent ?? 1);
-  $("accent-wrap").hidden = kind !== 0 || !doc.theme_id;
+  $("accent-wrap").hidden = (kind !== 0 && kind !== 3) || !doc.theme_id;
   drawPages();
   drawSteppers();
   drawOverlay();
@@ -3207,7 +3222,7 @@ function drawInspector() {
     }
     look.push(field(f.label, control));
   }
-  if (kind === 0 && node.type !== "image") look.push(accentField(node));
+  if ((kind === 0 || kind === 3) && node.type !== "image") look.push(accentField(node));
   if (look.length) sections.push(sec("look", "Name and look", look));
 
   // ---- what a finger does ---------------------------------------------------------

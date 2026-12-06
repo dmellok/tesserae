@@ -6,6 +6,16 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+### Added
+
+- Native screens: four things a control panel can now say. They are in the editor's preview at once; a device needs firmware with the present renderer.
+  - **Scrolling.** `"scroll": true` on a row, a column, an `each`, a `list` or a laid-out box lets it hold more than fits. A lit screen follows the finger and runs on when let go; paper turns to the next windowful on a swipe and marks how far through it is.
+  - **Typing.** An `entry` is a field that brings keys up over the page: letters, a number pad, or a pad for a code (`"kind": "pin"`), which is shown as dots, sent with its action and never kept.
+  - **Icons that move.** `"motion"` on a node: `spin`, `pulse`, `beat`, `swing`, `shake`, `bounce` or `float`, always or only while a value is on. Lit screens only.
+  - **A camera as it is.** `"live": true` on an `image` asks for the next picture as soon as the last has come, while the picture is seen. Paper takes one a minute.
+  - Eight more icons: `backspace`, `arrow-fat-up`, `keyboard`, `magnifying-glass`, `spinner`, `circle-notch`, `arrows-clockwise`, `video-camera`.
+- Native screens: the renderer draws for six-colour paper (Spectra 6). The six inks print solid and any other colour as a fine regular weave of them; a scene's palette, accent and its nodes' own colours hold, and nothing moves. The editor's preview of a screen with such a panel is in those inks. No firmware carries the native UI for a six-colour board yet, so this is the preview and the renderer only.
+
 ### Changed
 
 - The MCP bridge this server expects is `tesserae-mcp` 0.23.0, which lets an agent read, save and add any of a screen's control panels (`panel`, `new_panel`). The Agent page tells an older bridge to update.

@@ -1610,10 +1610,15 @@ def _instance(device_id: str) -> Device:
     return device
 
 
+# Panels that print the six inks of Spectra 6 (the seven-colour ones print
+# those six and an orange the renderer does not use).
+_SIX_INK_GAMUTS = ("waveshare_e6", "spectra_6", "inky_7colour")
+
+
 def _glass(device: Device) -> tuple[int, int, int]:
     """The preview's glass: width, height, and the renderer's kind of glass
-    (0 lit, 1 four greys, 2 black and white). A native screen lies down, so
-    the longer side is its width."""
+    (0 lit, 1 four greys, 2 black and white, 3 six-colour paper). A native
+    screen lies down, so the longer side is its width."""
     from app.panel import device_panel
 
     panel = device_panel(device)
@@ -1621,7 +1626,15 @@ def _glass(device: Device) -> tuple[int, int, int]:
     w = int(panel.w if panel is not None else block.get("w") or 800)
     h = int(panel.h if panel is not None else block.get("h") or 480)
     gamut = str(block.get("gamut") or getattr(panel, "gamut", "") or "")
-    kind = 1 if "gray" in gamut or "grey" in gamut else 2 if gamut in ("bw", "mono", "bw_1") else 0
+    kind = (
+        1
+        if "gray" in gamut or "grey" in gamut
+        else 2
+        if gamut in ("bw", "mono", "bw_1")
+        else 3
+        if gamut in _SIX_INK_GAMUTS
+        else 0
+    )
     return max(w, h), min(w, h), kind
 
 
@@ -2074,7 +2087,7 @@ try {
   for (const [k, v] of Object.entries(job.values)) tn._tnw_set(str(k), str(JSON.stringify(v)));
   if (job.page) tn._tnw_show_page(job.page);
   const step = (ms) => { for (let t = 0; t < ms; t += 16) tn._tnw_step(16); };
-  const inks = [0, 4, 2][job.kind];
+  const inks = [0, 4, 2, 0][job.kind];
   for (let round = 0; round < 3; round++) {
     step(400);
     const asks = [];

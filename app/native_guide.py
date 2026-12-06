@@ -78,6 +78,11 @@ FREE DRAWING (a fully custom interface: a cassette player, a hi-fi, a console; n
   "background" shows server-rendered artwork (any HTML/CSS/SVG as a dashboard); lay boxes with actions over it.
   PAPER prints four inks only: #000000 #555555 #AAAAAA #FFFFFF (two on some). list_devices says which
   glass a device has. Design a paper page in those four, with no gradients; text smaller than 14 breaks up.
+  SIX-COLOUR PAPER (Spectra 6) prints #000000 #FFFFFF #FFFF00 #FF0000 #0000FF #00FF00 solid, and any
+  other colour as a fine weave of those (orange is red and yellow). Palette, accent and a node's
+  colours hold as on a lit screen; the page is white and text black unless the palette says. Use
+  flat areas of colour, keep small text black or white, no gradients, nothing moves, and it takes
+  many seconds to print, so design for few changes.
 
 LIVE STACK (tiles that are only there while they matter)
   {"type": "stack", "children": [tile, tile, ...]} takes one place and shows ONE of its children:
@@ -137,6 +142,36 @@ DONE ON THE GLASS (no round trip to the house)
   "text" (a text), "icon" (an icon), "color" (text, icon, line, arc), "fill" (a box). A value is
   looked up as written ("playing", "42", "true"), then as "on" / "off", then under "else".
 
+SCROLLING (more than fits)
+  "scroll": true on a row, a col, an each, a list, or a box with a "layout": what does not fit is
+  reached with a finger. Lit, it follows the finger and runs on; on paper a swipe turns to the next
+  windowful and a mark at the edge says how far through. Nothing in it is squeezed: give a child
+  "h" in a column and "w" in a row (a card in a row that says neither takes two fifths of the
+  window). "snap": "start" | "center" brings a child to rest. A scrolling each or list shows up to
+  30 items ("max") and takes the room left where it stands. Use it for a long list, an agenda, a
+  strip of tiles; do not use it to hide a page that is simply too full.
+    {"type": "each", "bind": "rooms", "scroll": true, "item": {"type": "box", "layout": "row", "h": 44, ...}}
+    {"type": "box", "layout": "row", "scroll": true, "snap": "start", "h": 150, "children": [tile, tile, ...]}
+
+TYPING (a field, and keys that come up over the page)
+  entry     bind, action, kind ("text" | "number" | "pin"), hint, title, icon, max, size, w
+            A tap brings up letters (figures and signs behind "123") or a pad of figures. The tick
+            writes what was typed under "bind" and sends "action" with it: a string, or a number
+            for "number". A "pin" shows dots, is sent and never kept; with "max" it is sent as its
+            last figure goes in. Give the action a "value_key" so the house gets it where it wants it:
+              "actions": {"alarm.off": {"ha": "alarm_control_panel.alarm_disarm",
+                                        "entity_id": "alarm_control_panel.home", "value_key": "code"}}
+              {"type": "entry", "kind": "pin", "max": 4, "title": "Alarm code", "action": "alarm.off"}
+            An action of {"set": "<key>"} keeps a typed text or number on the server.
+
+MOVING ICONS (lit screens; paper stands still)
+  "motion" on any node, an icon most of all: "spin" (a fan, a wait), "pulse", "beat" (a heart),
+  "swing", "shake" (a bell), "bounce", "float". As a word it runs always; to run only while
+  something is on: {"kind": "spin", "bind": "<value key>", "is": <value>?, "period": ms?}.
+    {"type": "icon", "icon": "fan", "size": 48, "motion": {"kind": "spin", "bind": "fan_on"}}
+  More icons: backspace arrow-fat-up keyboard magnifying-glass spinner circle-notch
+  arrows-clockwise video-camera ("circle-notch" with "spin" is a wait).
+
 MORE PARTS
   dial      bind, action, min, max, step, start (135), end (45), width, color, track, knob:
             a ring with a knob to take round; sends the number where the finger lifts
@@ -147,7 +182,7 @@ MORE PARTS
   stepper   bind, action, min, max, step, unit, size: a number with a large key either side
   segments  bind, action, size, options: ["A", "B"] or [{"label", "value", "icon"}]: one in force
   text      a bound number takes "precision", "prefix" and "unit"
-  each      bind (a list), item (a node), max (6), layout ("col" | "row"), gap, empty (a node):
+  each      bind (a list), item (a node), max (6), layout ("col" | "row"), gap, empty (a node), scroll:
             the item node drawn once for every item of the list. Inside it "$" is the item:
             "bind": "$.title", "fill": "@$.color", or "bind": "$" for a list of plain strings.
             An item in a column needs "h", in a row "w".
@@ -167,10 +202,12 @@ WHOLE CARDS (fixed layout, each takes label and icon)
   weather  bind, unit, condition, forecast, sky   ("sky": true draws the weather across the whole card, moving on a lit screen)
   actions  bind, caption_bind, keys: [{icon, action}]   up to five keys
   chips    bind, options | options_bind, action
-  list     bind, max, action                       with action, rows can be ticked
+  list     bind, max, action, scroll               with action, rows can be ticked; "scroll": true for a long one
   chart    bind, unit, history
   clock    hours ("24" | "12"), date, caption_bind
-  image    bind, frame, every                      bind names a picture key; "every": seconds asks again (a camera)
+  image    bind, frame, every, live                bind names a picture key; "every": seconds asks again (a camera's still);
+           "live": true (or frames a second, 5 by default, 15 at most) is a camera as it is on a lit
+           screen: the next picture is asked for as soon as the last has come. Paper takes one a minute.
   print    bind (0..100), state, remaining (+ remaining_in: min|h|s), layer, layers, nozzle, bed, title, art
            a print job on one card; leave out what the printer does not say
   button   action | page
