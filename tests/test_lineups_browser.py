@@ -1822,7 +1822,10 @@ def test_editing_a_sidebar_condition_keeps_one_picker_and_saves(real: tuple[str,
             one_picker()
             assert start.input_value() == value and page.evaluate(focused)
         start.press("Home")
-        page.keyboard.type("1130P")
+        # At a person's pace: each key saves, and the answers come back between
+        # keys. A redraw that moved the field then would send the rest of the
+        # time to its first part.
+        page.keyboard.type("1130P", delay=150)
         saved([{"start_local": "23:30", "end_local": "06:00", "days_of_week": []}])
         one_picker()
         assert page.evaluate(focused)
@@ -1835,6 +1838,7 @@ def test_editing_a_sidebar_condition_keeps_one_picker_and_saves(real: tuple[str,
         # A new Home Assistant row saves once it names an entity.
         entity = picker.locator('.cp-row[data-row-idx="1"] input[type=text]').first
         entity.fill("sun.sun")
+        entity.press("Enter")  # a text field commits on Enter or on leaving it
         saved(
             [
                 {"start_local": "23:30", "end_local": "06:00", "days_of_week": [0]},
