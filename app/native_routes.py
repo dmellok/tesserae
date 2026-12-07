@@ -2021,6 +2021,115 @@ def editor_save(device_id: str) -> Response:
     )
 
 
+# -- a panel as a file to hand on (app/native_share.py) --------------------------
+
+
+def _share_filename(name: str) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or "control-panel"
+    return f"{slug[:40]}.tesserae-panel.json"
+
+
+@bp_admin.get("/<device_id>/share.json")
+def share_export(device_id: str) -> Response:
+    """This panel as a file somebody else can add to a screen of theirs. No
+    thing in Home Assistant is named in it; ``?pictures=1`` sends the
+    pictures uploaded for it too."""
+    from app import native_share
+
+    device = _instance(device_id)
+    panel_id = _asked_panel(device)
+    names = {p["id"]: p["name"] for p in panels(device)}
+    assets: dict[str, bytes] = {}
+    folder = assets_dir(device)
+    if folder.is_dir():
+        for held in folder.iterdir():
+            with contextlib.suppress(OSError):
+                assets[held.name] = held.read_bytes()
+    doc = native_share.export_panel(
+        load_scene(device, panel_id),
+        name=names.get(panel_id, _PANEL_NAME),
+        glass=_glass(device),
+        version=str(current_app.config.get("APP_VERSION") or ""),
+        assets=assets,
+        with_pictures=request.args.get("pictures") == "1",
+        plugin_registry=current_app.config.get("PLUGIN_REGISTRY"),
+    )
+    resp = current_app.response_class(json.dumps(doc, indent=1), mimetype="application/json")
+    resp.headers["Content-Disposition"] = f'attachment; filename="{_share_filename(doc["name"])}"'
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+def _shared_doc() -> Any:
+    """The shared panel a request carries, or a Response saying why not."""
+    from app import native_share
+
+    raw = request.get_data(cache=False)
+    try:
+        return native_share.read_shared(raw)
+    except native_share.ShareError as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
+
+
+@bp_admin.post("/<device_id>/share/read")
+def share_read(device_id: str) -> Any:
+    """What a shared panel is and what it needs, before anything is saved."""
+    from app import native_share
+
+    device = _instance(device_id)
+    doc = _shared_doc()
+    if not isinstance(doc, dict):
+        return doc
+    problem = scene_problem(doc["scene"])
+    if problem:
+        return jsonify({"ok": False, "error": f"That control panel cannot be used: {problem}"}), 400
+    told = native_share.describe(
+        doc, glass=_glass(device), plugin_registry=current_app.config.get("PLUGIN_REGISTRY")
+    )
+    return jsonify({"ok": True, **told})
+
+
+@bp_admin.post("/<device_id>/share/add")
+def share_add(device_id: str) -> Any:
+    """Add a shared panel to this screen as a new control panel. The body is
+    ``{"shared": <the file's document>, "things": {<stand-in>: <entity id>}}``."""
+    from app import native_share
+
+    device = _instance(device_id)
+    try:
+        body = json.loads(request.get_data(cache=False).decode("utf-8"))
+        raw = json.dumps(body["shared"]).encode("utf-8")
+        doc = native_share.read_shared(raw)
+    except native_share.ShareError as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
+    except (UnicodeDecodeError, ValueError, KeyError, TypeError):
+        return jsonify({"ok": False, "error": "That file is not a shared control panel."}), 400
+    picks = body.get("things") if isinstance(body.get("things"), dict) else {}
+    scene = native_share.connect(doc, picks)
+    # Its pictures are kept under the names this screen gives them.
+    text = json.dumps(scene)
+    for name, raw_picture in native_share.pictures_of(doc).items():
+        if len(raw_picture) > _ASSET_MAX_BYTES:
+            continue
+        kept = save_asset(device, raw_picture)
+        if kept and kept != name:
+            text = text.replace(json.dumps(name), json.dumps(kept))
+    scene = json.loads(text)
+    problem = scene_problem(scene)
+    if problem:
+        return jsonify({"ok": False, "error": f"That control panel cannot be used: {problem}"}), 400
+    panel_id = add_panel(device, doc["name"])
+    apply_touches(current_app._get_current_object(), device, scene)  # type: ignore[attr-defined]
+    save_scene(device, scene, panel_id)
+    return jsonify(
+        {
+            "ok": True,
+            "id": panel_id,
+            "url": url_for("native_admin.editor", device_id=device.id, panel=panel_id),
+        }
+    )
+
+
 @bp_admin.get("/<device_id>/values.json")
 def editor_values(device_id: str) -> Response:
     device = _instance(device_id)

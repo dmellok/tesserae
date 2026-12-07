@@ -215,6 +215,7 @@ changes. You'll get a "changed externally" reload prompt instead.
 | `native_scene_guide` | The scene format of a native screen (experimental): nodes, parts, values, sources, actions |
 | `render_native_preview` | A picture of a native scene as the device would draw it, saved or draft, on its own kind of screen or another |
 | `get_native_scene` / `set_native_scene` | Read and write a device's native scene; saving sends it to a connected screen |
+| `say` | Keep a line in the log on the Agent page: what the agent was asked and what it is doing. The server sees only tool calls, so this is the agent's side of a build on record |
 | `create_canvas_page` | Create an empty canvas (size it to your panel) |
 | `delete_canvas_page` | Delete a canvas dashboard (refused while a lineup uses it) |
 | `get_canvas` | Read a canvas document (returns a `rev` for concurrency-safe writes) |

@@ -4220,6 +4220,158 @@ $("save").addEventListener("click", save);
     dialog.showModal();
   });
 }
+// Share: this panel out as a file, and one somebody shared in. A shared panel
+// names nothing in Home Assistant (the server puts a stand-in for each thing,
+// app/native_share.py), so adding one asks which of this home's things each
+// stand-in is, from the entities the editor already has.
+{
+  const dialog = $("share-dialog"),
+    download = $("share-download"),
+    pictures = $("share-pictures"),
+    file = $("share-file"),
+    found = $("share-found"),
+    things = $("share-things"),
+    error = $("share-error");
+  let shared = null;
+  const WORDS = {
+    light: "light",
+    switch: "switch",
+    sensor: "sensor",
+    binary_sensor: "sensor that is on or off",
+    camera: "camera",
+    climate: "heating or cooling",
+    cover: "blind or door",
+    media_player: "player",
+    lock: "lock",
+    fan: "fan",
+    scene: "scene",
+    script: "script",
+    vacuum: "vacuum",
+    weather: "weather",
+    person: "person",
+    input_boolean: "switch you made",
+    input_number: "number you made",
+  };
+  const href = () =>
+    root.dataset.shareUrl +
+    (pictures.checked ? (root.dataset.shareUrl.includes("?") ? "&" : "?") + "pictures=1" : "");
+  const fail = (message) => {
+    error.textContent = message;
+    error.hidden = !message;
+  };
+  pictures.addEventListener("change", () => (download.href = href()));
+  download.addEventListener("click", (e) => {
+    if (JSON.stringify(doc) !== savedText) {
+      e.preventDefault();
+      status("Save first: the file is made from the saved panel.");
+      dialog.close();
+    }
+  });
+  $("share").addEventListener("click", () => {
+    download.href = href();
+    shared = null;
+    found.hidden = true;
+    file.value = "";
+    fail("");
+    dialog.showModal();
+  });
+  file.addEventListener("change", async () => {
+    const chosen = file.files?.[0];
+    found.hidden = true;
+    fail("");
+    if (!chosen) return;
+    const text = await chosen.text();
+    const resp = await fetch(root.dataset.shareReadUrl, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: text,
+    });
+    const got = await resp.json().catch(() => ({}));
+    if (!resp.ok || !got.ok) return fail(got.error ?? "That file could not be read.");
+    shared = JSON.parse(text);
+    $("share-name").textContent = got.name;
+    const notes = [];
+    if (got.made_for)
+      notes.push(
+        got.fits
+          ? `Made for a ${got.made_for}, like this one.`
+          : `Made for a ${got.made_for}. This screen is ${got.this_screen}, so it may need rearranging.`
+      );
+    if (got.pictures)
+      notes.push(`Comes with ${got.pictures} picture${got.pictures === 1 ? "" : "s"}.`);
+    if (got.left_out)
+      notes.push(
+        `${got.left_out} picture${got.left_out === 1 ? " was" : "s were"} not sent with it. Upload your own in their place.`
+      );
+    if (got.widgets_missing?.length)
+      notes.push(`Uses widgets this server does not have: ${got.widgets_missing.join(", ")}.`);
+    if (got.dashboards)
+      notes.push(
+        "Shows a dashboard of the sender's as a picture. Point that at one of yours in the editor."
+      );
+    $("share-notes").replaceChildren(...notes.map((n) => el("li", { textContent: n })));
+    $("share-things-title").hidden = !got.things.length;
+    things.replaceChildren(
+      ...got.things.map((thing, i) => {
+        const mine = ha.entities.filter((e) => e.domain === thing.domain);
+        const pick = el(
+          "select",
+          { name: thing.id },
+          el("option", {
+            value: "",
+            textContent: mine.length ? "Choose later" : "None of this kind here",
+          }),
+          ...mine.map((e) => el("option", { value: e.entity_id, textContent: e.name }))
+        );
+        pick.dataset.neShareThing = thing.id;
+        const word = WORDS[thing.domain] ?? thing.domain.replaceAll("_", " ");
+        const nth = got.things.slice(0, i).filter((t) => t.domain === thing.domain).length + 1;
+        return el(
+          "label",
+          { className: "ne-share-thing" },
+          el(
+            "span",
+            {},
+            el("b", {
+              textContent: `A ${word}${got.things.filter((t) => t.domain === thing.domain).length > 1 ? " (" + nth + ")" : ""}`,
+            }),
+            el("small", {
+              textContent: thing.used_for.length ? "used for " + thing.used_for.join(", ") : "",
+            })
+          ),
+          pick
+        );
+      })
+    );
+    if (got.things.length && !ha.entities.length)
+      things.prepend(
+        el("p", {
+          className: "ne-screens-hint",
+          textContent:
+            "Home Assistant is not connected here, so there is nothing to choose from. The panel can still be added and each tile given a thing later.",
+        })
+      );
+    found.hidden = false;
+  });
+  $("share-add").addEventListener("click", async () => {
+    if (!shared) return;
+    const picks = {};
+    for (const pick of things.querySelectorAll("select"))
+      if (pick.value) picks[pick.name] = pick.value;
+    $("share-add").disabled = true;
+    const resp = await fetch(root.dataset.shareAddUrl, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ shared, things: picks }),
+    });
+    const got = await resp.json().catch(() => ({}));
+    $("share-add").disabled = false;
+    if (!resp.ok || !got.ok) return fail(got.error ?? "It could not be added.");
+    window.location.href = got.url;
+  });
+}
 $("enabled").addEventListener("change", async (e) => {
   const resp = await fetch(urls.enabled, {
     method: "POST",
