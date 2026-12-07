@@ -21,6 +21,7 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ### Fixed
 
+- The control panel editor's preview is built from the renderer as it now stands: a page with a night level under 100 answers clicks in the preview at night, as the screen does. The layer that takes the touch which wakes a resting glass had stayed in the way all night.
 - An agent building a control panel over MCP can be followed, as one building a canvas dashboard can. Its calls carried nowhere to go, so the follow toast never named the panel or offered its editor, and the control panel editor, which stands outside the admin shell, had no toast at all. Each call about a control panel now says which screen and panel it is and where its editor is: the toast names it and goes there, an open editor takes the agent's save as it lands, and when the agent makes another panel the editor goes to it.
 - A video camera on a lit control panel that gives 30 pictures a second was thinned to 10 a second, not the 15 intended: which pictures to keep was told by the clock to the millisecond, and the second of each pair came a hair too soon. It now goes by each picture's own stamp, with a little to spare.
 - A live camera that is a video stream (a Bambu printer's, most IP cameras) showed a red exclamation mark on a control panel: Home Assistant's JPEG stream for such a camera can be a placeholder while its stills are the real picture. Those cameras are now asked for stills, four a second; only a camera that makes JPEGs itself is read as a stream.
