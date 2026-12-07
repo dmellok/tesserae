@@ -410,6 +410,22 @@ Successful registrations don't count against the limit. Failed registrations and
 all discover calls consume attempts. An attacker needs a fresh pairing
 code for each successful registration.
 
+The source IP is the direct peer, or the address the nearest reverse
+proxy reported (the last `X-Forwarded-For` entry). It is not a strong
+identity: a caller on the local network may send that header itself.
+
+So wrong pairing codes are also counted across all callers together: 20
+per 60 seconds, shared with the Companion's `POST /api/app/v1/pair`.
+Once that is spent, `/register` answers 429 to every caller until the
+window passes, whatever code it carries, and the code is not looked at
+or used up. A code lives ten minutes, so no more than 200 of the million
+values can be tried against it. Only a wrong code counts: a malformed
+request or an unknown `kind` does not, and neither does `/discover`.
+
+A client that gets 429 should wait for `Retry-After` seconds and try the
+same code again. It should not retry sooner, and it should not retry a
+403 in a loop: each one spends the budget every other display shares.
+
 ## Authentication
 
 Every authenticated REST call carries the device token in one of two
