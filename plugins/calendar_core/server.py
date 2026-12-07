@@ -27,10 +27,12 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import hashlib
 import json
 import logging
 import re
 import secrets
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -53,6 +55,7 @@ from flask import (
 )
 from werkzeug.wrappers import Response
 
+from app.ics_filter import ics_prefilter_env_override, prefilter_ics
 from app.plugin_http import decode_content_encoding
 from app.tz_resolve import app_timezone
 
@@ -377,6 +380,14 @@ def _fetch_ics(
 # accident: dict get/set are atomic in CPython, and the worst-case
 # race is two threads expanding the same feed in parallel.
 _EXPANSION_CACHE: dict[str, tuple[float, list[dict[str, Any]]]] = {}
+# Content-keyed backup cache: when the 15-minute TTL expires and re-fetches an
+# identical .ics (new mtime, same bytes), we reuse the already-expanded list
+# instead of re-parsing the whole calendar and re-fragmenting pymalloc arenas.
+# Tuple: (sha256_hex, warm_start, warm_end, events).
+_EXPANSION_DIGEST_CACHE: dict[str, tuple[str, datetime, datetime, list[dict[str, Any]]]] = {}
+_EXPANSION_CACHE_PREFILTER: dict[str, bool] = {}
+_EXPANSION_LOCKS: dict[str, threading.Lock] = {}
+_EXPANSION_LOCKS_GUARD = threading.Lock()
 # Warm window: 30 days back (all-day multi-day events still visible)
 # to 180 days forward (covers 3 months + a buffer). ``fill`` mode
 # ceils at 90 days so this is comfortably wider than any widget will
@@ -384,6 +395,40 @@ _EXPANSION_CACHE: dict[str, tuple[float, list[dict[str, Any]]]] = {}
 # expansion.
 _WARM_WINDOW_BACK_DAYS = 30
 _WARM_WINDOW_FORWARD_DAYS = 180
+
+
+def _expansion_lock(feed_id: str) -> threading.Lock:
+    with _EXPANSION_LOCKS_GUARD:
+        if len(_EXPANSION_LOCKS) > 256:
+            for k in [k for k, v in _EXPANSION_LOCKS.items() if not v.locked()]:
+                del _EXPANSION_LOCKS[k]
+        return _EXPANSION_LOCKS.setdefault(feed_id, threading.Lock())
+
+
+def _drop_expansion_cache(feed_id: str) -> None:
+    _EXPANSION_CACHE.pop(feed_id, None)
+    _EXPANSION_CACHE_PREFILTER.pop(feed_id, None)
+    _EXPANSION_DIGEST_CACHE.pop(feed_id, None)
+
+
+def _ics_prefilter_enabled() -> bool:
+    override = ics_prefilter_env_override()
+    if override is not None:
+        return override
+    try:
+        store = current_app.config.get("SETTINGS_STORE")
+    except RuntimeError:
+        return False
+    if store is None:
+        return False
+    raw = store.get_section("app").get("calendar_ics_prefilter", False)
+    if isinstance(raw, str):
+        norm = raw.strip().lower()
+        if norm in ("0", "false", "no", "off"):
+            return False
+        if norm in ("1", "true", "yes", "on"):
+            return True
+    return bool(raw)
 
 
 def _disambiguate_duplicate_uids(cal: Any) -> None:
@@ -420,6 +465,8 @@ def _disambiguate_duplicate_uids(cal: Any) -> None:
 def _expand_events_full(blob: bytes, start: datetime, end: datetime) -> list[dict[str, Any]]:
     """Uncached expansion (the previous ``_expand_events`` body). Used
     for the initial warm-cache fill and for windows outside it."""
+    if _ics_prefilter_enabled():
+        blob = prefilter_ics(blob, start)
     try:
         cal = icalendar.Calendar.from_ical(blob)
     except Exception:
@@ -491,12 +538,40 @@ def _expand_events_cached(
     within_warm = start >= warm_start and end <= warm_end
     if not within_warm:
         return _expand_events_full(blob, start, end)
+    use_prefilter = _ics_prefilter_enabled()
     cached = _EXPANSION_CACHE.get(feed_id)
-    if cached is not None and cached[0] == ics_mtime:
+    if (
+        cached is not None
+        and cached[0] == ics_mtime
+        and _EXPANSION_CACHE_PREFILTER.get(feed_id, use_prefilter) == use_prefilter
+    ):
         events = cached[1]
     else:
-        events = _expand_events_full(blob, warm_start, warm_end)
-        _EXPANSION_CACHE[feed_id] = (ics_mtime, events)
+        with _expansion_lock(feed_id):
+            cached = _EXPANSION_CACHE.get(feed_id)
+            if (
+                cached is not None
+                and cached[0] == ics_mtime
+                and _EXPANSION_CACHE_PREFILTER.get(feed_id, use_prefilter) == use_prefilter
+            ):
+                events = cached[1]
+            else:
+                digest = f"{int(use_prefilter)}:{hashlib.sha256(blob).hexdigest()}"
+                d_cached = _EXPANSION_DIGEST_CACHE.get(feed_id)
+                if (
+                    d_cached is not None
+                    and d_cached[0] == digest
+                    and d_cached[1] <= start
+                    and end <= d_cached[2]
+                ):
+                    events = d_cached[3]
+                    _EXPANSION_CACHE[feed_id] = (ics_mtime, events)
+                    _EXPANSION_CACHE_PREFILTER[feed_id] = use_prefilter
+                else:
+                    events = _expand_events_full(blob, warm_start, warm_end)
+                    _EXPANSION_CACHE[feed_id] = (ics_mtime, events)
+                    _EXPANSION_CACHE_PREFILTER[feed_id] = use_prefilter
+                    _EXPANSION_DIGEST_CACHE[feed_id] = (digest, warm_start, warm_end, events)
     # Slice the warm-cached list to the widget's specific window.
     start_iso = start.astimezone(UTC).isoformat()
     end_iso = end.astimezone(UTC).isoformat()
@@ -1619,6 +1694,7 @@ def blueprint() -> Blueprint:
                 feed["password"] = auth["password"]
         _save_feeds(data)
         # Force a re-fetch so the new creds take effect immediately.
+        _drop_expansion_cache(feed_id)
         with contextlib.suppress(OSError):
             _ics_cache_path(_data_dir(), feed_id).unlink(missing_ok=True)
         flash(f"Updated credentials for '{feed.get('name') or feed_id}'.", "ok")
@@ -1746,6 +1822,7 @@ def blueprint() -> Blueprint:
             abort(404)
         _save_feeds(data)
         # Drop cached .ics file too.
+        _drop_expansion_cache(feed_id)
         with contextlib.suppress(OSError):
             _ics_cache_path(_data_dir(), feed_id).unlink(missing_ok=True)
         flash(f"Deleted feed '{feed_id}'.", "ok")
@@ -1758,6 +1835,7 @@ def blueprint() -> Blueprint:
         # afterwards so HA / Docker users (who can't SSH to check the
         # cache dir) can tell whether the refresh actually pulled new
         # events.
+        _drop_expansion_cache(feed_id)
         with contextlib.suppress(OSError):
             _ics_cache_path(_data_dir(), feed_id).unlink(missing_ok=True)
         data = _load_feeds()

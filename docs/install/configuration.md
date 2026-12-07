@@ -55,6 +55,7 @@ tesserae [--dev] [--host HOST] [--port PORT] [--log-level LEVEL] [--reset-passwo
 | `TESSERAE_LOG_LEVEL` | `info` | Root log level. `--log-level` wins; the HA App's own Log level option wins there. |
 | `TESSERAE_IN_DOCKER` | unset | Set to `1` by the Docker image. Hides the in-app self-update card and shows a `docker compose pull` hint instead. |
 | `TESSERAE_CHROMIUM_PATH` | bundled | Path to a Chromium executable for the renderer, when the Playwright-bundled one can't be used. |
+| `TESSERAE_ICS_PREFILTER` | unset (off) | Override **Settings → Display & performance → Pre-filter large calendar feeds** (`1`/`true` on, `0`/`false` off). Strips historical `VEVENT`s from large `.ics` feeds (>= 64 KiB) before parsing to save RAM on constrained hosts. |
 | `TESSERAE_EXPERIMENT_<NAME>` | unset | Sets and locks an optional feature in Settings → System → Features. On: `1`/`true`; off: `0`/`false`. Names: `COMPOSER` (canvas editor), `MCP` (agent API), `TEMPLATES` (template marketplace). All default to on. Example: `TESSERAE_EXPERIMENT_MCP=0`. |
 | `TESSERAE_API_BASE` | `https://api.tesserae.ink` | Base URL for online features (template marketplace, community catalog). Only useful for development or a self-hosted API. |
 | `TESSERAE_FIRMWARE_API` | `https://api.tesserae.ink` | Base URL the firmware-update check queries. Development override. |
@@ -81,6 +82,14 @@ Device tokens and pairing codes are hidden on this page. Console output is uncha
 The `tesserae-screenshots` developer tool reads `TESSERAE_URL` and
 `TESSERAE_MCP_TOKEN` to find a running server; those configure the
 tool, not the server.
+
+## Low-memory hosts
+
+On constrained hosts (1–2 GB NAS, Raspberry Pi, tight VMs):
+
+- **Turn off the warm browser:** Under **Settings → Display & performance**, disable **Keep the renderer browser warm** (`keep_browser_warm`) so headless Chromium and the Playwright driver aren't kept resident between renders.
+- **Pre-filter large calendar feeds:** If you subscribe to multi-year `.ics` calendars, enable **Settings → Display & performance → Pre-filter large calendar feeds** (or set `TESSERAE_ICS_PREFILTER=1`) to skip historical `VEVENT`s before `icalendar` parses them.
+- **Trim thread and allocator overhead:** In Docker or systemd, lower `TESSERAE_THREADS` (e.g. `8` for a single-user appliance) and set `MALLOC_ARENA_MAX=2` to reduce glibc per-thread heap fragmentation.
 
 ## settings.json
 
