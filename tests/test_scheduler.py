@@ -383,6 +383,45 @@ def test_smart_sync_on_a_visionect_frame_aims_at_its_checkin_and_never_sticks(
     assert [s.id for s in sched2.find_due(datetime.fromtimestamp(last + 2400, UTC))] == ["a"]
 
 
+def test_smart_sync_releases_for_a_panel_that_checks_in_early(
+    tmp_path, store: ScheduleStore, push_manager
+) -> None:
+    """A panel that checks in 42 s early rolls its prediction forward before
+    a gate set only by the lead would open, so the hold never ended (#664)."""
+    from app.state.device_telemetry import TelemetryStore
+
+    telemetry = TelemetryStore(tmp_path / "telemetry.json")
+    t0 = datetime(2026, 6, 1, 10, tzinfo=UTC).timestamp()
+    for n in range(5):
+        telemetry.record_heartbeat(
+            "panel", received_at=t0 + n * 7158, parsed={}, configured_sleep_s=7200
+        )
+    last = t0 + 4 * 7158
+    entry = telemetry.get("panel")
+    assert entry is not None and entry.is_trusted and entry.last_wake_offset_s == -42
+    sched = _make_smart_scheduler(
+        store, push_manager, device_ids={"home": ["panel"]}, telemetry=telemetry
+    )
+    store.upsert(
+        Schedule(
+            id="a",
+            name="A",
+            page_id="home",
+            type="interval",
+            interval_minutes=120,
+            smart_sync=True,
+            smart_sync_lead_s=10,
+        )
+    )
+
+    def due_at(offset_s: float) -> list[str]:
+        return [s.id for s in sched.find_due(datetime.fromtimestamp(last + offset_s, UTC))]
+
+    assert due_at(3600) == []  # mid-cycle: still held
+    # The last tick that can precede the next early check-in, at 7158 s.
+    assert due_at(7140) == ["a"]
+
+
 def test_smart_sync_never_holds_for_an_always_on_device(store: ScheduleStore, push_manager) -> None:
     """The panel is reachable right now, so there is no wake to aim at.
     Holding would only delay a frame it could already have collected."""

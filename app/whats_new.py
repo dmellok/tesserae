@@ -33,6 +33,7 @@ from typing import Any
 from flask import Blueprint, Flask, current_app, flash, redirect, request, url_for
 from werkzeug.wrappers import Response
 
+from app.redirects import local_return_path
 from app.semver import is_strictly_newer, parse_version
 from app.state.settings_store import SettingsStore
 
@@ -309,7 +310,7 @@ def seen() -> Response:
         want_off = again == "0"
         if is_off(settings) != want_off:
             settings.patch_section("app", {OFF_KEY: want_off})
-    if nxt.startswith("/") and not nxt.startswith("//"):
+    if local_return_path(nxt):
         return redirect(request.script_root + nxt)
     return Response(status=204)
 

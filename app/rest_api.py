@@ -3376,15 +3376,13 @@ _VALID_KIND_RE = __import__("re").compile(r"^[a-z][a-z0-9_]*$")
 
 
 def _client_id_for_rate_limit() -> str:
-    """The key the rate limiter buckets attempts by. Uses
-    ``X-Forwarded-For`` when a reverse proxy is in front (Nginx Proxy
-    Manager, Caddy, Cloudflare Tunnel) and falls back to the direct
-    peer address. Trailing whitespace stripped; first value only when
-    multiple are present (we trust only the closest proxy)."""
-    forwarded = (request.headers.get("X-Forwarded-For") or "").strip()
-    if forwarded:
-        return forwarded.split(",", 1)[0].strip()
-    return request.remote_addr or "unknown"
+    """The key the rate limiter buckets attempts by: the caller's address
+    as the nearest proxy reported it, or the direct peer. It used to be the
+    left-most ``X-Forwarded-For`` entry, which the sender writes, so a new
+    value on every request meant a new bucket every time."""
+    from app import pairing_guard
+
+    return pairing_guard.client_key()
 
 
 def _log_pairing_outcome(endpoint: str, resp: Response) -> None:
@@ -3692,7 +3690,19 @@ def _register() -> Response:
     millions of codes per minute and crack a random code in seconds.
     The limiter caps FAILED attempts (successful registrations
     release the bucket since they burned a code; the attacker
-    can't grind a single IP without being noticed)."""
+    can't grind a single IP without being noticed).
+
+    A caller on the local network can report any address it likes, so
+    wrong codes are also counted across all callers together
+    (``app/pairing_guard.py``). That count is what bounds a brute
+    force; the per-IP one only slows a single honest client."""
+    from app import pairing_guard
+
+    refused = pairing_guard.guesses_refused()
+    if refused is not None:
+        resp = _error(429, "too many failed pairing attempts; slow down")
+        resp.headers["Retry-After"] = str(refused.retry_after_s)
+        return resp
     limiter = current_app.config.get("REGISTER_RATE_LIMITER")
     client_id = _client_id_for_rate_limit()
     if limiter is not None:
@@ -3734,6 +3744,7 @@ def _register() -> Response:
     # used code AND no device; we re-issue on failure.
     pairing = _pairings().consume(code)
     if pairing is None:
+        pairing_guard.record_wrong_code()
         return _error(403, "invalid or expired pairing code")
 
     # Build panel overrides from the body if the firmware reported

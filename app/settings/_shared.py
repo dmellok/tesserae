@@ -31,6 +31,7 @@ from app.discovery import DiscoveredDevice, DiscoveryCache
 from app.location_time import is_iana_zone
 from app.plugin_loader import PluginRegistry
 from app.push import PushManager
+from app.redirects import local_return_path
 from app.renderer_loader import RendererRegistry
 from app.state.device_telemetry import known_sleep_cycle_s
 from app.state.event_log import EventLog
@@ -350,11 +351,12 @@ def note_refresh_floor(fields: list[dict[str, Any]], device: Any) -> list[dict[s
 
 def safe_next(target: str | None) -> str:
     """Bound the post-login redirect to in-app paths so we can't be used as
-    an open redirector. Anything not starting with ``/`` (or starting with
-    ``//`` which would be a protocol-relative URL) falls back to /settings."""
-    if not target or not target.startswith("/") or target.startswith("//"):
-        return url_for("auth.settings")
-    return target
+    an open redirector. Anything that is not a plain local path falls back
+    to /settings: no leading ``/``, a leading ``//`` (a protocol-relative
+    URL), a backslash (browsers read ``/\\host`` as ``//host``), or a
+    control character (Werkzeug drops a tab from the ``Location`` header,
+    which turns ``/<tab>/host`` into ``//host``)."""
+    return local_return_path(target) or url_for("auth.settings")
 
 
 def coerce_form_value(field: dict[str, Any], raw: str | None) -> Any:
