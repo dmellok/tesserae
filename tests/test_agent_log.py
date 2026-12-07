@@ -3,6 +3,7 @@ numbers, and that the Agent page shows it (app/agent_log.py)."""
 
 from __future__ import annotations
 
+import time
 from pathlib import Path
 from typing import Any
 
@@ -64,7 +65,9 @@ def test_entries_group_into_runs_by_a_gap_of_quiet() -> None:
 
 def test_numbers_count_the_week_and_the_month() -> None:
     day = 86400.0
-    now = 100 * day
+    # Noon by this machine's own clock: the days are counted in local time,
+    # and a moment near midnight is yesterday in one zone and today in another.
+    now = time.mktime((2026, 12, 1, 12, 0, 0, 0, 0, -1))
     entries = [
         _step(now - 20 * day, name="Old"),
         _step(now - 2 * day, name="Kitchen"),
