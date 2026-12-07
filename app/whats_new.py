@@ -125,6 +125,22 @@ ENTRIES: tuple[Entry, ...] = (
         alt="A note says the agent is writing a control panel, and the editor behind it shows the panel.",
     ),
     Entry(
+        version="0.529.0",
+        key="demo-touches",
+        tag="Experimental",
+        title="Film a touch screen with no hand in the shot",
+        body=(
+            "Demo, in a control panel's editor, presses the real screen for you: "
+            "click the preview and the screen is pressed, or write a short script "
+            "of taps, holds and swipes with their times and play it. A ring shows "
+            "where each press lands. The presses are real, so it is on for an "
+            "hour at a time, and it needs firmware that plays them."
+        ),
+        where="Demo, in a control panel's editor.",
+        image="demo-touches.svg",
+        alt="A script of timed presses is played on a touch screen, with a ring where one lands.",
+    ),
+    Entry(
         version="0.519.0",
         key="panels",
         tag="Experimental",

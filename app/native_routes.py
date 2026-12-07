@@ -2021,6 +2021,73 @@ def editor_save(device_id: str) -> Response:
     )
 
 
+# -- touches played to the screen, for filming (app/native_demo.py) --------------
+
+
+def _demo_state(device: Device) -> dict[str, Any]:
+    from app import native_demo
+
+    w, h, _kind = _glass(device)
+    return {
+        "ok": True,
+        "minutes": native_demo.minutes_left(device.id),
+        "connected": _hub().connected(device.id),
+        "w": w,
+        "h": h,
+    }
+
+
+@bp_admin.get("/<device_id>/demo.json")
+def demo_state(device_id: str) -> Response:
+    return jsonify(_demo_state(_instance(device_id)))
+
+
+@bp_admin.post("/<device_id>/demo")
+def demo_allow(device_id: str) -> Response:
+    """Let this screen be pressed from its editor for the next hour, or stop.
+    Stopping also lifts whatever is being played."""
+    from app import native_demo
+
+    device = _instance(device_id)
+    on = bool((request.get_json(silent=True) or {}).get("on"))
+    native_demo.allow(device.id, on)
+    if not on:
+        _hub().publish(device.id, "touch", {"touches": []})
+    current_app.logger.info(
+        "native: played touches %s for %s", "allowed" if on else "stopped", device.id
+    )
+    return jsonify(_demo_state(device))
+
+
+@bp_admin.post("/<device_id>/demo/play")
+def demo_play(device_id: str) -> Any:
+    """Play touches on the screen: ``{"script": "<lines>"}`` or ``{"touches":
+    [...]}``, with ``"mark": false`` to leave out the ring where each lands.
+    An empty script stops what is playing."""
+    from app import native_demo
+
+    device = _instance(device_id)
+    if not native_demo.minutes_left(device.id):
+        return jsonify({"ok": False, "error": "Turn Demo on for this screen first."}), 403
+    body = request.get_json(silent=True) or {}
+    w, h, _kind = _glass(device)
+    try:
+        if isinstance(body.get("script"), str):
+            touches = native_demo.parse(body["script"], w=w, h=h)
+        else:
+            touches = native_demo.from_list(body.get("touches"), w=w, h=h)
+    except native_demo.ScriptError as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
+    hub = _hub()
+    if not hub.connected(device.id):
+        return jsonify(
+            {"ok": False, "error": "The screen is not connected, so there is nothing to press."}
+        ), 409
+    hub.publish(device.id, "touch", {"touches": touches, "mark": body.get("mark") is not False})
+    seconds = (touches[-1]["at"] + touches[-1]["ms"]) / 1000 if touches else 0.0
+    return jsonify({"ok": True, "touches": len(touches), "seconds": seconds})
+
+
 # -- a panel as a file to hand on (app/native_share.py) --------------------------
 
 

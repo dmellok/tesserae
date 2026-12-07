@@ -4077,15 +4077,33 @@ function point(e, down) {
     down ? 1 : 0
   );
 }
+// A press on the preview while it is being tried, start to finish: where it
+// went down, where it lifted and how long it took. Demo (below) sends it on
+// to the real screen, or writes it into its script.
+let press = null,
+  onPress = null;
+const glassPoint = (e) => {
+  const r = canvas.getBoundingClientRect();
+  const at = (v, of) => Math.max(0, Math.min(of - 1, Math.round(v)));
+  return [at(((e.clientX - r.left) * W) / r.width, W), at(((e.clientY - r.top) * H) / r.height, H)];
+};
 canvas.addEventListener("pointerdown", (e) => {
   canvas.setPointerCapture(e.pointerId);
   point(e, true);
+  if (tryIt) press = { at: performance.now(), from: glassPoint(e) };
 });
 canvas.addEventListener("pointermove", (e) => {
   if (e.buttons) point(e, true);
 });
-canvas.addEventListener("pointerup", (e) => point(e, false));
-canvas.addEventListener("pointercancel", (e) => point(e, false));
+canvas.addEventListener("pointerup", (e) => {
+  point(e, false);
+  if (press && onPress) onPress(press.from, glassPoint(e), performance.now() - press.at, press.at);
+  press = null;
+});
+canvas.addEventListener("pointercancel", (e) => {
+  point(e, false);
+  press = null;
+});
 
 $("try").addEventListener("change", (e) => {
   tryIt = e.target.checked;
@@ -4219,6 +4237,124 @@ $("save").addEventListener("click", save);
     await load();
     dialog.showModal();
   });
+}
+// Demo: touches played on the real screen, for filming it. The server lets
+// it for an hour at a time (app/native_demo.py), since the presses are real.
+// A script is played whole, a click on the preview is sent as it is made, or
+// written into the script with the time since the first one.
+{
+  const dialog = $("demo-dialog"),
+    on = $("demo-on"),
+    body = $("demo-body"),
+    script = $("demo-script"),
+    said = $("demo-said"),
+    live = $("demo-live"),
+    record = $("demo-record");
+  const KEY = `tesserae.native.demo.${root.dataset.deviceId}.${root.dataset.panelId}`;
+  let recordedFrom = 0;
+  const send = async (url, payload) => {
+    const resp = await fetch(url, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    return { ok: resp.ok, ...(await resp.json().catch(() => ({}))) };
+  };
+  const show = (state) => {
+    on.checked = state.minutes > 0;
+    body.disabled = !on.checked;
+    $("demo-left").textContent = on.checked
+      ? `on for ${state.minutes} more minute${state.minutes === 1 ? "" : "s"}`
+      : "";
+    $("demo-size").textContent = `${state.w} by ${state.h}`;
+    if (on.checked && !state.connected) said.textContent = "The screen is not connected.";
+    if (!on.checked) live.checked = record.checked = false;
+  };
+  const load = async () => {
+    const resp = await fetch(root.dataset.demoStateUrl, { credentials: "same-origin" });
+    if (resp.ok) show(await resp.json());
+  };
+  const play = async (payload, done) => {
+    const got = await send(root.dataset.demoPlayUrl, { ...payload, mark: $("demo-mark").checked });
+    said.textContent = got.ok ? done(got) : (got.error ?? "It could not be played.");
+    if (!got.ok) load();
+    return got.ok;
+  };
+  const tryOn = () => {
+    const box = $("try");
+    if (!box.checked) {
+      box.checked = true;
+      box.dispatchEvent(new Event("change"));
+    }
+  };
+  try {
+    script.value = localStorage.getItem(KEY) ?? "";
+  } catch {
+    /* private browsing: the script lasts for this page */
+  }
+  script.addEventListener("input", () => {
+    try {
+      localStorage.setItem(KEY, script.value);
+    } catch {
+      /* as above */
+    }
+  });
+  $("demo").addEventListener("click", async () => {
+    said.textContent = "";
+    await load();
+    dialog.show();
+  });
+  on.addEventListener("change", async () => {
+    said.textContent = "";
+    show(await send(root.dataset.demoUrl, { on: on.checked }));
+  });
+  live.addEventListener("change", () => live.checked && tryOn());
+  record.addEventListener("change", () => {
+    recordedFrom = 0;
+    if (record.checked) tryOn();
+  });
+  $("demo-play").addEventListener("click", () =>
+    play({ script: script.value }, (got) =>
+      got.touches
+        ? `Playing ${got.touches} press${got.touches === 1 ? "" : "es"} over ${got.seconds.toFixed(1)} s.`
+        : "Nothing to play: the script is empty."
+    )
+  );
+  $("demo-stop").addEventListener("click", () => play({ touches: [] }, () => "Stopped."));
+  onPress = (from, to, ms, at) => {
+    if (!on.checked || (!live.checked && !record.checked)) return;
+    const moved = Math.hypot(to[0] - from[0], to[1] - from[1]) > 12;
+    const length = Math.max(90, Math.min(10000, Math.round(ms)));
+    if (live.checked)
+      play(
+        {
+          touches: [
+            {
+              at: 0,
+              ms: length,
+              x: from[0],
+              y: from[1],
+              x2: moved ? to[0] : from[0],
+              y2: moved ? to[1] : from[1],
+            },
+          ],
+        },
+        () => (moved ? "Swiped on the screen." : "Pressed the screen.")
+      );
+    if (record.checked) {
+      recordedFrom ||= at;
+      const t = ((at - recordedFrom) / 1000).toFixed(1),
+        secs = (length / 1000).toFixed(1);
+      const line = moved
+        ? `${t} swipe ${from[0]} ${from[1]} ${to[0]} ${to[1]} ${secs}`
+        : length > 450
+          ? `${t} hold ${from[0]} ${from[1]} ${secs}`
+          : `${t} tap ${from[0]} ${from[1]}`;
+      script.value += (script.value && !script.value.endsWith("\n") ? "\n" : "") + line + "\n";
+      script.dispatchEvent(new Event("input"));
+    }
+  };
 }
 // Share: this panel out as a file, and one somebody shared in. A shared panel
 // names nothing in Home Assistant (the server puts a stand-in for each thing,
