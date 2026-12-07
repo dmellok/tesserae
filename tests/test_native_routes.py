@@ -1380,6 +1380,29 @@ def test_a_live_camera_is_answered_from_its_stream(
         native_live.stop_all()
 
 
+def test_a_fast_video_camera_has_every_second_picture_kept() -> None:
+    """A camera at 30 pictures a second is thinned to 15, not to 10: which
+    pictures are kept goes by their own stamps, with a little to spare."""
+    from app import native_live
+
+    def kept_of(fps: float, seconds: int = 2) -> int:
+        kept: float | None = None
+        count = 0
+        for i in range(int(fps * seconds)):
+            at = i / fps
+            if native_live.keeps(at, kept):
+                kept = at
+                count += 1
+        return count
+
+    assert kept_of(30) == 30
+    assert kept_of(25) == 25
+    assert kept_of(15) == 30
+    assert kept_of(10) == 20
+    # A stream that starts its stamps again is not held up by the old one.
+    assert native_live.keeps(0.0, 12.5)
+
+
 def test_a_video_camera_is_decoded_from_its_stream(
     app: Flask, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

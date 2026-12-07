@@ -75,6 +75,17 @@ def split_frames(buf: bytearray) -> list[bytes]:
         del buf[:end]
 
 
+def keeps(at: float, kept: float | None) -> bool:
+    """Whether a video picture stamped `at` (seconds) is handed on, the last
+    one handed on being stamped `kept`. A camera faster than _VIDEO_FPS has
+    pictures left out, and which ones is told by their own stamps, with a
+    tenth of a picture's time to spare: a camera that gives 30 a second has
+    every second one kept, 15 a second. Told by the clock and to the
+    millisecond, the second picture of each pair came a hair too soon and
+    it was every third that was kept, 10 a second."""
+    return kept is None or at < kept or at - kept >= 0.9 / _VIDEO_FPS
+
+
 class _Camera(threading.Thread):
     def __init__(self, app: Any, mod: Any, entity_id: str, *, is_video: bool) -> None:
         super().__init__(name=f"tesserae-native-live-{entity_id}", daemon=True)
@@ -145,7 +156,7 @@ class _Camera(threading.Thread):
                 stream = container.streams.video[0]
                 stream.thread_type = "AUTO"
                 wall0 = at0 = None
-                last = 0.0
+                kept: float | None = None
                 for frame in container.decode(stream):
                     if self._idle():
                         break
@@ -160,9 +171,10 @@ class _Camera(threading.Thread):
                         due = wall0 + (at - at0)
                         if due > now:
                             time.sleep(due - now)
-                    if time.monotonic() - last < 1.0 / _VIDEO_FPS:
+                    stamp = at if at is not None else time.monotonic()
+                    if not keeps(stamp, kept):
                         continue
-                    last = time.monotonic()
+                    kept = stamp
                     # No screen is wider than this; the rest is work for nothing.
                     scale = min(1.0, _VIDEO_LONG_SIDE / max(frame.width, frame.height))
                     self._take(
