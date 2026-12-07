@@ -13,6 +13,9 @@ DOCUMENT
   {"scene": 0, "pages": [...], "data": {...}, "sources": {...}, "actions": {...},
    "orientation": "portrait"?, "look": "soft"|"os7", "theme": "dark"|"light", "palette": {...}?,
    "scale": 1, "pad": 16, "icons": "bold"|"regular"}
+  "dots": false leaves out the row of page dots and "slide": false makes a page change a cut (no
+  slide, no rise): use both for a scene with a tab bar of its own, where a tab is a box with
+  "opens": "<page id>". A cut also suits a small lit screen, which draws a slide in a few jerks.
   A page: {"id", "title"?, "root": node, "detail": true?, "background": "<picture key>"?}
   Sizes are design pixels: one is a glass pixel on a glass 480 on its short side.
   A paper glass draws in four greys or black and white and ignores theme and palette.
