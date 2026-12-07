@@ -8,6 +8,11 @@
   const ID = "dashboard-sidebar";
   const STRIP = 9;
   const GRID_PAGE = 18;
+  // Fields typed in part by part. Lifted out of the page and put back, one
+  // starts again at its first part. A text field keeps its place.
+  const PARTS = "input[type=time], input[type=date], input[type=datetime-local]";
+  // How long after a key such a field counts as still being typed in.
+  const TYPING_MS = 1500;
   const plural = (n, word) => `${n} ${n === 1 ? word.replace(/s$/, "") : word}`;
   const mins = (n) =>
     n >= 60
@@ -130,6 +135,37 @@
       return `<section class="ds-section"><h3><button type="button" id="ds-heading-${name}" data-fk="ds-${name}" data-ds-section="${name}" aria-controls="ds-${name}" aria-expanded="${open}"><span>${label}</span><small>${esc(summary)}</small>${ico("chev")}</button></h3><div id="ds-${name}" class="ds-region" role="region" aria-labelledby="ds-heading-${name}"${open ? "" : " inert"}><div><div class="ds-section-body">${body}</div></div></div></section>`;
     }
 
+    // A redraw put off while a time is being typed or a press is down.
+    let held = null;
+    let pressed = false;
+    let typedAt = 0;
+    let timer = 0;
+    function resume(after = 0) {
+      // After the click that follows the press, and after focus has settled.
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        const due = held;
+        if (due && due.next === key) render(due.next, due.model);
+      }, after);
+    }
+    panel.addEventListener(
+      "keydown",
+      (event) => {
+        if (event.target.matches?.(PARTS)) typedAt = Date.now();
+      },
+      true
+    );
+    panel.addEventListener("pointerdown", () => (pressed = true), true);
+    for (const type of ["pointerup", "pointercancel"])
+      window.addEventListener(
+        type,
+        () => {
+          pressed = false;
+          if (held) resume();
+        },
+        true
+      );
+
     function render(next, model) {
       const changed = next !== key;
       key = next;
@@ -194,8 +230,28 @@
         section("conditions", "Conditions", conditions.summary, conditions.body) +
         `</div><footer class="ds-footer"><div>${actions.links}</div><div>${actions.buttons}</div></footer>`;
       if (!changed && nextMarkup === markup) return;
-      markup = nextMarkup;
       const active = panel.contains(document.activeElement) ? document.activeElement : null;
+      // A redraw lifts the condition picker out of the page and puts it back,
+      // and two things do not survive that. A time field being typed in starts
+      // again at its hours, so the rest of the time lands in the wrong part
+      // (each key saves, and the answer comes back between keys). And a press
+      // that is still down loses its click. So wait for the typing to stop or
+      // leave the field, and for the press to end. A field that only holds
+      // focus is not waited for: the rest of the panel would go stale.
+      const quiet = typedAt + TYPING_MS - Date.now();
+      const typing =
+        quiet > 0 && active?.matches(PARTS) && active.closest("[data-condition-picker]");
+      if (!changed && (typing || pressed)) {
+        held = { next, model };
+        if (typing) {
+          active.addEventListener("focusout", () => resume(), { once: true });
+          resume(quiet);
+        }
+        return;
+      }
+      clearTimeout(timer);
+      held = null;
+      markup = nextMarkup;
       const fk = active?.dataset.fk;
       const selection =
         active && typeof active.selectionStart === "number"

@@ -2915,3 +2915,89 @@ def test_the_editors_reachability_rule_matches_the_servers(real: tuple[str, Flas
         _settle(page)
         assert errors == []
         browser.close()
+
+
+def _one_picker(page: Any) -> None:
+    """Exactly one built condition picker in the sidebar: one row list, one
+    action bar, one raw JSON disclosure."""
+    counts = page.evaluate(
+        """() => {
+            const panel = document.getElementById('dashboard-sidebar');
+            return ['[data-condition-picker]', '.cp-rows', '.cp-actions', '.cp-advanced']
+                .map((s) => panel.querySelectorAll(s).length);
+        }"""
+    )
+    assert counts == [1, 1, 1, 1], counts
+
+
+def test_editing_a_condition_keeps_one_picker(real: tuple[str, Flask]) -> None:
+    """Every edit path in the sidebar's picker (a time, a day, Add condition,
+    remove, raw JSON) redraws the sidebar; the picker must not be built again
+    on top of itself."""
+    from playwright.sync_api import sync_playwright
+
+    base, app = real
+    decks = app.config["DECK_STORE"]
+    art = decks.get("art")
+    window = {
+        "source_kind": "time_window",
+        "operator": "in",
+        "value": {"start_local": "00:00", "end_local": "06:00", "days_of_week": []},
+    }
+    decks.upsert(
+        art.model_copy(
+            update={
+                "pages": [
+                    DeckPage.model_validate({"page_id": "photos", "conditions": [window]}),
+                    *art.pages[1:],
+                ]
+            }
+        )
+    )
+    with sync_playwright() as p:
+        browser, page, errors = _open(p, base, "/decks/art/edit")
+        page.locator('[data-expand="photos"]').click()
+        page.locator("[data-ds-section=conditions]").click()
+        picker = page.locator('[data-panel="photos"] [data-condition-picker]')
+        start = picker.locator(".cp-row input[type=time]").first
+        for value in ("23:00", "22:00", "21:00"):
+            start.fill(value)
+            page.wait_for_timeout(50)
+            _one_picker(page)
+            assert start.input_value() == value
+        focused = (
+            "() => document.activeElement === document.querySelector("
+            "'#dashboard-sidebar .cp-row input[type=time]')"
+        )
+        assert page.evaluate(focused)
+        # Typed, as a person would: every segment fires a change and a redraw.
+        start.press("Home")
+        page.keyboard.type("1130P")
+        _one_picker(page)
+        assert start.input_value() == "23:30"
+        assert page.evaluate(focused)
+        start.fill("21:00")
+        picker.locator(".dow-chip").first.click()
+        _one_picker(page)
+        picker.get_by_role("button", name="Add condition").click()
+        _one_picker(page)
+        assert picker.locator(".cp-row").count() == 2
+        picker.get_by_role("button", name="Remove condition").last.click()
+        _one_picker(page)
+        assert picker.locator(".cp-row").count() == 1
+        picker.locator("summary").click()
+        raw = picker.locator("textarea")
+        rows = json.loads(raw.input_value())
+        rows[0]["value"]["end_local"] = "07:00"
+        raw.fill(json.dumps(rows))
+        raw.dispatch_event("change")
+        _one_picker(page)
+        assert picker.locator(".cp-row input[type=time]").last.input_value() == "07:00"
+        assert page.locator("#dxe-save-state").inner_text() == "Unsaved changes"
+        _save(page)
+        assert errors == []
+        browser.close()
+    photos = next(pg for pg in decks.get("art").pages if pg.page_id == "photos")
+    assert [c.value for c in photos.conditions] == [
+        {"start_local": "21:00", "end_local": "07:00", "days_of_week": [0]}
+    ]
