@@ -86,7 +86,7 @@ ENTRIES: tuple[Entry, ...] = (
             "notes you typed to it, and what it says it was asked and is doing. "
             "Above it are the numbers for the last 7 and 30 days: builds, calls, "
             "how many failed, time spent and a rough count of tokens. What the "
-            "agent says needs the next tesserae-mcp bridge."
+            "agent says needs tesserae-mcp 0.24.0 or later."
         ),
         where="Agent, in the sidebar: Numbers and Log.",
         image="agent-log.svg",

@@ -16,6 +16,8 @@ main [CHANGELOG](../../CHANGELOG.md) for the server side of each change.
 
 ## [Unreleased]
 
+## [0.24.0]
+
 ### Added
 
 - `say`: a line from the agent kept in the log on Tesserae's Agent page, with what it was asked and what it is doing. The server sees only tool calls, so this is the agent's side of a build on record. Needs a Tesserae that has `/api/mcp/say`; an older one answers 404.
