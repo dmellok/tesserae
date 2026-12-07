@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 from typing import Any
 
@@ -1181,3 +1182,148 @@ def test_a_control_panel_can_be_put_on_other_screens(app: Flask) -> None:
     changed["data"]["note"] = "alone again"
     client.put("/devices/native/sticky/scene.json", json=changed)
     assert native_routes.panels(wall) == []
+
+
+def _jpeg(colour: str, size: tuple[int, int] = (640, 360)) -> bytes:
+    import io
+
+    from PIL import Image
+
+    out = io.BytesIO()
+    Image.new("RGB", size, colour).save(out, format="JPEG")
+    return out.getvalue()
+
+
+def test_a_camera_stream_is_cut_into_its_frames() -> None:
+    from app import native_live
+
+    one, two = _jpeg("red"), _jpeg("blue")
+    # Parts that say their length, as Home Assistant sends them.
+    buf = bytearray()
+    for frame in (one, two):
+        buf += b"--frameboundary\r\nContent-Type: image/jpeg\r\n"
+        buf += f"Content-Length: {len(frame)}\r\n\r\n".encode() + frame + b"\r\n"
+    assert native_live.split_frames(buf) == [one, two]
+    # Parts that do not: cut at the end-of-image mark, and a frame still
+    # arriving waits for the rest of itself.
+    buf = bytearray(b"--b\r\n\r\n" + one + b"\r\n--b\r\n\r\n" + two[:100])
+    assert native_live.split_frames(buf) == [one]
+    buf += two[100:]
+    assert native_live.split_frames(buf) == [two]
+
+
+def test_a_lit_screen_that_asks_for_jpeg_gets_one(app: Flask) -> None:
+    import io
+
+    from PIL import Image
+
+    client = app.test_client()
+    auth = _register(app, client)
+    device = app.config["DEVICE_REGISTRY"].get("sticky")
+    held = native_routes.assets_dir(device)
+    held.mkdir(parents=True, exist_ok=True)
+    buf = io.BytesIO()
+    Image.new("RGB", (200, 100), "#3060c0").save(buf, format="PNG")
+    (held / "0123456789abcdef.png").write_bytes(buf.getvalue())
+    scene = json.loads(json.dumps(SCENE))
+    scene["sources"] = {"cover": {"picture": {"file": "0123456789abcdef.png"}}}
+    client.put("/devices/native/sticky/scene.json", json=scene)
+
+    url = "/api/v1/device/sticky/native/image/cover?w=96&h=64"
+    got = client.get(url + "&inks=0&fmt=jpeg", headers=auth)
+    assert got.status_code == 200 and got.mimetype == "image/jpeg"
+    img = Image.open(io.BytesIO(got.data))
+    # The size it is drawn at, and baseline: the small decoders read no other.
+    assert img.format == "JPEG" and img.size == (96, 64)
+    assert not img.info.get("progressive")
+    # Without the word it is the pixels, as it always was.
+    raw = client.get(url + "&inks=0", headers=auth)
+    assert raw.mimetype == "application/octet-stream" and len(raw.data) == 96 * 64 * 2
+    # Paper never gets a JPEG, whatever it asks.
+    paper = client.get(url + "&inks=4&fmt=jpeg", headers=auth)
+    assert paper.mimetype == "application/octet-stream" and len(paper.data) == 96 * 64
+
+
+def test_a_live_camera_is_answered_from_its_stream(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import io
+    import threading
+
+    from PIL import Image
+
+    from app import native_live, native_pictures
+
+    frames = [_jpeg("red"), _jpeg("blue")]
+    more, done = threading.Event(), threading.Event()
+    opened: list[str] = []
+
+    class _Stream:
+        def __init__(self) -> None:
+            self.sent = 0
+
+        def __enter__(self) -> _Stream:
+            return self
+
+        def __exit__(self, *exc: object) -> None:
+            return None
+
+        def read1(self, _n: int) -> bytes:
+            if self.sent == 1:
+                more.wait(5)
+            if self.sent >= len(frames):
+                # A camera's stream does not end; this one waits to be let go.
+                done.wait(5)
+                return b""
+            frame = frames[self.sent]
+            self.sent += 1
+            head = f"--f\r\nContent-Type: image/jpeg\r\nContent-Length: {len(frame)}\r\n\r\n"
+            return head.encode() + frame + b"\r\n"
+
+    class _Ha:
+        @staticmethod
+        def base_url() -> str:
+            return "http://ha.test"
+
+        @staticmethod
+        def _headers() -> dict[str, str]:
+            return {}
+
+        @staticmethod
+        def _urlopen(req: Any, *, timeout: float) -> _Stream:
+            opened.append(req.full_url)
+            return _Stream()
+
+    monkeypatch.setattr(native_pictures, "_ha", lambda _app: _Ha)
+    client = app.test_client()
+    auth = _register(app, client)
+    scene = json.loads(json.dumps(SCENE))
+    scene["sources"] = {"cam": {"picture": {"ha": "camera.porch"}}}
+    scene["pages"][0]["root"] = {"type": "image", "bind": "cam", "live": 5}
+    client.put("/devices/native/sticky/scene.json", json=scene)
+    url = "/api/v1/device/sticky/native/image/cam?w=128&h=128&inks=0&fmt=jpeg"
+    try:
+        first = client.get(url, headers=auth)
+        assert first.status_code == 200 and first.mimetype == "image/jpeg"
+        img = Image.open(io.BytesIO(first.data)).convert("RGB")
+        assert img.size == (128, 128)
+        r, _g, b = img.getpixel((64, 64))
+        assert r > 200 and b < 60
+        assert opened == ["http://ha.test/api/camera_proxy_stream/camera.porch"]
+        # Asked again before the camera has a new frame: the same one, not packed twice.
+        assert client.get(url, headers=auth).data == first.data
+        # The camera's next frame is the next answer; the stream was opened once.
+        more.set()
+        for _ in range(100):
+            again = client.get(url, headers=auth)
+            if again.data != first.data:
+                break
+            time.sleep(0.02)
+        r, _g, b = Image.open(io.BytesIO(again.data)).convert("RGB").getpixel((64, 64))
+        assert b > 200 and r < 60
+        assert opened.count("http://ha.test/api/camera_proxy_stream/camera.porch") == 1
+        assert native_live.watching() == ["camera.porch"]
+    finally:
+        more.set()
+        done.set()
+        native_live.stop_all()

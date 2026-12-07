@@ -1445,21 +1445,47 @@ def resolve_values(app: Flask, device: Device, scene: dict[str, Any]) -> dict[st
     return values
 
 
-def picture(app: Flask, device: Device, key: str, w: int, h: int, inks: int) -> bytes | None:
+def _shown_live(node: Any, key: str) -> bool:
+    """True when a scene shows the picture under `key` as a live one."""
+    if isinstance(node, dict):
+        if node.get("type") == "image" and node.get("bind") == key:
+            live = node.get("live")
+            if live is True or (isinstance(live, int | float) and live > 0):
+                return True
+        return any(_shown_live(child, key) for child in node.values())
+    if isinstance(node, list):
+        return any(_shown_live(child, key) for child in node)
+    return False
+
+
+def picture(
+    app: Flask, device: Device, key: str, w: int, h: int, inks: int, *, jpeg: bool = False
+) -> bytes | None:
     """The picture a scene's key names, for a glass of `inks` (0 for a lit
     one). Kept until the key's word changes, so a device and the editor's
-    preview asking for the same picture share one render."""
-    source = (device_scene(device).get("sources") or {}).get(key)
+    preview asking for the same picture share one render. `jpeg`: a lit screen
+    that decodes JPEG gets one, and a camera it shows live gets the camera's
+    newest frame every time it asks (app/native_live.py)."""
+    scene = device_scene(device)
+    source = (scene.get("sources") or {}).get(key)
     if not isinstance(source, dict) or "picture" not in source:
         return None
+    jpeg = jpeg and inks not in native_pictures.PAPER_INKS
+    camera = native_pictures.live_camera(source) if jpeg else None
+    if camera and _shown_live(scene.get("pages"), key):
+        frame = native_pictures.live_jpeg(app, camera, w, h)
+        if frame is not None:
+            return frame
     word = native_pictures.picture_word(app, source)
     if word is None:
         return None
-    name = f"picture:{device.id}:{key}:{w}x{h}:{inks}:{word}"
+    name = f"picture:{device.id}:{key}:{w}x{h}:{inks}{':jpeg' if jpeg else ''}:{word}"
     made: bytes | None = _hub(app).cached(
         name,
         3600.0,
-        lambda: native_pictures.picture_bytes(app, source, w, h, inks, assets_dir(device)),
+        lambda: native_pictures.picture_bytes(
+            app, source, w, h, inks, assets_dir(device), jpeg=jpeg
+        ),
     )
     return made
 
@@ -1660,23 +1686,24 @@ def get_events(device_id: str) -> Response:
 
 def _picture_response(device: Device, key: str) -> Response:
     """`?w=&h=&inks=`: the size the picture is drawn at, and the inks of the
-    glass (4, 2, or 0 for a lit one). The body is the raw pixels."""
+    glass (4, 2, or 0 for a lit one). The body is the raw pixels; a lit screen
+    that asks with `fmt=jpeg` gets a JPEG, said by the content type."""
     try:
         w, h = int(request.args["w"]), int(request.args["h"])
         inks = int(request.args.get("inks", 0))
     except (KeyError, ValueError):
         return jsonify({"ok": False, "error": "w and h are needed"}), 400  # type: ignore[return-value]
     app_obj: Flask = current_app._get_current_object()  # type: ignore[attr-defined]
+    inks = inks if inks in native_pictures.PAPER_INKS else 0
+    jpeg = inks == 0 and request.args.get("fmt") == "jpeg"
     try:
-        body = picture(
-            app_obj, device, key, w, h, inks if inks in native_pictures.PAPER_INKS else 0
-        )
+        body = picture(app_obj, device, key, w, h, inks, jpeg=jpeg)
     except Exception:
         current_app.logger.info("native: picture %s for %s failed", key, device.id, exc_info=True)
         body = None
     if body is None:
         return jsonify({"ok": False, "error": "there is no such picture"}), 404  # type: ignore[return-value]
-    resp = Response(body, mimetype="application/octet-stream")
+    resp = Response(body, mimetype="image/jpeg" if jpeg else "application/octet-stream")
     resp.headers["Cache-Control"] = "no-store"
     return resp
 

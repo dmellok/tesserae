@@ -647,11 +647,95 @@ def to_glass(png: bytes, w: int, h: int, inks: int, *, cover: bool) -> bytes:
     return bytes(out)
 
 
+def to_jpeg(picture: bytes, w: int, h: int, *, cover: bool, photo: bool) -> bytes:
+    """A picture as a lit screen that decodes JPEG takes it: w x h, baseline
+    (the small decoders read no other kind). A photo is packed as photos are;
+    something Tesserae drew keeps its colour at every pixel and a higher
+    quality, so its type stays sharp."""
+    from PIL import Image, ImageOps
+
+    img: Any = Image.open(io.BytesIO(picture))
+    if img.format == "JPEG" and cover:
+        # A camera's frame is far larger than the glass: have the decoder
+        # hand it over already near the size, which is most of the work saved.
+        scale = max(w / img.width, h / img.height)
+        img.draft("RGB", (int(img.width * scale), int(img.height * scale)))
+    img.load()
+    if img.mode in ("RGBA", "LA", "P"):
+        flat = Image.new("RGB", img.size, "white")
+        rgba = img.convert("RGBA")
+        flat.paste(rgba, mask=rgba.split()[-1])
+        img = flat
+    img = img.convert("RGB")
+    if img.size != (w, h):
+        img = ImageOps.fit(img, (w, h), Image.Resampling.BILINEAR) if cover else img.resize((w, h))
+    out = io.BytesIO()
+    img.save(
+        out,
+        format="JPEG",
+        quality=80 if photo else 92,
+        subsampling="4:2:0" if photo else "4:4:4",
+        progressive=False,
+        optimize=False,
+    )
+    return out.getvalue()
+
+
+def live_camera(source: dict[str, Any]) -> str | None:
+    """The camera a picture source shows, or None when it is not a camera."""
+    entity = (source.get("picture") or {}).get("ha")
+    return str(entity) if entity and str(entity).startswith("camera.") else None
+
+
+# The last frame made for each place a camera is shown, so a screen asking
+# faster than the camera gives frames is not sent the same one packed twice.
+_live_lock = threading.Lock()
+_live_made: dict[tuple[str, int, int], tuple[int, bytes]] = {}
+
+
+def live_jpeg(app: Flask, entity_id: str, w: int, h: int) -> bytes | None:
+    """A camera's newest frame as a JPEG of the size it is drawn at. None when
+    the camera has none to give (it is off, or Home Assistant is not set up)."""
+    from app import native_live
+
+    mod = _ha(app)
+    if mod is None:
+        return None
+    got = native_live.frame(mod, entity_id)
+    if got is None:
+        return None
+    frame, seq = got
+    w = max(_MIN_SIDE, min(_MAX_SIDE, w))
+    h = max(_MIN_SIDE, min(_MAX_SIDE, h))
+    place = (entity_id, w, h)
+    with _live_lock:
+        made = _live_made.get(place)
+        if made is not None and made[0] == seq:
+            return made[1]
+    try:
+        packed = to_jpeg(frame, w, h, cover=True, photo=True)
+    except Exception:
+        return None
+    with _live_lock:
+        _live_made[place] = (seq, packed)
+        while len(_live_made) > 32:
+            _live_made.pop(next(iter(_live_made)))
+    return packed
+
+
 def picture_bytes(
-    app: Flask, source: dict[str, Any], w: int, h: int, inks: int, files: Path | None = None
+    app: Flask,
+    source: dict[str, Any],
+    w: int,
+    h: int,
+    inks: int,
+    files: Path | None = None,
+    *,
+    jpeg: bool = False,
 ) -> bytes | None:
     """The picture a source names, for a glass. None when there is none.
-    `files` is where the device's uploaded pictures are kept."""
+    `files` is where the device's uploaded pictures are kept. `jpeg` (a lit
+    glass only) hands it over as a JPEG and not as pixels."""
     w = max(_MIN_SIDE, min(_MAX_SIDE, w))
     h = max(_MIN_SIDE, min(_MAX_SIDE, h))
     of = source.get("picture") or {}
@@ -666,10 +750,15 @@ def picture_bytes(
         # Paper is white under everything, whatever a lit page's colour is.
         over = "#FFFFFF" if inks in PAPER_INKS else of.get("over")
         tint = "#000000" if inks in PAPER_INKS and of.get("tint") else of.get("tint")
-        return to_glass(placed(raw, w, h, over=over, tint=tint), w, h, inks, cover=False)
+        fitted = placed(raw, w, h, over=over, tint=tint)
+        if jpeg and inks not in PAPER_INKS:
+            return to_jpeg(fitted, w, h, cover=False, photo=True)
+        return to_glass(fitted, w, h, inks, cover=False)
     png = _source_png(app, of, w, h)
     if not png:
         return None
     # A photo fills its place; something Tesserae rendered is already the size.
     photo = bool(of.get("ha") or of.get("url") or of.get("field"))
+    if jpeg and inks not in PAPER_INKS:
+        return to_jpeg(png, w, h, cover=photo, photo=photo)
     return to_glass(png, w, h, inks, cover=photo)
