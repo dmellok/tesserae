@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300" width="480" height="300" role="img" aria-label="A typed request becomes a dashboard on a panel">
+  <title>A typed request becomes a dashboard on a panel</title>
+  <rect width="480" height="300" fill="#f1ece1"/>
+  <rect x="28" y="92" width="172" height="116" fill="#fffdf8" stroke="#cfc8b8"/>
+  <text x="42" y="116" font-family="Helvetica, Arial, sans-serif" font-size="9" font-weight="700" letter-spacing="1" fill="#55524b">YOU, TO YOUR AGENT</text>
+  <text font-family="Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#1c1b19"><tspan x="42" y="142">A kitchen board:</tspan><tspan x="42" y="162">weather, bins and</tspan><tspan x="42" y="182">today's calendar.</tspan></text>
+  <path d="M214 150h44M246 138l12 12-12 12" fill="none" stroke="#1c1b19" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="272" y="80" width="180" height="140" fill="#ffffff" stroke="#111111" stroke-width="7"/>
+  <rect x="284" y="92" width="76" height="116" fill="#f5d400"/>
+  <text x="292" y="150" font-family="Helvetica, Arial, sans-serif" font-size="34" font-weight="800" fill="#111111">14°</text>
+  <rect x="366" y="92" width="74" height="34" fill="#c8261d"/>
+  <rect x="374" y="136" width="52" height="5" fill="#111111"/>
+  <rect x="374" y="149" width="40" height="5" fill="#111111"/>
+  <rect x="374" y="162" width="46" height="5" fill="#111111"/>
+  <rect x="366" y="182" width="74" height="26" fill="#111111"/>
+</svg>

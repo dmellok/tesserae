@@ -37,7 +37,7 @@ _DEFAULTS: dict[str, bool] = {
     # creating a "Freeform canvas" dashboard or opening one.
     "composer": True,
     # MCP API (app.mcp_api): lets an agent build canvas dashboards. Remote
-    # callers need the token from Settings → System → MCP; only a direct
+    # callers need a token from the Agent page; only a direct
     # loopback caller is trusted without one.
     "mcp": True,
     # Template marketplace (share + browse community dashboard templates via
@@ -73,7 +73,7 @@ CATALOG: tuple[dict[str, str], ...] = (
         "label": "MCP API (agent access)",
         "description": (
             "Lets an AI agent build canvas dashboards through /api/mcp. Remote "
-            "agents need the token from the MCP card below."
+            "agents need a token from the Agent page."
         ),
     },
     {

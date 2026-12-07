@@ -1,0 +1,170 @@
+/* The "what's new" dialog (templates/partials/_whats_new.html). Built on the
+   shared .modal shell in shell.css; this adds the two-column body. Theme
+   tokens throughout, so both designs and dark mode follow. */
+
+/* The dialog keeps one size from the first page to the last, so the Next
+   button stays under the pointer while it is clicked through. The card does
+   not scroll; when the window is short the body does, and the foot with its
+   buttons stays where it is. */
+.whats-new-card {
+  width: min(940px, 100%);
+  overflow: hidden;
+}
+.whats-new-body {
+  display: flex;
+  flex-wrap: wrap;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.whats-new-list {
+  flex: 1 1 230px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--t-space-3);
+  background: var(--t-surface-soft);
+  border-right: 1px solid var(--t-border);
+}
+.whats-new-list .whats-new-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  white-space: normal;
+  gap: 4px;
+  min-height: 56px;
+  padding: 10px 12px;
+  border: 1px solid transparent;
+  border-radius: var(--t-radius-sm);
+  background: transparent;
+  color: var(--t-fg);
+  font-family: var(--t-font);
+  text-align: left;
+  cursor: pointer;
+}
+.whats-new-item:hover {
+  background: var(--t-surface);
+}
+.whats-new-item.is-on {
+  background: var(--t-surface);
+  border-color: var(--t-border-strong);
+}
+.whats-new-tag {
+  font-family: var(--t-font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--t-fg-soft);
+}
+.whats-new-item-title {
+  font-size: var(--t-size-md);
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+/* Every page lies in the same grid cell, so the stage is as tall as the
+   tallest of them whichever one shows. A page that is not showing is hidden
+   from sight, the keyboard and screen readers, but still takes its room. */
+.whats-new-stage {
+  flex: 999 1 400px;
+  min-width: 0;
+  padding: var(--t-space-5);
+  display: grid;
+}
+.whats-new-panel {
+  grid-area: 1 / 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--t-space-3);
+  min-width: 0;
+}
+/* With no script the pages not showing carry ``hidden`` and are simply gone.
+   The script takes that off and marks them ``is-off`` instead. */
+.whats-new-panel.is-off {
+  visibility: hidden;
+}
+.whats-new-panel > * {
+  margin: 0;
+}
+.whats-new-picture {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 300px;
+  object-fit: contain;
+  border: 1px solid var(--t-border);
+  border-radius: var(--t-radius-sm);
+  /* The pictures are drawn on paper white and stay so in dark mode, like a
+     photograph of a panel would. */
+  background: #f1ece1;
+}
+.whats-new-panel h3 {
+  font-size: var(--t-size-xl);
+  font-weight: 700;
+}
+.whats-new-panel p {
+  line-height: 1.55;
+}
+.whats-new-where {
+  font-size: var(--t-size-sm);
+  color: var(--t-fg-soft);
+}
+.whats-new-link {
+  align-self: flex-start;
+}
+
+.whats-new-foot {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  margin: 0;
+}
+.whats-new-again {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  font-size: var(--t-size-sm);
+  cursor: pointer;
+}
+.whats-new-foot a {
+  font-size: var(--t-size-sm);
+}
+/* Back keeps its place on the first page, where it has nowhere to go, so
+   the buttons beside it do not shift when it appears. */
+.whats-new-foot [data-whats-new-back]:disabled {
+  visibility: hidden;
+}
+/* "Next" becomes "Done" on the last page: one width for both, so the
+   button's edges do not move under the pointer. */
+.whats-new-foot [data-whats-new-next] {
+  min-width: 5.5rem;
+  justify-content: center;
+  text-align: center;
+}
+.whats-new-spacer {
+  flex: 1;
+}
+.whats-new-count {
+  font-family: var(--t-font-mono);
+  font-size: 11px;
+  color: var(--t-fg-soft);
+}
+
+@media (max-width: 640px) {
+  .whats-new {
+    padding: var(--t-space-3);
+  }
+  .whats-new-list {
+    flex-direction: row;
+    overflow-x: auto;
+    border-right: 0;
+    border-bottom: 1px solid var(--t-border);
+  }
+  .whats-new-list .whats-new-item {
+    flex: none;
+    width: 190px;
+  }
+}

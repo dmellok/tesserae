@@ -13,6 +13,9 @@ DOCUMENT
   {"scene": 0, "pages": [...], "data": {...}, "sources": {...}, "actions": {...},
    "orientation": "portrait"?, "look": "soft"|"os7", "theme": "dark"|"light", "palette": {...}?,
    "scale": 1, "pad": 16, "icons": "bold"|"regular"}
+  "dots": false leaves out the row of page dots and "slide": false makes a page change a cut (no
+  slide, no rise): use both for a scene with a tab bar of its own, where a tab is a box with
+  "opens": "<page id>". A cut also suits a small lit screen, which draws a slide in a few jerks.
   A page: {"id", "title"?, "root": node, "detail": true?, "background": "<picture key>"?}
   Sizes are design pixels: one is a glass pixel on a glass 480 on its short side.
   A paper glass draws in four greys or black and white and ignores theme and palette.
@@ -78,6 +81,11 @@ FREE DRAWING (a fully custom interface: a cassette player, a hi-fi, a console; n
   "background" shows server-rendered artwork (any HTML/CSS/SVG as a dashboard); lay boxes with actions over it.
   PAPER prints four inks only: #000000 #555555 #AAAAAA #FFFFFF (two on some). list_devices says which
   glass a device has. Design a paper page in those four, with no gradients; text smaller than 14 breaks up.
+  SIX-COLOUR PAPER (Spectra 6) prints #000000 #FFFFFF #FFFF00 #FF0000 #0000FF #00FF00 solid, and any
+  other colour as a fine weave of those (orange is red and yellow). Palette, accent and a node's
+  colours hold as on a lit screen; the page is white and text black unless the palette says. Use
+  flat areas of colour, keep small text black or white, no gradients, nothing moves, and it takes
+  many seconds to print, so design for few changes.
 
 LIVE STACK (tiles that are only there while they matter)
   {"type": "stack", "children": [tile, tile, ...]} takes one place and shows ONE of its children:
@@ -102,8 +110,22 @@ REST (a lit screen that dims when nobody is there)
   night's own numbers stand in. A touch wakes it and does nothing else. While the value under "wake"
   is on (a motion or presence sensor) it stays awake. Paper ignores this.
 
+KEYS (what the device's own buttons do; the Sticky and the E1003 have "left", "right", "refresh")
+  "keys": {"left": {"page": "home"}, "right": {"action": "<action id>"}, "refresh": false}
+  Each is one or more of "page" ("prev", "next", "home", a page id or number), "action" (an id in
+  "actions", sent like a button's; "value" is what it sends with it) and "do" (what it changes at
+  once, as on a node). false: the button does nothing. A button left out keeps what it always did:
+  left the page before, right the next. A long hold of refresh is the device's own (Bluetooth
+  setup) and cannot be given away.
+
+A SENT PICTURE (something sent to the screen from the Send page while it draws a control panel)
+  It is shown over the panel on the whole glass; the server adds it to the scene the device is
+  handed and takes it out again, so never write it yourself. A panel may say how it leaves:
+  "sent": {"for": <seconds, 0 = until it is closed, default 60>, "close": "tap" | "double" | "none"}
+  Keys beginning with "_sent" are the server's.
+
 ALERTS (shown over every page while a value is on; they wake a resting screen)
-  "alerts": [{"while": "<value key>", "is": <value>?, "kind": "banner" | "page", "icon", "title",
+  "alerts": [{"while": "<value key>", "is": <value>?, "kind": "banner" | "page", "icon", "title", "close": "tap" | "double" | "none",
               "text" | "text_bind", "accent": "#RRGGBB", "for": seconds?, "action"?, "opens"?, "node"?}]
   A doorbell, the washing done, a smoke alarm. A tap puts it away (and sends "action", turns to
   "opens"); it returns when the value has been off and is on again. "node" draws it your own way.
@@ -123,6 +145,72 @@ DONE ON THE GLASS (no round trip to the house)
   "text" (a text), "icon" (an icon), "color" (text, icon, line, arc), "fill" (a box). A value is
   looked up as written ("playing", "42", "true"), then as "on" / "off", then under "else".
 
+SCROLLING (more than fits)
+  "scroll": true on a row, a col, an each, a list, or a box with a "layout": what does not fit is
+  reached with a finger. Lit, it follows the finger and runs on; on paper a swipe turns to the next
+  windowful and a mark at the edge says how far through. Nothing in it is squeezed: give a child
+  "h" in a column and "w" in a row (a card in a row that says neither takes two fifths of the
+  window). "snap": "start" | "center" brings a child to rest. A scrolling each or list shows up to
+  30 items ("max") and takes the room left where it stands. Use it for a long list, an agenda, a
+  strip of tiles; do not use it to hide a page that is simply too full.
+    {"type": "each", "bind": "rooms", "scroll": true, "item": {"type": "box", "layout": "row", "h": 44, ...}}
+    {"type": "box", "layout": "row", "scroll": true, "snap": "start", "h": 150, "children": [tile, tile, ...]}
+
+TYPING (a field, and keys that come up over the page)
+  entry     bind, action, kind ("text" | "number" | "pin"), hint, title, icon, max, size, w
+            A tap brings up letters (figures and signs behind "123") or a pad of figures. The tick
+            writes what was typed under "bind" and sends "action" with it: a string, or a number
+            for "number". A "pin" shows dots, is sent and never kept; with "max" it is sent as its
+            last figure goes in. Give the action a "value_key" so the house gets it where it wants it:
+              "actions": {"alarm.off": {"ha": "alarm_control_panel.alarm_disarm",
+                                        "entity_id": "alarm_control_panel.home", "value_key": "code"}}
+              {"type": "entry", "kind": "pin", "max": 4, "title": "Alarm code", "action": "alarm.off"}
+            An action of {"set": "<key>"} keeps a typed text or number on the server.
+
+A PAGE THAT FOLLOWS A VALUE, GUARDS, THE LOCK (all on the document unless said)
+  "page_bind": "<key>" turns the screen to the page the value names (a page id) when it changes, and
+  on start. To map another value to pages:
+    "page_bind": {"bind": "sun", "pages": {"below_horizon": "night", "else": "home"}}
+    "sources": {"sun": {"ha": "sun.sun"}}
+  "guard" ON A NODE that is tapped (toggle, button, key, a box with an action): "confirm" asks
+  first; "pin" wants the scene's code. Object form: {"kind": "confirm" | "pin", "title", "text",
+  "yes", "no", "code"}. Use confirm for what is annoying to do by accident (a garage door, all
+  off) and pin for what children should not do.
+    "pin": "2580"                                                    the scene's code
+    {"type": "toggle", ..., "guard": {"kind": "pin", "title": "Code for the garage"}}
+    {"type": "button", ..., "guard": {"title": "Turn everything off?", "yes": "Turn off"}}
+  "lock": {"bind": "<key>", "after": seconds, "pin": "<code>", "title"}: no touch reaches the page
+  while the value is on, or after that long untouched (needs a code). With a code a touch brings
+  the pad. Feed "bind" from an input_boolean for a cleaning or child lock.
+  The code is written in the scene: a fence against a slip or a child, not a safe. An alarm's own
+  code goes in an "entry" of kind "pin", which Home Assistant checks.
+
+RESTING, TIMERS, THE ALARM
+  "rest" (lit screens) also takes: "page": "<page id>" or "pages": [ids] + "every": seconds, the
+  page(s) shown while it rests (a clock, what is playing); "switch": "<key>" (dark while the value
+  is off: feed it an input_boolean to turn the screen off from Home Assistant); "now": "<key>"
+  (rests at once while on); "shift": true (moves the page a pixel a minute against burn-in).
+  "night" takes "page" / "pages" too, and "bind": "<key>" to be the night while a value is on.
+  Give the resting page "hidden": true so it has no dot and no swipe lands on it.
+  timer    key, label, icon, presets [1, 5, 10], action, action_done: a kitchen timer that counts on
+           the screen whatever page is up. Show "<key>.left" anywhere; ring the house with
+           "alerts": [{"while": "<key>.done", "title": "The tea is ready"}].
+  picker   bind ("07:30"), action, step (5): a time of day set with a key above and below each figure.
+           Give the action {"ha": "input_datetime.set_datetime", "entity_id": ..., "value_key": "time"}.
+  "alarm": {"at": "<key holding 07:30>", "on": "<key>", "title", "action", "snooze": 9} on the
+  document rings over every page with Snooze and Stop, and sends the action "ringing" / "snoozed"
+  / "stopped" so an automation can sound it.
+  text     "roll": true keeps a long line to one line that rolls round on a lit screen.
+  ICONS    any Phosphor icon name works (phosphoricons.com), not only the common ones.
+
+MOVING ICONS (lit screens; paper stands still)
+  "motion" on any node, an icon most of all: "spin" (a fan, a wait), "pulse", "beat" (a heart),
+  "swing", "shake" (a bell), "bounce", "float". As a word it runs always; to run only while
+  something is on: {"kind": "spin", "bind": "<value key>", "is": <value>?, "period": ms?}.
+    {"type": "icon", "icon": "fan", "size": 48, "motion": {"kind": "spin", "bind": "fan_on"}}
+  More icons: backspace arrow-fat-up keyboard magnifying-glass spinner circle-notch
+  arrows-clockwise video-camera ("circle-notch" with "spin" is a wait).
+
 MORE PARTS
   dial      bind, action, min, max, step, start (135), end (45), width, color, track, knob:
             a ring with a knob to take round; sends the number where the finger lifts
@@ -133,7 +221,7 @@ MORE PARTS
   stepper   bind, action, min, max, step, unit, size: a number with a large key either side
   segments  bind, action, size, options: ["A", "B"] or [{"label", "value", "icon"}]: one in force
   text      a bound number takes "precision", "prefix" and "unit"
-  each      bind (a list), item (a node), max (6), layout ("col" | "row"), gap, empty (a node):
+  each      bind (a list), item (a node), max (6), layout ("col" | "row"), gap, empty (a node), scroll:
             the item node drawn once for every item of the list. Inside it "$" is the item:
             "bind": "$.title", "fill": "@$.color", or "bind": "$" for a list of plain strings.
             An item in a column needs "h", in a row "w".
@@ -153,10 +241,12 @@ WHOLE CARDS (fixed layout, each takes label and icon)
   weather  bind, unit, condition, forecast, sky   ("sky": true draws the weather across the whole card, moving on a lit screen)
   actions  bind, caption_bind, keys: [{icon, action}]   up to five keys
   chips    bind, options | options_bind, action
-  list     bind, max, action                       with action, rows can be ticked
+  list     bind, max, action, scroll               with action, rows can be ticked; "scroll": true for a long one
   chart    bind, unit, history
   clock    hours ("24" | "12"), date, caption_bind
-  image    bind, frame, every                      bind names a picture key; "every": seconds asks again (a camera)
+  image    bind, frame, every, live                bind names a picture key; "every": seconds asks again (a camera's still);
+           "live": true (or frames a second, 5 by default, 15 at most) is a camera as it is on a lit
+           screen: the next picture is asked for as soon as the last has come. Paper takes one a minute.
   print    bind (0..100), state, remaining (+ remaining_in: min|h|s), layer, layers, nozzle, bed, title, art
            a print job on one card; leave out what the printer does not say
   button   action | page
@@ -262,4 +352,7 @@ WORKFLOW
   keeps showing its dashboards (the result's "enabled" says how it stands). It changes over at its
   next check-in. Saving sends the scene to a connected screen at once. A type the device's firmware does not
   know is left out, so the rest still draws. Keep get_native_scene's keys you did not mean to change.
+  A screen can have several control panels, each a scene with a name; one of them is the one it
+  draws. get_native_scene lists them ("panels", "shown"). Asked for a new panel, save it with
+  set_native_scene(device_id, scene, new_panel="Its name") so the ones already there are kept.
 """

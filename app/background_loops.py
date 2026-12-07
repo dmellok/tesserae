@@ -47,6 +47,7 @@ LOOP_THREAD_NAMES: frozenset[str] = frozenset(
         "ha-discovery-ticker",
         "visionect-listener",
         "meural-poll",
+        "native-timetable",
     }
 )
 

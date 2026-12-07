@@ -100,6 +100,8 @@
   const rotateSelect = q("[data-send-rotate]");
   const noteOpts = Array.from(form.querySelectorAll("[data-send-note-opt]"));
   const checklist = q("[data-send-device-checklist]");
+  const holdSelect = q("[data-send-hold]");
+  const holdHelp = q("[data-send-hold-help]");
   const pushBtn = q("[data-send-push]");
   const pushLabel = q("[data-send-push-label]");
   const galleryFields = Array.from(form.querySelectorAll("[data-send-gallery-field]"));
@@ -623,9 +625,23 @@
     });
   }
   syncTiles();
+
+  // "Hold for" keeps a lineup off the display, so it is only on offer while
+  // a ticked display is in one. Switched off, the select posts nothing: no
+  // hold, which is what a send does anyway.
+  function syncHold() {
+    if (!checklist || !holdSelect) return;
+    const any = !!checklist.querySelector('input[name="device_id"][data-in-lineup]:checked');
+    holdSelect.disabled = !any;
+    // Back to "no hold", so a greyed choice does not read as still chosen.
+    if (!any) holdSelect.value = "";
+    if (holdHelp) holdHelp.textContent = any ? holdHelp.dataset.helpOn : holdHelp.dataset.helpOff;
+  }
+  syncHold();
   if (checklist) {
     checklist.addEventListener("change", (ev) => {
       syncTiles();
+      syncHold();
       if (!ev.target || !ev.target.matches('input[name="device_id"]')) return;
       // Follow the tick into the preview when the shown display isn't ticked.
       if (previewDevice && ev.target.checked) {
@@ -689,4 +705,110 @@
   }
   applyDims();
   render();
+})();
+
+// "Fill, crop to cover" keeps only part of a picture that is not the panel's
+// shape. Dragging the picture in the live preview chooses which part: where it
+// is left is sent as focus_x / focus_y, the point of the picture kept at the
+// middle of the panel (0 to 1). A turned picture is not offered this: the
+// preview does not turn it, so the two would not agree.
+(function () {
+  const page = document.querySelector(".send-pair") || document;
+  const frame = document.querySelector("[data-fit-preview]");
+  const img = frame && frame.querySelector("img.preview-image");
+  const fit = document.querySelector("[data-send-fit]");
+  const rotate = document.querySelector("[data-send-rotate]");
+  const fx = document.querySelector("[data-send-focus-x]");
+  const fy = document.querySelector("[data-send-focus-y]");
+  const note = document.querySelector("[data-send-pan]");
+  const at = document.querySelector("[data-send-pan-at]");
+  const reset = document.querySelector("[data-send-pan-reset]");
+  if (!page || !frame || !img || !fit || !fx || !fy || !note) return;
+
+  // Where the picture sits in the frame, 0 to 1 each way, as object-position
+  // counts it: 0 shows its left (or top) edge, 1 its right (or bottom).
+  const pos = { x: 0.5, y: 0.5 };
+  const clamp = (v) => Math.min(1, Math.max(0, v));
+
+  // The picture's size when it covers the frame, and how much of it hangs
+  // over each way.
+  function cover() {
+    const fw = frame.clientWidth,
+      fh = frame.clientHeight,
+      r = img.naturalWidth / img.naturalHeight || 1;
+    const iw = Math.max(fw, fh * r),
+      ih = Math.max(fh, fw / r);
+    return { fw, fh, iw, ih, slackX: iw - fw, slackY: ih - fh };
+  }
+  function pannable() {
+    return (
+      fit.value === "fill" &&
+      (!rotate || rotate.value === "0") &&
+      !img.hidden &&
+      !!img.getAttribute("src") &&
+      img.naturalWidth > 0
+    );
+  }
+  function apply() {
+    const on = pannable();
+    const c = on ? cover() : null;
+    const movable = !!c && (c.slackX > 1 || c.slackY > 1);
+    frame.classList.toggle("is-pannable", movable);
+    note.hidden = !movable;
+    if (!movable) {
+      img.style.objectPosition = "";
+      fx.value = fy.value = "0.5";
+      return;
+    }
+    img.style.objectPosition = `${pos.x * 100}% ${pos.y * 100}%`;
+    const focusX = c.slackX > 1 ? (pos.x * c.slackX + c.fw / 2) / c.iw : 0.5;
+    const focusY = c.slackY > 1 ? (pos.y * c.slackY + c.fh / 2) / c.ih : 0.5;
+    fx.value = focusX.toFixed(4);
+    fy.value = focusY.toFixed(4);
+    const moved = Math.abs(pos.x - 0.5) > 0.005 || Math.abs(pos.y - 0.5) > 0.005;
+    if (at) {
+      at.textContent = moved
+        ? `${Math.round(focusX * 100)}% across, ${Math.round(focusY * 100)}% down`
+        : "";
+    }
+    if (reset) reset.hidden = !moved;
+  }
+  function centre() {
+    pos.x = pos.y = 0.5;
+    apply();
+  }
+
+  let drag = null;
+  img.addEventListener("pointerdown", (e) => {
+    if (!frame.classList.contains("is-pannable")) return;
+    e.preventDefault();
+    drag = { x: e.clientX, y: e.clientY, px: pos.x, py: pos.y };
+    img.setPointerCapture(e.pointerId);
+    frame.classList.add("is-panning");
+  });
+  img.addEventListener("pointermove", (e) => {
+    if (!drag) return;
+    const c = cover();
+    // The picture follows the pointer: dragged right, more of its left shows.
+    if (c.slackX > 1) pos.x = clamp(drag.px - (e.clientX - drag.x) / c.slackX);
+    if (c.slackY > 1) pos.y = clamp(drag.py - (e.clientY - drag.y) / c.slackY);
+    apply();
+  });
+  const drop = () => {
+    drag = null;
+    frame.classList.remove("is-panning");
+  };
+  img.addEventListener("pointerup", drop);
+  img.addEventListener("pointercancel", drop);
+  img.addEventListener("dragstart", (e) => e.preventDefault());
+
+  img.addEventListener("load", centre); // a new picture starts in the middle
+  fit.addEventListener("change", apply);
+  if (rotate) rotate.addEventListener("change", apply);
+  if (reset) reset.addEventListener("click", centre);
+  const device = document.querySelector("[data-send-preview-device]");
+  if (device) device.addEventListener("change", () => requestAnimationFrame(apply));
+  window.addEventListener("resize", apply);
+  new MutationObserver(apply).observe(img, { attributes: true, attributeFilter: ["hidden"] });
+  apply();
 })();

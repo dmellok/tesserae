@@ -43,7 +43,7 @@ from flask import Blueprint, Flask, current_app, g, jsonify, request, url_for
 from pydantic import ValidationError
 from werkzeug.wrappers import Response
 
-from app import companion_albums, companion_gallery
+from app import companion_albums, companion_gallery, pairing_guard
 from app.companion_history import (
     DEFAULT_HISTORY_LIMIT,
     MAX_HISTORY_LIMIT,
@@ -546,12 +546,36 @@ def pair() -> Any:
     if client is None:
         return _error("invalid_request", "A valid client descriptor is required.", 400)
 
+    # The code is the only credential here and it is six digits, so wrong
+    # ones are limited twice: per caller, and across all callers together,
+    # which is the count a caller can't dodge by changing its address
+    # (app/pairing_guard.py). Both are shared in kind with firmware pairing.
+    refused = pairing_guard.guesses_refused()
+    limiter = current_app.config.get("COMPANION_PAIR_RATE_LIMITER")
+    client_key = pairing_guard.client_key()
+    if refused is None and limiter is not None:
+        decision = limiter.check_and_consume(client_key)
+        if not decision.allowed:
+            refused = decision
+    if refused is not None:
+        resp, status = _error(
+            "temporarily_unavailable",
+            "Too many failed pairing attempts. Wait, then try again.",
+            429,
+        )
+        resp.headers["Retry-After"] = str(refused.retry_after_s)
+        return resp, status
+
     consumed = _companion_pairings().consume(code)
     if consumed is None:
+        pairing_guard.record_wrong_code()
+        logger.warning("companion pair: wrong or expired code from %s", client_key)
         # Unknown / expired / already-used all read as "not present" from
         # the single-use store. Report expiry, the common case.
         return _error("pairing_expired", "The pairing code is expired or unknown.", 400)
 
+    if limiter is not None:
+        limiter.record_success(client_key)
     # Keep the note typed at issue time so Settings can name the phone.
     plaintext, record = _tokens().issue(
         client=client, scopes=COMPANION_SCOPES, note=getattr(consumed, "note", "") or ""

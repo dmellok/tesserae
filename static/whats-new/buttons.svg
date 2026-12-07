@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300" width="480" height="300" role="img" aria-label="A screen with three buttons on its edge, each with a job beside it">
+  <title>A screen with three buttons on its edge, each with a job beside it</title>
+  <rect width="480" height="300" fill="#f1ece1"/>
+  <rect x="60" y="50" width="250" height="200" rx="14" fill="#1c1b19"/>
+  <rect x="74" y="64" width="222" height="172" fill="#fffdf8"/>
+  <rect x="86" y="76" width="198" height="64" fill="#f5d400"/>
+  <text x="98" y="100" font-family="Helvetica, Arial, sans-serif" font-size="10" font-weight="700" letter-spacing="1" fill="#111111">LAMP</text>
+  <text x="98" y="128" font-family="Helvetica, Arial, sans-serif" font-size="22" font-weight="800" fill="#111111">On</text>
+  <rect x="86" y="148" width="198" height="76" fill="none" stroke="#111111" stroke-width="3"/>
+  <rect x="310" y="84" width="12" height="30" rx="3" fill="#c0392b"/><rect x="310" y="135" width="12" height="30" rx="3" fill="#111111"/><rect x="310" y="186" width="12" height="30" rx="3" fill="#111111"/>
+  <path d="M328 99h18M328 150h18M328 201h18" stroke="#111111" stroke-width="2"/>
+  <text x="352" y="103" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="800" fill="#111111">Toggle lamp</text>
+  <text x="352" y="154" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="800" fill="#111111">Lights page</text>
+  <text x="352" y="205" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="800" fill="#111111">Next page</text>
+</svg>

@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300" width="480" height="300" role="img" aria-label="A touch screen with tiles for a light, a thermostat and a player">
+  <title>A touch screen with tiles for a light, a thermostat and a player</title>
+  <rect width="480" height="300" fill="#f1ece1"/>
+  <rect x="90" y="40" width="300" height="220" rx="14" fill="#1c1b19"/>
+  <rect x="104" y="54" width="272" height="192" fill="#fffdf8"/>
+  <rect x="116" y="66" width="120" height="80" fill="#f5d400"/>
+  <text x="128" y="90" font-family="Helvetica, Arial, sans-serif" font-size="10" font-weight="700" letter-spacing="1" fill="#111111">LAMP</text>
+  <text x="128" y="128" font-family="Helvetica, Arial, sans-serif" font-size="26" font-weight="800" fill="#111111">On</text>
+  <rect x="190" y="110" width="34" height="18" rx="9" fill="#111111"/><circle cx="215" cy="119" r="6" fill="#f5d400"/>
+  <rect x="244" y="66" width="120" height="80" fill="none" stroke="#111111" stroke-width="3"/>
+  <text x="256" y="90" font-family="Helvetica, Arial, sans-serif" font-size="10" font-weight="700" letter-spacing="1" fill="#111111">HEATING</text>
+  <text x="256" y="128" font-family="Helvetica, Arial, sans-serif" font-size="26" font-weight="800" fill="#111111">20.5°</text>
+  <rect x="116" y="154" width="248" height="80" fill="#111111"/>
+  <text x="128" y="178" font-family="Helvetica, Arial, sans-serif" font-size="10" font-weight="700" letter-spacing="1" fill="#ffffff">NOW PLAYING</text>
+  <rect x="128" y="208" width="170" height="6" fill="#55524b"/><rect x="128" y="208" width="96" height="6" fill="#ffffff"/>
+  <path d="M322 192l22 13-22 13z" fill="#ffffff"/>
+</svg>

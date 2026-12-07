@@ -29,10 +29,13 @@ You don't need to `pip install` anything inside Tesserae or Home Assistant.
 ## Step 1 — Get a token (remote agents only)
 
 Skip this step for a direct loopback connection on Tesserae's machine; it is trusted.
-For remote or reverse-proxy connections, open **Settings → System → MCP**.
-Click **Regenerate token** and copy it for Step 3.
+For remote or reverse-proxy connections, open **Agent** in the sidebar and
+click **Create a token**. The page writes it into the text for your agent
+(Claude Code, Claude Desktop, Codex, Gemini CLI, Kimi Code, Cursor, VS Code,
+Windsurf, OpenCode), ready to copy; it is shown once. The steps below say the
+same thing by hand.
 
-To turn off agent access, click **Disable MCP API** on the same card (or
+To turn off agent access, click **Turn off** under Access on the same page (or
 set `TESSERAE_EXPERIMENT_MCP=0`), and `/api/mcp` returns 404.
 
 ---
@@ -334,7 +337,7 @@ Set it `false` for sensitive values that need to stay readable, such as URLs.
 
 ## Guardrails
 
-- The API **404s** entirely while MCP is switched off (Settings → System → MCP,
+- The API **404s** entirely while MCP is switched off (the Agent page,
   or `TESSERAE_EXPERIMENT_MCP=0`).
 - Remote callers need the token; a direct loopback connection is trusted so a
   co-located agent works with zero config. A request that arrives through a
@@ -355,13 +358,13 @@ For a Home Assistant install, the add-on must expose a **direct port** on your
 LAN; an ingress-only setup can't be reached by an external agent.
 
 **HTTP 401 / unauthorized**: the agent is calling from a non-loopback address
-without a valid token. Generate one in Settings → System → MCP and set
+without a valid token. Generate one on the Agent page and set
 `TESSERAE_MCP_TOKEN`. (On the same machine as Tesserae, check that
 `TESSERAE_URL` really is `127.0.0.1` and not a reverse-proxied address; a
 proxied request always needs the token.)
 
-**HTTP 404 on every call**: MCP has been switched off. Enable it in Settings →
-System → MCP (and check `TESSERAE_EXPERIMENT_MCP` isn't set to `0`).
+**HTTP 404 on every call**: MCP has been switched off. Enable it on the Agent
+page (and check `TESSERAE_EXPERIMENT_MCP` isn't set to `0`).
 
 **`tesserae-mcp: command not found`**: after `pipx install`, run
 `pipx ensurepath` and open a new terminal. For Claude Desktop, use the absolute

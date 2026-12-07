@@ -1385,14 +1385,18 @@ def create_app(
     logs_routes.register(app)
     touch_monitor_routes.register(app)
     native_routes.register(app)
+    if not testing and not is_watcher:
+        native_routes.start_timetable(app)
     page_routes.register(app)
     onboarding.register(app)
     themes_routes.register(app)
     webhook_routes.register(app)
-    from app import agent_activity, jobs, mcp_api
+    from app import agent_activity, agent_page, jobs, mcp_api, whats_new
 
     # The activity bus must exist before mcp_api narrates its first call.
     agent_activity.register(app)
+    agent_page.register(app)
+    whats_new.register(app)
     jobs.register(app)
     mcp_api.register(app)
     trmnl_api.register(app)
@@ -1413,6 +1417,17 @@ def create_app(
     from app.state.rate_limiter import RateLimiter
 
     app.config["REGISTER_RATE_LIMITER"] = RateLimiter(max_attempts=10, window_s=60)
+    # The same per-caller limit for the companion's pairing endpoint, in a
+    # bucket of its own so a phone's typo doesn't hold up a display.
+    app.config["COMPANION_PAIR_RATE_LIMITER"] = RateLimiter(max_attempts=10, window_s=60)
+    # Wrong codes from all callers together, device and companion alike.
+    # The per-caller limits key on an address a LAN caller can make up;
+    # this one doesn't look at the address. See app/pairing_guard.py.
+    from app import pairing_guard
+
+    app.config["PAIRING_GUESS_LIMITER"] = RateLimiter(
+        max_attempts=pairing_guard.GUESS_BUDGET, window_s=pairing_guard.GUESS_WINDOW_S
+    )
     rest_api.register(app)
 
     # Companion API: a separately versioned, stable adapter under
@@ -1570,6 +1585,12 @@ def create_app(
 
     register_preview_color(app)
 
+    def _safe_onboarded(store: SettingsStore) -> bool:
+        try:
+            return bool(onboarding.is_onboarded(store))
+        except Exception:
+            return False
+
     @app.context_processor
     def _inject_nav_data() -> dict[str, Any]:
         """Make the list of admin-equipped plugins available to every
@@ -1611,11 +1632,13 @@ def create_app(
                 "community_discussions_url": "https://github.com/dmellok/tesserae/discussions",
                 "community_discord_url": "https://discord.gg/6qmwkGhGR7",
                 "community_sponsor_url": "https://github.com/sponsors/dmellok",
+                "community_kofi_url": "https://ko-fi.com/dmellok",
                 "update_status": None,
                 "mcp_bridge_update": None,
                 "nav_widget_updates": None,
                 "agent_watch_enabled": False,
                 "agent_editor_enabled": False,
+                "whats_new": None,
             }
         # Installs that never answered the opt-in question (skipped the wizard,
         # or predate it) get a one-click prompt in the header until they do.
@@ -1656,14 +1679,15 @@ def create_app(
             "community_discussions_url": "https://github.com/dmellok/tesserae/discussions",
             "community_discord_url": "https://discord.gg/6qmwkGhGR7",
             "community_sponsor_url": "https://github.com/sponsors/dmellok",
+            "community_kofi_url": "https://ko-fi.com/dmellok",
             # Cached "update available" status for the topbar icon. Reads the
             # last background-refreshed result (never blocks the render); off
             # entirely when online features are disabled. See app/version_check.
             "update_status": _version_check.status(app),
             # The connected tesserae-mcp bridge, only when it is behind the
-            # release this repo ships. Mirrors the Settings -> System -> MCP
-            # card in the topbar so an operator notices without opening
-            # Settings; None (no badge) whenever there is nothing to do.
+            # release this repo ships. Mirrors the Agent page's bridge row
+            # in the topbar so an operator notices without opening that
+            # page; None (no badge) whenever there is nothing to do.
             "mcp_bridge_update": _mcp_bridge_update(store),
             # Installed catalog widgets with a newer release in the index, for
             # the count on the sidebar's Widgets entry. Answers from the
@@ -1680,6 +1704,17 @@ def create_app(
             # surface and the editor are separately gated, so with the editor
             # off the toast narrates but doesn't link anywhere.
             "agent_editor_enabled": experiments.is_enabled("composer"),
+            # The pictured list of what a new version brought, raised as a
+            # dialog once after an update. None on every other request. See
+            # app/whats_new.
+            "whats_new": whats_new.template_context(
+                whats_new.for_shell(
+                    store,
+                    str(app.config.get("APP_VERSION") or ""),
+                    onboarded=store is not None and _safe_onboarded(store),
+                ),
+                str(app.config.get("APP_VERSION") or ""),
+            ),
         }
 
     @app.get("/")

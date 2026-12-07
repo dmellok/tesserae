@@ -14,6 +14,10 @@ Endpoints:
 * ``/send/page`` / ``/send/pages``, saved dashboards (posted from the
   Dashboards page)
 
+Every send endpoint takes an optional ``hold_minutes`` (the page's "Hold
+for"): the lineup leaves each display the send reached alone for that long
+(#663, :mod:`app.send_hold`). Left out, a send does what it always did.
+
 The standalone History page (``history_routes``) shows the push log and
 hosts resend / delete actions that POST back to ``/send/resend/...`` and
 ``/send/delete/...`` defined here.
@@ -21,6 +25,7 @@ hosts resend / delete actions that POST back to ``/send/resend/...`` and
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import logging
 import threading
@@ -55,8 +60,15 @@ from app.note_render import (
     theme_variables,
 )
 from app.panel import device_panel, resolve_settings_panel
-from app.push import PushManager, PushResult
+from app.push import DELIVERED_STATUSES, PushManager, PushResult
 from app.push_delivery import flash_delivery, page_targets
+from app.send_hold import (
+    SEND_HOLD_CHOICES,
+    HoldError,
+    apply_hold,
+    lineup_device_ids,
+    parse_hold_minutes,
+)
 from app.state.community_themes import emit_css as emit_community_css
 from app.state.event_log import EventLog
 from app.state.page_store import PageStore
@@ -100,6 +112,7 @@ def _device_options() -> list[dict[str, Any]]:
     registry = _devices()
     if registry is None:
         return []
+    in_lineup = lineup_device_ids()
     opts: list[dict[str, Any]] = []
     for dev in sorted(registry.devices.values(), key=lambda d: d.name.lower()):
         if dev.kind_of is None or dev.panel is None:
@@ -131,9 +144,23 @@ def _device_options() -> list[dict[str, Any]]:
                 "w": panel.w,
                 "h": panel.h,
                 "dims": f"{panel.w}×{panel.h}",
+                # Whether a lineup steps on this display: "Hold for" is only
+                # offered when one of the ticked displays has one.
+                # A display drawing a control panel is offered it too: there
+                # the time is how long what is sent stays over the panel.
+                "in_lineup": dev.id in in_lineup or _draws_a_panel(dev),
             }
         )
     return opts
+
+
+def _draws_a_panel(device: Any) -> bool:
+    from app import native_routes
+
+    try:
+        return native_routes.is_on() and native_routes.device_enabled(device)
+    except Exception:
+        return False
 
 
 def _form_device_ids() -> list[str]:
@@ -197,6 +224,7 @@ def _send_page_context(*, kind: str, gallery: dict[str, str] | None) -> dict[str
         "gallery": gallery,
         "note_themes": _theme_picker_options(),
         "note_default_theme": DEFAULT_NOTE_THEME,
+        "hold_choices": SEND_HOLD_CHOICES,
     }
 
 
@@ -257,6 +285,19 @@ def _require_target_devices(tab: str) -> list[str] | Response:
     return _render_send_with_form(_KIND_ALIASES.get(tab, tab))
 
 
+def _form_hold(tab: str) -> int | None | Response:
+    """The "Hold for" choice: minutes, or ``None`` for "until the lineup's
+    next step" (and for a form that has no such field). A value the page
+    could not have sent re-renders it with the reason, like any other bad
+    field, rather than being rounded to something the sender did not ask
+    for."""
+    try:
+        return parse_hold_minutes(request.form.get("hold_minutes"))
+    except HoldError:
+        flash("Hold for: pick one of the listed times.", "error")
+        return _render_send_with_form(_KIND_ALIASES.get(tab, tab))
+
+
 def _run_in_background(work: Callable[[], object], *, label: str) -> None:
     """Run a push off the request thread so the browser isn't blocked on
     the render + transport round-trip (5–15 s for a 1600×1200 panel).
@@ -299,21 +340,113 @@ def _device_label(device_id: str | None) -> str:
     return dev.display_name if dev is not None else device_id
 
 
+def _fitted_for_control_panel(
+    original: bytes,
+    w: int,
+    h: int,
+    fit: str | None,
+    rotate: str | None,
+    framing: dict[str, float] | None,
+) -> bytes:
+    """An uploaded picture as the Send page's options say, for a glass of
+    `w` by `h`: the same turn, fit and chosen part a frame would get, at the
+    shape the control panel lies in and not the frame's."""
+    import io
+
+    from PIL import Image
+
+    from app.image_upload import orient_for_panel
+    from app.push import _apply_framing
+    from app.quantizer import fit_to_panel
+
+    turned = orient_for_panel(original, rotate=rotate, target_w=w, target_h=h)
+    if framing:
+        return _apply_framing(turned, {"w": w, "h": h}, framing)
+    with Image.open(io.BytesIO(turned)) as img:
+        fitted = fit_to_panel(img, target_w=w, target_h=h, scale=fit or "fit")
+    out = io.BytesIO()
+    fitted.save(out, format="PNG")
+    return out.getvalue()
+
+
+def _show_on_control_panel(
+    device_id: str | None,
+    result: PushResult,
+    original: bytes | None,
+    *,
+    fit: str | None = None,
+    rotate: str | None = None,
+    framing: dict[str, float] | None = None,
+    hold_minutes: int | None = None,
+) -> None:
+    """A screen that draws a control panel fetches no frames, so what was sent
+    to it is shown over the panel instead (native_routes.show_sent): the
+    picture that was uploaded where there is one, fitted as the Send page was
+    told to fit it, or else the frame as it was composed for the screen."""
+    from app import native_routes
+
+    registry = _devices()
+    device = registry.get(device_id) if registry is not None and device_id else None
+    if device is None or not (native_routes.is_on() and native_routes.device_enabled(device)):
+        return
+    if original is not None:
+        w, h = native_routes.sent_size(device)
+        try:
+            original = _fitted_for_control_panel(original, w, h, fit, rotate, framing)
+        except Exception:
+            logger.info("send: could not fit the picture for %s; sent as it is", device.id)
+    raw = original
+    if raw is None and result.composition_digest:
+        with contextlib.suppress(OSError):
+            raw = (_push()._renders_dir / f"{result.composition_digest}.png").read_bytes()
+    if raw:
+        # "Hold for" on the page is how long it stays over the panel; with
+        # none chosen, as long as the panel's own scene says.
+        native_routes.show_sent(device, raw, stays_s=hold_minutes * 60 if hold_minutes else None)
+
+
 def _push_to_targets(
-    label: str, targets: list[str], push: Callable[[str | None], PushResult]
+    label: str,
+    targets: list[str],
+    push: Callable[[str | None], PushResult],
+    *,
+    original: bytes | None = None,
+    fit: str | None = None,
+    rotate: str | None = None,
+    framing: dict[str, float] | None = None,
+    hold_minutes: int | None = None,
 ) -> None:
     """Queue a push once per selected device (or once with ``None``, the
     virtual-panel fan-out, when none are selected). Each call logs its
     own History row via the push manager, so the user sees per-target
     results stream into the History tab without the request thread
-    waiting for the render + transport round-trip."""
+    waiting for the render + transport round-trip.
+
+    ``hold_minutes`` is the page's "Hold for". It is recorded display by
+    display as each push lands, so a display whose push failed is not held
+    on a picture it never got; with none chosen, a hold an earlier send left
+    on the display is dropped."""
     ids: list[str | None] = list(targets) if targets else [None]
     target_count = len(ids)
     target_summary = ", ".join(_device_label(t) for t in ids) if targets else "all renderers"
 
     def _work() -> None:
         for tid in ids:
-            push(tid)
+            result = push(tid)
+            if tid is not None and result.status in DELIVERED_STATUSES:
+                apply_hold([tid], hold_minutes)
+            try:
+                _show_on_control_panel(
+                    tid,
+                    result,
+                    original,
+                    fit=fit,
+                    rotate=rotate,
+                    framing=framing,
+                    hold_minutes=hold_minutes,
+                )
+            except Exception:
+                logger.exception("send (%s): could not show it on the control panel", label)
 
     _run_in_background(_work, label=label)
     flash(
@@ -332,6 +465,25 @@ def _form_fit() -> str | None:
     or not a recognised mode."""
     raw = (request.form.get("fit") or "").strip().lower()
     return raw if raw in _FIT_MODES else None
+
+
+def _form_framing(fit: str | None) -> dict[str, float] | None:
+    """The part of the picture chosen by dragging it in the live preview
+    (focus_x, focus_y: the point of the picture kept at the middle of the
+    glass, 0 to 1). Only "fill" crops, so only it has a part to choose; left
+    in the middle it is the plain fill."""
+    if fit != "fill":
+        return None
+    try:
+        fx = float(request.form.get("focus_x", "0.5"))
+        fy = float(request.form.get("focus_y", "0.5"))
+    except ValueError:
+        return None
+    if not (0.0 <= fx <= 1.0 and 0.0 <= fy <= 1.0):
+        return None
+    if abs(fx - 0.5) < 0.005 and abs(fy - 0.5) < 0.005:
+        return None
+    return {"focus_x": fx, "focus_y": fy, "zoom": 1.0}
 
 
 def _form_rotate() -> str | None:
@@ -399,15 +551,29 @@ def send_file() -> Response:
     filename = upload.filename
     fit = _form_fit()
     rotate = _form_rotate()
+    framing = _form_framing(fit)
     targets = _require_target_devices("file")
     if isinstance(targets, Response):
         return targets
+    hold = _form_hold("file")
+    if isinstance(hold, Response):
+        return hold
     _push_to_targets(
         f"File {filename!r}",
         targets,
         lambda tid: _push().push_image(
-            image_bytes, source_label=filename, device_id=tid, fit=fit, rotate=rotate
+            image_bytes,
+            source_label=filename,
+            device_id=tid,
+            fit=fit,
+            rotate=rotate,
+            framing=framing,
         ),
+        original=image_bytes,
+        fit=fit,
+        rotate=rotate,
+        framing=framing,
+        hold_minutes=hold,
     )
     return redirect(url_for("history.index"))
 
@@ -419,6 +585,11 @@ def send_page() -> Response:
         flash("Pick a saved dashboard first.", "error")
         return _redirect_after_page_push(page_id, on_error=True)
     page_name = next((p.name for p in _pages().list() if p.id == page_id), page_id)
+    try:
+        hold = parse_hold_minutes(request.form.get("hold_minutes"))
+    except HoldError as err:
+        flash(str(err), "error")
+        return _redirect_after_page_push(page_id, on_error=True)
     # User-initiated click; skip coalescing so the panel never silently
     # gets superseded by a schedule firing on the same device.
     _run_in_background(
@@ -427,7 +598,7 @@ def send_page() -> Response:
         # bit-identical to the last render (widget data cached, weather
         # value unchanged, etc.). The content-checksum push skip only
         # applies to scheduled / automated refires (issue #81).
-        lambda: _push().push(page_id, bypass_coalesce=True, force_publish=True),
+        functools.partial(_push_one_page, page_id, hold),
         label=f"page:{page_id}",
     )
     return_to = (request.form.get("return_to") or "").strip()
@@ -445,11 +616,15 @@ def send_page() -> Response:
     return _redirect_after_page_push(page_id)
 
 
-def _push_one_page(page_id: str) -> None:
+def _push_one_page(page_id: str, hold_minutes: int | None = None) -> None:
     """Force-publish one page to its bound devices. Module-level so the bulk
     loop can bind it per id via ``functools.partial`` (a default-arg lambda
-    trips mypy's inference)."""
-    _push().push(page_id, bypass_coalesce=True, force_publish=True)
+    trips mypy's inference). ``hold_minutes`` holds the dashboard on the
+    displays it went to; with none, a hold an earlier send left there is
+    dropped."""
+    result = _push().push(page_id, bypass_coalesce=True, force_publish=True)
+    if result.status in DELIVERED_STATUSES:
+        apply_hold(page_targets(page_id), hold_minutes, page_id=page_id)
 
 
 @bp.post("/pages")
@@ -461,8 +636,13 @@ def send_pages() -> Response:
     if not ids:
         flash("Select at least one dashboard.", "error")
         return redirect(url_for("pages.index"))
+    try:
+        hold = parse_hold_minutes(request.form.get("hold_minutes"))
+    except HoldError as err:
+        flash(str(err), "error")
+        return redirect(url_for("pages.index"))
     for pid in ids:
-        _run_in_background(functools.partial(_push_one_page, pid), label=f"page:{pid}")
+        _run_in_background(functools.partial(_push_one_page, pid, hold), label=f"page:{pid}")
     flash(f"Sending {len(ids)} dashboard{'s' if len(ids) != 1 else ''}.", "ok")
     flash_delivery(did for pid in ids for did in page_targets(pid))
     return redirect(url_for("pages.index"))
@@ -497,10 +677,14 @@ def send_url() -> Response:
     targets = _require_target_devices("url")
     if isinstance(targets, Response):
         return targets
+    hold = _form_hold("url")
+    if isinstance(hold, Response):
+        return hold
     _push_to_targets(
         f"URL {url}",
         targets,
         lambda tid: _push().push_url_image(url, device_id=tid, fit=fit, rotate=rotate),
+        hold_minutes=hold,
     )
     return redirect(url_for("history.index"))
 
@@ -534,6 +718,9 @@ def send_webpage() -> Response:
     targets = _require_target_devices("webpage")
     if isinstance(targets, Response):
         return targets
+    hold = _form_hold("webpage")
+    if isinstance(hold, Response):
+        return hold
     _push_to_targets(
         f"Webpage {url}",
         targets,
@@ -545,6 +732,7 @@ def send_webpage() -> Response:
             fit=fit,
             headers=headers or None,
         ),
+        hold_minutes=hold,
     )
     return redirect(url_for("history.index"))
 
@@ -576,6 +764,9 @@ def send_note() -> Response:
     targets = _require_target_devices("note")
     if isinstance(targets, Response):
         return targets
+    hold = _form_hold("note")
+    if isinstance(hold, Response):
+        return hold
     registry = _devices()
     pool = current_app.config.get("BROWSER_POOL")
     events = _events()
@@ -610,7 +801,7 @@ def send_note() -> Response:
             return PushResult(status="failed", page_id=label, error=f"render: {err}")
         return push.push_image(png, source_label=label, device_id=tid, source="note")
 
-    _push_to_targets(f"Note {label!r}", targets, _push_one)
+    _push_to_targets(f"Note {label!r}", targets, _push_one, hold_minutes=hold)
     return redirect(url_for("history.index"))
 
 
@@ -654,12 +845,16 @@ def send_gallery() -> Response:
     targets = _require_target_devices("gallery")
     if isinstance(targets, Response):
         return targets
+    hold = _form_hold("gallery")
+    if isinstance(hold, Response):
+        return hold
     _push_to_targets(
         f"Gallery {filename!r}",
         targets,
         lambda tid: _push().push_image(
             image_bytes, source_label=label, device_id=tid, fit=fit, rotate=rotate
         ),
+        hold_minutes=hold,
     )
     return redirect(url_for("history.index"))
 

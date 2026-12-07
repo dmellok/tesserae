@@ -978,9 +978,12 @@ this before get_native_scene / set_native_scene: it lists the layout nodes, the 
 card is composed from, the whole cards, and how values, Home Assistant sources and
 actions are named.""",
     "get_native_scene": """\
-Read a device's native scene. Returns {scene, enabled, firmware}: "enabled" says whether
-the screen is set to draw it, "firmware" what the screen's firmware last said of itself
-(native: false means it cannot draw one). 404 when native screens are turned off on this
+Read a device's native scene. Returns {scene, enabled, firmware, panel, panels, shown}:
+"enabled" says whether the screen is set to draw it, "firmware" what the screen's firmware
+last said of itself (native: false means it cannot draw one). A screen can have several
+control panels, each a scene with a name: "panels" lists them ({id, name}), "shown" is the
+id of the one the screen draws, "panel" the one this scene is. Pass "panel" (an id) to read
+another; without it you get the one shown. 404 when native screens are turned off on this
 server.""",
     "set_native_scene": """\
 Save a device's native scene (the whole document; see native_scene_guide) and send it to
@@ -992,7 +995,13 @@ The screen only draws a native scene while the device is set to; until then it k
 showing its dashboards. Pass enabled=True to set it (the result's "enabled" says how it
 stands), and say so to the operator: the device changes over at its next check-in, and
 enabled=False sends it back to dashboards. An open Native screen editor follows each
-save, so the operator watches the page come together.""",
+save, so the operator watches the page come together.
+
+A screen can have several control panels. Without "panel" the scene is saved as the one
+the screen draws. "panel" (an id from get_native_scene) saves over that one; "new_panel"
+(a name) makes another and saves the scene as it, which is how to add a panel without
+replacing the operator's. Only the panel the screen draws is sent to the screen:
+enabled=True also makes the saved panel that one.""",
     "render_native_preview": """\
 A picture of a native scene exactly as the device would draw it: the same renderer,
 the values its sources say right now, its pictures. This is the feedback loop for a

@@ -1,0 +1,97 @@
+{# The "what's new" dialog: a list of entries down one side, the picked one's
+   picture, text and where-to-find-it beside it. Included by _base.html only
+   when app/whats_new has something to show. Closing it (the X, Done, Escape
+   or a click outside) tells the server it has been seen; static/whats-new.js
+   does that and the stepping. Every entry is in the page, so with no script
+   the first one still reads, and the form's Done button still closes it. #}
+<link rel="stylesheet" href="{{ url_for('static', filename='style/whats-new.css') }}">
+<div class="modal whats-new" data-whats-new role="dialog" aria-modal="true" aria-labelledby="whats-new-title"
+     data-seen-url="{{ url_for('whats_new.seen') }}">
+  <div class="modal-card whats-new-card">
+    <header class="modal-head">
+      <h2 id="whats-new-title"><i class="ph ph-sparkle" aria-hidden="true"></i> What's new in Tesserae {{ whats_new.version }}</h2>
+      <button type="button" class="modal-close" data-whats-new-close aria-label="Close">
+        <i class="ph ph-x" aria-hidden="true"></i>
+      </button>
+    </header>
+
+    <div class="whats-new-body">
+      <div class="whats-new-list" role="tablist" aria-label="What's new" aria-orientation="vertical">
+        {% for e in whats_new.entries %}
+        <button type="button" role="tab" id="whats-new-tab-{{ e.key }}" class="whats-new-item{% if loop.first %} is-on{% endif %}"
+                aria-selected="{{ 'true' if loop.first else 'false' }}" aria-controls="whats-new-panel-{{ e.key }}"
+                data-whats-new-tab="{{ loop.index0 }}">
+          <span class="whats-new-tag">{{ e.tag }}</span>
+          <span class="whats-new-item-title">{{ e.title }}</span>
+        </button>
+        {% endfor %}
+        {# The last page is not news: where to find the other people who use
+           Tesserae, and how to support the work. Same links as the footer. #}
+        <button type="button" role="tab" id="whats-new-tab-community" class="whats-new-item"
+                aria-selected="false" aria-controls="whats-new-panel-community"
+                data-whats-new-tab="{{ whats_new.entries | length }}">
+          <span class="whats-new-tag">Community</span>
+          <span class="whats-new-item-title">Join in, or support the work</span>
+        </button>
+      </div>
+
+      <div class="whats-new-stage">
+        {% for e in whats_new.entries %}
+        <article class="whats-new-panel" role="tabpanel" id="whats-new-panel-{{ e.key }}"
+                 aria-labelledby="whats-new-tab-{{ e.key }}" data-whats-new-panel="{{ loop.index0 }}"{% if not loop.first %} hidden{% endif %}>
+          <img class="whats-new-picture" src="{{ url_for('static', filename='whats-new/' ~ e.image) }}"
+               width="480" height="300" alt="{{ e.alt }}"{% if not loop.first %} loading="lazy"{% endif %}>
+          <h3>{{ e.title }}</h3>
+          <p>{{ e.body }}</p>
+          <p class="whats-new-where"><i class="ph ph-map-pin" aria-hidden="true"></i> {{ e.where }}</p>
+          {% if e.endpoint %}
+          <a class="dx-btn whats-new-link" href="{{ url_for(e.endpoint) }}" data-whats-new-go>{{ e.link }}</a>
+          {% endif %}
+        </article>
+        {% endfor %}
+        <article class="whats-new-panel" role="tabpanel" id="whats-new-panel-community"
+                 aria-labelledby="whats-new-tab-community" data-whats-new-panel="{{ whats_new.entries | length }}" hidden>
+          <h3>Join in, or support the work</h3>
+          <p>Tesserae is free, self-hosted and built in spare time. If it has earned a place on your wall, come and say hello, or help keep it growing. Nothing here is gated either way.</p>
+          <ul class="community-cta-list">
+            <li>
+              <a href="{{ community_discord_url }}" target="_blank" rel="noreferrer noopener" class="community-cta">
+                <i class="ph ph-discord-logo" aria-hidden="true"></i>
+                <span class="community-cta-title">Join the Discord</span>
+                <span class="community-cta-sub">Live chat with other Tesserae users and the maintainer.</span>
+              </a>
+            </li>
+            <li>
+              <a href="{{ community_sponsor_url }}" target="_blank" rel="noreferrer noopener" class="community-cta">
+                <i class="ph ph-heart" aria-hidden="true"></i>
+                <span class="community-cta-title">Sponsor on GitHub</span>
+                <span class="community-cta-sub">A monthly or one-time sponsorship through GitHub Sponsors.</span>
+              </a>
+            </li>
+            <li>
+              <a href="{{ community_kofi_url }}" target="_blank" rel="noreferrer noopener" class="community-cta">
+                <i class="ph ph-coffee" aria-hidden="true"></i>
+                <span class="community-cta-title">Support on Ko-fi</span>
+                <span class="community-cta-sub">A one-off tip, no account needed.</span>
+              </a>
+            </li>
+          </ul>
+        </article>
+      </div>
+    </div>
+
+    <form class="modal-foot whats-new-foot" method="post" action="{{ url_for('whats_new.seen') }}" data-whats-new-form>
+      <input type="hidden" name="next" value="{{ request.path }}" data-whats-new-next-field>
+      <label class="whats-new-again">
+        <input type="checkbox" name="again" value="1" checked data-whats-new-again>
+        <span>Show this after each update</span>
+      </label>
+      <a href="https://github.com/dmellok/tesserae/blob/main/CHANGELOG.md" target="_blank" rel="noreferrer noopener">Full changelog</a>
+      <span class="whats-new-spacer"></span>
+      <span class="whats-new-count" data-whats-new-count aria-live="polite">1 of {{ whats_new.entries | length + 1 }}</span>
+      <button type="button" class="ghost" data-whats-new-back disabled>Back</button>
+      <button type="submit" class="primary" data-whats-new-next>Next</button>
+    </form>
+  </div>
+</div>
+<script src="{{ url_for('static', filename='whats-new.js') }}" defer></script>

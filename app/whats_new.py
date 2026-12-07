@@ -1,0 +1,343 @@
+"""What's new: a short, pictured list shown once after an update.
+
+The changelog is complete and long. This is the other thing: a handful of
+entries per release, each with a picture, a sentence or two and where to find
+it, raised as a dialog the first time the admin is opened on a new version.
+
+How it decides what to show:
+
+* ``settings.app.whats_new_seen`` is the version whose entries the operator
+  has already been shown. An entry is pending while it is newer than that and
+  no newer than the running version.
+* An install that has never recorded one is either new or older than this
+  feature. A new install records the running version when the setup wizard is
+  first opened, so it is shown nothing; an older one is shown the newest
+  release's entries, once.
+* ``settings.app.whats_new_off`` turns the dialog off. Closing it records the
+  running version either way, so turning it back on later does not replay
+  what was missed.
+
+Adding to it: one :class:`Entry` in :data:`ENTRIES` under the release it
+ships in, and its picture under ``static/whats-new/``. Pictures are drawings
+(SVG), not screenshots, so they do not go stale with every restyle. Keep a
+release to five or six entries; the rest belongs in ``CHANGELOG.md``.
+
+mypy --strict applies to this module, see pyproject.toml.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+from flask import Blueprint, Flask, current_app, flash, redirect, request, url_for
+from werkzeug.wrappers import Response
+
+from app.redirects import local_return_path
+from app.semver import is_strictly_newer, parse_version
+from app.state.settings_store import SettingsStore
+
+bp = Blueprint("whats_new", __name__, url_prefix="/whats-new")
+
+SEEN_KEY = "whats_new_seen"
+OFF_KEY = "whats_new_off"
+
+# ``?whats-new=1`` on any admin page raises the newest release's entries
+# again, whatever has been seen. Settings, System links to it.
+FORCE_ARG = "whats-new"
+
+# Whether the dialog is raised unasked. The test suite turns this off
+# (tests/conftest.py): its apps are set up as finished installs with no
+# version recorded, exactly the case that is shown the dialog, and a dialog
+# over the page would get between every browser test and what it clicks.
+AUTOSHOW = True
+
+
+@dataclass(frozen=True)
+class Entry:
+    """One thing worth a look.
+
+    ``image`` is a file under ``static/whats-new/`` and ``alt`` says what it
+    shows. ``where`` is the path a person follows to find the thing.
+    ``endpoint`` (with ``link``, its label) makes a button that goes there.
+    """
+
+    version: str
+    key: str
+    tag: str
+    title: str
+    body: str
+    where: str
+    image: str
+    alt: str
+    endpoint: str = ""
+    link: str = ""
+
+
+# Newest release first; within a release, in the order they are shown.
+ENTRIES: tuple[Entry, ...] = (
+    Entry(
+        version="0.519.0",
+        key="panels",
+        tag="Experimental",
+        title="Several control panels",
+        body=(
+            "A touch screen can have several control panels, each with its own "
+            "name and picture on the Dashboards page. Put one on the screen with "
+            "a click, or give the screen a timetable: one panel for the day, "
+            "another for the evening, its dashboards overnight."
+        ),
+        where="Dashboards, New dashboard, Control panel.",
+        image="panels.svg",
+        alt="Three control panels under one display, each with a time of day beside it.",
+        endpoint="pages.index",
+        link="Open Dashboards",
+    ),
+    Entry(
+        version="0.519.0",
+        key="sent",
+        tag="Experimental",
+        title="Pictures over a panel",
+        body=(
+            "Something sent to a screen that is drawing a control panel is shown "
+            "over it on the whole glass, then the panel comes back. Each panel "
+            "says how long it stays and whether a tap, a double tap or only the "
+            "clock puts it away."
+        ),
+        where="Send, and Screen in a panel's editor.",
+        image="sent.svg",
+        alt="A photo covering a control panel, with a timer and a tap to close it.",
+    ),
+    Entry(
+        version="0.519.0",
+        key="send-pan",
+        tag="Send",
+        title="Hold and pan on Send",
+        body=(
+            "Hold for keeps what you send by hand on the display for as long as "
+            "you pick, before its lineup takes over again. With Fill, drag the "
+            "picture in the live preview to choose which part is shown."
+        ),
+        where="Send.",
+        image="send-pan.svg",
+        alt="A wide photo with a frame over part of it and arrows showing it can be dragged.",
+        endpoint="send.index",
+        link="Open Send",
+    ),
+    Entry(
+        version="0.519.0",
+        key="buttons",
+        tag="Experimental",
+        title="Buttons with jobs",
+        body=(
+            "On a control panel the screen's own buttons can turn to a page of "
+            "your choosing or switch something in Home Assistant. Left alone "
+            "they still turn the page. Needs firmware that reads them."
+        ),
+        where="Screen, Buttons in a panel's editor.",
+        image="buttons.svg",
+        alt="A screen with three buttons on its edge, each with a job beside it.",
+    ),
+    Entry(
+        version="0.517.0",
+        key="agent",
+        tag="Agent",
+        title="Build a dashboard by asking",
+        body=(
+            "Connecting an AI agent is now three steps on a page of its own, with "
+            "the text to paste written for Claude Code, Claude Desktop, Codex, "
+            "Gemini CLI, Kimi Code, Cursor, VS Code, Windsurf and OpenCode. "
+            "Describe a dashboard and the agent lays it out, checks its own "
+            "preview and sends it to a panel."
+        ),
+        where="Agent, in the sidebar.",
+        image="agent.svg",
+        alt="A typed request on the left becomes a dashboard on a panel on the right.",
+        endpoint="agent_page.index",
+        link="Connect an agent",
+    ),
+    Entry(
+        version="0.517.0",
+        key="starters",
+        tag="Dashboards",
+        title="Starter dashboards",
+        body=(
+            "Six ready-made dashboards ship with the server: Weather Now, Weather "
+            "Today, Week, Agenda Today, TODO and APOD. Choosing one shows a "
+            "preview first, and nothing is added until you confirm."
+        ),
+        where="Dashboards, then Starter dashboards.",
+        image="starters.svg",
+        alt="Six small dashboards in a grid, one of them picked.",
+        endpoint="pages.index",
+        link="Open Dashboards",
+    ),
+    Entry(
+        version="0.517.0",
+        key="status-bar",
+        tag="Status bar",
+        title="A status bar that takes less room",
+        body=(
+            "The status bar can stand down the side as a column, be Compact or "
+            "Slim, or be drawn over the dashboard so the cells keep the whole "
+            "panel. Small panels that were refused a status bar now get one."
+        ),
+        where="A dashboard's status bar settings: Orientation, Height, Draw over the dashboard.",
+        image="status-bar.svg",
+        alt="A wide panel with its status bar standing as a narrow column on the left.",
+    ),
+    Entry(
+        version="0.517.0",
+        key="wake",
+        tag="Changed",
+        title="A display's wake interval is set on the display",
+        body=(
+            "A dashboard no longer carries a wake-up interval of its own. Each "
+            "display keeps one interval, and a dashboard's Refresh settings list "
+            "the displays it is on with how often each wakes. A display that a "
+            "dashboard had been holding asleep for longer keeps that longer sleep."
+        ),
+        where="A display's own page, and the Wake column on Dashboards.",
+        image="wake.svg",
+        alt="One dashboard on two displays, each with its own wake interval.",
+    ),
+    Entry(
+        version="0.517.0",
+        key="native",
+        tag="Experimental",
+        title="Native screens",
+        body=(
+            "A touch screen can draw its own page instead of showing a rendered "
+            "dashboard, so a tap answers in a fraction of a second. It needs "
+            "firmware with the native screen built in, and is off until you turn "
+            "it on."
+        ),
+        where="Settings, System, Features.",
+        image="native.svg",
+        alt="A touch screen with tiles for a light, a thermostat and a player.",
+    ),
+)
+
+
+def _batch(current: str) -> list[Entry]:
+    """The newest release's entries, among releases no newer than ``current``."""
+    usable = [e for e in ENTRIES if is_strictly_newer(e.version, current) is False]
+    if not usable:
+        return []
+    top = max(parse_version(e.version) or () for e in usable)
+    return [e for e in usable if parse_version(e.version) == top]
+
+
+def pending(settings: SettingsStore, current: str) -> list[Entry]:
+    """Entries the operator has not been shown, newest release first."""
+    if parse_version(current) is None:
+        # A build whose version is not plain X.Y.Z cannot be placed.
+        return []
+    app_section = settings.get_section("app")
+    if app_section.get(OFF_KEY):
+        return []
+    seen = str(app_section.get(SEEN_KEY) or "")
+    if parse_version(seen) is None:
+        return _batch(current)
+    return [
+        e
+        for e in ENTRIES
+        if is_strictly_newer(e.version, seen) is True
+        and is_strictly_newer(e.version, current) is False
+    ]
+
+
+def mark_seen(settings: SettingsStore, current: str) -> None:
+    """Record that everything up to ``current`` has been shown."""
+    if parse_version(current) is None:
+        return
+    if str(settings.get_section("app").get(SEEN_KEY) or "") != current:
+        settings.patch_section("app", {SEEN_KEY: current})
+
+
+def mark_new_install(settings: SettingsStore, current: str) -> None:
+    """Called when the setup wizard is opened: an install being set up has no
+    earlier version to compare with, so nothing here is news to it."""
+    if parse_version(str(settings.get_section("app").get(SEEN_KEY) or "")) is None:
+        mark_seen(settings, current)
+
+
+def is_off(settings: SettingsStore) -> bool:
+    return bool(settings.get_section("app").get(OFF_KEY))
+
+
+def for_shell(settings: SettingsStore | None, current: str, *, onboarded: bool) -> list[Entry]:
+    """What the admin shell should raise on this request, or nothing.
+
+    Only on a page a person asked for (a GET), only once setup is done, and
+    never over the wizard. ``?whats-new=1`` shows the newest release again.
+    """
+    if settings is None or request.method != "GET" or not onboarded:
+        return []
+    if request.blueprint in ("onboarding", "whats_new"):
+        return []
+    try:
+        if request.args.get(FORCE_ARG) == "1":
+            return _batch(current)
+        return pending(settings, current) if AUTOSHOW else []
+    except Exception:
+        # A dialog about news is never worth failing a page over.
+        return []
+
+
+def _settings() -> SettingsStore:
+    store: SettingsStore = current_app.config["SETTINGS_STORE"]
+    return store
+
+
+def _version() -> str:
+    return str(current_app.config.get("APP_VERSION") or "")
+
+
+@bp.post("/seen")
+def seen() -> Response:
+    """The dialog was closed. ``again=0`` also turns it off for later updates;
+    ``again=1`` turns it back on. Sent by static/whats-new.js."""
+    settings = _settings()
+    mark_seen(settings, _version())
+    # With no script the dialog's own form posts here, carrying the page to
+    # go back to; an unticked box is then simply absent.
+    nxt = str(request.form.get("next") or "")
+    again = request.form.get("again")
+    if nxt:
+        again = "1" if again else "0"
+    if again in ("0", "1"):
+        want_off = again == "0"
+        if is_off(settings) != want_off:
+            settings.patch_section("app", {OFF_KEY: want_off})
+    if local_return_path(nxt):
+        return redirect(request.script_root + nxt)
+    return Response(status=204)
+
+
+@bp.post("/setting")
+def setting() -> Response:
+    """The switch under Settings, System: show the dialog after an update, or
+    do not. A checkbox absent from the form means unchecked."""
+    show = request.form.get("show") in ("1", "true", "on")
+    _settings().patch_section("app", {OFF_KEY: not show})
+    flash(
+        "What's new is shown after each update."
+        if show
+        else "What's new stays closed after an update. This page still links to it.",
+        "ok",
+    )
+    return redirect(url_for("auth.settings_area", area="system") + "#whats-new")
+
+
+def template_context(entries: list[Entry], current: str) -> dict[str, Any] | None:
+    """The dialog's data for the base template, or None for no dialog. Its
+    title names the running version: entries from more than one release can
+    be pending at once, and that is the version the operator updated to."""
+    if not entries:
+        return None
+    return {"entries": entries, "version": current}
+
+
+def register(app: Flask) -> None:
+    app.register_blueprint(bp)

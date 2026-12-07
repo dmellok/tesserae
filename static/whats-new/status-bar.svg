@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300" width="480" height="300" role="img" aria-label="A wide panel with its status bar standing as a column on the left">
+  <title>A wide panel with its status bar standing as a column on the left</title>
+  <rect width="480" height="300" fill="#f1ece1"/>
+  <rect x="50" y="78" width="380" height="144" fill="#ffffff" stroke="#111111" stroke-width="7"/>
+  <rect x="62" y="90" width="44" height="120" fill="#111111"/>
+  <circle cx="84" cy="110" r="8" fill="#ffffff"/>
+  <rect x="76" y="132" width="16" height="9" fill="none" stroke="#ffffff" stroke-width="2"/><rect x="78" y="134" width="9" height="5" fill="#ffffff"/>
+  <text x="84" y="156" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10" font-weight="700" fill="#ffffff">82%</text>
+  <path d="M75 180q9-9 18 0M79 185q5-5 10 0" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round"/><circle cx="84" cy="190" r="2" fill="#ffffff"/>
+  <text x="126" y="150" font-family="Helvetica, Arial, sans-serif" font-size="64" font-weight="800" fill="#111111">10:42</text>
+  <text x="128" y="182" font-family="Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#111111">Tuesday 8 December</text>
+  <rect x="352" y="100" width="56" height="56" fill="#f5d400"/>
+  <text x="380" y="136" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="22" font-weight="800" fill="#111111">14°</text>
+  <text x="240" y="252" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10" font-weight="700" letter-spacing="1" fill="#55524b">THE CELLS KEEP THE HEIGHT</text>
+</svg>

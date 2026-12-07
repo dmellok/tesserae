@@ -1,0 +1,177 @@
+{% extends "_base.html" %}
+{% from "_components.html" import button %}
+{% block title %}Agent, Tesserae{% endblock %}
+
+{% block head_extra %}
+<link rel="stylesheet" href="{{ url_for('static', filename='style/agent-page.css') }}">
+{% endblock %}
+
+{% block main %}
+<header class="page-head">
+  <h1><i class="ph ph-robot"></i> Agent</h1>
+  <p class="lede">
+    Describe a dashboard to Claude or another AI agent and it builds it for you: it reads your
+    widgets, lays out a canvas, checks its own preview and sends the result to a panel.
+  </p>
+</header>
+
+{# ``data-agent-poll`` asks /agent/status.json for the state this page was
+   drawn from and reloads when it changes: the first connection, a run
+   starting or ending, a new dashboard. See static/agent-page.js. #}
+<div class="agent-page" data-agent-poll data-status-url="{{ url_for('agent_page.status') }}"
+     data-state="{{ agent_state }}" data-seen="{{ 1 if agent_bridge.seen else 0 }}">
+
+  {% if agent_enabled and not agent_show_connect %}
+  <p class="agent-status" role="status">
+    <span class="agent-status-dot" aria-hidden="true"></span>
+    <span>
+      {% if agent_bridge.unknown_client %}An agent has connected{% else %}An agent has connected through tesserae-mcp {{ agent_bridge.version }}{% endif %}{% if agent_bridge.at %}. Last call {{ agent_bridge.at | fmt_time }}{% endif %}.
+    </span>
+  </p>
+
+  {% if agent_working %}
+  <section class="agent-now" aria-labelledby="agent-now-title">
+    <div class="agent-now-text">
+      <p class="agent-eyebrow">Working now</p>
+      <h2 id="agent-now-title">{% if agent_working.name %}{{ agent_working.name }}{% else %}Your agent is at work{% endif %}</h2>
+      <p>{{ agent_working.label }}. {% if agent_working.page_id and agent_canvas_editor %}Open the editor to watch it come together, and type a note to steer it.{% else %}It has not opened a dashboard yet.{% endif %}</p>
+    </div>
+    {% if agent_working.page_id and agent_canvas_editor %}
+    <a class="dx-btn is-primary" href="{{ url_for('panels.editor', canvas_id=agent_working.page_id) }}"><i class="ph ph-eye" aria-hidden="true"></i><span>Watch it draw</span></a>
+    {% endif %}
+  </section>
+  {% endif %}
+
+  <div class="agent-cols">
+    <section class="dx-section-card agent-main" aria-labelledby="agent-try-title">
+      <h2 class="agent-card-title" id="agent-try-title">Things to ask for</h2>
+      <p class="field-help">Written for the displays and dashboards this server has. Copy one into your agent.</p>
+      <ul class="agent-prompts">
+        {% for p in agent_prompts %}
+        <li class="agent-prompt">
+          <div>
+            <p class="agent-eyebrow">{{ p.for }}</p>
+            <p data-copy-source>{{ p.text }}</p>
+          </div>
+          <button type="button" class="agent-copy" data-copy><i class="ph ph-copy" aria-hidden="true"></i><span>Copy</span></button>
+        </li>
+        {% endfor %}
+      </ul>
+    </section>
+
+    <section class="dx-section-card agent-side" aria-labelledby="agent-built-title">
+      <h2 class="agent-card-title" id="agent-built-title">Built by your agent</h2>
+      {% if agent_pages %}
+      <ul class="agent-built">
+        {% for p in agent_pages %}
+        <li>
+          <a href="{{ url_for('panels.editor', canvas_id=p.id) if (agent_canvas_editor and p.layout_kind == 'canvas') else url_for('pages.edit', page_id=p.id) }}">
+            <i class="ph ph-squares-four" aria-hidden="true"></i>
+            <span class="agent-built-name">{{ p.name }}</span>
+            {% if p.updated_at %}<span class="agent-built-when">{{ p.updated_at[:10] }}</span>{% endif %}
+          </a>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="field-help">Nothing yet. A dashboard your agent makes is listed here and on the Dashboards page.</p>
+      {% endif %}
+    </section>
+  </div>
+
+  {% else %}
+  <div class="agent-cols">
+    <section class="dx-section-card agent-main" aria-labelledby="agent-connect-title">
+      <h2 class="agent-card-title" id="agent-connect-title">Connect an agent</h2>
+      {% include "partials/_agent_connect.html" %}
+    </section>
+
+    <section class="dx-section-card agent-side" aria-labelledby="agent-get-title">
+      <h2 class="agent-card-title" id="agent-get-title">What you get</h2>
+      <img class="agent-picture" src="{{ url_for('static', filename='whats-new/agent.svg') }}" width="480" height="300"
+           alt="A typed request becomes a dashboard on a panel.">
+      <ul class="agent-points">
+        <li>Freeform canvas dashboards, built from your own widgets and data</li>
+        <li>Each one sized to the display you name</li>
+        <li>Watch it draw in the editor, and interrupt with a note</li>
+      </ul>
+    </section>
+  </div>
+  {% endif %}
+
+  {% if agent_enabled %}
+  <section class="dx-section-card agent-access" aria-labelledby="agent-access-title">
+    <h2 class="agent-card-title" id="agent-access-title">Access</h2>
+
+    <div class="agent-access-row">
+      <div>
+        <p class="agent-access-name">Agent access</p>
+        <p class="field-help">The <code>/api/mcp</code> address the bridge talks to. While it is off, nothing can connect.</p>
+      </div>
+      {% if agent_forced %}
+      <span class="tg">set by TESSERAE_EXPERIMENT_MCP</span>
+      {% else %}
+      <form method="post" action="{{ url_for('auth.system_mcp_toggle') }}"
+            onsubmit="return confirm('Turn agent access off? Connected agents stop working until it is on again.');">
+        <input type="hidden" name="enable" value="0">
+        {{ button('Turn off', icon='power', variant='ghost') }}
+      </form>
+      {% endif %}
+    </div>
+
+    <div class="agent-access-row">
+      <div>
+        <p class="agent-access-name">Token {% if agent_token_state == 'none' %}<span class="tg">none</span>{% else %}<span class="tg tg--ok">set</span>{% endif %}</p>
+        <p class="field-help">An agent on another computer presents it. One on the same computer as Tesserae works without.</p>
+      </div>
+      <div class="agent-access-actions">
+        {% if agent_token_state != 'none' %}
+        <form method="post" action="{{ url_for('auth.system_mcp_clear') }}"
+              onsubmit="return confirm('Clear the token? Agents on other computers can no longer connect.');">
+          {{ button('Clear', icon='x', variant='ghost') }}
+        </form>
+        {% endif %}
+        <form method="post" action="{{ url_for('auth.system_mcp_regenerate') }}"
+              {% if agent_token_state != 'none' %}onsubmit="return confirm('Make a new token? Any agent using the old one stops working until it is given the new one.');"{% endif %}>
+          {# Back to the connect steps, where a new token is written into the text. #}
+          <input type="hidden" name="next" value="/agent?connect=1">
+          {{ button('New token' if agent_token_state != 'none' else 'Create a token', icon='key', variant='ghost') }}
+        </form>
+      </div>
+    </div>
+
+    {% if agent_bridge.seen %}
+    <div class="agent-access-row" id="agent-bridge">
+      <div>
+        <p class="agent-access-name">
+          Connected bridge
+          {% if agent_bridge.unknown_client %}<span class="tg">{{ agent_bridge.client }}</span>
+          {% elif agent_bridge.update_available %}<span class="tg tg--warn">v{{ agent_bridge.version }} &rarr; v{{ agent_bridge.expected }}</span>
+          {% else %}<span class="tg tg--ok">v{{ agent_bridge.version }}</span>{% endif %}
+        </p>
+        {% if agent_bridge.unknown_client %}
+        <p class="field-help">This client does not say it is <code>tesserae-mcp</code>, so there is no version to compare.</p>
+        {% elif agent_bridge.update_available %}
+        <p class="field-help">Your agent runs <code>tesserae-mcp {{ agent_bridge.version }}</code>; this Tesserae ships with <code>{{ agent_bridge.expected }}</code>. Upgrade it on the agent's computer, then restart the agent:</p>
+        <div class="agent-code">
+          <pre><code data-copy-source>{{ agent_bridge.upgrade_command }}</code></pre>
+          <button type="button" class="agent-copy" data-copy><i class="ph ph-copy" aria-hidden="true"></i><span>Copy</span></button>
+        </div>
+        {% else %}
+        <p class="field-help">Matches the bridge this Tesserae ships with. Nothing to do.</p>
+        {% endif %}
+      </div>
+    </div>
+    {% endif %}
+
+    {% if not agent_show_connect %}
+    <div class="actions">
+      <a class="dx-btn" href="{{ url_for('agent_page.index', connect=1) }}"><i class="ph ph-plus" aria-hidden="true"></i><span>Connect another agent</span></a>
+    </div>
+    {% endif %}
+  </section>
+  {% endif %}
+</div>
+
+<script src="{{ url_for('static', filename='agent-page.js') }}" defer></script>
+{% endblock %}

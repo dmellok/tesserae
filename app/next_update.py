@@ -33,6 +33,11 @@ MODE_CONNECTED = "connected"
 MODE_SLEEPS = "sleeps"
 MODE_UNKNOWN = "unknown"
 
+# The reason a display's own hold is told with: a picture sent with "Hold
+# for", a button press or a touch, or Home Assistant's Hold number. They are
+# one hold (``override_until``), so they read the same.
+REASON_MANUAL_HOLD = "a manual hold"
+
 # Bound on how many check-ins are stepped over when the grid is not a plain
 # repeating gap (wake alignment). A day of 1-minute check-ins is 1440.
 _MAX_STEPS = 2000
@@ -69,6 +74,9 @@ class Hold:
 
     until: float | None
     reason: str
+    # The display goes back to its lineup when the hold ends (the scheduler's
+    # rejoin pass), so the end of the hold is itself the next update.
+    rejoins: bool = False
 
 
 @dataclass(frozen=True)
@@ -381,10 +389,42 @@ def _aligned_step(device: Any, entry: Any, stored: Any) -> Callable[[float], flo
     return step
 
 
-def hold_for_device(device: Any, *, now: float | None = None) -> Hold | None:
+def _manual_hold(device: Any, scheduler: Any, now: float, reach: Reach | None) -> Hold | None:
+    """The display's own hold (a picture sent with "Hold for", a button
+    press, a touch), until it ends.
+
+    A sent hold whose display has not collected the frame yet is counted
+    again from the moment it does, so its end is told from the display's next
+    expected check-in rather than from the push."""
+    fn = getattr(scheduler, "manual_hold_for_device", None)
+    if not callable(fn):
+        return None
+    try:
+        found = fn(device.id, datetime.fromtimestamp(now, UTC))
+    except Exception:
+        return None
+    # Anything but the scheduler's own answer (a test stand-in) is no hold.
+    if not isinstance(found, tuple) or len(found) != 3:
+        return None
+    until_dt, restart_minutes, rejoins = found
+    until = float(until_dt.timestamp())
+    if restart_minutes:
+        if reach is None:
+            reach = reach_for_device(device, now=now)
+        checkin = _checkin_at_or_after(reach, now) if reach.mode == MODE_SLEEPS else None
+        if checkin is not None:
+            until = max(until, checkin + restart_minutes * 60.0)
+    return Hold(until, REASON_MANUAL_HOLD, rejoins=bool(rejoins))
+
+
+def hold_for_device(
+    device: Any, *, now: float | None = None, reach: Reach | None = None
+) -> Hold | None:
     """Why automated pushes to ``device`` are held right now, if they are:
-    quiet hours, the display's own pause, or the global automation pause.
-    When several apply the one that lasts longest wins."""
+    quiet hours, the display's own pause, the global automation pause, or
+    the display's own hold (a sent picture's "Hold for", a button press).
+    When several apply the one that lasts longest wins. ``reach`` saves
+    reading it again when the caller already has it."""
     from flask import current_app
 
     from app.quiet_hours import is_in_window, quiet_ends_at, resolve_quiet_hours
@@ -409,6 +449,9 @@ def hold_for_device(device: Any, *, now: float | None = None) -> Hold | None:
             paused, until = False, None
         if paused:
             holds.append(Hold(until.timestamp() if until is not None else None, "a pause"))
+    manual = _manual_hold(device, scheduler, now, reach)
+    if manual is not None:
+        holds.append(manual)
     if not holds:
         return None
     for h in holds:
@@ -470,7 +513,7 @@ class DeviceTiming:
         self.now = time.time() if now is None else now
         self.tz = _tz()
         self.reach = reach_for_device(device, now=self.now)
-        self.hold = hold_for_device(device, now=self.now)
+        self.hold = hold_for_device(device, now=self.now, reach=self.reach)
         self._push: float | None = None
         self._push_read = False
         self._queued: bool | None = None
@@ -479,6 +522,7 @@ class DeviceTiming:
     def view(self, push_at: float | None | str = "scheduler") -> dict[str, Any]:
         """The ``describe`` dict for a push at ``push_at`` epoch, ``None`` for
         nothing scheduled, or (default) the scheduler's next push."""
+        hold = self.hold
         if push_at == "scheduler":
             if not self._push_read:
                 self._push = scheduled_push_at(self.device, now=self.now)
@@ -488,10 +532,26 @@ class DeviceTiming:
             # next update, ahead of whatever the scheduler fires later (#625).
             if self._queued is None:
                 self._queued = _queued_render(self.device) is not None
+            manual = hold is not None and hold.reason == REASON_MANUAL_HOLD
             if self._queued:
                 push_at = self.now
+                if manual:
+                    # The frame on its way is the picture being held (a hold
+                    # stops everything else), so its hold does not keep it
+                    # back.
+                    hold = None
+            elif (
+                hold is not None
+                and manual
+                and hold.rejoins
+                and hold.until is not None
+                and (push_at is None or push_at > hold.until)
+            ):
+                # A held display goes back to its lineup when the hold ends,
+                # which is sooner than a step that may be hours away (or not
+                # scheduled at all): the end of the hold is the next update.
+                push_at = hold.until
         push = push_at if isinstance(push_at, (int, float)) else None
-        hold = self.hold
         if hold is None and push is not None and self._window is not None:
             # A push that lands inside quiet hours that have not started yet
             # is held to their end, the same as one that lands during them.

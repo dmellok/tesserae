@@ -47,6 +47,7 @@ from __future__ import annotations
 import contextlib
 import json
 import queue
+import re
 import secrets
 import threading
 import time
@@ -59,7 +60,9 @@ from flask import (
     Flask,
     abort,
     current_app,
+    flash,
     jsonify,
+    redirect,
     render_template,
     request,
     url_for,
@@ -314,18 +317,163 @@ def _state_path(device: Device) -> Path:
     return Path(device.data_dir) / _STATE_FILE
 
 
-def device_enabled(device: Device) -> bool:
+def _state(device: Device) -> dict[str, Any]:
     try:
         doc = json.loads(_state_path(device).read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return False
-    return isinstance(doc, dict) and doc.get("enabled") is True
+        return {}
+    return doc if isinstance(doc, dict) else {}
+
+
+def _write_state(device: Device, doc: dict[str, Any]) -> None:
+    path = _state_path(device)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(path)
+
+
+def device_enabled(device: Device) -> bool:
+    return _state(device).get("enabled") is True
 
 
 def set_device_enabled(device: Device, enabled: bool) -> None:
-    path = _state_path(device)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"enabled": bool(enabled)}), encoding="utf-8")
+    doc = _state(device)
+    doc["enabled"] = bool(enabled)
+    _write_state(device, doc)
+
+
+# -- control panels ----------------------------------------------------------
+#
+# A screen can have as many control panels as its owner likes, each a scene of
+# its own with a name. One of them is the one the screen draws (the device's
+# endpoints serve that one); the others wait. The first a device ever had is
+# kept where its only one used to be (native_scene.json), under the id below,
+# so an install from before there were several needs nothing moved.
+
+_PANELS_DIR = "native_panels"
+_THUMBS_DIR = "native_thumbs"
+_FIRST_PANEL = "main"
+_PANEL_NAME = "Control panel"
+_PANEL_NAME_MAX = 60
+_PANEL_ID = re.compile(r"[a-z0-9]{1,16}")
+
+
+def _panel_file(device: Device, panel_id: str) -> Path:
+    if panel_id == _FIRST_PANEL:
+        return Path(device.data_dir) / _SCENE_FILE
+    return Path(device.data_dir) / _PANELS_DIR / f"{panel_id}.json"
+
+
+def panels(device: Device) -> list[dict[str, str]]:
+    """The device's control panels, in the order they were made: id and name."""
+    state = _state(device)
+    listed = state.get("panels")
+    if isinstance(listed, list):
+        out = []
+        for row in listed:
+            if not isinstance(row, dict) or not isinstance(row.get("id"), str):
+                continue
+            if not _PANEL_ID.fullmatch(row["id"]):
+                continue
+            out.append({"id": row["id"], "name": str(row.get("name") or _PANEL_NAME)})
+        return out
+    # From before there were several: the one scene, if there ever was one.
+    if state.get("enabled") is True or _panel_file(device, _FIRST_PANEL).exists():
+        return [{"id": _FIRST_PANEL, "name": _PANEL_NAME}]
+    return []
+
+
+def has_panel(device: Device, panel_id: str) -> bool:
+    return any(p["id"] == panel_id for p in panels(device))
+
+
+def active_panel(device: Device) -> str:
+    """The id of the panel the screen draws. A device with none yet answers the
+    first one's id, so its scene is the starting one until something is saved."""
+    listed = [p["id"] for p in panels(device)]
+    chosen = _state(device).get("active")
+    if isinstance(chosen, str) and chosen in listed:
+        return chosen
+    return listed[0] if listed else _FIRST_PANEL
+
+
+def _write_panels(device: Device, listed: list[dict[str, str]], active: str | None = None) -> None:
+    doc = _state(device)
+    doc["panels"] = listed
+    if active is not None:
+        doc["active"] = active
+    _write_state(device, doc)
+
+
+def _clean_name(name: Any) -> str:
+    return " ".join(str(name or "").split())[:_PANEL_NAME_MAX]
+
+
+def add_panel(device: Device, name: Any = "") -> str:
+    """A new, empty control panel. Its id."""
+    listed = panels(device)
+    taken = {p["id"] for p in listed}
+    panel_id = _FIRST_PANEL
+    if panel_id in taken or _panel_file(device, panel_id).exists():
+        panel_id = secrets.token_hex(4)
+        while panel_id in taken:
+            panel_id = secrets.token_hex(4)
+    active = active_panel(device) if listed else panel_id
+    listed.append({"id": panel_id, "name": _clean_name(name) or _PANEL_NAME})
+    _write_panels(device, listed, active)
+    return panel_id
+
+
+def rename_panel(device: Device, panel_id: str, name: Any) -> bool:
+    clean = _clean_name(name)
+    listed = panels(device)
+    for row in listed:
+        if row["id"] == panel_id and clean:
+            row["name"] = clean
+            _write_panels(device, listed, active_panel(device))
+            return True
+    return False
+
+
+def show_panel(device: Device, panel_id: str) -> bool:
+    """Make this the panel the screen draws."""
+    listed = panels(device)
+    if not any(p["id"] == panel_id for p in listed):
+        return False
+    _write_panels(device, listed, panel_id)
+    return True
+
+
+def delete_panel(device: Device, panel_id: str) -> bool:
+    """Forget a panel and its scene. When it was the one on the screen the
+    first of the rest takes its place; with none left the screen goes back to
+    showing dashboards."""
+    listed = panels(device)
+    if not any(p["id"] == panel_id for p in listed):
+        return False
+    was_active = active_panel(device) == panel_id
+    rest = [p for p in listed if p["id"] != panel_id]
+    with contextlib.suppress(OSError):
+        _panel_file(device, panel_id).unlink()
+    _drop_thumbs(device, panel_id)
+    doc = _state(device)
+    doc["panels"] = rest
+    if isinstance(doc.get("timetable"), list):
+        doc["timetable"] = [
+            r for r in doc["timetable"] if not (isinstance(r, dict) and r.get("show") == panel_id)
+        ]
+    if was_active:
+        doc["active"] = rest[0]["id"] if rest else _FIRST_PANEL
+    if not rest:
+        doc["enabled"] = False
+    _write_state(device, doc)
+    return True
+
+
+def panel_shown(device: Device, panel_id: str) -> bool:
+    """True when the screen is set to draw its own page and this is the one."""
+    return device_enabled(device) and active_panel(device) == panel_id
 
 
 def usage(settings: Any, instances: list[Any]) -> dict[str, bool]:
@@ -362,18 +510,33 @@ def can_draw(device: Device) -> bool:
     return bool(known and known.get("native"))
 
 
-def panel_of(device: Device) -> dict[str, Any] | None:
-    """A device's control panel as the Dashboards list shows it, or None when
-    it has none: no scene was ever saved for it and it is not set to draw one."""
-    enabled = device_enabled(device)
-    if not enabled and not _scene_path(device).exists():
-        return None
-    pages = load_scene(device).get("pages")
-    return {
-        "url": url_for("native_admin.editor", device_id=device.id),
-        "enabled": enabled,
-        "pages": len(pages) if isinstance(pages, list) else 0,
-    }
+def panels_of(device: Device) -> list[dict[str, Any]]:
+    """A device's control panels as the Dashboards list shows them: empty when
+    no scene was ever saved for it and it is not set to draw one."""
+    long_side, short_side, _kind = _glass(device)
+    rows = []
+    for panel in panels(device):
+        scene = load_scene(device, panel["id"])
+        pages = scene.get("pages")
+        upright = scene.get("orientation") == "portrait"
+        rows.append(
+            {
+                "id": panel["id"],
+                "name": panel["name"],
+                "url": url_for("native_admin.editor", device_id=device.id, panel=panel["id"]),
+                "enabled": panel_shown(device, panel["id"]),
+                "pages": len(pages) if isinstance(pages, list) else 0,
+                "thumb": url_for(
+                    "native_admin.panel_thumb_png",
+                    device_id=device.id,
+                    panel=panel["id"],
+                    v=scene_mark(device, panel["id"]),
+                ),
+                "w": short_side if upright else long_side,
+                "h": long_side if upright else short_side,
+            }
+        )
+    return rows
 
 
 def note_heartbeat(device_id: str, body: Any) -> None:
@@ -466,23 +629,25 @@ def save_asset(device: Device, raw: bytes) -> str | None:
     return name
 
 
-def _scene_path(device: Device) -> Path:
-    return Path(device.data_dir) / _SCENE_FILE
+def _scene_path(device: Device, panel_id: str | None = None) -> Path:
+    """Where a panel's scene is kept. With no panel named, the one the screen
+    draws: that is what the device's own endpoints ask for."""
+    return _panel_file(device, panel_id or active_panel(device))
 
 
-def load_scene(device: Device) -> dict[str, Any]:
+def load_scene(device: Device, panel_id: str | None = None) -> dict[str, Any]:
     try:
-        doc = json.loads(_scene_path(device).read_text(encoding="utf-8"))
+        doc = json.loads(_scene_path(device, panel_id).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return DEFAULT_SCENE
     return doc if isinstance(doc, dict) else DEFAULT_SCENE
 
 
-def scene_mark(device: Device) -> int:
+def scene_mark(device: Device, panel_id: str | None = None) -> int:
     """A number that changes whenever the saved scene does, whoever saved it:
     an open editor watches it to follow a page an agent is writing."""
     try:
-        return _scene_path(device).stat().st_mtime_ns
+        return _scene_path(device, panel_id).stat().st_mtime_ns
     except OSError:
         return 0
 
@@ -496,18 +661,424 @@ def scene_problem(doc: Any) -> str | None:
     pages = doc.get("pages")
     if not isinstance(pages, list) or not pages:
         return "the scene has no pages"
-    for name in ("sources", "actions", "data"):
+    for name in ("sources", "actions", "data", "keys", "sent"):
         if name in doc and not isinstance(doc[name], dict):
             return f"{name} must be an object"
     return None
 
 
-def save_scene(device: Device, doc: dict[str, Any]) -> None:
-    path = _scene_path(device)
+def save_scene(device: Device, doc: dict[str, Any], panel_id: str | None = None) -> None:
+    panel_id = panel_id or active_panel(device)
+    path = _panel_file(device, panel_id)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(doc, ensure_ascii=False, indent=2), encoding="utf-8")
     tmp.replace(path)
+    # A first save is what makes a panel: it is listed from now on.
+    listed = panels(device)
+    if not any(p["id"] == panel_id for p in listed):
+        listed.append({"id": panel_id, "name": _PANEL_NAME})
+        _write_panels(device, listed, active_panel(device) if len(listed) > 1 else panel_id)
+    elif not isinstance(_state(device).get("panels"), list):
+        _write_panels(device, listed, active_panel(device))
+
+
+# A panel's picture for the Dashboards list: drawn once for each saved state
+# of its scene and kept beside it.
+_THUMB_W = 480
+# One at a time: a list with several panels asks for all their pictures at
+# once, and each is a render in the server's own browser.
+_THUMB_LOCK = threading.Lock()
+
+
+def _thumb_path(device: Device, panel_id: str) -> Path:
+    mark = scene_mark(device, panel_id)
+    return Path(device.data_dir) / _THUMBS_DIR / f"{panel_id}-{mark}.png"
+
+
+def _drop_thumbs(device: Device, panel_id: str, keep: Path | None = None) -> None:
+    folder = Path(device.data_dir) / _THUMBS_DIR
+    for old in folder.glob(f"{panel_id}-*.png") if folder.is_dir() else []:
+        if old != keep:
+            with contextlib.suppress(OSError):
+                old.unlink()
+
+
+def panel_thumb(app: Flask, device: Device, panel_id: str) -> bytes:
+    """A small PNG of a panel's first page, from the kept one when the scene
+    has not changed since it was drawn."""
+    import io
+
+    from PIL import Image
+
+    path = _thumb_path(device, panel_id)
+    with _THUMB_LOCK:
+        try:
+            return path.read_bytes()
+        except OSError:
+            pass
+        png = render_preview(app, device, load_scene(device, panel_id))
+        img = Image.open(io.BytesIO(png)).convert("RGB")
+        if img.width > _THUMB_W:
+            img = img.resize((_THUMB_W, max(1, round(img.height * _THUMB_W / img.width))))
+        out = io.BytesIO()
+        img.save(out, format="PNG", optimize=True)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(out.getvalue())
+        _drop_thumbs(device, panel_id, keep=path)
+        return out.getvalue()
+
+
+# -- a screen's timetable ------------------------------------------------------
+#
+# What a screen draws can change by the clock: a panel for the day, another for
+# the evening, its dashboards overnight. Each entry is a time of day, the days
+# of the week it holds on (0 is Monday; none means every day), and what the
+# screen is to show from then: one of its panels, or its dashboards. An entry
+# acts once, as its time passes; what is chosen by hand in between stands until
+# the next entry. A time that passes while the server is not running is missed.
+
+TIMETABLE_DASHBOARDS = "dashboards"
+_TIMETABLE_MAX = 24
+_TIMETABLE_AT = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
+
+
+def timetable(device: Device) -> list[dict[str, Any]]:
+    """The device's entries, in order of their time: {"id", "at": "HH:MM",
+    "days": [0..6], "show": a panel's id or "dashboards"}."""
+    rows = _state(device).get("timetable")
+    out = []
+    for row in rows if isinstance(rows, list) else []:
+        if not isinstance(row, dict) or not _TIMETABLE_AT.fullmatch(str(row.get("at"))):
+            continue
+        days = sorted({d for d in row.get("days") or [] if isinstance(d, int) and 0 <= d <= 6})
+        out.append(
+            {
+                "id": str(row.get("id") or ""),
+                "at": str(row["at"]),
+                "days": days,
+                "show": str(row.get("show") or TIMETABLE_DASHBOARDS),
+            }
+        )
+    return sorted(out, key=lambda r: (r["at"], r["id"]))
+
+
+_DAY_NAMES = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+
+
+def timetable_of(device: Device) -> list[dict[str, str]]:
+    """The timetable as the Dashboards list shows it: when, and what then."""
+    names = {p["id"]: p["name"] for p in panels(device)}
+    rows = []
+    for row in timetable(device):
+        days = row["days"]
+        if not days or len(days) == 7:
+            when = "every day"
+        elif days == [0, 1, 2, 3, 4]:
+            when = "weekdays"
+        elif days == [5, 6]:
+            when = "weekends"
+        else:
+            when = ", ".join(_DAY_NAMES[d] for d in days)
+        what = (
+            "Dashboards"
+            if row["show"] == TIMETABLE_DASHBOARDS
+            else names.get(row["show"], "a panel that is gone")
+        )
+        rows.append({"id": row["id"], "at": row["at"], "when": when, "what": what})
+    return rows
+
+
+def _write_timetable(device: Device, rows: list[dict[str, Any]]) -> None:
+    doc = _state(device)
+    if rows:
+        doc["timetable"] = rows
+    else:
+        doc.pop("timetable", None)
+    _write_state(device, doc)
+
+
+def add_timetable_entry(device: Device, at: Any, days: Any, show: Any) -> str | None:
+    """Add an entry. Why it could not be added, or None."""
+    at = str(at or "").strip()
+    if not _TIMETABLE_AT.fullmatch(at):
+        return "the time must be HH:MM"
+    show = str(show or "")
+    if show != TIMETABLE_DASHBOARDS and not has_panel(device, show):
+        return "pick one of this screen's control panels, or its dashboards"
+    rows = timetable(device)
+    if len(rows) >= _TIMETABLE_MAX:
+        return "that is as many entries as a screen can have"
+    clean: list[int] = []
+    for d in days or []:
+        with contextlib.suppress(TypeError, ValueError):
+            if 0 <= int(d) <= 6:
+                clean.append(int(d))
+    rows.append({"id": secrets.token_hex(4), "at": at, "days": sorted(set(clean)), "show": show})
+    _write_timetable(device, rows)
+    return None
+
+
+def drop_timetable_entry(device: Device, entry_id: str) -> bool:
+    rows = timetable(device)
+    kept = [r for r in rows if r["id"] != entry_id]
+    if len(kept) == len(rows):
+        return False
+    _write_timetable(device, kept)
+    return True
+
+
+def _timetable_due(rows: list[dict[str, Any]], after: Any, now: Any) -> dict[str, Any] | None:
+    """The entry whose time passed last in (after, now], both local times."""
+    from datetime import datetime, timedelta
+
+    best: tuple[datetime, dict[str, Any]] | None = None
+    day = after.date()
+    while day <= now.date():
+        for row in rows:
+            if row["days"] and day.weekday() not in row["days"]:
+                continue
+            hh, mm = (int(x) for x in row["at"].split(":"))
+            at = datetime(day.year, day.month, day.day, hh, mm, tzinfo=now.tzinfo)
+            if after < at <= now and (best is None or at >= best[0]):
+                best = (at, row)
+        day += timedelta(days=1)
+    return best[1] if best else None
+
+
+def apply_timetable_entry(device: Device, row: dict[str, Any]) -> bool:
+    """Do what an entry says. False when it names a panel that is gone."""
+    if row["show"] == TIMETABLE_DASHBOARDS:
+        if device_enabled(device):
+            set_device_enabled(device, False)
+        return True
+    if not show_panel(device, row["show"]):
+        return False
+    set_device_enabled(device, True)
+    _hub().publish(device.id, "scene", {})
+    return True
+
+
+def timetable_tick(app: Flask, after: Any, now: Any) -> int:
+    """Act on every screen's entries whose time passed in (after, now]. How
+    many screens changed what they show."""
+    changed = 0
+    with app.app_context():
+        registry: DeviceRegistry | None = app.config.get("DEVICE_REGISTRY")
+        if registry is None or not is_on():
+            return 0
+        for device in registry.all():
+            try:
+                rows = timetable(device) if _state_path(device).exists() else []
+                row = _timetable_due(rows, after, now) if rows else None
+                if row is not None and apply_timetable_entry(device, row):
+                    changed += 1
+                    app.logger.info("native: %s shows %s by its timetable", device.id, row["show"])
+            except Exception:
+                app.logger.exception("native: timetable of %s failed", device.id)
+    return changed
+
+
+def _timetable_now(app: Flask) -> Any:
+    """The time the timetable goes by: the server's own zone, as dashboards use."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    from app.push import resolve_render_timezone_id
+
+    with app.app_context():
+        zone = resolve_render_timezone_id(app.config["SETTINGS_STORE"])
+    return datetime.now(ZoneInfo(zone)) if zone else datetime.now().astimezone()
+
+
+class _TimetableLoop:
+    """Watches the clock for every screen's timetable, in a thread of its own.
+    It holds the app weakly and stops when asked (app.background_loops), so an
+    app that is torn down is not kept alive by it."""
+
+    def __init__(self, app: Flask) -> None:
+        import weakref
+
+        self._app = weakref.ref(app)
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._run, daemon=True, name="native-timetable")
+
+    def start(self) -> None:
+        from app import background_loops
+
+        background_loops.track(self)
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+
+    def _run(self) -> None:
+        app = self._app()
+        if app is None:
+            return
+        after = _timetable_now(app)
+        del app
+        while not self._stop.wait(20):
+            app = self._app()
+            if app is None:
+                return
+            try:
+                now = _timetable_now(app)
+                # A clock set back, or a long stall: start again from now.
+                if now < after or (now - after).total_seconds() > 3600:
+                    after = now
+                else:
+                    timetable_tick(app, after, now)
+                    after = now
+            except Exception:
+                app.logger.exception("native: timetable tick failed")
+            del app
+
+
+def start_timetable(app: Flask) -> None:
+    _TimetableLoop(app).start()
+
+
+# -- a picture sent to a screen that draws its own page -------------------------
+#
+# A screen drawing a control panel fetches no frames, so something sent to it
+# from the Send page would never be seen. It is shown instead over the panel,
+# on the whole glass, and leaves by itself or at a touch: the scene the device
+# is handed carries one more alert, a picture, for as long as it is to be seen.
+# The panel's own scene is not changed. What "as long" and "a touch" mean is
+# the panel's to say, under "sent":
+#   {"for": seconds (0: until it is closed), "close": "tap" | "double" | "none"}
+
+SENT_PICTURE = "_sent"
+SENT_ON = "_sent_on"
+SENT_CLOSE = "_sent.close"
+SENT_FOR_S = 60
+_SENT_CLOSES = ("tap", "double", "none")
+# After its time on the glass, a little longer before the scene goes back, so
+# the device's own timer puts the picture away first and the page under it is
+# not built twice.
+_SENT_GRACE_S = 5
+
+
+def sent_rules(scene: dict[str, Any]) -> tuple[int, str]:
+    """How long a sent picture stays (seconds, 0 for until it is closed) and
+    which touch closes it, as a panel's scene says or the usual."""
+    rules = scene.get("sent")
+    rules = rules if isinstance(rules, dict) else {}
+    try:
+        stays = max(0, int(rules.get("for", SENT_FOR_S)))
+    except (TypeError, ValueError):
+        stays = SENT_FOR_S
+    close = str(rules.get("close")) if rules.get("close") in _SENT_CLOSES else "tap"
+    if not stays and close == "none":
+        stays = SENT_FOR_S  # something has to end it
+    return stays, close
+
+
+def sent_size(device: Device) -> tuple[int, int]:
+    """The glass as the panel this screen draws lies on it, width and height:
+    what a picture sent to it is fitted to."""
+    long_side, short_side, _kind = _glass(device)
+    if load_scene(device).get("orientation") == "portrait":
+        return short_side, long_side
+    return long_side, short_side
+
+
+def show_sent(device: Device, raw: bytes, *, stays_s: int | None = None) -> bool:
+    """Show a picture over the panel this screen draws. False when the screen
+    is not drawing one (it shows frames, and gets the picture that way) or the
+    bytes are not a picture. `stays_s` is how long this one stays (the Send
+    page's "Hold for"); without it, as long as the panel's scene says."""
+    if not (is_on() and device_enabled(device)):
+        return False
+    name = save_asset(device, raw)
+    if name is None:
+        return False
+    doc = _state(device)
+    sent: dict[str, Any] = {"file": name, "at": time.time()}
+    if stays_s and stays_s > 0:
+        sent["for"] = int(stays_s)
+    doc["sent"] = sent
+    _write_state(device, doc)
+    hub = _hub()
+    hub.forget(f"picture:{device.id}:{SENT_PICTURE}:")
+    hub.publish(device.id, "scene", {})
+    return True
+
+
+def clear_sent(device: Device) -> bool:
+    doc = _state(device)
+    if "sent" not in doc:
+        return False
+    del doc["sent"]
+    _write_state(device, doc)
+    return True
+
+
+def _sent_stays(sent: dict[str, Any], scene: dict[str, Any]) -> tuple[int, str]:
+    """How long this sent picture stays and which touch closes it: its own
+    time when the send gave one, else the scene's."""
+    stays, close = sent_rules(scene)
+    own = sent.get("for")
+    if isinstance(own, int) and own > 0:
+        stays = own
+    return stays, close
+
+
+def _sent_now(device: Device, *, seen: bool = False) -> dict[str, Any] | None:
+    """The picture waiting to be shown or showing, or None. Its time counts
+    from when the device was first handed it (`seen`), not from the send: a
+    screen asleep at the time still gets its full look."""
+    doc = _state(device)
+    sent = doc.get("sent")
+    if not isinstance(sent, dict) or not sent.get("file"):
+        return None
+    stays, _close = _sent_stays(sent, load_scene(device))
+    shown = sent.get("shown")
+    if isinstance(shown, int | float) and stays and time.time() > shown + stays + _SENT_GRACE_S:
+        clear_sent(device)
+        return None
+    if seen and shown is None:
+        sent["shown"] = time.time()
+        _write_state(device, doc)
+    return sent
+
+
+def sent_is_over(device: Device) -> bool:
+    """True, once, when a sent picture's time has just run out: the device is
+    then told its scene changed."""
+    had = isinstance(_state(device).get("sent"), dict)
+    return had and _sent_now(device) is None
+
+
+def device_scene(device: Device, *, seen: bool = False) -> dict[str, Any]:
+    """The scene as the device is handed it: the panel it draws, and over it
+    a picture that was sent, while there is one."""
+    scene = load_scene(device)
+    sent = _sent_now(device, seen=seen)
+    if sent is None:
+        return scene
+    stays, close = _sent_stays(sent, scene)
+    scene = dict(json.loads(json.dumps(scene)))
+    for name in ("sources", "data", "actions"):
+        if not isinstance(scene.get(name), dict):
+            scene[name] = {}
+    scene["sources"][SENT_PICTURE] = {"picture": {"file": sent["file"]}}
+    scene["data"][SENT_PICTURE] = f"{sent['file']}:{sent.get('at', 0)}"
+    scene["data"][SENT_ON] = True
+    alert: dict[str, Any] = {
+        "while": SENT_ON,
+        "kind": "page",
+        "bare": True,
+        "close": close,
+        "action": SENT_CLOSE,
+        "node": {"type": "image", "bind": SENT_PICTURE, "frame": False},
+    }
+    if stays:
+        alert["for"] = stays
+    alerts = scene.get("alerts")
+    scene["alerts"] = [*(alerts if isinstance(alerts, list) else []), alert]
+    return scene
 
 
 # -- values ----------------------------------------------------------------
@@ -759,7 +1330,7 @@ def picture(app: Flask, device: Device, key: str, w: int, h: int, inks: int) -> 
     """The picture a scene's key names, for a glass of `inks` (0 for a lit
     one). Kept until the key's word changes, so a device and the editor's
     preview asking for the same picture share one render."""
-    source = (load_scene(device).get("sources") or {}).get(key)
+    source = (device_scene(device).get("sources") or {}).get(key)
     if not isinstance(source, dict) or "picture" not in source:
         return None
     word = native_pictures.picture_word(app, source)
@@ -776,6 +1347,11 @@ def picture(app: Flask, device: Device, key: str, w: int, h: int, inks: int) -> 
 
 def run_action(app: Flask, device: Device, action_id: str, value: Any) -> str | None:
     """Do what the scene says an action does. Returns why it could not, or None."""
+    if action_id == SENT_CLOSE:
+        # The sent picture was put away on the glass: the panel's own scene again.
+        if clear_sent(device):
+            _hub(app).publish(device.id, "scene", {})
+        return None
     spec = (load_scene(device).get("actions") or {}).get(action_id)
     if not isinstance(spec, dict):
         return f"the scene names no action {action_id!r}"
@@ -869,7 +1445,7 @@ def _events(app: Flask, device: Device) -> Iterator[str]:
 
     def changed() -> Iterator[str]:
         with app.app_context():
-            scene = load_scene(device)
+            scene = device_scene(device)
             hub.watch(device.id, scene_entities(scene))
             values = resolve_values(app, device, scene)
         for key, value in values.items():
@@ -896,6 +1472,16 @@ def _events(app: Flask, device: Device) -> Iterator[str]:
                 return
             event, data = item
             if event == "poll":
+                with app.app_context():
+                    over = sent_is_over(device)
+                if over:
+                    # A sent picture's time is up: the panel under it again.
+                    sent.clear()
+                    last_write = time.monotonic()
+                    yield _sse("scene", {})
+                    yield from changed()
+                    yield _sse("ready", {})
+                    continue
                 wrote = False
                 for chunk in changed():
                     wrote = True
@@ -938,7 +1524,7 @@ def get_scene(device_id: str) -> Response:
     device, err = _device(device_id)
     if err is not None or device is None:
         return err  # type: ignore[return-value]
-    return _scene_response(load_scene(device))
+    return _scene_response(device_scene(device, seen=True))
 
 
 @bp_device.get("/<device_id>/native/events")
@@ -1024,10 +1610,15 @@ def _instance(device_id: str) -> Device:
     return device
 
 
+# Panels that print the six inks of Spectra 6 (the seven-colour ones print
+# those six and an orange the renderer does not use).
+_SIX_INK_GAMUTS = ("waveshare_e6", "spectra_6", "inky_7colour")
+
+
 def _glass(device: Device) -> tuple[int, int, int]:
     """The preview's glass: width, height, and the renderer's kind of glass
-    (0 lit, 1 four greys, 2 black and white). A native screen lies down, so
-    the longer side is its width."""
+    (0 lit, 1 four greys, 2 black and white, 3 six-colour paper). A native
+    screen lies down, so the longer side is its width."""
     from app.panel import device_panel
 
     panel = device_panel(device)
@@ -1035,7 +1626,15 @@ def _glass(device: Device) -> tuple[int, int, int]:
     w = int(panel.w if panel is not None else block.get("w") or 800)
     h = int(panel.h if panel is not None else block.get("h") or 480)
     gamut = str(block.get("gamut") or getattr(panel, "gamut", "") or "")
-    kind = 1 if "gray" in gamut or "grey" in gamut else 2 if gamut in ("bw", "mono", "bw_1") else 0
+    kind = (
+        1
+        if "gray" in gamut or "grey" in gamut
+        else 2
+        if gamut in ("bw", "mono", "bw_1")
+        else 3
+        if gamut in _SIX_INK_GAMUTS
+        else 0
+    )
     return max(w, h), min(w, h), kind
 
 
@@ -1047,31 +1646,163 @@ def _device_page_url(device: Device) -> str:
         return url_for("index")
 
 
+def _answer(device: Device, panel_id: str | None, payload: dict[str, Any]) -> Response:
+    """JSON for the editor; for a form on the Dashboards list, the way back to
+    it with the panel's row open."""
+    if request.form.get("return_to") == "dashboards":
+        opened = f"cp-{device.id}-{panel_id}" if panel_id else None
+        return redirect(url_for("pages.index", opened=opened))
+    return jsonify(payload)
+
+
+def _asked_panel(device: Device) -> str:
+    """The panel a request from the editor is about (?panel=), or the one the
+    screen draws when it names none."""
+    asked = request.args.get("panel")
+    if not asked:
+        return active_panel(device)
+    if not has_panel(device, asked):
+        abort(404)
+    return asked
+
+
 @bp_admin.get("/<device_id>")
 def editor(device_id: str) -> str:
     from app.panels_routes import appearance_options
 
     device = _instance(device_id)
+    panel_id = _asked_panel(device)
     w, h, kind = _glass(device)
+    names = {p["id"]: p["name"] for p in panels(device)}
     return render_template(
         "native_editor.html",
         themes=appearance_options().get("themes", []),
         device_id=device.id,
         device_name=device.display_name,
-        back_url=_device_page_url(device),
+        panel_id=panel_id,
+        panel_name=names.get(panel_id, _PANEL_NAME),
+        back_url=url_for("pages.index"),
         # No page saved yet: the editor starts one in the app's own light or dark.
-        fresh=not _scene_path(device).exists(),
+        fresh=not _scene_path(device, panel_id).exists(),
         glass_w=w,
         glass_h=h,
         glass_kind=kind,
-        enabled=device_enabled(device),
+        enabled=panel_shown(device, panel_id),
     )
 
 
 @bp_admin.get("/<device_id>/scene.json")
 def editor_scene(device_id: str) -> Response:
     device = _instance(device_id)
-    return _scene_response(load_scene(device))
+    return _scene_response(load_scene(device, _asked_panel(device)))
+
+
+@bp_admin.post("/<device_id>/panels")
+def panel_new(device_id: str) -> Response:
+    """A new control panel for this screen; answers where its editor is."""
+    device = _instance(device_id)
+    body = request.get_json(silent=True) or request.form
+    panel_id = add_panel(device, body.get("name"))
+    return _answer(
+        device,
+        panel_id,
+        {
+            "ok": True,
+            "id": panel_id,
+            "url": url_for("native_admin.editor", device_id=device.id, panel=panel_id),
+        },
+    )
+
+
+@bp_admin.post("/<device_id>/panels/<panel_id>/rename")
+def panel_rename(device_id: str, panel_id: str) -> Response:
+    device = _instance(device_id)
+    body = request.get_json(silent=True) or request.form
+    if not rename_panel(device, panel_id, body.get("name")):
+        return jsonify({"ok": False, "error": "no such panel, or no name"}), 400  # type: ignore[return-value]
+    name = next(p["name"] for p in panels(device) if p["id"] == panel_id)
+    return _answer(device, panel_id, {"ok": True, "name": name})
+
+
+@bp_admin.post("/<device_id>/panels/<panel_id>/show")
+def panel_show(device_id: str, panel_id: str) -> Response:
+    """Put this panel on the screen: it becomes the one the device draws, and
+    the device is set to draw its own page."""
+    device = _instance(device_id)
+    if not show_panel(device, panel_id):
+        return jsonify({"ok": False, "error": "no such panel"}), 404  # type: ignore[return-value]
+    set_device_enabled(device, True)
+    _hub().publish(device.id, "scene", {})
+    return _answer(device, panel_id, {"ok": True})
+
+
+@bp_admin.post("/<device_id>/timetable")
+def timetable_add(device_id: str) -> Response:
+    """Add an entry to this screen's timetable."""
+    device = _instance(device_id)
+    body = request.get_json(silent=True)
+    if isinstance(body, dict):
+        at, days, show = body.get("at"), body.get("days"), body.get("show")
+    else:
+        at, days, show = (
+            request.form.get("at"),
+            request.form.getlist("days"),
+            request.form.get("show"),
+        )
+    problem = add_timetable_entry(device, at, days, show)
+    if problem and request.form.get("return_to") == "dashboards":
+        flash(f"Timetable: {problem}.", "error")
+    if problem and request.form.get("return_to") != "dashboards":
+        return jsonify({"ok": False, "error": problem}), 400  # type: ignore[return-value]
+    return _answer(device, None, {"ok": True, "timetable": timetable(device)})
+
+
+@bp_admin.post("/<device_id>/timetable/<entry_id>/delete")
+def timetable_delete(device_id: str, entry_id: str) -> Response:
+    device = _instance(device_id)
+    if not drop_timetable_entry(device, entry_id) and request.form.get("return_to") != "dashboards":
+        return jsonify({"ok": False, "error": "no such entry"}), 404  # type: ignore[return-value]
+    return _answer(device, None, {"ok": True, "timetable": timetable(device)})
+
+
+@bp_admin.post("/<device_id>/dashboards")
+def panel_stop(device_id: str) -> Response:
+    """Send this screen back to showing dashboards. Its control panels are
+    kept. It hears of it at its next check-in and restarts into frames."""
+    device = _instance(device_id)
+    shown = active_panel(device)
+    set_device_enabled(device, False)
+    return _answer(device, shown if has_panel(device, shown) else None, {"ok": True})
+
+
+@bp_admin.post("/<device_id>/panels/<panel_id>/delete")
+def panel_delete(device_id: str, panel_id: str) -> Response:
+    device = _instance(device_id)
+    was_shown = active_panel(device) == panel_id
+    if not delete_panel(device, panel_id):
+        return jsonify({"ok": False, "error": "no such panel"}), 404  # type: ignore[return-value]
+    if was_shown:
+        _hub().publish(device.id, "scene", {})
+    return _answer(device, None, {"ok": True})
+
+
+@bp_admin.get("/<device_id>/thumb.png")
+def panel_thumb_png(device_id: str) -> Response:
+    """A panel's picture for the Dashboards list."""
+    device = _instance(device_id)
+    panel_id = _asked_panel(device)
+    try:
+        png = panel_thumb(current_app._get_current_object(), device, panel_id)  # type: ignore[attr-defined]
+    except Exception:
+        current_app.logger.warning(
+            "native: thumb of %s/%s failed", device.id, panel_id, exc_info=True
+        )
+        abort(404)
+    resp = current_app.response_class(png, mimetype="image/png")
+    # The address carries the scene's mark, so a picture is good for as long as
+    # its address is asked for.
+    resp.headers["Cache-Control"] = "private, max-age=86400"
+    return resp
 
 
 @bp_admin.put("/<device_id>/scene.json")
@@ -1087,26 +1818,34 @@ def editor_save(device_id: str) -> Response:
     problem = scene_problem(doc)
     if problem:
         return jsonify({"ok": False, "error": problem}), 400  # type: ignore[return-value]
+    panel_id = _asked_panel(device)
     apply_touches(current_app._get_current_object(), device, doc)  # type: ignore[attr-defined]
-    save_scene(device, doc)
+    save_scene(device, doc, panel_id)
     hub = _hub()
-    hub.publish(device.id, "scene", {})
+    # Only the panel the screen draws goes to the screen.
+    if active_panel(device) == panel_id:
+        hub.publish(device.id, "scene", {})
     return jsonify(
-        {"ok": True, "connected": hub.connected(device.id), "scene_mark": scene_mark(device)}
+        {
+            "ok": True,
+            "connected": hub.connected(device.id),
+            "scene_mark": scene_mark(device, panel_id),
+        }
     )
 
 
 @bp_admin.get("/<device_id>/values.json")
 def editor_values(device_id: str) -> Response:
     device = _instance(device_id)
+    panel_id = _asked_panel(device)
     app_obj: Flask = current_app._get_current_object()  # type: ignore[attr-defined]
     resp = jsonify(
         {
-            "values": resolve_values(app_obj, device, load_scene(device)),
+            "values": resolve_values(app_obj, device, load_scene(device, panel_id)),
             "connected": _hub().connected(device.id),
             "firmware": _hub().firmware(device.id),
-            "scene_mark": scene_mark(device),
-            "enabled": device_enabled(device),
+            "scene_mark": scene_mark(device, panel_id),
+            "enabled": panel_shown(device, panel_id),
         }
     )
     resp.headers["Cache-Control"] = "no-store"
@@ -1121,7 +1860,7 @@ def editor_set_values(device_id: str) -> Response:
     body = request.get_json(silent=True)
     if not isinstance(body, dict):
         return jsonify({"ok": False, "error": "the body must be an object of values"}), 400  # type: ignore[return-value]
-    sources = load_scene(device).get("sources") or {}
+    sources = load_scene(device, _asked_panel(device)).get("sources") or {}
     hub = _hub()
     for key, value in body.items():
         if key not in sources:
@@ -1143,14 +1882,15 @@ def editor_preview(device_id: str) -> Response:
     body = request.get_json(silent=True) or {}
     sources = body.get("sources")
     app_obj: Flask = current_app._get_current_object()  # type: ignore[attr-defined]
-    scene = {"sources": sources} if isinstance(sources, dict) else load_scene(device)
+    panel_id = _asked_panel(device)
+    scene = {"sources": sources} if isinstance(sources, dict) else load_scene(device, panel_id)
     resp = jsonify(
         {
             "values": resolve_values(app_obj, device, scene),
             "connected": _hub().connected(device.id),
             "firmware": _hub().firmware(device.id),
-            "scene_mark": scene_mark(device),
-            "enabled": device_enabled(device),
+            "scene_mark": scene_mark(device, panel_id),
+            "enabled": panel_shown(device, panel_id),
         }
     )
     resp.headers["Cache-Control"] = "no-store"
@@ -1260,11 +2000,15 @@ def editor_widget_data(device_id: str) -> Response:
 @bp_admin.post("/<device_id>/enabled.json")
 def editor_set_enabled(device_id: str) -> Response:
     """Turn this device's native screen on or off. It hears of it on its next
-    heartbeat, and restarts into the other way of running."""
+    heartbeat, and restarts into the other way of running. Turned on from a
+    panel's editor, that panel is the one the screen draws."""
     device = _instance(device_id)
     body = request.get_json(silent=True) or {}
     if not isinstance(body.get("enabled"), bool):
         return jsonify({"ok": False, "error": "the body needs enabled: true or false"}), 400  # type: ignore[return-value]
+    panel_id = _asked_panel(device)
+    if body["enabled"] and active_panel(device) != panel_id and show_panel(device, panel_id):
+        _hub().publish(device.id, "scene", {})
     set_device_enabled(device, body["enabled"])
     return jsonify({"ok": True, "enabled": body["enabled"]})
 
@@ -1343,7 +2087,7 @@ try {
   for (const [k, v] of Object.entries(job.values)) tn._tnw_set(str(k), str(JSON.stringify(v)));
   if (job.page) tn._tnw_show_page(job.page);
   const step = (ms) => { for (let t = 0; t < ms; t += 16) tn._tnw_step(16); };
-  const inks = [0, 4, 2][job.kind];
+  const inks = [0, 4, 2, 0][job.kind];
   for (let round = 0; round < 3; round++) {
     step(400);
     const asks = [];

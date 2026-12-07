@@ -67,6 +67,8 @@ PAGES = [
     "/events",
     "/send",
     "/stats/",
+    "/agent",
+    "/agent?connect=1",
     "/themes",
     "/themes/new",
     "/schedules/new",

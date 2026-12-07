@@ -177,32 +177,43 @@ def test_instructions_names_the_shipped_bridge(app: Flask) -> None:
     assert payload["schema"] == 1
 
 
-def test_settings_shows_the_card_only_after_a_connection(app: Flask) -> None:
+def test_agent_page_shows_the_bridge_only_after_a_connection(app: Flask) -> None:
+    """The bridge's version lives on the Agent page (it was a card under
+    Settings, System), and only once something has connected."""
     client = _admin(app)
 
-    before = client.get("/settings/system").get_data(as_text=True)
+    before = client.get("/agent").get_data(as_text=True)
     assert "Connected bridge" not in before
 
     client.get("/api/mcp/devices", headers={"User-Agent": "tesserae-mcp/0.9.0"})
-    after = client.get("/settings/system").get_data(as_text=True)
+    after = client.get("/agent").get_data(as_text=True)
 
     assert "Connected bridge" in after
     assert mcp_bridge.UPGRADE_COMMAND in after
 
 
-def test_settings_card_stays_shut_for_a_current_bridge(app: Flask) -> None:
-    """Open on its own only when there's something to act on; otherwise it's a
-    one-line status the operator can ignore."""
+def test_agent_page_asks_nothing_of_a_current_bridge(app: Flask) -> None:
+    """The upgrade command shows only when there's something to act on;
+    otherwise it's a one-line status the operator can ignore."""
     client = _admin(app)
     client.get(
         "/api/mcp/devices",
         headers={"User-Agent": f"tesserae-mcp/{mcp_bridge.EXPECTED_VERSION}"},
     )
 
-    html = client.get("/settings/system").get_data(as_text=True)
+    html = client.get("/agent").get_data(as_text=True)
 
     assert "Connected bridge" in html
-    assert "<details open>" not in html
+    assert mcp_bridge.UPGRADE_COMMAND not in html
+
+
+def test_settings_points_at_the_agent_page(app: Flask) -> None:
+    """Old links to Settings, System, #mcp still land on something: a card
+    that says where the switch and the token went."""
+    html = _admin(app).get("/settings/system").get_data(as_text=True)
+
+    assert 'id="mcp"' in html
+    assert 'href="/agent"' in html
 
 
 # -- served per-tool docs -----------------------------------------------
@@ -269,7 +280,7 @@ def test_instructions_endpoint_carries_the_tool_docs(app: Flask) -> None:
 
 
 def test_topbar_badges_an_outdated_bridge_on_every_admin_page(app: Flask) -> None:
-    """The Settings card is easy to never open. An outdated bridge also lights
+    """The Agent page is easy to never open. An outdated bridge also lights
     a badge in the topbar, next to the app update badge, on any admin page."""
     client = _admin(app)
     client.get("/api/mcp/devices", headers={"User-Agent": "tesserae-mcp/0.9.0"})
@@ -278,7 +289,7 @@ def test_topbar_badges_an_outdated_bridge_on_every_admin_page(app: Flask) -> Non
 
     assert "topbar-update--mcp" in html
     assert f"MCP bridge · v{mcp_bridge.EXPECTED_VERSION}" in html
-    assert "/settings/system#mcp" in html
+    assert "/agent#agent-bridge" in html
 
 
 def test_topbar_stays_quiet_for_a_current_or_unknown_bridge(app: Flask) -> None:

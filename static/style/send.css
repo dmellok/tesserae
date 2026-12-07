@@ -810,3 +810,27 @@ button[disabled] {
   opacity: 0.5;
   cursor: not-allowed;
 }
+
+/* "Fill" crops, so the live preview lets the picture be dragged to choose
+   which part is kept (send.js). */
+.preview-frame.is-pannable > img.preview-image {
+  cursor: grab;
+  touch-action: none;
+}
+.preview-frame.is-panning > img.preview-image {
+  cursor: grabbing;
+}
+.preview-pan {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0 0;
+  font-size: 12px;
+}
+.preview-pan[hidden] {
+  display: none;
+}
+.preview-pan-at {
+  font-family: var(--t-font-mono);
+}

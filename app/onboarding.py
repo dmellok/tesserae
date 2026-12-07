@@ -32,7 +32,7 @@ from flask import (
 )
 from werkzeug.wrappers import Response
 
-from app import device_service, ha_options
+from app import agent_page, device_service, ha_options, whats_new
 from app.device_loader import DeviceRegistry
 from app.discovery import DiscoveryCache
 from app.layouts import LAYOUTS_BY_SLUG, to_panel_pixels
@@ -204,6 +204,10 @@ def index() -> Response:
 def step(step: str) -> Response | str:
     if step not in STEPS:
         return redirect(url_for("onboarding.step", step="welcome"))
+    if not is_onboarded(_settings()):
+        # An install being set up has no earlier version, so the "what's new"
+        # dialog has nothing to tell it: start it level with this release.
+        whats_new.mark_new_install(_settings(), str(current_app.config.get("APP_VERSION") or ""))
     ctx: dict[str, Any] = {
         "step": step,
         "steps": _progress(step),
@@ -305,6 +309,13 @@ def step(step: str) -> Response | str:
         ctx["panel_presets"] = PANEL_PRESETS
     elif step == "dashboard":
         ctx["pages"] = [{"id": p.id, "name": p.name} for p in _pages().list()]
+        # The second way to a first dashboard: ask an AI agent for it. The
+        # step then carries the Agent page's own connect steps, and reloads
+        # itself when the agent connects or makes a dashboard.
+        ctx["via_agent"] = request.args.get("via") == "agent"
+        if ctx["via_agent"]:
+            ctx.update(agent_page.connect_context(back_to=request.path, keep={"via": "agent"}))
+            ctx["agent_state"] = agent_page.poll_state()
     return render_template("onboarding.html", **ctx)
 
 

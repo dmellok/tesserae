@@ -16,6 +16,12 @@ main [CHANGELOG](../../CHANGELOG.md) for the server side of each change.
 
 ## [Unreleased]
 
+## [0.23.0]
+
+### Added
+
+- `get_native_scene`, `set_native_scene` and `render_native_preview` take `panel`, the id of one of a screen's control panels, and `set_native_scene` takes `new_panel`, a name, to add one beside the others. Needs Tesserae 0.518.0.
+
 ### Changed
 
 - `patch_canvas`: the embedded description no longer offers `sleep_interval_s`. How often a display wakes is set on the display, not on a dashboard. A server from this change on accepts the key and ignores it, so an older bridge keeps working, and no longer returns it from `get_canvas` or `list_pages`.
