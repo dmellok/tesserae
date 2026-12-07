@@ -1417,6 +1417,17 @@ def create_app(
     from app.state.rate_limiter import RateLimiter
 
     app.config["REGISTER_RATE_LIMITER"] = RateLimiter(max_attempts=10, window_s=60)
+    # The same per-caller limit for the companion's pairing endpoint, in a
+    # bucket of its own so a phone's typo doesn't hold up a display.
+    app.config["COMPANION_PAIR_RATE_LIMITER"] = RateLimiter(max_attempts=10, window_s=60)
+    # Wrong codes from all callers together, device and companion alike.
+    # The per-caller limits key on an address a LAN caller can make up;
+    # this one doesn't look at the address. See app/pairing_guard.py.
+    from app import pairing_guard
+
+    app.config["PAIRING_GUESS_LIMITER"] = RateLimiter(
+        max_attempts=pairing_guard.GUESS_BUDGET, window_s=pairing_guard.GUESS_WINDOW_S
+    )
     rest_api.register(app)
 
     # Companion API: a separately versioned, stable adapter under
