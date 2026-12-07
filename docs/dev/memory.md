@@ -20,10 +20,19 @@ failed-preview backoff to 64 keys, and Gallery listings to 32 folders.
 
 ## Container budget
 
-The example Compose file limits the whole container, including Chromium, to
-2 GiB of RAM with no additional swap. Adjust both `mem_limit` and
-`memswap_limit` for the host's budget and the largest photos it must render.
-A container limit contains future growth; allocator settings alone do not.
+The example Compose file sets no memory limit. To cap the whole container,
+Chromium included, add both keys to the `tesserae` service:
+
+```yaml
+    mem_limit: 2g
+    memswap_limit: 2g
+```
+
+Size them for the host's budget and the largest photos it must render. With
+`memswap_limit` equal to `mem_limit` there is no swap to spill into: when a
+render and a large photo decode together pass the limit, the kernel stops a
+process in the container, which is a failed render or a restart. A container
+limit contains future growth; allocator settings alone do not.
 
 Home Assistant's app configuration has no `memory` or `mem_limit` key. Such
 unknown keys are ignored. For a local add-on, apply the limit to its running

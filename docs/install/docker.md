@@ -93,11 +93,14 @@ This suits a Pi, mini-PC or NAS:
 These benefits apply to Linux only. On Docker Desktop for Mac or Windows,
 see [Bridge networking](#bridge-networking).
 
-## What's in the image
+## Memory
 
-The example Compose file caps the container at 2 GiB, including Chromium.
-See [Server memory](../dev/memory.md) for allocator settings, sizing the limit,
-and the separate limit needed for a Home Assistant app.
+The example Compose file sets no memory limit. See
+[Server memory](../dev/memory.md) for the allocator setting the image ships
+with, how to add a limit and size it, and the separate limit a Home Assistant
+app needs.
+
+## What's in the image
 
 - Tesserae, installed from the repo at the tag.
 - Playwright Chromium, preinstalled from the

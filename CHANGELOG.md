@@ -13,6 +13,7 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ### Fixed
 
+- Memory: photo rendering uses less. JPEG thumbnails and cell-sized copies in the Gallery ask the decoder for a smaller picture before loading pixels, and orientation and size are read without decoding. The preview queue holds at most 64 pending renders, the failed-preview backoff 64 keys and the Gallery listing cache 32 folders. The Docker image sets `MALLOC_ARENA_MAX=2`, which every install gets on its next pull and can override with an environment variable. `docs/dev/memory.md` says how to add a memory limit to the container; the example Compose file sets none. Thanks to skynet01. (#691)
 - Smart sync: a lineup is no longer held forever for a panel that checks in early. A panel arriving more than about 40 s before its predicted wake (and still on time) rolled the prediction forward before the hold released, so the lineup stopped firing. The hold now opens earlier by however early the panel last checked in. Thanks to jseiden12 for the fix. (#664, #665)
 
 ## [0.523.0], 2026-12-07
@@ -47,10 +48,6 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 ### Changed
 
 - The MCP bridge this server expects is `tesserae-mcp` 0.23.0, which lets an agent read, save and add any of a screen's control panels (`panel`, `new_panel`). The Agent page tells an older bridge to update.
-
-### Fixed
-
-- Reduce photo-rendering memory use, bound preview queues and Gallery caches, and limit glibc allocator arenas in the Docker image.
 
 ## [0.519.0], 2026-12-06
 

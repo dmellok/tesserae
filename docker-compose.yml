@@ -37,10 +37,6 @@ services:
     image: ghcr.io/dmellok/tesserae:latest
     container_name: tesserae
     restart: unless-stopped
-    # Include Chromium and image-decoding peaks in the appliance's budget.
-    # Contain a future leak before it exhausts the host; adjust for your setup.
-    mem_limit: 2g
-    memswap_limit: 2g
 
     # Linux: share the host's network namespace. Tesserae binds 8765
     # directly on the host, same as if you `pip install`'d it on the
