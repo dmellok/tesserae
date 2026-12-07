@@ -40,6 +40,9 @@ ITEM_KEEP = 32
 # Item renders that may be waiting at once; past it a new one is refused
 # rather than queued, so clicking through a folder cannot pile up renders.
 ITEM_BACKLOG_MAX = 4
+# Includes the task in flight. A slow renderer must not let unique hover
+# keys retain an unlimited queue of requests and their browser pools.
+PREVIEW_BACKLOG_MAX = 64
 
 
 class PreviewRenderQueue:
@@ -86,6 +89,8 @@ class PreviewRenderQueue:
         key = str(cache_path)
         with self._lock:
             if key in self._pending or time.monotonic() < self._failed_until.get(key, 0):
+                return
+            if len(self._pending) >= PREVIEW_BACKLOG_MAX:
                 return
             self._failed_until = {
                 k: until for k, until in self._failed_until.items() if until > time.monotonic()
@@ -137,6 +142,8 @@ class PreviewRenderQueue:
                     )
             except Exception:
                 with self._lock:
+                    if len(self._failed_until) >= PREVIEW_BACKLOG_MAX:
+                        self._failed_until.pop(next(iter(self._failed_until)))
                     self._failed_until[key] = time.monotonic() + 60
                 logger.debug("preview: background render failed for %s", page_id, exc_info=True)
             finally:

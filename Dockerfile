@@ -37,6 +37,11 @@ FROM mcr.microsoft.com/playwright/python:v1.60.0-noble
 # call lands in the same spot rather than user-home (which we drop).
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 
+# Waitress's image requests run on many long-lived threads. glibc otherwise
+# gives them separate arenas that retain large freed Pillow pixel buffers.
+# Bound those arenas; operators can override this with a container env var.
+ENV MALLOC_ARENA_MAX=2
+
 # Flag the runtime so Settings → System hides the in-app self-update
 # card and shows a `docker pull` hint instead. The updater would
 # refuse here regardless (git pull inside a layered filesystem would

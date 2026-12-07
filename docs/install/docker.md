@@ -93,6 +93,13 @@ This suits a Pi, mini-PC or NAS:
 These benefits apply to Linux only. On Docker Desktop for Mac or Windows,
 see [Bridge networking](#bridge-networking).
 
+## Memory
+
+The example Compose file sets no memory limit. See
+[Server memory](../dev/memory.md) for the allocator setting the image ships
+with, how to add a limit and size it, and the separate limit a Home Assistant
+app needs.
+
 ## What's in the image
 
 - Tesserae, installed from the repo at the tag.

@@ -6,9 +6,16 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+### Added
+
+- Priority lineups flag a dashboard that can never show and offer to move it up, say why each dashboard is not on screen, and label every one with no conditions Fallback.
+- Hardware kind `waveshare_esp32s3_touch_lcd_4` for the Waveshare ESP32-S3-Touch-LCD-4, a 4 inch square 480x480 colour touch screen, experimental. It is a lit screen that draws its own page (a native control panel), with the firmware build `waveshare-esp32s3-touch-lcd-4-native`. The kind tells the server the glass is lit and in colour, so the control panel editor and its preview show the page as the glass does; under the generic kind they showed it as paper. A board already paired moves to the kind when firmware that names it next registers. It does not show dashboard frames: a dashboard reaches it as a picture inside a control panel.
+
 ### Fixed
 
-- Changing a condition in a dashboard's sidebar no longer stacks extra copies of the condition editor, and a time can be typed without focus jumping away.
+- Lineups: changing a condition in a dashboard's sidebar no longer stacks extra copies of the condition editor, and a time can be typed at any pace. Each key in a time field saves, and when the answer came back between keys the panel was redrawn and the field started again at its hours, so 11:30 PM could be saved as 13:00. A redraw now waits until the typing has stopped, and until a press that is down has ended, which could lose its click the same way. Thanks to skynet01. (#689)
+- Memory: photo rendering uses less. JPEG thumbnails and cell-sized copies in the Gallery ask the decoder for a smaller picture before loading pixels, and orientation and size are read without decoding. The preview queue holds at most 64 pending renders, the failed-preview backoff 64 keys and the Gallery listing cache 32 folders. The Docker image sets `MALLOC_ARENA_MAX=2`, which every install gets on its next pull and can override with an environment variable. `docs/dev/memory.md` says how to add a memory limit to the container; the example Compose file sets none. Thanks to skynet01. (#691)
+- Smart sync: a lineup is no longer held forever for a panel that checks in early. A panel arriving more than about 40 s before its predicted wake (and still on time) rolled the prediction forward before the hold released, so the lineup stopped firing. The hold now opens earlier by however early the panel last checked in. Thanks to jseiden12 for the fix. (#664, #665)
 
 ## [0.523.0], 2026-12-07
 
