@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300" width="480" height="300" role="img" aria-label="A log of one build: what was asked, what the agent said, a note from you, and the numbers beside it">
+  <title>A log of one build: what was asked, what the agent said, a note from you, and the numbers beside it</title>
+  <rect width="480" height="300" fill="#f1ece1"/>
+  <rect x="28" y="36" width="284" height="228" fill="#fffdf8" stroke="#111111" stroke-width="3"/>
+  <text x="44" y="62" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="700" letter-spacing="1" fill="#111111">KITCHEN BOARD</text>
+  <text x="296" y="62" font-family="Helvetica, Arial, sans-serif" font-size="10" text-anchor="end" fill="#55524b">Today 08:53</text>
+  <rect x="44" y="74" width="252" height="1" fill="#cfc8b8"/>
+  <text x="44" y="96" font-family="Helvetica, Arial, sans-serif" font-size="8" font-weight="700" letter-spacing="1" fill="#55524b">AGENT</text>
+  <text x="88" y="96" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="700" fill="#111111">Weather across the top.</text>
+  <text x="44" y="118" font-family="Helvetica, Arial, sans-serif" font-size="8" fill="#55524b">✓</text>
+  <rect x="88" y="111" width="96" height="6" fill="#cfc8b8"/>
+  <text x="44" y="136" font-family="Helvetica, Arial, sans-serif" font-size="8" fill="#55524b">✓</text>
+  <rect x="88" y="129" width="132" height="6" fill="#cfc8b8"/>
+  <rect x="38" y="148" width="264" height="26" fill="#f5d400"/>
+  <text x="44" y="165" font-family="Helvetica, Arial, sans-serif" font-size="8" font-weight="700" letter-spacing="1" fill="#111111">YOU</text>
+  <text x="88" y="166" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="800" fill="#111111">Make the clock bigger.</text>
+  <text x="44" y="196" font-family="Helvetica, Arial, sans-serif" font-size="8" font-weight="700" letter-spacing="1" fill="#55524b">AGENT</text>
+  <text x="88" y="196" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="700" fill="#111111">Clock is a third of the height.</text>
+  <text x="44" y="218" font-family="Helvetica, Arial, sans-serif" font-size="8" fill="#55524b">✓</text>
+  <rect x="88" y="211" width="112" height="6" fill="#cfc8b8"/>
+  <text x="44" y="240" font-family="Helvetica, Arial, sans-serif" font-size="8" fill="#c0392b">✗</text>
+  <rect x="88" y="233" width="72" height="6" fill="#c0392b"/>
+  <rect x="330" y="36" width="122" height="66" fill="#111111"/>
+  <text x="342" y="74" font-family="Helvetica, Arial, sans-serif" font-size="30" font-weight="800" fill="#fffdf8">133</text>
+  <text x="342" y="92" font-family="Helvetica, Arial, sans-serif" font-size="10" fill="#fffdf8">tool calls</text>
+  <rect x="330" y="112" width="122" height="66" fill="#fffdf8" stroke="#111111" stroke-width="3"/>
+  <text x="342" y="150" font-family="Helvetica, Arial, sans-serif" font-size="30" font-weight="800" fill="#111111">7%</text>
+  <text x="342" y="168" font-family="Helvetica, Arial, sans-serif" font-size="10" fill="#55524b">failed</text>
+  <rect x="330" y="188" width="122" height="76" fill="#fffdf8" stroke="#111111" stroke-width="3"/>
+  <rect x="342" y="236" width="12" height="16" fill="#111111"/><rect x="358" y="216" width="12" height="36" fill="#111111"/><rect x="374" y="228" width="12" height="24" fill="#111111"/><rect x="390" y="204" width="12" height="48" fill="#c0392b"/><rect x="406" y="222" width="12" height="30" fill="#111111"/><rect x="422" y="240" width="12" height="12" fill="#111111"/>
+</svg>

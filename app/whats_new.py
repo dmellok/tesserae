@@ -77,6 +77,54 @@ class Entry:
 # Newest release first; within a release, in the order they are shown.
 ENTRIES: tuple[Entry, ...] = (
     Entry(
+        version="0.529.0",
+        key="agent-log",
+        tag="Agent",
+        title="A log of what your agent did",
+        body=(
+            "The Agent page keeps each build: every call the agent made, the "
+            "notes you typed to it, and what it says it was asked and is doing. "
+            "Above it are the numbers for the last 7 and 30 days: builds, calls, "
+            "how many failed, time spent and a rough count of tokens. What the "
+            "agent says needs the next tesserae-mcp bridge."
+        ),
+        where="Agent, in the sidebar: Numbers and Log.",
+        image="agent-log.svg",
+        alt="A log of one build with the agent's lines, a note from you and the numbers beside it.",
+        endpoint="agent_page.index",
+        link="Open Agent",
+    ),
+    Entry(
+        version="0.529.0",
+        key="panel-share",
+        tag="Experimental",
+        title="Share a control panel",
+        body=(
+            "A control panel can be saved as a file and added to somebody "
+            "else's screen. Nothing of your home is in the file: each light, "
+            "sensor and camera is replaced by a stand-in, and whoever adds it "
+            "picks their own for each. Uploaded pictures go only if you tick them."
+        ),
+        where="Share, in a control panel's editor.",
+        image="panel-share.svg",
+        alt="A control panel goes out as a file and is added to another screen with that home's own light.",
+    ),
+    Entry(
+        version="0.529.0",
+        key="agent-follow",
+        tag="Agent",
+        title="Watch an agent build a control panel",
+        body=(
+            "When an agent builds a control panel, the note in the corner names "
+            "it and takes you to its editor, as it does for a dashboard. The "
+            "editor shows each save as it lands and goes with the agent when it "
+            "starts another panel."
+        ),
+        where="Any page, while an agent is at work.",
+        image="agent-follow.svg",
+        alt="A note says the agent is writing a control panel, and the editor behind it shows the panel.",
+    ),
+    Entry(
         version="0.519.0",
         key="panels",
         tag="Experimental",
