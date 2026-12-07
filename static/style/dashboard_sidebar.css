@@ -93,6 +93,38 @@
 .ds-saved {
   margin-inline-start: auto;
 }
+/* A dashboard an earlier one always beats: why, and the fix beside it. */
+.ds-reach {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--t-space-2) var(--t-space-3);
+  margin-top: var(--t-space-3);
+  padding: var(--t-space-2) var(--t-space-3);
+  border: 1px solid color-mix(in oklab, var(--t-warn) 45%, var(--t-border));
+  border-radius: var(--lu-r);
+  background: color-mix(in oklab, var(--t-warn) 10%, var(--t-surface));
+  color: var(--t-fg);
+  font-size: var(--t-size-sm);
+}
+.ds-reach > .lu-ico {
+  color: var(--lu-warn-text);
+}
+.ds-reach p {
+  margin: 0;
+}
+.ds-reach button {
+  white-space: nowrap;
+}
+@media (max-width: 700px) {
+  .ds-reach {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .ds-reach button {
+    grid-column: 1 / -1;
+    justify-self: end;
+  }
+}
 .ds-verdict,
 .ds-preview-note {
   display: flex;

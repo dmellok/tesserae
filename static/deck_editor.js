@@ -1148,16 +1148,34 @@
       return [];
     }
   }
+  // In a priority lineup, per dashboard the earlier one that always wins first
+  // (-1: none), as edited: the Lineups page's rule (R.alwaysPasses). Conditions
+  // that do not read as JSON yet never count as always passing.
+  function blockedBy() {
+    if (!ranked()) return st.steps.map(() => -1);
+    const days = [0, 1, 2, 3, 4, 5, 6].filter((i) => st.when.days[i]);
+    return R.blockers(
+      st.steps.map((s) => {
+        const conds = condsOf(s);
+        if (hasConditions(s) && !conds.length) return false;
+        return R.alwaysPasses(conds, st.when.start, st.when.end, days);
+      })
+    );
+  }
+  const neverCount = () => blockedBy().filter((b) => b >= 0).length;
   function stepModel(s, i, d) {
     const p = pageOf(s.id);
     const it = p.items || {};
     const n = st.steps.length;
     const f = liveFlags(s.id);
     const rank = ranked();
+    const by = blockedBy()[i];
+    const blocker = by >= 0 ? st.steps[by] : null;
     const chip = R.condChip(condsOf(s), S.entityNames || {});
     // Whether its conditions pass now: the Lineups view's answer, while they are as saved.
     const saved = S.lineup && !dirtySteps() && S.lineup.steps.find((x) => x.dashboard_id === s.id);
     const condOk = saved && saved.cond_label === chip.label ? saved.cond_ok : null;
+    const asSaved = saved && !dirty();
     const pick = it.mode === "pick" && it.count > 1;
     return {
       index: i,
@@ -1178,7 +1196,15 @@
       cond_label: chip.label,
       cond_title: chip.title,
       cond_ok: condOk === undefined ? null : condOk,
-      fallback: rank && i === n - 1 && !hasConditions(s),
+      fallback: rank && !hasConditions(s),
+      never: by >= 0,
+      never_title: blocker ? R.neverTitle(pageOf(blocker.id).name, by, hasConditions(blocker)) : "",
+      blocked_by: by,
+      blocked_by_name: blocker ? pageOf(blocker.id).name : "",
+      // Why it is not on screen while the lineup runs: the Lineups view's answer,
+      // while the lineup is as saved.
+      reason: (asSaved && saved.reason) || "",
+      reason_kind: (asSaved && saved.reason_kind) || "",
       pill: f.now
         ? { kind: "now", label: "Now", title: "On screen now" }
         : f.queued
@@ -1338,8 +1364,17 @@
           warning: updatesWarning(s, "edit"),
         }),
       conditions: {
-        summary: vm.cond_label || "Shows whenever the lineup runs",
-        body: DS.conditionBody(id, p.name, s.conditions, showConditions(s), vm.cond_ok) + clear,
+        summary: vm.reason || vm.cond_label || "Shows whenever the lineup runs",
+        body:
+          DS.conditionBody(
+            id,
+            p.name,
+            s.conditions,
+            showConditions(s),
+            vm.cond_ok,
+            vm.reason,
+            vm.reason_kind
+          ) + clear,
       },
       actions: { links: remove + homeBtn, buttons: drawBtn + push },
     });
@@ -2252,7 +2287,12 @@
     const d = dirty();
     state.className =
       "dxe-actionbar-status" + (ui.msgKind ? ` is-${ui.msgKind}` : d ? " is-dirty" : "");
-    state.textContent = ui.msg || (d ? "Unsaved changes" : "All changes saved");
+    // Saving is never blocked; it says when a dashboard can never show.
+    const never = neverCount();
+    state.textContent =
+      ui.msg ||
+      (d ? "Unsaved changes" : "All changes saved") +
+        (never ? ` · ${never} ${never === 1 ? "dashboard" : "dashboards"} can never show` : "");
     setButtons(
       btns,
       (ui.reload
@@ -3119,6 +3159,17 @@
       if (pos < 0) delete ui.choice[d.drawPos];
       else if (c && c.mode === "draw") c.pos = pos;
       return itemChanged();
+    }
+    if (d.reachFix) {
+      // Staged like a drag: Save lineup keeps it.
+      const [from, to] = d.reachFix.split(":").map(Number);
+      const s = st.steps[from];
+      const ahead = st.steps[to];
+      if (!s || !ahead) return;
+      change(() => st.steps.splice(to, 0, st.steps.splice(from, 1)[0]));
+      live(`Moved ${pageOf(s.id).name} above ${pageOf(ahead.id).name}.`);
+      root.querySelector(`[data-step="${CSS.escape(s.id)}"] [data-grip]`)?.focus();
+      return;
     }
     if (d.clearCond) {
       const s = stepOf(d.clearCond);

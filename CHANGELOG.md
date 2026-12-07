@@ -8,6 +8,7 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ### Added
 
+- Priority lineups flag a dashboard that can never show and offer to move it up, say why each dashboard is not on screen, and label every one with no conditions Fallback.
 - Hardware kind `waveshare_esp32s3_touch_lcd_4` for the Waveshare ESP32-S3-Touch-LCD-4, a 4 inch square 480x480 colour touch screen, experimental. It is a lit screen that draws its own page (a native control panel), with the firmware build `waveshare-esp32s3-touch-lcd-4-native`. The kind tells the server the glass is lit and in colour, so the control panel editor and its preview show the page as the glass does; under the generic kind they showed it as paper. A board already paired moves to the kind when firmware that names it next registers. It does not show dashboard frames: a dashboard reaches it as a picture inside a control panel.
 
 ### Fixed

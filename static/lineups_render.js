@@ -441,6 +441,55 @@
     };
   }
 
+  // Which dashboards of a priority lineup can ever show. Mirrors
+  // app/lineup_reach.py (the Lineups page's view-model); change both together.
+  // A dashboard always passes when it has no conditions, or only time windows
+  // that cover every minute of the lineup's window on every day it runs.
+  const minutesOf = (hhmm) => {
+    const m = /^(\d{1,2}):(\d{2})$/.exec(String(hhmm));
+    if (!m) throw new Error("bad time");
+    return Number(m[1]) * 60 + Number(m[2]);
+  };
+  const inWindow = (m, a, b) => (a === b ? m === a : a < b ? a <= m && m <= b : m >= a || m <= b);
+  function covers(c, start, end, days) {
+    const v = c && c.value;
+    if (!c || c.source_kind !== "time_window" || !v || typeof v !== "object") return false;
+    let s, e, a, b;
+    try {
+      s = minutesOf(v.start_local === undefined ? "00:00" : v.start_local);
+      e = minutesOf(v.end_local === undefined ? "23:59" : v.end_local);
+      a = minutesOf(start || "00:00");
+      b = end == null || end === "" || end === "24:00" ? DAY_MIN - 1 : minutesOf(end);
+    } catch {
+      return false;
+    }
+    const condDays = new Set(
+      (v.days_of_week && v.days_of_week.length ? v.days_of_week : [0, 1, 2, 3, 4, 5, 6]).map(Number)
+    );
+    const stop = b > a ? b + 1 : b === a ? a + DAY_MIN : b + DAY_MIN + 1;
+    const run = days && days.length ? [...new Set(days)] : [0, 1, 2, 3, 4, 5, 6];
+    for (const day of run) {
+      for (let t = a; t < stop; t++) {
+        if (!condDays.has((day + Math.floor(t / DAY_MIN)) % 7)) return false;
+        if (!inWindow(t % DAY_MIN, s, e)) return false;
+      }
+    }
+    return true;
+  }
+  function alwaysPasses(conds, start, end, days) {
+    return (conds || []).every((c) => covers(c, start, end, days));
+  }
+  // Per dashboard, the index of the earlier one that always wins first (-1: none).
+  function blockers(always) {
+    const first = always.indexOf(true);
+    return always.map((_, i) => (first >= 0 && i > first ? first : -1));
+  }
+  const ordinalOf = (n) =>
+    n + (n % 100 >= 10 && n % 100 <= 20 ? "th" : { 1: "st", 2: "nd", 3: "rd" }[n % 10] || "th");
+  function neverTitle(name, index, conditional) {
+    return `${name} (${ordinalOf(index + 1)}) ${conditional ? "always passes while this lineup runs" : "has no conditions"}, so it always wins first.`;
+  }
+
   function stepHtml(d, l, s, ui) {
     const choice = (ui && ui.itemChoice && ui.itemChoice(d, l, s)) || null;
     const canPush = !!(d.id && l.actions.push_step_url && !s.missing && !s.off_display);
@@ -495,12 +544,19 @@
     // A conditional step says when it shows, in words (cond_label from the
     // server, or condChip in the editor); the last step of a priority lineup with
     // none is its fallback. "ok" / "no": its conditions pass or fail right now.
+    // While a priority lineup runs, a step not on screen says why instead
+    // (s.reason); one an earlier step always beats says it never shows.
     const condCls = s.cond_ok === true ? " ok" : s.cond_ok === false ? " no" : "";
-    const cond = s.cond_label
-      ? `<span class="lu-cond${condCls}" title="${esc(s.cond_title || s.cond_label)}">${ico("funnel")}<span>${esc(s.cond_label)}</span></span>`
-      : s.fallback
-        ? `<span class="lu-cond fb" title="Shows when none of the dashboards before it can">Fallback</span>`
-        : "";
+    const why = s.reason ? `${s.reason}. ` : "";
+    const cond =
+      (s.cond_label
+        ? `<span class="lu-cond${condCls}" title="${esc(why + (s.cond_title || s.cond_label))}">${ico("funnel")}<span>${esc(s.reason || s.cond_label)}</span></span>`
+        : s.fallback
+          ? `<span class="lu-cond fb" title="${esc(why)}Shows when none of the dashboards before it can">Fallback</span>`
+          : "") +
+      (s.never
+        ? `<span class="lu-never" title="${esc(s.never_title)}">${ico("warn")}Never shows</span>`
+        : "");
     const funnel =
       s.conditional && !s.cond_label
         ? ` <span title="Shows only while its conditions pass">${ico("funnel")}</span>`
@@ -523,7 +579,7 @@
     const tile = `<span class="lu-tile${stacked ? " stacked" : ""}${canPick ? " has-items" : ""}${choice && choice.state === "loading" ? " is-loading" : ""}${choice && (choice.state === "error" || choice.state === "busy") ? " is-itemfail" : ""}">${thumb(s.name, picked || s.thumb_url, s.aspect, d.orientation || s.orientation, s.missing ? "missing" : s.off_display ? "offdisplay" : "", null, false, d, (zoomOk && !(ui && ui.zoomBeside) ? zoomBtn(`step:${l.id}:${s.index}`, `Zoom ${s.name}${ui?.preview ? " preview" : ""}`, ui?.preview) : "") + (ui?.zoomBeside ? "" : gear))}<span class="lu-scrim" aria-hidden="true"></span>${push}${items}<span class="lu-pushed-msg" aria-hidden="true"></span>${count}${zoomOk && ui && ui.zoomBeside ? zoomBtn(`step:${l.id}:${s.index}`, `Zoom ${s.name}${ui?.preview ? " preview" : ""}`, ui?.preview) : ""}${ui?.zoomBeside ? gear : ""}${hook("tileExtra")}</span>`;
     if (ui?.preview) return tile;
     return (
-      `<li class="lu-step${cls ? " " + cls : ""}${s.missing ? " is-missing" : ""}${s.off_display ? " is-offdisplay" : ""}${hook("stepClass") ? " " + hook("stepClass") : ""}" data-step="${esc(ui && ui.stepKey ? ui.stepKey(s) : s.index)}"${hook("stepAttrs")}${s.missing ? ' title="This dashboard was deleted; remove it from the lineup"' : s.off_display ? ` title="${esc(s.off_display_note)}"` : ""}><figure><span class="lu-slot">${pill}</span>` +
+      `<li class="lu-step${cls ? " " + cls : ""}${s.missing ? " is-missing" : ""}${s.off_display ? " is-offdisplay" : ""}${s.never ? " is-never" : ""}${hook("stepClass") ? " " + hook("stepClass") : ""}" data-step="${esc(ui && ui.stepKey ? ui.stepKey(s) : s.index)}"${hook("stepAttrs")}${s.missing ? ' title="This dashboard was deleted; remove it from the lineup"' : s.off_display ? ` title="${esc(s.off_display_note)}"` : s.never ? ` title="${esc(s.never_title)}"` : ""}><figure><span class="lu-slot">${pill}</span>` +
       tile +
       `<figcaption><span class="lu-step-name">${esc(s.name)}</span><span class="lu-step-meta">${esc(s.position)}${s.refresh_label ? `<span class="lu-step-refresh" title="${esc(s.refresh_title)}"><i class="ph ph-arrows-clockwise" aria-hidden="true"></i>${esc(s.refresh_label)}</span>` : ""}${funnel}</span>${cond}${off}${hook("captionExtra")}</figcaption></figure>${sep}</li>`
     );
@@ -1452,6 +1508,9 @@
     row,
     stepHtml,
     condChip,
+    alwaysPasses,
+    blockers,
+    neverTitle,
     header,
     display,
     unassigned,
