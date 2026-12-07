@@ -15,11 +15,19 @@ from __future__ import annotations
 
 import threading
 import time
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
 
-from app.renderer import _FONT_WAIT_JS, BrowserPool, RenderRequest, render_to_png
+from app.renderer import (
+    _FONT_WAIT_JS,
+    BrowserPool,
+    RenderRequest,
+    active_browser_pool,
+    keep_browser_warm,
+    render_to_png,
+)
 
 
 def test_render_routes_to_pool_when_supplied() -> None:
@@ -168,3 +176,128 @@ def test_task_cancelled_by_its_caller_is_skipped() -> None:
 
 def test_font_wait_is_capped() -> None:
     assert "setTimeout" in _FONT_WAIT_JS
+
+
+def test_active_browser_pool_honours_keep_browser_warm(tmp_path: Path) -> None:
+    from types import SimpleNamespace
+
+    from app.state.settings_store import SettingsStore
+
+    pool = BrowserPool()
+    store = SettingsStore(tmp_path / "settings.json")
+    fake_app = SimpleNamespace(config={"BROWSER_POOL": pool, "SETTINGS_STORE": store})
+
+    # Default (unset) is warm=True.
+    assert keep_browser_warm(None) is True
+    assert keep_browser_warm(store) is True
+    assert active_browser_pool(fake_app) is pool
+
+    for val, warm, expected in [
+        (False, False, None),
+        (True, True, pool),
+        ("false", False, None),
+        ("0", False, None),
+        ("no", False, None),
+        ("true", True, pool),
+        ("1", True, pool),
+    ]:
+        store.update_section("app", {"keep_browser_warm": val})
+        assert keep_browser_warm(store) is warm
+        assert active_browser_pool(fake_app) is expected
+
+    # Missing SETTINGS_STORE still returns the configured pool; missing
+    # BROWSER_POOL always returns None.
+    assert active_browser_pool(SimpleNamespace(config={"BROWSER_POOL": pool})) is pool
+    assert (
+        active_browser_pool(SimpleNamespace(config={"BROWSER_POOL": None, "SETTINGS_STORE": store}))
+        is None
+    )
+
+
+def test_preview_route_passes_no_pool_when_keep_browser_warm_is_off(
+    app: object, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from flask import Flask
+
+    from app.state.page_store import Page
+
+    assert isinstance(app, Flask)
+    pool = BrowserPool()
+    app.config["BROWSER_POOL"] = pool
+    app.config["SETTINGS_STORE"].update_section("app", {"keep_browser_warm": False})
+    app.config["PAGE_STORE"].save(Page(id="pg", name="Grid", layout_kind="grid"))
+
+    submitted: list[dict[str, object]] = []
+    monkeypatch.setattr(
+        "app.preview_cache.submit",
+        lambda **kwargs: submitted.append(kwargs),
+    )
+    resp = app.test_client().get("/compose/pg/preview.png")
+    assert resp.status_code == 202
+    assert len(submitted) == 1
+    assert submitted[0]["pool"] is None
+    assert pool._worker is None
+
+
+@pytest.mark.parametrize("setting_val", [False, "false", "0"])
+def test_toggle_keep_browser_warm_off_keeps_capability_but_disables_pool(
+    app: object, setting_val: object
+) -> None:
+    from flask import Flask
+
+    from app.settings.update_routes import _apply_broker_change
+
+    assert isinstance(app, Flask)
+    old_pool = BrowserPool()
+    app.config["BROWSER_POOL"] = old_pool
+    app.config["SETTINGS_STORE"].update_section("app", {"keep_browser_warm": setting_val})
+
+    with app.app_context():
+        _apply_broker_change()
+
+    assert old_pool._stopped is True
+    # Capability-presence slot remains non-None so companion previews stay offered,
+    # while active_browser_pool() returns None so nothing warms the new pool.
+    assert app.config["BROWSER_POOL"] is not None
+    assert app.config["BROWSER_POOL"] is not old_pool
+    assert active_browser_pool(app) is None
+
+
+def test_native_render_preview_passes_no_pool_on_both_passes(
+    app: object, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from flask import Flask
+
+    from app import native_pictures, native_routes
+
+    assert isinstance(app, Flask)
+    pool = BrowserPool()
+    app.config["BROWSER_POOL"] = pool
+    app.config["SETTINGS_STORE"].update_section("app", {"keep_browser_warm": False})
+    device = app.config["DEVICE_REGISTRY"].get("esp32_client")
+    assert device is not None
+
+    seen_pools: list[object] = []
+
+    def _fake_render_to_png(req: RenderRequest, *, pool: BrowserPool | None = None) -> bytes:
+        seen_pools.append(pool)
+        if len(seen_pools) == 1:
+            ticket = req.url.rsplit("/", 1)[-1]
+            job = native_routes._hub(app).job(ticket)
+            assert job is not None
+            job["asks"] = [("img", 100, 100)]
+        return b"\x89PNG\r\n\x1a\n"
+
+    monkeypatch.setattr("app.renderer.render_to_png", _fake_render_to_png)
+    monkeypatch.setattr(native_pictures, "picture_bytes", lambda *a, **kw: b"\x89PNG\r\n\x1a\n")
+
+    scene = {
+        "scene": 0,
+        "pages": [{"id": "home", "root": {"type": "image", "source": "img"}}],
+        "sources": {"img": {"picture": "test"}},
+    }
+    out = native_routes.render_preview(app, device, scene)
+
+    assert out == b"\x89PNG\r\n\x1a\n"
+    assert seen_pools == [None, None]
+    assert pool._worker is None

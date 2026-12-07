@@ -2788,7 +2788,7 @@ def render_preview(
     up with ``native_motion.split_grid``. Without it the picture is the one
     frame it always was."""
     from app.native_motion import grid_cols
-    from app.renderer import RenderRequest, render_to_png, to_loopback_url
+    from app.renderer import RenderRequest, active_browser_pool, render_to_png, to_loopback_url
 
     _long, _short, kind = _glass(device)
     w, h = preview_size(device, scene)
@@ -2818,8 +2818,7 @@ def render_preview(
             viewport_w=view_w,
             viewport_h=view_h,
         )
-        pool = app.config.get("BROWSER_POOL")
-        png = bytes(render_to_png(request_, pool=pool))
+        png = bytes(render_to_png(request_, pool=active_browser_pool(app)))
         asks = job.get("asks") or []
         if not asks:
             return png
@@ -2845,7 +2844,7 @@ def render_preview(
                 made[f"{key}:{int(pw)}x{int(ph)}"] = body
         job["pictures"] = made
         job["ready"] = True
-        return bytes(render_to_png(request_, pool=pool))
+        return bytes(render_to_png(request_, pool=active_browser_pool(app)))
     finally:
         hub.drop_job(ticket)
 

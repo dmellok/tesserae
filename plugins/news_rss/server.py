@@ -243,15 +243,17 @@ def _fetch_via_pool(url: str) -> ET.Element | None:
     on success, ``None`` when the pool isn't available (toggle off, tests,
     pool not yet wired). Raises if the pool exists but the fetch failed -
     the caller catches and reports the urllib error instead."""
+    from app.renderer import FetchRequest as _FetchRequest
+    from app.renderer import active_browser_pool
+
     try:
-        pool = current_app.config.get("BROWSER_POOL")
+        pool = active_browser_pool(current_app)
     except RuntimeError:
         # No app context (some test code paths). The widget always runs
         # under a request, so this only fires in unusual setups.
         return None
     if pool is None:
         return None
-    from app.renderer import FetchRequest as _FetchRequest
 
     body = pool.fetch_text(
         _FetchRequest(

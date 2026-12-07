@@ -8,6 +8,7 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ### Fixed
 
+- Turning **Keep the renderer browser warm** off now keeps previews, Send, lineups, touch-area reads, MCP renders, control panel previews, and RSS/Reddit feed fetches from starting a warm Chromium process, and turning it off handles string-stored values consistently when stopping the pool. (With the setting off, RSS and Reddit feeds behind bot protection fall back to plain HTTP fetches.)
 - The control panel editor's preview draws with the renderer the screens' firmware will carry, tesserae-native d4f5240. A picture shown in two places of two sizes shows whole in each: a cover in a tile and on the page it opens used to show the middle of the larger one in the tile.
 - The control panel editor's preview rolls a title whose words come from a value at its reading pace, with the renderer the screens' firmware will carry, tesserae-native 5df3815. Each such title went round in the time worked out for the words before it, so the first one after the preview started went round in 2 seconds.
 - The Docker image, and with it the Home Assistant App, upgrades Ubuntu's time zone data on every build, as it does the CA bundle. The image's data was the Playwright base's, tzdb 2026a, so the server's own times for a zone changed since, such as America/Edmonton in 2026c, were an hour off.
