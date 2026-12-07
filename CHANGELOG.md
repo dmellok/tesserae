@@ -8,6 +8,8 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ### Added
 
+- Native screens: `"slide": false` on a control panel makes a page change a cut, with no slide between pages. It suits a panel with a tab bar of its own, and small lit screens, where a slide came out as a few jerks. A device needs firmware with the present renderer.
+
 - Native screens: four things a control panel can now say. They are in the editor's preview at once; a device needs firmware with the present renderer.
   - **Scrolling.** `"scroll": true` on a row, a column, an `each`, a `list` or a laid-out box lets it hold more than fits. A lit screen follows the finger and runs on when let go; paper turns to the next windowful on a swipe and marks how far through it is.
   - **Typing.** An `entry` is a field that brings keys up over the page: letters, a number pad, or a pad for a code (`"kind": "pin"`), which is shown as dots, sent with its action and never kept.
