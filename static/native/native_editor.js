@@ -4132,6 +4132,94 @@ $("save").addEventListener("click", save);
     title.textContent = kept;
   });
 }
+// The screens this panel is on. It is kept with each of them, so ticking one
+// puts a panel of the same scene there, and a save here reaches them all.
+{
+  const dialog = $("screens-dialog"),
+    list = $("screens-list"),
+    here = $("where").textContent.replace(/ and \d+ more$/, "");
+  const send = async (url, body) => {
+    const resp = await fetch(url, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    return resp.ok ? resp.json() : null;
+  };
+  const draw = (screens) => {
+    const more = screens.filter((s) => s.on && !s.here).length;
+    $("where").textContent = here + (more ? ` and ${more} more` : "");
+    list.replaceChildren(
+      ...screens.map((s) => {
+        const tick = el("input", { type: "checkbox", checked: s.on, disabled: s.here });
+        tick.addEventListener("change", async () => {
+          tick.disabled = true;
+          const got = await send(root.dataset.screensUrl, { screen: s.id, on: tick.checked });
+          if (got?.ok) {
+            draw(got.screens);
+            status(tick.checked ? `On ${s.name} too.` : `Taken off ${s.name}.`);
+          } else {
+            status("Could not change that screen.");
+            load();
+          }
+        });
+        const row = el(
+          "div",
+          { className: "ne-screens-row" },
+          el(
+            "label",
+            {},
+            tick,
+            el("span", { textContent: s.name }),
+            el("small", { textContent: `${s.w} × ${s.h}${s.here ? " · editing here" : ""}` })
+          )
+        );
+        if (s.on && s.shown)
+          row.append(el("small", { className: "ne-screens-shown", textContent: "showing" }));
+        else if (s.on && !s.here) {
+          const show = el("button", { type: "button", className: "pbtn", textContent: "Show" });
+          show.title = "Make this the panel that screen draws";
+          show.addEventListener("click", async () => {
+            show.disabled = true;
+            const got = await send(s.show_url, {});
+            status(
+              got?.ok ? `${s.name} draws it from its next check-in.` : "Could not show it there."
+            );
+            load();
+          });
+          row.append(show);
+        }
+        if (s.on && !s.here)
+          row.append(
+            el("a", {
+              className: "pbtn",
+              href: s.url,
+              textContent: "Edit there",
+              title: "Open this panel as that screen draws it",
+            })
+          );
+        return row;
+      })
+    );
+    if (!screens.some((s) => !s.here))
+      list.append(
+        el("p", {
+          className: "ne-screens-hint",
+          textContent: "No other screen can draw a control panel yet.",
+        })
+      );
+  };
+  async function load() {
+    const resp = await fetch(root.dataset.screensUrl, { credentials: "same-origin" });
+    const got = resp.ok ? await resp.json() : null;
+    if (got?.ok) draw(got.screens);
+  }
+  $("screens").addEventListener("click", async () => {
+    await load();
+    dialog.showModal();
+  });
+}
 $("enabled").addEventListener("change", async (e) => {
   const resp = await fetch(urls.enabled, {
     method: "POST",

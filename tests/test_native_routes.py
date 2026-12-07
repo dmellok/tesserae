@@ -1098,3 +1098,86 @@ def test_hold_for_on_the_send_page_is_how_long_it_stays_over_a_panel(app: Flask)
     )
     got = client.get("/api/v1/device/sticky/native/scene", headers=token).get_json()
     assert got["alerts"][-1]["for"] == 60
+
+
+def _second_screen(app: Flask, client: FlaskClient, device_id: str = "wall") -> None:
+    code = app.config["PAIRING_STORE"].issue(note="test").code
+    resp = client.post(
+        "/api/v1/device/register",
+        headers={"X-Pairing-Code": code, "Content-Type": "application/json"},
+        data=json.dumps(
+            {"device_id": device_id, "kind": "esp32_client", "panel_w": 480, "panel_h": 480}
+        ),
+    )
+    assert resp.status_code == 201
+
+
+def test_a_control_panel_can_be_put_on_other_screens(app: Flask) -> None:
+    client = app.test_client()
+    _register(app, client)
+    _second_screen(app, client)
+    registry = app.config["DEVICE_REGISTRY"]
+    sticky, wall = registry.get("sticky"), registry.get("wall")
+    client.put("/devices/native/sticky/scene.json", json=SCENE)
+
+    # A screen that cannot draw a panel is not offered; one that can is.
+    rows = client.get("/devices/native/sticky/screens.json").get_json()["screens"]
+    assert [(r["id"], r["here"], r["on"]) for r in rows] == [("sticky", True, True)]
+    refused = client.post(
+        "/devices/native/sticky/screens.json", json={"screen": "wall", "on": True}
+    )
+    assert refused.status_code == 400
+    app.config["NATIVE_HUB"].note_firmware("wall", True, True)
+    rows = client.get("/devices/native/sticky/screens.json").get_json()["screens"]
+    assert [(r["id"], r["on"]) for r in rows] == [("sticky", True), ("wall", False)]
+
+    # Ticking it gives that screen a panel with the same scene and name.
+    client.post("/devices/native/sticky/panels/main/rename", json={"name": "Music"})
+    got = client.post("/devices/native/sticky/screens.json", json={"screen": "wall", "on": True})
+    row = next(r for r in got.get_json()["screens"] if r["id"] == "wall")
+    assert row["on"] is True and row["shown"] is False
+    theirs = native_routes.panels(wall)
+    assert len(theirs) == 1 and theirs[0]["name"] == "Music"
+    there = theirs[0]["id"]
+    assert row["url"].endswith(f"/devices/native/wall?panel={there}")
+    assert native_routes.load_scene(wall, there) == native_routes.load_scene(sticky, "main")
+    # It does not turn the other screen over to it; that stays the screen's own.
+    assert native_routes.device_enabled(wall) is False
+    # Ticking twice makes no second panel.
+    client.post("/devices/native/sticky/screens.json", json={"screen": "wall", "on": True})
+    assert len(native_routes.panels(wall)) == 1
+
+    # A save on either screen reaches the other, and so does a new name.
+    changed = json.loads(json.dumps(SCENE))
+    changed["data"]["note"] = "from the sticky"
+    client.put("/devices/native/sticky/scene.json", json=changed)
+    assert native_routes.load_scene(wall, there)["data"]["note"] == "from the sticky"
+    changed["data"]["note"] = "from the wall"
+    client.put(f"/devices/native/wall/scene.json?panel={there}", json=changed)
+    assert native_routes.load_scene(sticky, "main")["data"]["note"] == "from the wall"
+    client.post(f"/devices/native/wall/panels/{there}/rename", json={"name": "Records"})
+    assert native_routes.panels(sticky)[0]["name"] == "Records"
+    assert "and 1 more" in client.get("/devices/native/sticky").get_data(as_text=True)
+
+    # A picture uploaded on one screen goes with a scene that names it.
+    held = native_routes.assets_dir(sticky)
+    held.mkdir(parents=True, exist_ok=True)
+    (held / "0123456789abcdef.png").write_bytes(b"png")
+    changed["sources"] = {"cover": {"picture": {"file": "0123456789abcdef.png"}}}
+    client.put("/devices/native/sticky/scene.json", json=changed)
+    assert (native_routes.assets_dir(wall) / "0123456789abcdef.png").read_bytes() == b"png"
+
+    # Unticking takes it off that screen and leaves this one's alone. The
+    # screen being edited cannot be unticked.
+    assert (
+        client.post(
+            "/devices/native/sticky/screens.json", json={"screen": "sticky", "on": False}
+        ).status_code
+        == 404
+    )
+    client.post("/devices/native/sticky/screens.json", json={"screen": "wall", "on": False})
+    assert native_routes.panels(wall) == []
+    assert native_routes.load_scene(sticky, "main")["data"]["note"] == "from the wall"
+    changed["data"]["note"] = "alone again"
+    client.put("/devices/native/sticky/scene.json", json=changed)
+    assert native_routes.panels(wall) == []

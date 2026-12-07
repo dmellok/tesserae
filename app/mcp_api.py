@@ -2999,6 +2999,9 @@ def native_scene_put(device_id: str) -> Response:
     hub = native_routes._hub()
     if native_routes.active_panel(device) == panel_id:
         hub.publish(device.id, "scene", {})
+    # A panel that is on other screens too is saved on each of them.
+    for other in native_routes.save_linked(device, doc, panel_id):
+        hub.publish(other.id, "scene", {})
     return jsonify(
         {
             "ok": True,
