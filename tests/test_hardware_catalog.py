@@ -650,3 +650,35 @@ def test_badger_badges_pin_the_frame_shapes_their_app_unpacks(
     assert (b.panel["native_w"], b.panel["native_h"]) == (264, 176)
     assert b.panel["gamut"] == "gray_4"
     assert not transport_switchable(b)
+
+
+def test_waveshare_touch_lcd_4_is_a_lit_colour_glass(
+    tmp_path: Path, device_schema_path: Path, hardware_schema_path: Path
+) -> None:
+    """The Waveshare ESP32-S3-Touch-LCD-4 draws its own page on a colour LCD.
+    Its kind is what tells the control panel editor the glass is lit: under
+    the generic kind it was taken for black and white paper and its preview
+    was cut to two inks. It shares the generic kind's protocol so a board
+    that paired before the kind existed is moved onto it at its next
+    register, and it is never inferred from a wire signature."""
+    from app import native_routes
+    from app.device_service import kind_protocol
+
+    registry = device_loader.discover(
+        REPO_ROOT / "devices",
+        schema_path=device_schema_path,
+        data_root=tmp_path,
+        hardware_dir=REPO_ROOT / "hardware",
+        hardware_schema_path=hardware_schema_path,
+    )
+    assert registry.errors == []
+    board = registry.devices["waveshare_esp32s3_touch_lcd_4"]
+    assert board.kind_of is None
+    assert board.panel is not None
+    assert (board.panel["w"], board.panel["h"]) == (480, 480)
+    assert board.panel["gamut"] == "rgb16"
+    assert kind_protocol(board) == kind_protocol(registry.devices["esp32_client"])
+    assert board.manifest["_catalog_entry"]["auto_select"] is False
+    assert board.manifest.get("touch") is True
+    # 0 is the renderer's lit glass: colour, no inks.
+    assert native_routes._glass(board) == (480, 480, 0)
