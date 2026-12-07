@@ -1502,3 +1502,41 @@ button.ne-swatch-lamp {
 [data-ne-share-found][hidden] {
   display: none;
 }
+
+/* Demo: touches played on the real screen. It stands to one side, not over
+   the page, because the preview is clicked while it is open. */
+.ne-demo {
+  margin: 72px 24px auto auto;
+  width: min(380px, calc(100vw - 48px));
+}
+.ne-demo form {
+  gap: 10px;
+}
+.ne-demo-body {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.ne-demo-body:disabled {
+  opacity: 0.5;
+}
+.ne-demo textarea {
+  width: 100%;
+  box-sizing: border-box;
+  font-family: var(--t-font-mono);
+  font-size: 12.5px;
+  line-height: 1.5;
+  resize: vertical;
+}
+.ne-demo small {
+  color: var(--t-muted);
+}
+.ne-demo-said {
+  margin: 0;
+  min-height: 18px;
+  font-size: 13px;
+  color: var(--t-fg-soft);
+}
