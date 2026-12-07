@@ -2137,7 +2137,7 @@ wheels = [
 
 [[package]]
 name = "tesserae"
-version = "0.525.3"
+version = "0.526.0"
 source = { editable = "." }
 dependencies = [
     { name = "amqtt" },

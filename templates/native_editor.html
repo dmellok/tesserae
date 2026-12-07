@@ -101,6 +101,7 @@
        data-upload-url="{{ url_for('native_admin.editor_upload', device_id=device_id, panel=panel_id) }}"
        data-touches-url="{{ url_for('native_admin.editor_touches', device_id=device_id, panel=panel_id) }}"
        data-rename-url="{{ url_for('native_admin.panel_rename', device_id=device_id, panel_id=panel_id) }}"
+       data-screens-url="{{ url_for('native_admin.editor_screens', device_id=device_id, panel=panel_id) }}"
        data-glass-w="{{ glass_w }}" data-glass-h="{{ glass_h }}" data-glass-kind="{{ glass_kind }}" data-fresh="{{ '1' if fresh else '0' }}">
 
     {% if _paper %}
@@ -124,7 +125,7 @@
         <div class="ed-name">
           <span class="ed-title" data-ne-title contenteditable="plaintext-only" spellcheck="false" role="textbox"
                 aria-label="This control panel's name" title="Rename this control panel">{{ panel_name }}</span>
-          <span class="ed-sub"><span>control panel on {{ device_name }}</span><span aria-hidden="true"> · </span><span data-ne-dims></span><span aria-hidden="true"> · </span><span data-ne-status role="status">loading…</span></span>
+          <span class="ed-sub"><span data-ne-where>control panel on {{ device_name }}{% if also_on %} and {{ also_on }} more{% endif %}</span><span aria-hidden="true"> · </span><span data-ne-dims></span><span aria-hidden="true"> · </span><span data-ne-status role="status">loading…</span></span>
         </div>
         <span class="tdiv"></span>
         <button type="button" class="tbtn" data-ne-undo title="Undo (Cmd/Ctrl+Z)" aria-label="Undo"><i class="ph-bold ph-arrow-counter-clockwise"></i></button>
@@ -142,6 +143,7 @@
           </select>
         </label>
         <div class="ed-tright">
+          <button type="button" class="pbtn" data-ne-screens title="Which screens this control panel is on"><i class="ph-bold ph-monitor"></i><span class="lbl">Screens</span></button>
           <span class="ne-device" data-ne-device></span>
           <label class="ne-enable" title="On: the screen draws this page itself. Off: it shows dashboards like any other screen. It changes over on its next check-in.">
             <input type="checkbox" data-ne-enabled {% if enabled %}checked{% endif %}> Use on this screen
@@ -320,6 +322,14 @@
           <nav class="ne-ha-rail" data-ne-ha-rail aria-label="Kinds"></nav>
           <div class="ne-ha-list" data-ne-ha-list></div>
         </div>
+      </form>
+    </dialog>
+
+    <dialog class="ne-dialog ne-screens" data-ne-screens-dialog>
+      <form method="dialog">
+        <header><h2>Screens</h2><button class="btn" value="cancel" aria-label="Close"><i class="ph-bold ph-x"></i></button></header>
+        <p class="ne-screens-hint">Tick each screen this control panel is on. A save reaches all of them. Each screen keeps its own choice of which panel it draws.</p>
+        <div class="ne-screens-list" data-ne-screens-list></div>
       </form>
     </dialog>
 

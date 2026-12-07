@@ -376,7 +376,11 @@ def panels(device: Device) -> list[dict[str, str]]:
                 continue
             if not _PANEL_ID.fullmatch(row["id"]):
                 continue
-            out.append({"id": row["id"], "name": str(row.get("name") or _PANEL_NAME)})
+            kept = {"id": row["id"], "name": str(row.get("name") or _PANEL_NAME)}
+            # A panel that is on more than one screen: see "several screens".
+            if isinstance(row.get("link"), str) and _PANEL_ID.fullmatch(row["link"]):
+                kept["link"] = row["link"]
+            out.append(kept)
         return out
     # From before there were several: the one scene, if there ever was one.
     if state.get("enabled") is True or _panel_file(device, _FIRST_PANEL).exists():
@@ -469,6 +473,121 @@ def delete_panel(device: Device, panel_id: str) -> bool:
         doc["enabled"] = False
     _write_state(device, doc)
     return True
+
+
+# -- a panel on several screens ----------------------------------------------
+#
+# A control panel is kept with a screen, but it need not stay on the one it
+# was made for. Putting it on another screen gives that screen a panel of its
+# own with the same scene, and the two carry the same link: a save or a new
+# name on one reaches every screen that has it. Which panel a screen draws,
+# its timetable and the values the server holds stay each screen's own.
+
+
+def _instances() -> list[Device]:
+    registry: DeviceRegistry | None = current_app.config.get("DEVICE_REGISTRY")
+    return [d for d in (registry.all() if registry is not None else []) if d.kind_of is not None]
+
+
+def _link(device: Device, panel_id: str) -> str | None:
+    return next((p.get("link") for p in panels(device) if p["id"] == panel_id), None)
+
+
+def linked_panels(device: Device, panel_id: str) -> list[tuple[Device, str]]:
+    """The other screens this panel is on, each with the panel's id there."""
+    link = _link(device, panel_id)
+    if not link:
+        return []
+    out = []
+    for other in _instances():
+        if other.id == device.id:
+            continue
+        there = next((p["id"] for p in panels(other) if p.get("link") == link), None)
+        if there is not None:
+            out.append((other, there))
+    return out
+
+
+def _carry_assets(src: Device, dst: Device, doc: dict[str, Any]) -> None:
+    """Copy the uploaded pictures a scene names from one screen's to another's."""
+    import shutil
+
+    folder = assets_dir(src)
+    if src.id == dst.id or not folder.is_dir():
+        return
+    text = json.dumps(doc)
+    for held in folder.iterdir():
+        if held.name in text and not (assets_dir(dst) / held.name).exists():
+            assets_dir(dst).mkdir(parents=True, exist_ok=True)
+            with contextlib.suppress(OSError):
+                shutil.copyfile(held, assets_dir(dst) / held.name)
+
+
+def put_on_screen(device: Device, panel_id: str, other: Device) -> str:
+    """Put a screen's panel on another screen too. The panel's id there."""
+    for there, its_id in linked_panels(device, panel_id):
+        if there.id == other.id:
+            return its_id
+    listed = panels(device)
+    row = next(p for p in listed if p["id"] == panel_id)
+    if "link" not in row:
+        row["link"] = secrets.token_hex(6)
+        _write_panels(device, listed, active_panel(device))
+    doc = load_scene(device, panel_id)
+    new_id = add_panel(other, row["name"])
+    theirs = panels(other)
+    for p in theirs:
+        if p["id"] == new_id:
+            p["link"] = row["link"]
+    _write_panels(other, theirs, active_panel(other))
+    save_scene(other, doc, new_id)
+    _carry_assets(device, other, doc)
+    return new_id
+
+
+def save_linked(device: Device, doc: dict[str, Any], panel_id: str) -> list[Device]:
+    """Save a scene on every other screen its panel is on. The screens that
+    draw it, which are the ones to tell."""
+    drawing = []
+    for other, its_id in linked_panels(device, panel_id):
+        save_scene(other, doc, its_id)
+        _carry_assets(device, other, doc)
+        if active_panel(other) == its_id:
+            drawing.append(other)
+    return drawing
+
+
+def screens_of(device: Device, panel_id: str) -> list[dict[str, Any]]:
+    """Every screen a control panel can be on, for the editor's list: whether
+    this panel is on it, whether it is what the screen draws, and where its
+    editor is there."""
+    there = {other.id: its_id for other, its_id in linked_panels(device, panel_id)}
+    rows = []
+    for other in _instances():
+        here = other.id == device.id
+        its_id = panel_id if here else there.get(other.id)
+        if its_id is None and not can_draw(other):
+            continue
+        w, h, _kind = _glass(other)
+        rows.append(
+            {
+                "id": other.id,
+                "name": other.display_name,
+                "here": here,
+                "on": its_id is not None,
+                "shown": its_id is not None and panel_shown(other, its_id),
+                "w": w,
+                "h": h,
+                "url": url_for("native_admin.editor", device_id=other.id, panel=its_id)
+                if its_id is not None
+                else None,
+                "show_url": url_for("native_admin.panel_show", device_id=other.id, panel_id=its_id)
+                if its_id is not None
+                else None,
+            }
+        )
+    rows.sort(key=lambda r: (not r["here"], str(r["name"]).lower()))
+    return rows
 
 
 def panel_shown(device: Device, panel_id: str) -> bool:
@@ -1681,6 +1800,7 @@ def editor(device_id: str) -> str:
         device_name=device.display_name,
         panel_id=panel_id,
         panel_name=names.get(panel_id, _PANEL_NAME),
+        also_on=len(linked_panels(device, panel_id)),
         back_url=url_for("pages.index"),
         # No page saved yet: the editor starts one in the app's own light or dark.
         fresh=not _scene_path(device, panel_id).exists(),
@@ -1721,6 +1841,8 @@ def panel_rename(device_id: str, panel_id: str) -> Response:
     if not rename_panel(device, panel_id, body.get("name")):
         return jsonify({"ok": False, "error": "no such panel, or no name"}), 400  # type: ignore[return-value]
     name = next(p["name"] for p in panels(device) if p["id"] == panel_id)
+    for other, its_id in linked_panels(device, panel_id):
+        rename_panel(other, its_id, name)
     return _answer(device, panel_id, {"ok": True, "name": name})
 
 
@@ -1786,6 +1908,42 @@ def panel_delete(device_id: str, panel_id: str) -> Response:
     return _answer(device, None, {"ok": True})
 
 
+@bp_admin.get("/<device_id>/screens.json")
+def editor_screens(device_id: str) -> Response:
+    """The screens this panel can be on, and the ones it is on."""
+    device = _instance(device_id)
+    return jsonify({"ok": True, "screens": screens_of(device, _asked_panel(device))})
+
+
+@bp_admin.post("/<device_id>/screens.json")
+def editor_set_screen(device_id: str) -> Response:
+    """Put this panel on another screen (``{"screen": id, "on": true}``) or
+    take it off one. It cannot be taken off the screen it is being edited on:
+    that is deleting it, which the Dashboards list does."""
+    device = _instance(device_id)
+    panel_id = _asked_panel(device)
+    body = request.get_json(silent=True) or {}
+    registry: DeviceRegistry | None = current_app.config.get("DEVICE_REGISTRY")
+    other = registry.get(str(body.get("screen") or "")) if registry is not None else None
+    if other is None or other.kind_of is None or other.id == device.id:
+        return jsonify({"ok": False, "error": "no such screen"}), 404  # type: ignore[return-value]
+    there = {o.id: its_id for o, its_id in linked_panels(device, panel_id)}
+    if body.get("on"):
+        if other.id not in there and not can_draw(other):
+            return jsonify({"ok": False, "error": "that screen cannot draw a control panel"}), 400  # type: ignore[return-value]
+        # A panel never saved is still the starting page: keep it, so there is
+        # a panel here to share.
+        if not has_panel(device, panel_id) or not _scene_path(device, panel_id).exists():
+            save_scene(device, load_scene(device, panel_id), panel_id)
+        put_on_screen(device, panel_id, other)
+    elif other.id in there:
+        was_shown = active_panel(other) == there[other.id]
+        delete_panel(other, there[other.id])
+        if was_shown:
+            _hub().publish(other.id, "scene", {})
+    return jsonify({"ok": True, "screens": screens_of(device, panel_id)})
+
+
 @bp_admin.get("/<device_id>/thumb.png")
 def panel_thumb_png(device_id: str) -> Response:
     """A panel's picture for the Dashboards list."""
@@ -1825,6 +1983,8 @@ def editor_save(device_id: str) -> Response:
     # Only the panel the screen draws goes to the screen.
     if active_panel(device) == panel_id:
         hub.publish(device.id, "scene", {})
+    for other in save_linked(device, doc, panel_id):
+        hub.publish(other.id, "scene", {})
     return jsonify(
         {
             "ok": True,
