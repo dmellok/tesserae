@@ -250,11 +250,16 @@ def _is_video(mod: Any, entity_id: str) -> bool:
         return True
 
 
-def frame(app: Any, mod: Any, entity_id: str) -> tuple[Any, int] | None:
+def frame(
+    app: Any, mod: Any, entity_id: str, *, newer_than: int | None = None, wait_s: float = 0.0
+) -> tuple[Any, int] | None:
     """The camera's newest frame (a JPEG as the camera made it, or a picture
-    decoded out of its video) and its number,
-    which goes up with each new one. Starts watching the camera when nobody
-    was. None when no frame has come."""
+    decoded out of its video) and its number, which goes up with each new one.
+    Starts watching the camera when nobody was. None when no frame has come.
+
+    `newer_than` is the number of the frame the asker already has: the answer
+    waits up to `wait_s` for a newer one, so a screen that asks faster than
+    the camera gives is handed each frame once and not the same one again."""
     with _lock:
         camera = _cameras.get(entity_id)
         if camera is None or not camera.is_alive():
@@ -265,6 +270,8 @@ def frame(app: Any, mod: Any, entity_id: str) -> tuple[Any, int] | None:
     with camera.fresh:
         if camera.frame is None:
             camera.fresh.wait(_FIRST_FRAME_S)
+        elif newer_than is not None and camera.seq == newer_than and wait_s > 0:
+            camera.fresh.wait(wait_s)
         return (camera.frame, camera.seq) if camera.frame is not None else None
 
 

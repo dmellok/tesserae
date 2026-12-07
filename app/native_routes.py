@@ -1473,7 +1473,7 @@ def picture(
     jpeg = jpeg and inks not in native_pictures.PAPER_INKS
     camera = native_pictures.live_camera(source) if jpeg else None
     if camera and _shown_live(scene.get("pages"), key):
-        frame = native_pictures.live_jpeg(app, camera, w, h)
+        frame = native_pictures.live_jpeg(app, camera, w, h, asker=f"{device.id}:{key}")
         if frame is not None:
             return frame
     word = native_pictures.picture_word(app, source)

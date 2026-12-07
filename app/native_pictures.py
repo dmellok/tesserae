@@ -694,18 +694,34 @@ _live_lock = threading.Lock()
 _live_made: dict[tuple[str, int, int], tuple[int, bytes]] = {}
 
 
-def live_jpeg(app: Flask, entity_id: str, w: int, h: int) -> bytes | None:
+# The number of the frame each asker was last given, so its next ask can wait
+# for a newer one. An asker is a screen's place for a camera.
+_live_given: dict[str, int] = {}
+# How long an ask waits for a frame newer than the one it has. Short: the
+# screen sends its taps on the same task that waits for this answer.
+_LIVE_WAIT_S = 0.3
+
+
+def live_jpeg(app: Flask, entity_id: str, w: int, h: int, *, asker: str = "") -> bytes | None:
     """A camera's newest frame as a JPEG of the size it is drawn at. None when
-    the camera has none to give (it is off, or Home Assistant is not set up)."""
+    the camera has none to give (it is off, or Home Assistant is not set up).
+    An `asker` that already has the newest frame waits a moment for the next."""
     from app import native_live
 
     mod = _ha(app)
     if mod is None:
         return None
-    got = native_live.frame(app, mod, entity_id)
+    with _live_lock:
+        had = _live_given.get(asker) if asker else None
+    got = native_live.frame(app, mod, entity_id, newer_than=had, wait_s=_LIVE_WAIT_S)
     if got is None:
         return None
     frame, seq = got
+    if asker:
+        with _live_lock:
+            _live_given[asker] = seq
+            while len(_live_given) > 256:
+                _live_given.pop(next(iter(_live_given)))
     w = max(_MIN_SIDE, min(_MAX_SIDE, w))
     h = max(_MIN_SIDE, min(_MAX_SIDE, h))
     place = (entity_id, w, h)
