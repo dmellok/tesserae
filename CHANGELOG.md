@@ -6,6 +6,8 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+## [0.523.0], 2026-12-07
+
 ### Security
 
 - Pairing a display: the limit on wrong pairing codes can no longer be dodged by changing the `X-Forwarded-For` header. The limit was counted per caller, and it took the caller's address from the part of that header the sender writes, so a caller on the local network (or anywhere, behind a reverse proxy) could name a new address on every request and guess without ever being slowed. Wrong codes are now also counted across all callers together: after 20 in a minute, `POST /api/v1/device/register` answers 429 with `Retry-After` to everyone until the minute passes, so at most 200 of the million codes can be tried while one is valid. The per-caller count now uses the address the nearest proxy reported. While somebody floods the server with wrong codes a real display cannot pair either; the server log names each refusal. Thanks to muyeyy for the report. (GHSA-wq63-jpx4-fhgp)
