@@ -6,6 +6,10 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+### Added
+
+- Priority lineups flag a dashboard that can never show and offer to move it up, say why each dashboard is not on screen, and label every one with no conditions Fallback.
+
 ### Fixed
 
 - Smart sync: a lineup is no longer held forever for a panel that checks in early. A panel arriving more than about 40 s before its predicted wake (and still on time) rolled the prediction forward before the hold released, so the lineup stopped firing. The hold now opens earlier by however early the panel last checked in. Thanks to jseiden12 for the fix. (#664, #665)
@@ -38,7 +42,6 @@ All notable changes to Tesserae are recorded here. Format loosely follows
   - **Guards.** `"guard"` on a tile asks before its tap counts: a question with two keys, or the panel's code on the pad.
   - **A lock.** `"lock"` stops every touch from reaching the page while a value is on, or after it has been left alone, with a code to open it. The code is written in the panel, so this is a fence against a slip or a child, not a safe.
 - Native screens: the renderer draws for six-colour paper (Spectra 6). The six inks print solid and any other colour as a fine regular weave of them; a scene's palette, accent and its nodes' own colours hold, and nothing moves. The editor's preview of a screen with such a panel is in those inks. No firmware carries the native UI for a six-colour board yet, so this is the preview and the renderer only.
-- Priority lineups flag a dashboard that can never show and offer to move it up, say why each dashboard is not on screen, and label every one with no conditions Fallback.
 
 ### Changed
 
