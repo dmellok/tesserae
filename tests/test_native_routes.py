@@ -1287,6 +1287,11 @@ def test_a_live_camera_is_answered_from_its_stream(
 
         @staticmethod
         def _headers() -> dict[str, str]:
+            # As the real module does: its token is in the app's settings,
+            # found through the app context, also on the camera's own thread.
+            from flask import current_app
+
+            assert current_app.config["SETTINGS_STORE"] is not None
             return {}
 
         @staticmethod

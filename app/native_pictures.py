@@ -701,7 +701,7 @@ def live_jpeg(app: Flask, entity_id: str, w: int, h: int) -> bytes | None:
     mod = _ha(app)
     if mod is None:
         return None
-    got = native_live.frame(mod, entity_id)
+    got = native_live.frame(app, mod, entity_id)
     if got is None:
         return None
     frame, seq = got

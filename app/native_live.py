@@ -66,8 +66,9 @@ def split_frames(buf: bytearray) -> list[bytes]:
 
 
 class _Camera(threading.Thread):
-    def __init__(self, mod: Any, entity_id: str) -> None:
+    def __init__(self, app: Any, mod: Any, entity_id: str) -> None:
         super().__init__(name=f"tesserae-native-live-{entity_id}", daemon=True)
+        self.app = app
         self.mod = mod
         self.entity_id = entity_id
         self.frame: bytes | None = None
@@ -122,6 +123,12 @@ class _Camera(threading.Thread):
             time.sleep(max(0.0, _STILL_EVERY_S - (time.monotonic() - started)))
 
     def run(self) -> None:
+        # The Home Assistant module reads its address and token from the
+        # app's settings, which it finds through the app context.
+        with self.app.app_context():
+            self._watch()
+
+    def _watch(self) -> None:
         try:
             while not self._idle():
                 # A stream that ran and then stopped is opened again, after a
@@ -141,14 +148,14 @@ _lock = threading.Lock()
 _cameras: dict[str, _Camera] = {}
 
 
-def frame(mod: Any, entity_id: str) -> tuple[bytes, int] | None:
+def frame(app: Any, mod: Any, entity_id: str) -> tuple[bytes, int] | None:
     """The camera's newest frame (a JPEG as the camera made it) and its number,
     which goes up with each new one. Starts watching the camera when nobody
     was. None when no frame has come."""
     with _lock:
         camera = _cameras.get(entity_id)
         if camera is None or not camera.is_alive():
-            camera = _Camera(mod, entity_id)
+            camera = _Camera(app, mod, entity_id)
             _cameras[entity_id] = camera
             camera.start()
         camera.asked = time.monotonic()
