@@ -7,8 +7,9 @@ thread per camera reads the camera's own stream through Home Assistant
 (``/api/camera_proxy_stream/<entity>``, a run of JPEGs) and keeps the newest
 frame. A request is answered from that frame at once.
 
-A camera that has no stream to give is asked for stills instead, a couple a
-second. A camera nobody has asked about for a while is let go: nothing is read
+A camera that has no such stream to give, or whose stream Home Assistant
+makes up (a video camera: see _stills_only), is asked for stills instead, four
+a second. A camera nobody has asked about for a while is let go: nothing is read
 from Home Assistant for a screen that is not looking.
 """
 
@@ -29,7 +30,7 @@ _FIRST_FRAME_S = 4.0
 # A stream that gives nothing for this long is not one.
 _STREAM_QUIET_S = 6.0
 # Stills, when there is no stream.
-_STILL_EVERY_S = 0.5
+_STILL_EVERY_S = 0.25
 # A stream that ended is opened again after this long, not at once.
 _REOPEN_AFTER_S = 1.0
 _FRAME_MAX_BYTES = 8 * 1024 * 1024
@@ -66,10 +67,11 @@ def split_frames(buf: bytearray) -> list[bytes]:
 
 
 class _Camera(threading.Thread):
-    def __init__(self, app: Any, mod: Any, entity_id: str) -> None:
+    def __init__(self, app: Any, mod: Any, entity_id: str, *, stills_only: bool) -> None:
         super().__init__(name=f"tesserae-native-live-{entity_id}", daemon=True)
         self.app = app
         self.mod = mod
+        self.stills_only = stills_only
         self.entity_id = entity_id
         self.frame: bytes | None = None
         self.seq = 0
@@ -134,7 +136,9 @@ class _Camera(threading.Thread):
                 # A stream that ran and then stopped is opened again, after a
                 # breath; one that never gave a frame is a camera to ask for
                 # stills.
-                if self._stream():
+                if self.stills_only:
+                    self._stills()
+                elif self._stream():
                     time.sleep(_REOPEN_AFTER_S)
                 elif not self._idle():
                     self._stills()
@@ -148,6 +152,26 @@ _lock = threading.Lock()
 _cameras: dict[str, _Camera] = {}
 
 
+# Home Assistant's CameraEntityFeature.STREAM: the camera is a video stream
+# (RTSP, HLS) that Home Assistant takes stills out of.
+_FEATURE_STREAM = 2
+
+
+def _stills_only(mod: Any, entity_id: str) -> bool:
+    """True for a camera whose run of JPEGs is not to be trusted. A camera that
+    is a video stream has none of its own: Home Assistant makes one up, and for
+    some (a Bambu printer's, seen 7 Dec 2026) what it hands out is a
+    placeholder with an exclamation mark while its stills are the real
+    picture. Those are asked for stills, which is what Home Assistant's own
+    pages show. A camera that only makes JPEGs (an ESP32-CAM, an MJPEG
+    camera) is read as the stream it is."""
+    try:
+        attrs = (mod.get_state(entity_id) or {}).get("attributes") or {}
+        return bool(int(attrs.get("supported_features") or 0) & _FEATURE_STREAM)
+    except Exception:
+        return True
+
+
 def frame(app: Any, mod: Any, entity_id: str) -> tuple[bytes, int] | None:
     """The camera's newest frame (a JPEG as the camera made it) and its number,
     which goes up with each new one. Starts watching the camera when nobody
@@ -155,7 +179,7 @@ def frame(app: Any, mod: Any, entity_id: str) -> tuple[bytes, int] | None:
     with _lock:
         camera = _cameras.get(entity_id)
         if camera is None or not camera.is_alive():
-            camera = _Camera(app, mod, entity_id)
+            camera = _Camera(app, mod, entity_id, stills_only=_stills_only(mod, entity_id))
             _cameras[entity_id] = camera
             camera.start()
         camera.asked = time.monotonic()

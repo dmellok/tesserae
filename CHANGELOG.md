@@ -15,6 +15,7 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ### Fixed
 
+- A live camera that is a video stream (a Bambu printer's, most IP cameras) showed a red exclamation mark on a control panel: Home Assistant's JPEG stream for such a camera can be a placeholder while its stills are the real picture. Those cameras are now asked for stills, four a second; only a camera that makes JPEGs itself is read as a stream.
 - A live camera on a control panel got no frames from its stream and each ask waited four seconds: the reader ran outside the app's context and could not reach Home Assistant. Seen on a Waveshare screen an hour after 0.527.0.
 - A lineup's "Each dashboard shows for" and a dashboard's own "Shows for" can be set to 1, 2 or 3 minutes again. The lists started at 5 minutes since the lineup editor was rebuilt, though a lineup has always been allowed down to one minute (#699).
 - Lineups: changing a condition in a dashboard's sidebar no longer stacks extra copies of the condition editor, and a time can be typed at any pace. Each key in a time field saves, and when the answer came back between keys the panel was redrawn and the field started again at its hours, so 11:30 PM could be saved as 13:00. A redraw now waits until the typing has stopped, and until a press that is down has ended, which could lose its click the same way. Thanks to skynet01. (#689)

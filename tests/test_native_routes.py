@@ -1257,6 +1257,7 @@ def test_a_live_camera_is_answered_from_its_stream(
     frames = [_jpeg("red"), _jpeg("blue")]
     more, done = threading.Event(), threading.Event()
     opened: list[str] = []
+    features = [0]  # a camera that only makes JPEGs
 
     class _Stream:
         def __init__(self) -> None:
@@ -1295,8 +1296,14 @@ def test_a_live_camera_is_answered_from_its_stream(
             return {}
 
         @staticmethod
-        def _urlopen(req: Any, *, timeout: float) -> _Stream:
+        def get_state(entity_id: str) -> dict[str, Any]:
+            return {"attributes": {"supported_features": features[0]}}
+
+        @staticmethod
+        def _urlopen(req: Any, *, timeout: float) -> Any:
             opened.append(req.full_url)
+            if "/camera_proxy/" in req.full_url:
+                return io.BytesIO(_jpeg("green"))
             return _Stream()
 
     monkeypatch.setattr(native_pictures, "_ha", lambda _app: _Ha)
@@ -1328,6 +1335,17 @@ def test_a_live_camera_is_answered_from_its_stream(
         assert b > 200 and r < 60
         assert opened.count("http://ha.test/api/camera_proxy_stream/camera.porch") == 1
         assert native_live.watching() == ["camera.porch"]
+
+        # A camera that is a video stream: Home Assistant's made-up run of
+        # JPEGs is not read at all, and it is asked for stills.
+        done.set()
+        native_live.stop_all()
+        opened.clear()
+        features[0] = 2
+        still = client.get(url, headers=auth)
+        r, g, b = Image.open(io.BytesIO(still.data)).convert("RGB").getpixel((64, 64))
+        assert g > 100 and r < 60 and b < 60
+        assert opened and all("/api/camera_proxy/camera.porch" in u for u in opened)
     finally:
         more.set()
         done.set()
