@@ -29,7 +29,7 @@
   const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
   const DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
   const { GRID_PAGE, STRIP } = DS;
-  const SHOW_FOR = [5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240];
+  const SHOW_FOR = [1, 2, 3, 5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240];
   const UPDATES = [0, 1, 5, 10, 15, 30, 60, 120, 360, 720, 1440];
   const KEEP_READY = [0, 5, 15, 30, 60, 120, 360];
   // "When requested" (#642): nothing drawn ahead, a press renders its

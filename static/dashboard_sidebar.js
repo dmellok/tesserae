@@ -330,7 +330,7 @@
       rows.push(
         row("dwell", "dwell", "Shows for", s.dwell ?? "", [
           ["", `Lineup default (${mins(interval)})`],
-          ...options([5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240], s.dwell, mins),
+          ...options([1, 2, 3, 5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240], s.dwell, mins),
         ])
       );
     }
