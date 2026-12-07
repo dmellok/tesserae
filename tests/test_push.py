@@ -11,6 +11,7 @@ import io
 import json
 from pathlib import Path
 from types import ModuleType
+from typing import Any
 from unittest.mock import patch
 
 import pytest
@@ -1847,3 +1848,26 @@ def test_previous_render_lookup_does_not_wait_for_a_running_push(
         manager._lock.release()
     assert got[0] is not None and got[0]["digest"] == "old"  # type: ignore[index]
     assert got[1] == "comp"
+
+
+@pytest.mark.parametrize("rotate", [None, "0", "auto"])
+def test_image_orientation_noop_does_not_decode_pixels(
+    monkeypatch: pytest.MonkeyPatch, rotate: str | None
+) -> None:
+    from PIL import JpegImagePlugin
+
+    from app.image_upload import orient_for_panel
+
+    buf = io.BytesIO()
+    Image.new("RGB", (600, 400)).save(buf, format="JPEG")
+    original = buf.getvalue()
+    decoded: list[tuple[int, int]] = []
+    load = JpegImagePlugin.JpegImageFile.load
+
+    def record_load(self: Any, *args: Any, **kwargs: Any) -> Any:
+        decoded.append(self.size)
+        return load(self, *args, **kwargs)
+
+    monkeypatch.setattr(JpegImagePlugin.JpegImageFile, "load", record_load)
+    assert orient_for_panel(original, rotate=rotate, target_w=800, target_h=600) == original
+    assert decoded == []

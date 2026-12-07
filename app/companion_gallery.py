@@ -51,6 +51,8 @@ from flask import current_app, url_for
 from PIL import Image, ImageOps
 from werkzeug.utils import secure_filename
 
+from app.image_upload import exif_size
+
 logger = logging.getLogger(__name__)
 
 # -- advertised limits ---------------------------------------------------
@@ -303,7 +305,7 @@ def image_view(folder: str, filename: str) -> dict[str, Any] | None:
         return None
     try:
         with Image.open(served.path) as img:
-            width, height = ImageOps.exif_transpose(img).size
+            width, height = exif_size(img)
         size_bytes = served.path.stat().st_size
     except (OSError, ValueError, Image.DecompressionBombError):
         return None
