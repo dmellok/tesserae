@@ -3812,7 +3812,8 @@ class Scheduler:
             device_ids = self._device_ids_for_page(page_id)
         if not device_ids:
             return False
-        trusted_predictions: list[float] = []
+        # (predicted wake, how early the last check-in was against its own)
+        trusted_predictions: list[tuple[float, int]] = []
         for device_id in device_ids:
             entry = self._device_telemetry.get(device_id)
             if entry is None:
@@ -3823,7 +3824,8 @@ class Scheduler:
                 continue
             if entry.predicted_next_wake_at is None:
                 continue
-            trusted_predictions.append(entry.predicted_next_wake_at)
+            early_s = max(0, -(getattr(entry, "last_wake_offset_s", None) or 0))
+            trusted_predictions.append((entry.predicted_next_wake_at, early_s))
         if not trusted_predictions:
             # No trusted bindings: smart-sync hasn't warmed up. Fall
             # through to the natural cadence so the page still pushes
@@ -3845,8 +3847,12 @@ class Scheduler:
         # had rolled forward and the hold started over: the rotation sat
         # on one step for an hour while the card said it was playing.
         now_ts = now.timestamp()
-        soonest = min(trusted_predictions)
-        lead_window_starts_at = soonest - lead_s
+        # A panel that last checked in early is expected early again: if it
+        # arrived before the gate opened, the prediction would roll forward
+        # and the hold would never end (#664).
+        lead_window_starts_at = (
+            min(wake - early_s for wake, early_s in trusted_predictions) - lead_s
+        )
         return now_ts + self._tick < lead_window_starts_at
 
     def _observe(self, now: datetime) -> None:

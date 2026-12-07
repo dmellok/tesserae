@@ -6,6 +6,10 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Smart sync: a lineup is no longer held forever for a panel that checks in early. A panel arriving more than about 40 s before its predicted wake (and still on time) rolled the prediction forward before the hold released, so the lineup stopped firing. The hold now opens earlier by however early the panel last checked in. Thanks to jseiden12 for the fix. (#664, #665)
+
 ## [0.523.0], 2026-12-07
 
 ### Security
