@@ -647,14 +647,15 @@ def to_glass(png: bytes, w: int, h: int, inks: int, *, cover: bool) -> bytes:
     return bytes(out)
 
 
-def to_jpeg(picture: bytes, w: int, h: int, *, cover: bool, photo: bool) -> bytes:
+def to_jpeg(picture: Any, w: int, h: int, *, cover: bool, photo: bool) -> bytes:
     """A picture as a lit screen that decodes JPEG takes it: w x h, baseline
     (the small decoders read no other kind). A photo is packed as photos are;
     something Tesserae drew keeps its colour at every pixel and a higher
     quality, so its type stays sharp."""
     from PIL import Image, ImageOps
 
-    img: Any = Image.open(io.BytesIO(picture))
+    # The bytes of a picture, or one already decoded (a frame of video).
+    img: Any = picture if isinstance(picture, Image.Image) else Image.open(io.BytesIO(picture))
     if img.format == "JPEG" and cover:
         # A camera's frame is far larger than the glass: have the decoder
         # hand it over already near the size, which is most of the work saved.

@@ -7,9 +7,15 @@ thread per camera reads the camera's own stream through Home Assistant
 (``/api/camera_proxy_stream/<entity>``, a run of JPEGs) and keeps the newest
 frame. A request is answered from that frame at once.
 
-A camera that has no such stream to give, or whose stream Home Assistant
-makes up (a video camera: see _stills_only), is asked for stills instead, four
-a second. A camera nobody has asked about for a while is let go: nothing is read
+A camera that is a video stream (RTSP behind Home Assistant: a printer's, most
+IP cameras) has no run of JPEGs of its own, and the one Home Assistant makes
+up is not to be trusted (see _is_video). Its video is read instead: Home
+Assistant is asked for the camera's HLS address and the pictures are decoded
+out of it here (PyAV, which carries FFmpeg), each handed on at the moment it
+is due, so what a screen is given moves as the camera does. That runs a few
+seconds behind the camera, as HLS does.
+
+A camera that gives neither is asked for stills, four a second. A camera nobody has asked about for a while is let go: nothing is read
 from Home Assistant for a screen that is not looking.
 """
 
@@ -34,6 +40,9 @@ _STILL_EVERY_S = 0.25
 # A stream that ended is opened again after this long, not at once.
 _REOPEN_AFTER_S = 1.0
 _FRAME_MAX_BYTES = 8 * 1024 * 1024
+# Video: the most pictures a second handed on, and their longest side.
+_VIDEO_FPS = 15.0
+_VIDEO_LONG_SIDE = 960
 
 _LENGTH = re.compile(rb"content-length:\s*(\d+)", re.IGNORECASE)
 _SOI, _EOI = b"\xff\xd8", b"\xff\xd9"
@@ -67,13 +76,14 @@ def split_frames(buf: bytearray) -> list[bytes]:
 
 
 class _Camera(threading.Thread):
-    def __init__(self, app: Any, mod: Any, entity_id: str, *, stills_only: bool) -> None:
+    def __init__(self, app: Any, mod: Any, entity_id: str, *, is_video: bool) -> None:
         super().__init__(name=f"tesserae-native-live-{entity_id}", daemon=True)
         self.app = app
         self.mod = mod
-        self.stills_only = stills_only
+        self.is_video = is_video
         self.entity_id = entity_id
-        self.frame: bytes | None = None
+        # A JPEG as the camera made it, or a decoded picture (PIL) from video.
+        self.frame: Any = None
         self.seq = 0
         self.asked = time.monotonic()
         self.fresh = threading.Condition()
@@ -81,7 +91,7 @@ class _Camera(threading.Thread):
     def _idle(self) -> bool:
         return time.monotonic() - self.asked > _IDLE_S
 
-    def _take(self, frame: bytes) -> None:
+    def _take(self, frame: Any) -> None:
         with self.fresh:
             self.frame = frame
             self.seq += 1
@@ -112,6 +122,70 @@ class _Camera(threading.Thread):
             return got
         return got
 
+    def _video(self) -> bool:
+        """Decode the camera's video until nobody is asking. False when it gave
+        no picture at all: no video library, no HLS address, or a stream that
+        would not open."""
+        try:
+            import av
+        except ImportError:
+            return False
+        got = False
+        try:
+            answer = self.mod.ws_command(
+                {"type": "camera/stream", "entity_id": self.entity_id, "format": "hls"},
+                timeout=20.0,
+            )
+            url = str(((answer or {}).get("result") or {}).get("url") or "")
+            if not (answer or {}).get("success") or not url:
+                return False
+            if url.startswith("/"):
+                url = self.mod.base_url().rstrip("/") + url
+            with av.open(url, timeout=(15.0, _STREAM_QUIET_S * 2)) as container:
+                stream = container.streams.video[0]
+                stream.thread_type = "AUTO"
+                wall0 = at0 = None
+                last = 0.0
+                for frame in container.decode(stream):
+                    if self._idle():
+                        break
+                    now = time.monotonic()
+                    at = frame.time
+                    if at is not None:
+                        # HLS arrives a few seconds at a time. Each picture is
+                        # handed on when it is due, not when it was decoded;
+                        # a clock that has drifted two seconds starts again.
+                        if wall0 is None or at0 is None or abs((now - wall0) - (at - at0)) > 2.0:
+                            wall0, at0 = now, at
+                        due = wall0 + (at - at0)
+                        if due > now:
+                            time.sleep(due - now)
+                    if time.monotonic() - last < 1.0 / _VIDEO_FPS:
+                        continue
+                    last = time.monotonic()
+                    # No screen is wider than this; the rest is work for nothing.
+                    scale = min(1.0, _VIDEO_LONG_SIDE / max(frame.width, frame.height))
+                    self._take(
+                        frame.to_image(  # type: ignore[no-untyped-call]
+                            width=max(2, int(frame.width * scale) // 2 * 2),
+                            height=max(2, int(frame.height * scale) // 2 * 2),
+                        )
+                    )
+                    got = True
+        except Exception:
+            return got
+        return got
+
+    def _still(self) -> bool:
+        try:
+            with self.mod._urlopen(self._request("/api/camera_proxy/"), timeout=10) as resp:
+                frame = bytes(resp.read(_FRAME_MAX_BYTES))
+        except Exception:
+            return False
+        if frame:
+            self._take(frame)
+        return bool(frame)
+
     def _stills(self) -> None:
         while not self._idle():
             started = time.monotonic()
@@ -136,8 +210,14 @@ class _Camera(threading.Thread):
                 # A stream that ran and then stopped is opened again, after a
                 # breath; one that never gave a frame is a camera to ask for
                 # stills.
-                if self.stills_only:
-                    self._stills()
+                if self.is_video:
+                    # A still at once, so there is a picture while the video
+                    # is being opened, which takes Home Assistant seconds.
+                    self._still()
+                    if self._video():
+                        time.sleep(_REOPEN_AFTER_S)
+                    elif not self._idle():
+                        self._stills()
                 elif self._stream():
                     time.sleep(_REOPEN_AFTER_S)
                 elif not self._idle():
@@ -157,14 +237,12 @@ _cameras: dict[str, _Camera] = {}
 _FEATURE_STREAM = 2
 
 
-def _stills_only(mod: Any, entity_id: str) -> bool:
-    """True for a camera whose run of JPEGs is not to be trusted. A camera that
-    is a video stream has none of its own: Home Assistant makes one up, and for
-    some (a Bambu printer's, seen 7 Dec 2026) what it hands out is a
-    placeholder with an exclamation mark while its stills are the real
-    picture. Those are asked for stills, which is what Home Assistant's own
-    pages show. A camera that only makes JPEGs (an ESP32-CAM, an MJPEG
-    camera) is read as the stream it is."""
+def _is_video(mod: Any, entity_id: str) -> bool:
+    """True for a camera that is a video stream. It has no run of JPEGs of its
+    own: Home Assistant makes one up, and for some (a Bambu printer's, seen
+    7 Dec 2026) what it hands out is a placeholder with an exclamation mark
+    while its stills and its video are the real picture. A camera that only
+    makes JPEGs (an ESP32-CAM, an MJPEG camera) is read as the stream it is."""
     try:
         attrs = (mod.get_state(entity_id) or {}).get("attributes") or {}
         return bool(int(attrs.get("supported_features") or 0) & _FEATURE_STREAM)
@@ -172,14 +250,15 @@ def _stills_only(mod: Any, entity_id: str) -> bool:
         return True
 
 
-def frame(app: Any, mod: Any, entity_id: str) -> tuple[bytes, int] | None:
-    """The camera's newest frame (a JPEG as the camera made it) and its number,
+def frame(app: Any, mod: Any, entity_id: str) -> tuple[Any, int] | None:
+    """The camera's newest frame (a JPEG as the camera made it, or a picture
+    decoded out of its video) and its number,
     which goes up with each new one. Starts watching the camera when nobody
     was. None when no frame has come."""
     with _lock:
         camera = _cameras.get(entity_id)
         if camera is None or not camera.is_alive():
-            camera = _Camera(app, mod, entity_id, stills_only=_stills_only(mod, entity_id))
+            camera = _Camera(app, mod, entity_id, is_video=_is_video(mod, entity_id))
             _cameras[entity_id] = camera
             camera.start()
         camera.asked = time.monotonic()

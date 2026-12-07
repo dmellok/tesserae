@@ -1350,3 +1350,75 @@ def test_a_live_camera_is_answered_from_its_stream(
         more.set()
         done.set()
         native_live.stop_all()
+
+
+def test_a_video_camera_is_decoded_from_its_stream(
+    app: Flask, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    import io
+
+    av = pytest.importorskip("av")
+    from PIL import Image
+
+    from app import native_live, native_pictures
+
+    # A second of video: blue all through.
+    clip = tmp_path / "camera.mp4"
+    with av.open(str(clip), "w") as out:
+        stream = out.add_stream("mpeg4", rate=15)
+        stream.width, stream.height, stream.pix_fmt = 320, 240, "yuv420p"
+        for _ in range(15):
+            frame = av.VideoFrame.from_image(Image.new("RGB", (320, 240), "#1030e0"))
+            for packet in stream.encode(frame):
+                out.mux(packet)
+        for packet in stream.encode():
+            out.mux(packet)
+    asked: list[dict[str, Any]] = []
+
+    class _Ha:
+        @staticmethod
+        def base_url() -> str:
+            return "http://ha.test"
+
+        @staticmethod
+        def _headers() -> dict[str, str]:
+            return {}
+
+        @staticmethod
+        def get_state(entity_id: str) -> dict[str, Any]:
+            return {"attributes": {"supported_features": 2}}
+
+        @staticmethod
+        def ws_command(command: dict[str, Any], *, timeout: float = 15.0) -> dict[str, Any]:
+            asked.append(command)
+            return {"success": True, "result": {"url": clip.as_uri()}}
+
+        @staticmethod
+        def _urlopen(req: Any, *, timeout: float) -> Any:
+            # Its still, shown while the video is being opened.
+            return io.BytesIO(_jpeg("green"))
+
+    monkeypatch.setattr(native_pictures, "_ha", lambda _app: _Ha)
+    client = app.test_client()
+    auth = _register(app, client)
+    scene = json.loads(json.dumps(SCENE))
+    scene["sources"] = {"cam": {"picture": {"ha": "camera.printer"}}}
+    scene["pages"][0]["root"] = {"type": "image", "bind": "cam", "live": True}
+    client.put("/devices/native/sticky/scene.json", json=scene)
+    url = "/api/v1/device/sticky/native/image/cam?w=128&h=96&inks=0&fmt=jpeg"
+    try:
+        seen = (0, 0, 0)
+        for _ in range(200):
+            got = client.get(url, headers=auth)
+            assert got.status_code == 200 and got.mimetype == "image/jpeg"
+            img = Image.open(io.BytesIO(got.data)).convert("RGB")
+            assert img.size == (128, 96)
+            seen = img.getpixel((64, 48))
+            if seen[2] > 180 and seen[1] < 100:
+                break
+            time.sleep(0.02)
+        # The video's own picture, not the still.
+        assert seen[2] > 180 and seen[0] < 80 and seen[1] < 100
+        assert asked[0] == {"type": "camera/stream", "entity_id": "camera.printer", "format": "hls"}
+    finally:
+        native_live.stop_all()
