@@ -152,6 +152,12 @@ def _narrate(response: Response) -> Response:
             request.get_json(silent=True) if request.is_json else None,
             payload if isinstance(payload, dict) else None,
         )
+        body = request.get_json(silent=True) if request.is_json else None
+        device_id, panel = agent_activity.control_panel(
+            endpoint, request.view_args, body, payload if isinstance(payload, dict) else None
+        )
+        if device_id and not panel:
+            panel = request.args.get("panel") or None
         agent_activity.bus().record(
             endpoint=endpoint,
             status="ok" if response.status_code < 400 else "error",
@@ -160,6 +166,8 @@ def _narrate(response: Response) -> Response:
             target=target,
             detail=detail,
             page_id=page_id,
+            device_id=device_id,
+            panel=panel,
             # Declared lengths only: reading a body to size it would defeat the
             # point on the endpoints that stream. None (a streamed response)
             # counts as zero rather than guessing.

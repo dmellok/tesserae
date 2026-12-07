@@ -276,6 +276,34 @@ def test_preview_reads_the_sources_it_is_given(app: Flask) -> None:
     assert bad.status_code == 400
 
 
+def test_an_agent_building_a_control_panel_can_be_followed(app: Flask) -> None:
+    """Each MCP call about a control panel says which one, with the address
+    of its editor, so the follow toast can go there and an open editor knows
+    the save was its own panel's. A call that names no panel means the one
+    the screen draws; one that makes a new panel is told its id."""
+    client = app.test_client()
+    _register(app, client)
+    app.config["SETTINGS_STORE"].patch_section("experiments", {"mcp": True})
+    client.put("/api/mcp/native/sticky/scene", json={"scene": SCENE})
+    made = client.put("/api/mcp/native/sticky/scene", json={"scene": SCENE, "new_panel": "Hall"})
+    new_id = made.get_json()["panel"]
+    client.get("/api/mcp/native/nobody/scene")
+    steps = client.get("/agent/activity.json").get_json()["steps"]
+    first, second, lost = steps[-3], steps[-2], steps[-1]
+    assert first["label"] == "Write control panel" and first["device_id"] == "sticky"
+    assert first["panel"] == "main"
+    assert first["open_url"] == "/devices/native/sticky?panel=main"
+    assert first["page_name"].startswith("Control panel on ")
+    assert second["panel"] == new_id and second["open_url"].endswith("?panel=" + new_id)
+    assert second["page_name"].startswith("Hall on ")
+    # A screen that is not there is narrated and leads nowhere.
+    assert lost["status"] == "error" and lost["device_id"] is None and "open_url" not in lost
+    # The editor carries the toast, and says which panel it has open.
+    page = client.get("/devices/native/sticky?panel=" + new_id).get_data(as_text=True)
+    assert 'id="agent-follow"' in page
+    assert f'data-device-id="sticky" data-panel-id="{new_id}"' in page
+
+
 def test_an_agent_reads_and_writes_a_scene(app: Flask) -> None:
     client = app.test_client()
     _register(app, client)

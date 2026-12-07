@@ -83,6 +83,9 @@
   {# @font-face rules for every loaded font plugin, so the font picker's
      choices actually render on the canvas. #}
   <link rel="stylesheet" href="{{ url_for('static', filename='style/native_editor.css') }}">
+  {% if agent_watch_enabled %}
+  <link rel="stylesheet" href="{{ url_for('static', filename='style/agent.css') }}">
+  {% endif %}
 </head>
 <body class="ed-body">
   {{ server_mark.strip(_si) }}
@@ -90,6 +93,7 @@
      the same sheets either side, the same inspector. What stands on the desk is
      the device's own renderer (tn.js), and under it every page of the screen. #}
   <div class="ed ne{% if _paper %} ed--paper{% endif %}" data-ne
+       data-device-id="{{ device_id }}" data-panel-id="{{ panel_id }}"
        data-scene-url="{{ url_for('native_admin.editor_scene', device_id=device_id, panel=panel_id) }}"
        data-values-url="{{ url_for('native_admin.editor_values', device_id=device_id, panel=panel_id) }}"
        data-entities-url="{{ url_for('native_admin.editor_entities', device_id=device_id, panel=panel_id) }}"
@@ -341,6 +345,17 @@
       </form>
     </dialog>
   </div>
+  {# The follow toast, as every page in the admin shell has it (_base.html):
+     this page stands outside the shell, so it carries its own. It says what
+     an agent building over MCP is doing, tells the editor below when the
+     panel open here was saved, and goes to another panel when the agent
+     moves on to one. #}
+  {% if agent_watch_enabled %}
+  <div id="agent-follow" hidden
+       data-activity-url="{{ url_for('agent_activity.activity') }}"
+       data-editor-url="{{ url_for('panels.editor', canvas_id='__ID__') if agent_editor_enabled else '' }}"></div>
+  <script src="{{ url_for('static', filename='agent-follow.js') }}" defer></script>
+  {% endif %}
   <script type="module" src="{{ url_for('static', filename='native/native_editor.js') }}"></script>
 </body>
 </html>

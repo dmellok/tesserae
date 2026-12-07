@@ -17,6 +17,7 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ### Fixed
 
+- An agent building a control panel over MCP can be followed, as one building a canvas dashboard can. Its calls carried nowhere to go, so the follow toast never named the panel or offered its editor, and the control panel editor, which stands outside the admin shell, had no toast at all. Each call about a control panel now says which screen and panel it is and where its editor is: the toast names it and goes there, an open editor takes the agent's save as it lands, and when the agent makes another panel the editor goes to it.
 - A live camera that is a video stream (a Bambu printer's, most IP cameras) showed a red exclamation mark on a control panel: Home Assistant's JPEG stream for such a camera can be a placeholder while its stills are the real picture. Those cameras are now asked for stills, four a second; only a camera that makes JPEGs itself is read as a stream.
 - A live camera on a control panel got no frames from its stream and each ask waited four seconds: the reader ran outside the app's context and could not reach Home Assistant. Seen on a Waveshare screen an hour after 0.527.0.
 - A lineup's "Each dashboard shows for" and a dashboard's own "Shows for" can be set to 1, 2 or 3 minutes again. The lists started at 5 minutes since the lineup editor was rebuilt, though a lineup has always been allowed down to one minute (#699).

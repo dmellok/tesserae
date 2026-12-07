@@ -4656,4 +4656,13 @@ status(""); // the bar said "loading" until the page was here
 mapSoon();
 await refreshValues();
 setInterval(refreshValues, 3000);
+// An agent building this panel over MCP: each save of its is taken as it
+// lands (the admin shell's follow toast says so, static/agent-follow.js),
+// not at the next look three seconds on.
+document.addEventListener("tesserae:agent-step", (e) => {
+  const step = e.detail ?? {};
+  if (step.endpoint !== "native_scene_put" || step.status !== "ok") return;
+  if (step.device_id === root.dataset.deviceId && step.panel === root.dataset.panelId)
+    refreshValues();
+});
 requestAnimationFrame(frame);
