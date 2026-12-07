@@ -33,7 +33,7 @@ from flask import Blueprint, Flask, abort, current_app, g, jsonify, request, url
 from pydantic import ValidationError
 from werkzeug.wrappers import Response
 
-from app import agent_activity, experiments, mcp_bridge
+from app import agent_activity, agent_log, experiments, mcp_bridge
 from app import panels_routes as _pr
 from app.auth import _is_loopback
 from app.panels_schema import CATALOG_FIELDS, build_catalog
@@ -158,6 +158,7 @@ def _narrate(response: Response) -> Response:
         )
         if device_id and not panel:
             panel = request.args.get("panel") or None
+        said = body if endpoint == "say" and isinstance(body, dict) else {}
         agent_activity.bus().record(
             endpoint=endpoint,
             status="ok" if response.status_code < 400 else "error",
@@ -168,6 +169,8 @@ def _narrate(response: Response) -> Response:
             page_id=page_id,
             device_id=device_id,
             panel=panel,
+            text=str(said.get("text") or "").strip()[: agent_log.TEXT_MAX],
+            asked=str(said.get("asked") or "").strip()[: agent_log.TEXT_MAX],
             # Declared lengths only: reading a body to size it would defeat the
             # point on the endpoints that stream. None (a streamed response)
             # counts as zero rather than guessing.
@@ -2912,6 +2915,23 @@ def instructions() -> Response:
             },
         }
     )
+
+
+# -- the agent's own account ---------------------------------------------------
+
+
+@bp.post("/say")
+def say() -> Response:
+    """Keep a line from the agent in the log the Agent page shows: what it
+    was asked for, in its own words, and what it is doing about it. The
+    server never sees the conversation, so this is the only way the agent's
+    side of a build is on record here. Nothing is done with it but keeping
+    it (the after-request hook above writes it down)."""
+    body = request.get_json(silent=True) or {}
+    text = body.get("text")
+    if not isinstance(text, str) or not text.strip():
+        return _err(422, 'say needs "text": a sentence or two')
+    return jsonify({"ok": True})
 
 
 # -- native screens (experimental) ---------------------------------------------

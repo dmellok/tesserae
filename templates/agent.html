@@ -79,6 +79,103 @@
     </section>
   </div>
 
+  {% if agent_stats %}
+  <section class="dx-section-card" aria-labelledby="agent-numbers-title" id="agent-numbers">
+    <div class="agent-numbers-head">
+      <h2 class="agent-card-title" id="agent-numbers-title">Numbers</h2>
+      <div class="agent-tabs" role="tablist" aria-label="Period">
+        <button type="button" role="tab" class="agent-tab is-on" aria-selected="true" data-agent-period="week">7 days</button>
+        <button type="button" role="tab" class="agent-tab" aria-selected="false" data-agent-period="month">30 days</button>
+      </div>
+    </div>
+    {% for period in ('week', 'month') %}
+    <ul class="agent-tiles" data-agent-period-panel="{{ period }}"{% if period == 'month' %} hidden{% endif %}>
+      {% for tile in agent_stats[period] %}
+      <li class="agent-tile" title="{{ tile.help }}">
+        <span class="agent-tile-n">{{ tile.n }}</span>
+        <span class="agent-tile-l">{{ tile.label }}</span>
+      </li>
+      {% endfor %}
+    </ul>
+    {% endfor %}
+    <div class="agent-cols agent-charts">
+      <div class="agent-main">
+        <p class="agent-eyebrow">Tool calls a day, last {{ agent_stats.days | length }} days</p>
+        <ol class="agent-days" aria-label="Tool calls a day">
+          {% for day in agent_stats.days %}
+          <li title="{{ day.day }}: {{ day.calls }} call{{ '' if day.calls == 1 else 's' }}">
+            <span class="agent-day-bar" style="height: {{ day.pct }}%"></span>
+            <span class="agent-day-name">{{ day.day.split(' ')[1] }}</span>
+          </li>
+          {% endfor %}
+        </ol>
+      </div>
+      <div class="agent-side">
+        <p class="agent-eyebrow">Most used, 30 days</p>
+        <ul class="agent-top">
+          {% for tool in agent_stats.top %}
+          <li>
+            <span class="agent-top-name">{{ tool.label }}</span>
+            <span class="agent-top-n">{{ tool.calls }}</span>
+            <span class="agent-top-bar" style="width: {{ (100 * tool.calls / agent_stats.top_most) | round | int }}%"></span>
+          </li>
+          {% endfor %}
+        </ul>
+      </div>
+    </div>
+    <p class="field-help">Counted from the log below, kept since {{ agent_stats.since }}. Tokens are an estimate from the size of each call and its answer; your agent has the real figure.{% if agent_stats.notes %} You sent {{ agent_stats.notes }} note{{ '' if agent_stats.notes == 1 else 's' }} in the last 30 days.{% endif %}</p>
+  </section>
+  {% endif %}
+
+  <section class="dx-section-card" aria-labelledby="agent-log-title" id="agent-log">
+    <div class="agent-numbers-head">
+      <h2 class="agent-card-title" id="agent-log-title">Log</h2>
+      {% if agent_runs %}
+      <form method="post" action="{{ url_for('agent_page.log_clear') }}"
+            onsubmit="return confirm('Clear the log? Every call, note and line your agent said is forgotten. Dashboards are not touched.');">
+        {{ button('Clear', icon='trash', variant='ghost') }}
+      </form>
+      {% endif %}
+    </div>
+    {% if agent_runs %}
+    <p class="field-help">Each build, newest first: what your agent said it was doing, the notes you typed to it in the editor, and every call it made. The conversation itself stays in your agent; Tesserae sees only what is sent here.</p>
+    <ul class="agent-runs">
+      {% for run in agent_runs %}
+      <li>
+        <details class="agent-run"{% if loop.first %} open{% endif %}>
+          <summary>
+            <span class="agent-run-when">{{ run.when }}</span>
+            <span class="agent-run-name">{{ run.name or 'Looking around' }}</span>
+            <span class="agent-run-meta">{{ run.calls }} call{{ '' if run.calls == 1 else 's' }} · {{ run.took }}{% if run.errors %} · <span class="agent-run-err">{{ run.errors }} failed</span>{% endif %} · {{ run.tokens_text }} tokens</span>
+          </summary>
+          {% if run.asked %}<p class="agent-asked"><span class="agent-eyebrow">Asked for</span>{{ run.asked }}</p>{% endif %}
+          <ol class="agent-lines">
+            {% for line in run.lines %}
+            {% if line.who == 'step' %}
+            <li class="agent-line is-step{% if not line.ok %} is-err{% endif %}">
+              <time>{{ line.clock }}</time>
+              <span class="agent-line-mark" aria-hidden="true">{{ '✓' if line.ok else '✗' }}</span>
+              <span class="agent-line-text">{{ line.label }}{% if line.n > 1 %} ×{{ line.n }}{% endif %}{% if line.what %} <span class="agent-line-what">{{ line.what }}</span>{% endif %}</span>
+            </li>
+            {% else %}
+            <li class="agent-line is-{{ line.who }}">
+              <time>{{ line.clock }}</time>
+              <span class="agent-line-who">{{ 'Agent' if line.who == 'agent' else 'You' }}</span>
+              <span class="agent-line-text">{{ line.text }}</span>
+            </li>
+            {% endif %}
+            {% endfor %}
+          </ol>
+          {% if run.url %}<p class="agent-run-open"><a href="{{ run.url }}">Open {{ run.name }}</a></p>{% endif %}
+        </details>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="field-help">Nothing kept yet. From its next call on, each build is listed here with what your agent did, what it said it was doing, and the notes you typed to it.</p>
+    {% endif %}
+  </section>
+
   {% else %}
   <div class="agent-cols">
     <section class="dx-section-card agent-main" aria-labelledby="agent-connect-title">

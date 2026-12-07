@@ -1257,6 +1257,20 @@ def build_server() -> Any:
             body["panel"] = panel
         return _json("PUT", f"/native/{urllib.parse.quote(device_id, safe='')}/scene", body)
 
+    def say(text: str, asked: str = "") -> Any:
+        """Keep a line in the log on Tesserae's Agent page. The server never sees your conversation with
+        the person, only your tool calls, so this is how your side of a build is on record for them:
+        what they asked for and what you are doing about it. Call it at the start of a piece of work
+        with "asked" (their request, in a sentence, in your words) and "text" (what you are about to
+        do), again when you change course or decide something they would want to know (why this
+        layout, what you could not do), and at the end with what you made. A sentence or two each
+        time, plain words, nothing private that they did not put on a dashboard themselves. It
+        changes nothing and costs one small call."""
+        body: dict[str, Any] = {"text": text}
+        if asked:
+            body["asked"] = asked
+        return _json("POST", "/say", body)
+
     def render_native_preview(
         device_id: str,
         scene: dict[str, Any] | None = None,
@@ -1363,6 +1377,7 @@ def build_server() -> Any:
         get_native_scene,
         set_native_scene,
         render_native_preview,
+        say,
     ):
         # The server's copy wins when it has one, so a description fix reaches an
         # installed bridge the same way an instructions fix already does; this

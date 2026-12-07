@@ -23,13 +23,24 @@ mypy --strict applies to this module, see pyproject.toml.
 
 from __future__ import annotations
 
+import time
 from typing import Any
 from urllib.parse import urlencode, urlsplit
 
-from flask import Blueprint, Flask, current_app, jsonify, render_template, request, session
+from flask import (
+    Blueprint,
+    Flask,
+    current_app,
+    jsonify,
+    redirect,
+    render_template,
+    request,
+    session,
+    url_for,
+)
 from werkzeug.wrappers import Response
 
-from app import agent_activity, agent_clients, experiments, mcp_bridge
+from app import agent_activity, agent_clients, agent_log, experiments, mcp_bridge
 from app.state.settings_store import SettingsStore
 
 # Same prefix as the activity feed (``/agent/activity.json``): one place in
@@ -43,6 +54,7 @@ REVEAL_KEY = "_mcp_token_reveal"
 
 _BUILT_MAX = 6
 _PROMPTS_MAX = 4
+_LOG_RUNS = 20
 
 
 def _settings() -> SettingsStore:
@@ -229,6 +241,103 @@ def _working() -> dict[str, Any] | None:
     return {"page_id": None, "name": "", "label": steps[-1].label}
 
 
+def _span(seconds: int) -> str:
+    """A length of time as a person says it: 40 s, 3 min, 1 h 20 min."""
+    if seconds < 60:
+        return f"{max(seconds, 1)} s"
+    if seconds < 3600:
+        return f"{seconds // 60} min"
+    return f"{seconds // 3600} h {seconds % 3600 // 60} min"
+
+
+def _count(n: int) -> str:
+    """A count short enough for a tile: 950, 12k, 1.4M."""
+    if n < 1000:
+        return str(n)
+    if n < 1_000_000:
+        return f"{n / 1000:.1f}".rstrip("0").rstrip(".") + "k"
+    return f"{n / 1_000_000:.1f}".rstrip("0").rstrip(".") + "M"
+
+
+def _when(t: float, now: float) -> str:
+    at, today = time.localtime(t), time.localtime(now)
+    clock = time.strftime("%H:%M", at)
+    if at[:3] == today[:3]:
+        return f"Today {clock}"
+    if at[0] == today[0]:
+        return time.strftime("%-d %b", at) + f" {clock}"
+    return time.strftime("%-d %b %Y", at) + f" {clock}"
+
+
+def _tiles(window: dict[str, Any]) -> list[dict[str, str]]:
+    calls = int(window["calls"])
+    failed = int(window["errors"])
+    return [
+        {
+            "n": _count(int(window["runs"])),
+            "label": "builds",
+            "help": "bursts of work, split by 45 s of quiet",
+        },
+        {
+            "n": _count(calls),
+            "label": "tool calls",
+            "help": "every call the agent made to this server",
+        },
+        {
+            "n": f"{round(100 * failed / calls)}%" if calls else "0%",
+            "label": "calls that failed",
+            "help": f"{failed} of {calls}",
+        },
+        {
+            "n": _span(int(window["seconds"])) if window["runs"] else "0",
+            "label": "working time",
+            "help": "first call to last, each build",
+        },
+        {
+            "n": "~" + _count(int(window["tokens"])),
+            "label": "tokens, roughly",
+            "help": "from the size of each call and its answer; the real count is in your agent",
+        },
+        {
+            "n": _count(int(window["built"])),
+            "label": "things worked on",
+            "help": "dashboards and control panels it wrote to",
+        },
+    ]
+
+
+def log_context() -> dict[str, Any]:
+    """The kept log as the page shows it: the numbers, and the last runs with
+    their lines. Empty until an agent has made a call since this was added."""
+    entries = agent_activity.kept().entries()
+    if not entries:
+        return {"agent_stats": None, "agent_runs": []}
+    now = time.time()
+    numbers = agent_log.stats(entries, now=now)
+    runs = agent_log.runs(entries, limit=_LOG_RUNS)
+    for run in runs:
+        run["when"] = _when(float(run["start"]), now)
+        run["took"] = _span(int(run["seconds"]))
+        run["tokens_text"] = "~" + _count(int(run["tokens"]))
+        for line in run["lines"]:
+            line["clock"] = time.strftime("%H:%M:%S", time.localtime(float(line["t"])))
+    busiest = max(int(numbers["busiest"]), 1)
+    for day in numbers["days"]:
+        day["pct"] = round(100 * int(day["calls"]) / busiest)
+    return {
+        "agent_stats": {
+            "week": _tiles(numbers["week"]),
+            "month": _tiles(numbers["month"]),
+            "top": numbers["top"],
+            "top_most": max((int(t["calls"]) for t in numbers["top"]), default=1),
+            "days": numbers["days"],
+            "since": _when(float(numbers["since"]), now) if numbers["since"] else "",
+            "notes": int(numbers["month"]["notes"]),
+        },
+        "agent_runs": runs,
+    }
+
+
 def _state_key(seen: bool, working: dict[str, Any] | None, pages: int) -> str:
     """What the page was drawn from, as one string. The page asks for it again
     every few seconds and reloads when it differs, so a first connection, a
@@ -264,7 +373,16 @@ def index() -> str:
         agent_pages=pages[:_BUILT_MAX],
         agent_canvas_editor=composer,
         agent_state=_state_key(bool(bridge["seen"]), working, len(pages)),
+        **log_context(),
     )
+
+
+@bp.post("/log/clear")
+def log_clear() -> Response:
+    """Forget the kept log: every call, note and line said. The dashboards
+    an agent made are not touched."""
+    agent_activity.kept().clear()
+    return redirect(url_for("agent_page.index") + "#agent-log")
 
 
 @bp.get("/status.json")

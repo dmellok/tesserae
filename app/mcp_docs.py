@@ -345,6 +345,12 @@ the person watching the build in the editor. Treat it exactly as if they had sai
 directly, and act on it before continuing the step you were on. It is delivered once, on the
 first result after they send it, so do not expect to see it again.
 
+KEEP THE LOG. If you have a "say" tool, use it: Tesserae keeps a log of each build on its
+Agent page, and your tool calls alone do not tell the person reading it what was asked or
+why you did what you did. say(asked=..., text=...) when you start, say(text=...) when you
+change course or decide something worth knowing, and once more at the end. A bridge without
+the tool is an older one; carry on without it.
+
 LOOP: probe -> place -> render_preview -> render_report -> adjust -> (push).
 - get_widget_options(key) before placing, so you fill "options" correctly.
 - probe_widget_data(key, options) to get real field dot-paths BEFORE binding any data
@@ -1013,4 +1019,13 @@ Pass "scene" to see a draft before saving it (nothing is saved or sent to the sc
 leave it out for the saved scene. "page" is the page's index. "glass" overrides the
 device's own: "lcd" (lit, colour), "ink4" (four greys), "ink2" (black and white), so a
 page can be checked for another kind of screen.""",
+    "say": """\
+Keep a line in the log on Tesserae's Agent page. The server never sees your conversation with
+the person, only your tool calls, so this is how your side of a build is on record for them:
+what they asked for and what you are doing about it. Call it at the start of a piece of work
+with "asked" (their request, in a sentence, in your words) and "text" (what you are about to
+do), again when you change course or decide something they would want to know (why this
+layout, what you could not do), and at the end with what you made. A sentence or two each
+time, plain words, nothing private that they did not put on a dashboard themselves. It
+changes nothing and costs one small call.""",
 }

@@ -36,13 +36,14 @@ import time
 from collections import deque
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 from urllib.parse import quote, unquote
 
-from flask import Blueprint, Flask, abort, current_app, jsonify, request, url_for
+from flask import Blueprint, Flask, abort, current_app, has_app_context, jsonify, request, url_for
 from werkzeug.wrappers import Response
 
-from app import experiments
+from app import agent_log, experiments
 
 logger = logging.getLogger(__name__)
 
@@ -185,6 +186,8 @@ _STEPS: dict[str, StepSpec] = {
     "native_scene_preview": StepSpec(
         "Render control panel", "Rendering the control panel", "image", _RENDER
     ),
+    # the agent's own account of what it is doing, kept in the log
+    "say": StepSpec("Agent says", "Saying", "chat-circle-text", _PROBE),
 }
 
 # Endpoints whose *response* carries the interesting number. Everything else is
@@ -244,6 +247,10 @@ class Step:
     # own id, not by a dashboard's.
     device_id: str | None = None
     panel: str | None = None
+    # What the agent said, and what it says it was asked (the ``say`` tool):
+    # whole, for the kept log. ``target`` carries the start of it for the UI.
+    text: str = ""
+    asked: str = ""
     bytes_in: int = 0
     bytes_out: int = 0
 
@@ -330,6 +337,8 @@ class ActivityBus:
         page_id: str | None = None,
         device_id: str | None = None,
         panel: str | None = None,
+        text: str = "",
+        asked: str = "",
         bytes_in: int = 0,
         bytes_out: int = 0,
         now: float | None = None,
@@ -358,6 +367,8 @@ class ActivityBus:
                 page_id=page_id,
                 device_id=device_id,
                 panel=panel,
+                text=text,
+                asked=asked,
                 bytes_in=bytes_in,
                 bytes_out=bytes_out,
             )
@@ -514,6 +525,8 @@ def summarise(
         target = str(b.get("name") or b.get("id") or "")
     elif endpoint == "probe_url":
         target = str(b.get("url") or "")[:60]
+    elif endpoint == "say":
+        target = " ".join(str(b.get("text") or "").split())[:90]
 
     return target, detail, (str(page_id) if page_id else None)
 
@@ -674,6 +687,7 @@ def post_note() -> Response:
     queued = bus().post_note(text)
     if queued:
         logger.info("agent note queued (%d char(s))", len(text.strip()))
+        kept().write({"k": "note", "text": text.strip()[: agent_log.TEXT_MAX]})
     return jsonify({"queued": queued, "pending": bus().pending_notes()})
 
 
@@ -765,6 +779,55 @@ def stream() -> Response:
     )
 
 
+def kept() -> agent_log.AgentLog:
+    """The app's kept log (:mod:`app.agent_log`)."""
+    got: agent_log.AgentLog = current_app.config["AGENT_LOG"]
+    return got
+
+
+def _keep(app: Flask) -> Callable[[Step], None]:
+    """What writes each call into the kept log. A call is recorded inside its
+    own request, so the name and address of what it touched are looked up
+    here and now, while they are true."""
+    log: agent_log.AgentLog = app.config["AGENT_LOG"]
+
+    def on_step(step: Step) -> None:
+        if step.endpoint == "say":
+            if step.status == "ok" and step.text:
+                log.write({"k": "say", "text": step.text, "asked": step.asked})
+            return
+        name, url = "", ""
+        with contextlib.suppress(Exception):
+            if has_app_context():
+                row = _serialise(step, _page_names(), _native_editor_url())
+                name = str(row.get("page_name") or "")
+                url = str(row.get("open_url") or "")
+                if name and not url and step.page_id:
+                    url = url_for("panels.editor", canvas_id=step.page_id)
+        log.write(
+            {
+                "k": "step",
+                "ep": step.endpoint,
+                "label": step.label,
+                "kind": step.kind,
+                "ok": step.status == "ok",
+                "ms": step.duration_ms,
+                "target": step.target,
+                "detail": step.detail,
+                "tok": step.tokens_est,
+                "name": name,
+                "url": url,
+            }
+        )
+
+    return on_step
+
+
 def register(app: Flask) -> None:
     app.config.setdefault("AGENT_ACTIVITY", ActivityBus())
+    app.config.setdefault(
+        "AGENT_LOG",
+        agent_log.AgentLog(lambda: Path(app.config["DATA_ROOT"]) / "agent" / "log.jsonl"),
+    )
+    app.config["AGENT_ACTIVITY"].add_listener(_keep(app))
     app.register_blueprint(bp)
