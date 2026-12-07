@@ -32,6 +32,7 @@ from app import backup as _backup_mod
 from app import install_id as install_id_module
 from app import updater as _updater_mod
 from app.online import online_enabled
+from app.redirects import local_return_path
 
 from ._shared import (
     bp,
@@ -509,7 +510,7 @@ def _agent_redirect() -> Response:
     out of this Settings page; their routes kept their addresses. Relative
     paths only, as the other ``next`` fields here."""
     nxt = str(request.form.get("next") or "")
-    if nxt.startswith("/") and not nxt.startswith("//"):
+    if local_return_path(nxt):
         return redirect(request.script_root + nxt)
     return redirect(url_for("agent_page.index"))
 
@@ -596,7 +597,7 @@ def system_online_features_toggle() -> Response:
     # The header prompt posts here from any page; go back there rather than
     # dropping the operator into Settings. Relative paths only.
     nxt = str(request.form.get("next") or "")
-    if nxt.startswith("/") and not nxt.startswith("//"):
+    if local_return_path(nxt):
         return redirect(nxt)
     return system_redirect()
 
@@ -637,6 +638,6 @@ def system_ui_design() -> Response:
         "ok",
     )
     nxt = str(request.form.get("next") or "")
-    if nxt.startswith("/") and not nxt.startswith("//"):
+    if local_return_path(nxt):
         return redirect(request.script_root + nxt)
     return system_redirect()
