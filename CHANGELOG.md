@@ -8,6 +8,23 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ### Added
 
+- Priority lineups flag a dashboard that can never show and offer to move it up, say why each dashboard is not on screen, and label every one with no conditions Fallback.
+- Hardware kind `waveshare_esp32s3_touch_lcd_4` for the Waveshare ESP32-S3-Touch-LCD-4, a 4 inch square 480x480 colour touch screen, experimental. It is a lit screen that draws its own page (a native control panel), with the firmware build `waveshare-esp32s3-touch-lcd-4-native`. The kind tells the server the glass is lit and in colour, so the control panel editor and its preview show the page as the glass does; under the generic kind they showed it as paper. A board already paired moves to the kind when firmware that names it next registers. It does not show dashboard frames: a dashboard reaches it as a picture inside a control panel.
+
+### Fixed
+
+- Smart sync: a lineup is no longer held forever for a panel that checks in early. A panel arriving more than about 40 s before its predicted wake (and still on time) rolled the prediction forward before the hold released, so the lineup stopped firing. The hold now opens earlier by however early the panel last checked in. Thanks to jseiden12 for the fix. (#664, #665)
+
+## [0.523.0], 2026-12-07
+
+### Security
+
+- Pairing a display: the limit on wrong pairing codes can no longer be dodged by changing the `X-Forwarded-For` header. The limit was counted per caller, and it took the caller's address from the part of that header the sender writes, so a caller on the local network (or anywhere, behind a reverse proxy) could name a new address on every request and guess without ever being slowed. Wrong codes are now also counted across all callers together: after 20 in a minute, `POST /api/v1/device/register` answers 429 with `Retry-After` to everyone until the minute passes, so at most 200 of the million codes can be tried while one is valid. The per-caller count now uses the address the nearest proxy reported. While somebody floods the server with wrong codes a real display cannot pair either; the server log names each refusal. Thanks to muyeyy for the report. (GHSA-wq63-jpx4-fhgp)
+- Pairing the Companion app: `POST /api/app/v1/pair` had no limit on wrong codes at all, so a caller who could reach the server while a Companion code was valid could try every six-digit code inside its ten minutes and be given a long-lived token. It now has the same two limits as pairing a display: 10 wrong codes a minute per caller, and the 20 a minute shared by all callers and both kinds of code. A refused request gets 429, `Retry-After` and the error code `temporarily_unavailable`. Thanks to muyeyy for the report. (GHSA-ch2q-8g2j-7g5j)
+- Sign-in: the address to return to after signing in can no longer send the browser to another site. A `next` of `/`, a tab, then `/host` passed the check for a local path, and the tab is dropped when the reply is written, which leaves `//host`. A `next` holding a control character or a backslash is now ignored, as it already was in the editors, and the same check covers the other forms that take a return address (the update notice, the What's New panel, the design switch and the Agent page). Thanks to Codimow for the report. (GHSA-gjgr-g29v-hmgh)
+
+### Added
+
 - Native screens: `"slide": false` on a control panel makes a page change a cut, with no slide between pages. It suits a panel with a tab bar of its own, and small lit screens, where a slide came out as a few jerks. A device needs firmware with the present renderer.
 
 - Native screens: four things a control panel can now say. They are in the editor's preview at once; a device needs firmware with the present renderer.

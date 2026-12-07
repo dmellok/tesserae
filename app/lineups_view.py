@@ -65,6 +65,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, time, timedelta, tzinfo
 from typing import Any, Literal
 
+from app.lineup_reach import blockers
 from app.next_update import (
     MODE_CONNECTED,
     MODE_SLEEPS,
@@ -169,6 +170,13 @@ class StepInput:
     cond_label: str = ""
     cond_title: str = ""
     cond_ok: bool | None = None
+    #: its conditions pass whenever the lineup runs (``app.lineup_reach``): in a
+    #: priority lineup nothing after it can show
+    always: bool = False
+    #: the first of its conditions that fails right now, as what is not so
+    #: ("Printer status is not running"); a time window as its minutes instead
+    cond_fail: str = ""
+    cond_fail_window: tuple[int, int] | None = None
 
 
 @dataclass(frozen=True)
@@ -766,8 +774,18 @@ class StepView(_Dict):
     cond_label: str = ""
     cond_title: str = ""
     cond_ok: bool | None = None
-    #: the last, unconditional step of a priority lineup: shown when none before it is
+    #: an unconditional step of a priority lineup: shown when none before it is
     fallback: bool = False
+    #: a priority lineup's step that can never show: an earlier one (index
+    #: ``blocked_by``) always passes first. ``never_title`` says so in words.
+    never: bool = False
+    never_title: str = ""
+    blocked_by: int = -1
+    blocked_by_name: str = ""
+    #: while a priority lineup runs, why this step is not the one shown:
+    #: "Waiting: Photos is ahead of it" / "Skipped: outside 11 PM–3 AM"
+    reason: str = ""
+    reason_kind: Literal["waiting", "skipped", ""] = ""
 
 
 @dataclass
@@ -2766,6 +2784,30 @@ def _always_on_refreshes_today(
     return count
 
 
+def _step_reason(
+    lineup: LineupInput,
+    dashboards: Mapping[str, DashboardInfo],
+    i: int,
+    winner: int,
+) -> tuple[str, Literal["waiting", "skipped", ""]]:
+    """Why a running priority lineup's step ``i`` is not the one on screen,
+    from the conditions' last evaluation (``cond_ok``): its conditions fail,
+    or they pass and the step the lineup shows (``winner``) comes first."""
+    if winner < 0 or i == winner:
+        return "", ""
+    st = lineup.steps[i]
+    if st.conditional and st.cond_ok is False:
+        if st.cond_fail_window:
+            why = "outside " + clock_range(*st.cond_fail_window)
+        else:
+            why = st.cond_fail or "its conditions do not pass"
+        return f"Skipped: {why}", "skipped"
+    if i > winner and (not st.conditional or st.cond_ok):
+        ahead = _name(dashboards, lineup.steps[winner].dashboard_id)
+        return f"Waiting: {ahead} is ahead of it", "waiting"
+    return "", ""
+
+
 def _ordinal(n: int) -> str:
     """1st, 2nd, 3rd, 4th ... 11th, 12th, 13th, 21st."""
     tail = "th" if 10 <= n % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
@@ -3249,6 +3291,24 @@ def _lineup_view(
     steps: list[StepView] = []
     loops = lineup.kind == "cycle" and n > 1
     ranked = lineup.priority_mode and n > 1
+    blocked = (
+        blockers([st.always or not st.conditional for st in lineup.steps]) if ranked else [-1] * n
+    )
+    # The step a running priority lineup shows, picked as the scheduler does
+    # (``Scheduler._pick_eligible_step``): the first whose conditions do not
+    # fail. The others wait behind it or are skipped.
+    winner = (
+        next(
+            (
+                j
+                for j, st in enumerate(lineup.steps)
+                if not (st.conditional and st.cond_ok is False)
+            ),
+            -1,
+        )
+        if ranked and status == "live"
+        else -1
+    )
     for i, st in enumerate(lineup.steps):
         dash = dashboards.get(st.dashboard_id)
         scr = _screen(dash, st.dashboard_id, d)
@@ -3279,7 +3339,21 @@ def _lineup_view(
             and dash.bound_ids
             and d.id not in dash.bound_ids
         )
-        fallback = ranked and i == n - 1 and not st.conditional
+        fallback = ranked and not st.conditional
+        by = blocked[i]
+        by_name = _name(dashboards, lineup.steps[by].dashboard_id) if by >= 0 else ""
+        never_title = (
+            f"{by_name} ({_ordinal(by + 1)}) "
+            + (
+                "always passes while this lineup runs"
+                if lineup.steps[by].conditional
+                else "has no conditions"
+            )
+            + ", so it always wins first."
+            if by >= 0
+            else ""
+        )
+        reason, reason_kind = _step_reason(lineup, dashboards, i, winner)
         if ranked:
             position = f"{_ordinal(i + 1)} choice"
             separator: Literal["arrow", "loop", "else", ""] = "else" if i < n - 1 else ""
@@ -3331,6 +3405,12 @@ def _lineup_view(
                 cond_title=st.cond_title,
                 cond_ok=st.cond_ok,
                 fallback=fallback,
+                never=by >= 0,
+                never_title=never_title,
+                blocked_by=by,
+                blocked_by_name=by_name,
+                reason=reason,
+                reason_kind=reason_kind,
                 push_title=MISSING_TITLE if scr.missing else f"Push {scr.name} to {d.name} now",
                 missing=scr.missing,
                 off_display=off_display,

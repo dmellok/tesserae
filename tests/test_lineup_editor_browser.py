@@ -2800,3 +2800,118 @@ def test_sidebar_photo_thumbnails_open_lightbox(
             expect(thumb).to_be_focused()
         assert errors == []
         browser.close()
+
+
+def test_a_priority_lineup_flags_what_never_shows_and_stages_the_fix(
+    real: tuple[str, Flask], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A priority lineup where Photos (no conditions) sits above a night
+    window: the night one is flagged, the save bar counts it, and the fix
+    stages the reorder for Save lineup like a drag."""
+    import datetime as dt
+
+    from playwright.sync_api import sync_playwright
+
+    import app.scheduler_conditions as sc
+
+    class _Noon(dt.datetime):
+        @classmethod
+        def now(cls, tz: dt.tzinfo | None = None) -> dt.datetime:
+            return cls(2026, 10, 28, 12, 0, tzinfo=tz)
+
+    monkeypatch.setattr(sc, "datetime", _Noon)
+    base, app = real
+    app.config["PAGE_STORE"].save(Page(id="night", name="Night", device_ids=["tv"]))
+
+    def ha(entity: str, unknown: str) -> dict[str, Any]:
+        return {
+            "source_kind": "ha_entity",
+            "source_id": entity,
+            "operator": "==",
+            "value": "printing",
+            "if_unknown": unknown,
+        }
+
+    night = {
+        "source_kind": "time_window",
+        "operator": "in",
+        "value": {"start_local": "23:00", "end_local": "03:00", "days_of_week": []},
+    }
+    app.config["DECK_STORE"].upsert(
+        Deck(
+            id="door", name="Door Frame", device_ids=["tv"],
+            pages=[
+                DeckPage.model_validate({"page_id": "clock", "conditions": [ha("sensor.printer_a", "fail")]}),
+                DeckPage.model_validate({"page_id": "climate", "conditions": [ha("sensor.printer_b", "pass")]}),
+                DeckPage(page_id="photos"),
+                DeckPage.model_validate({"page_id": "night", "conditions": [night]}),
+            ],
+            advance="timer", advance_interval_minutes=30, advance_mode="priority",
+            advance_anchor="00:00", advance_days_of_week=ALL_DAYS,
+        )
+    )  # fmt: skip
+    why = "Photos (3rd) has no conditions, so it always wins first."
+    state = "#dxe-save-state"
+    with sync_playwright() as p:
+        browser, page, errors = _open(p, base, "/decks/door/edit")
+        night_tile = page.locator('[data-step="night"]')
+        assert "is-never" in night_tile.get_attribute("class")
+        assert night_tile.get_attribute("title") == why
+        assert night_tile.locator(".lu-never").inner_text() == "Never shows"
+        assert page.locator('[data-step="photos"] .lu-cond.fb').inner_text() == "Fallback"
+        assert page.locator(state).inner_text() == "All changes saved · 1 dashboard can never show"
+        # While it runs as saved, each one says why it is not on screen.
+        conds = [
+            page.locator(f'[data-step="{i}"] .lu-cond').inner_text()
+            for i in ("clock", "climate", "photos", "night")
+        ]
+        assert conds[0] == "Skipped: Printer a is not printing"
+        assert conds[1] == "Only while Printer b is printing"
+        assert conds[2] == "Fallback"
+        assert conds[3] == "Skipped: outside 11 PM–3 AM"
+        assert (
+            page.locator('[data-step="photos"] .lu-cond')
+            .get_attribute("title")
+            .startswith("Waiting: Climate is ahead of it. ")
+        )
+        # The sidebar says why, with the fix beside it; the fix is staged.
+        page.locator('[data-expand="night"]').click()
+        notice = page.locator("#dashboard-sidebar .ds-reach")
+        assert notice.inner_text().startswith("Never shows. " + why)
+        notice.get_by_role("button", name="Move above Photos").click()
+        assert _steps(page) == ["clock", "climate", "night", "photos"]
+        assert page.locator(".lu-never, .is-never").count() == 0
+        assert page.locator("#dashboard-sidebar .ds-reach").count() == 0
+        assert page.locator(state).inner_text() == "Unsaved changes"
+        assert page.locator('[data-step="photos"] .lu-cond.fb').inner_text() == "Fallback"
+        _save(page)
+        assert errors == []
+        browser.close()
+    assert [pg.page_id for pg in app.config["DECK_STORE"].get("door").pages] == [
+        "clock",
+        "climate",
+        "night",
+        "photos",
+    ]
+
+
+def test_the_editors_reachability_rule_matches_the_servers(real: tuple[str, Flask]) -> None:
+    """R.alwaysPasses (the editor's unsaved order) and app.lineup_reach (the
+    Lineups page) answer every case the same."""
+    from playwright.sync_api import sync_playwright
+
+    from app.lineup_reach import always_passes
+    from tests.test_lineup_reach import CASES
+
+    base, _app = real
+    with sync_playwright() as p:
+        browser, page, errors = _open(p, base, "/decks/art/edit")
+        got = page.evaluate(
+            "cases => cases.map(([c, s, e, d]) => TesseraeLineupsRender.alwaysPasses(c, s, e, d))",
+            [[c, s, e, d] for c, s, e, d, _want in CASES],
+        )
+        assert got == [always_passes(c, s, e, d) for c, s, e, d, _want in CASES]
+        assert got == [want for *_, want in CASES]
+        _settle(page)
+        assert errors == []
+        browser.close()
