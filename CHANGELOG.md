@@ -6,6 +6,10 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Changing a condition in a dashboard's sidebar no longer stacks extra copies of the condition editor, and a time can be typed without focus jumping away.
+
 ## [0.523.0], 2026-12-07
 
 ### Security
@@ -38,10 +42,6 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 ### Changed
 
 - The MCP bridge this server expects is `tesserae-mcp` 0.23.0, which lets an agent read, save and add any of a screen's control panels (`panel`, `new_panel`). The Agent page tells an older bridge to update.
-
-### Fixed
-
-- Changing a condition in a dashboard's sidebar no longer stacks extra copies of the condition editor, and a time can be typed without focus jumping away.
 
 ## [0.519.0], 2026-12-06
 
