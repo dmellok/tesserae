@@ -1380,6 +1380,125 @@ def test_a_live_camera_is_answered_from_its_stream(
         native_live.stop_all()
 
 
+def test_a_video_camera_is_watched_over_webrtc(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Where Home Assistant offers WebRTC for a camera, the server is its
+    viewer: the offer goes over the WebSocket API, the answer comes back as
+    an event, and the pictures are decoded out of the video that follows. The
+    other end here is a real one, in this process: aiortc answering with a
+    track of blue pictures, so the video crosses a real connection."""
+    import asyncio
+    import contextlib
+    import io
+    import queue
+    import threading
+
+    pytest.importorskip("av")
+    aiortc = pytest.importorskip("aiortc")
+    import av
+    from PIL import Image
+
+    from app import native_live, native_pictures
+
+    class _Blue(aiortc.VideoStreamTrack):  # type: ignore[misc]
+        async def recv(self) -> Any:
+            pts, time_base = await self.next_timestamp()
+            frame = av.VideoFrame.from_image(Image.new("RGB", (320, 240), "#1030e0"))
+            frame.pts, frame.time_base = pts, time_base
+            return frame
+
+    loop = asyncio.new_event_loop()
+    runner = threading.Thread(target=loop.run_forever, daemon=True)
+    runner.start()
+    peers: list[Any] = []
+    sent: list[dict[str, Any]] = []
+
+    async def _answer(offer: str) -> str:
+        pc = aiortc.RTCPeerConnection()
+        peers.append(pc)
+        pc.addTrack(_Blue())
+        await pc.setRemoteDescription(aiortc.RTCSessionDescription(sdp=offer, type="offer"))
+        await pc.setLocalDescription(await pc.createAnswer())
+        return str(pc.localDescription.sdp)
+
+    class _Socket:
+        def __init__(self) -> None:
+            self.said: queue.Queue[str] = queue.Queue()
+
+        def send(self, text: str) -> None:
+            command = json.loads(text)
+            sent.append(command)
+            self.said.put(
+                json.dumps({"id": command["id"], "type": "result", "success": True, "result": None})
+            )
+            event = {"type": "session", "session_id": "one"}
+            self.said.put(json.dumps({"id": command["id"], "type": "event", "event": event}))
+            answer = asyncio.run_coroutine_threadsafe(_answer(command["offer"]), loop).result(20)
+            event = {"type": "answer", "answer": answer}
+            self.said.put(json.dumps({"id": command["id"], "type": "event", "event": event}))
+
+        def recv(self, timeout: float | None = None) -> str:
+            try:
+                return self.said.get(timeout=timeout)
+            except queue.Empty:
+                raise TimeoutError from None
+
+    class _Ha:
+        @staticmethod
+        def base_url() -> str:
+            return "http://ha.test"
+
+        @staticmethod
+        def _headers() -> dict[str, str]:
+            return {}
+
+        @staticmethod
+        def get_state(entity_id: str) -> dict[str, Any]:
+            return {"attributes": {"supported_features": 2}}
+
+        @staticmethod
+        @contextlib.contextmanager
+        def ws_open(*, timeout: float = 15.0) -> Any:
+            yield _Socket()
+
+        @staticmethod
+        def ws_command(command: dict[str, Any], *, timeout: float = 15.0) -> dict[str, Any]:
+            raise AssertionError("HLS was asked for though WebRTC gave pictures")
+
+        @staticmethod
+        def _urlopen(req: Any, *, timeout: float) -> Any:
+            # Its still, shown while the video is being opened.
+            return io.BytesIO(_jpeg("green"))
+
+    monkeypatch.setattr(native_pictures, "_ha", lambda _app: _Ha)
+    client = app.test_client()
+    auth = _register(app, client)
+    scene = json.loads(json.dumps(SCENE))
+    scene["sources"] = {"cam": {"picture": {"ha": "camera.printer"}}}
+    scene["pages"][0]["root"] = {"type": "image", "bind": "cam", "live": True}
+    client.put("/devices/native/sticky/scene.json", json=scene)
+    url = "/api/v1/device/sticky/native/image/cam?w=128&h=96&inks=0&fmt=jpeg"
+    try:
+        seen = (0, 0, 0)
+        for _ in range(400):
+            got = client.get(url, headers=auth)
+            assert got.status_code == 200 and got.mimetype == "image/jpeg"
+            seen = Image.open(io.BytesIO(got.data)).convert("RGB").getpixel((64, 48))
+            if seen[2] > 180 and seen[1] < 100:
+                break
+            time.sleep(0.02)
+        # The video's own picture, not the still.
+        assert seen[2] > 180 and seen[0] < 80 and seen[1] < 100
+        assert sent[0]["type"] == "camera/webrtc/offer" and sent[0]["entity_id"] == "camera.printer"
+        assert "m=video" in sent[0]["offer"]
+    finally:
+        native_live.stop_all()
+        for pc in peers:
+            asyncio.run_coroutine_threadsafe(pc.close(), loop).result(10)
+        loop.call_soon_threadsafe(loop.stop)
+        runner.join(10)
+        loop.close()
+
+
 def test_a_fast_video_camera_has_every_second_picture_kept() -> None:
     """A camera at 30 pictures a second is thinned to 15, not to 10: which
     pictures are kept goes by their own stamps, with a little to spare."""
@@ -1406,7 +1525,9 @@ def test_a_fast_video_camera_has_every_second_picture_kept() -> None:
 def test_a_video_camera_is_decoded_from_its_stream(
     app: Flask, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
+    import contextlib
     import io
+    import sys
 
     av = pytest.importorskip("av")
     from PIL import Image
@@ -1425,6 +1546,7 @@ def test_a_video_camera_is_decoded_from_its_stream(
         for packet in stream.encode():
             out.mux(packet)
     asked: list[dict[str, Any]] = []
+    offered: list[dict[str, Any]] = []
 
     class _Ha:
         @staticmethod
@@ -1438,6 +1560,23 @@ def test_a_video_camera_is_decoded_from_its_stream(
         @staticmethod
         def get_state(entity_id: str) -> dict[str, Any]:
             return {"attributes": {"supported_features": 2}}
+
+        @staticmethod
+        @contextlib.contextmanager
+        def ws_open(*, timeout: float = 15.0) -> Any:
+            # A camera Home Assistant has no WebRTC for: the offer is refused.
+            class _Refuses:
+                def send(self, text: str) -> None:
+                    offered.append(json.loads(text))
+
+                def recv(self, timeout: float | None = None) -> str:
+                    error = {
+                        "code": "webrtc_offer_failed",
+                        "message": "Camera does not support WebRTC",
+                    }
+                    return json.dumps({"id": 1, "type": "result", "success": False, "error": error})
+
+            yield _Refuses()
 
         @staticmethod
         def ws_command(command: dict[str, Any], *, timeout: float = 15.0) -> dict[str, Any]:
@@ -1470,6 +1609,9 @@ def test_a_video_camera_is_decoded_from_its_stream(
             time.sleep(0.02)
         # The video's own picture, not the still.
         assert seen[2] > 180 and seen[0] < 80 and seen[1] < 100
+        # WebRTC was tried first and refused; HLS had the camera after that.
+        if "aiortc" in sys.modules:
+            assert offered and offered[0]["type"] == "camera/webrtc/offer"
         assert asked[0] == {"type": "camera/stream", "entity_id": "camera.printer", "format": "hls"}
     finally:
         native_live.stop_all()

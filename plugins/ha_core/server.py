@@ -20,6 +20,7 @@ import time
 import urllib.error
 import urllib.request
 import uuid
+from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import quote
@@ -377,6 +378,41 @@ def ws_command(command: dict[str, Any], *, timeout: float = 15.0) -> dict[str, A
             result = json.loads(ws.recv(timeout=remaining))
             if result.get("id") == 1 and result.get("type") == "result":
                 return dict(result)
+
+
+@contextlib.contextmanager
+def ws_open(*, timeout: float = 15.0) -> Iterator[Any]:
+    """An authenticated socket to HA's WebSocket API, for a command that goes
+    on answering after its result (a subscription: a camera's WebRTC
+    session). The caller sends its commands as JSON text with ids of its own
+    and reads what comes with ``recv(timeout)``, which raises TimeoutError
+    when nothing does. What the command set up lasts as long as the socket.
+    Raises as ws_command does."""
+    if not is_configured():
+        raise _not_configured()
+    from websockets.sync.client import connect
+
+    url = base_url()
+    ws_url = "wss://" + url[8:] if url.startswith("https://") else "ws://" + url.split("://", 1)[-1]
+    ws_url = ws_url.rstrip("/") + "/api/websocket"
+    ssl_context = _ssl_context() if ws_url.startswith("wss://") else None
+    extra: dict[str, Any] = {"ssl": ssl_context} if ssl_context is not None else {}
+    with connect(
+        ws_url,
+        open_timeout=timeout,
+        close_timeout=2,
+        user_agent_header=USER_AGENT,
+        max_size=1 << 20,
+        **extra,
+    ) as ws:
+        hello = json.loads(ws.recv(timeout=timeout))
+        if hello.get("type") != "auth_required":
+            raise RuntimeError(f"unexpected Home Assistant greeting: {hello.get('type')}")
+        ws.send(json.dumps({"type": "auth", "access_token": token()}))
+        answer = json.loads(ws.recv(timeout=timeout))
+        if answer.get("type") != "auth_ok":
+            raise RuntimeError("Home Assistant refused the access token")
+        yield ws
 
 
 def auth_retry_after() -> float:

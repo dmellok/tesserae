@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tesserae"
-version = "0.529.1"
+version = "0.530.0"
 description = "E-ink dashboard companion. Compose tile-based dashboards, render headless, push frames over MQTT."
 requires-python = ">=3.11"
 license = { text = "AGPL-3.0-or-later" }
@@ -78,6 +78,12 @@ dependencies = [
     # there is no system ffmpeg to install. Imported only when a screen
     # shows a video camera; without it the camera falls back to stills.
     "av>=14,<17",
+    # WebRTC, for watching a video camera through Home Assistant a
+    # fraction of a second behind it (app/native_live.py); HLS, which is
+    # seconds behind, is what is used where this gives nothing. Pure Python
+    # over PyAV, with wheels for its SRTP and checksum parts. Imported only
+    # when a screen shows such a camera live. BSD licence.
+    "aiortc>=1.10,<2",
 ]
 
 [project.scripts]
