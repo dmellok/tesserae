@@ -24,8 +24,11 @@
 // - a small "rule" badge on ruled tiles in the editor preview (.ev2pv-cell
 //   buttons); which tiles have rules comes from this script tag's
 //   data-ruled JSON list of cell ids, then from each save;
-// - the "Show when" group in each widget row (page_editor_v2.html,
-//   [data-ev2-rules-hook]), mounted the first time it opens.
+// - EV2Rules.setRuled(ids): the editor (direct.js) says which cells have
+//   rules after a change that moves them;
+// - a "Show when" <details data-ev2-rules-hook> group, if a page has one,
+//   mounted the first time it opens. The dashboard editor mounts the builder
+//   in its side panel's Rules tab instead (direct.js).
 // Controls carry no ``name``, so the widget row's form autosave ignores them.
 (function () {
   "use strict";
@@ -869,6 +872,13 @@
     previewParam: () => previewMode,
     setPreviewMode,
     hasRules: (cellId) => ruled.has(cellId),
+    // The editor's cells moved (a swap, a move, undo): rules go with their
+    // widget, so the badges follow the ids that have rules now.
+    setRuled(ids) {
+      ruled.clear();
+      (ids || []).forEach((id) => ruled.add(String(id)));
+      paintBadges();
+    },
   };
 
   if (document.readyState === "loading")

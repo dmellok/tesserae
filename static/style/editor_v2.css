@@ -2753,6 +2753,9 @@ body:has(#ev2-bar) :is(#job-tray, #agent-follow) {
   overflow: auto;
   padding: 0 var(--ev2-gap) var(--ev2-gap);
 }
+.ev2-insp-rules {
+  padding-top: var(--ev2-gap);
+}
 .ev2-insp-body[hidden],
 .ev2-insp-rules[hidden],
 .ev2-cp[hidden],
@@ -2872,4 +2875,21 @@ body:has(#ev2-bar) :is(#job-tray, #agent-follow) {
     width: 44px;
     height: 44px;
   }
+}
+
+/* The number of "Show when" rules beside the Rules tab's name. */
+.ev2-tab-n:empty {
+  display: none;
+}
+.ev2-tab-n {
+  display: inline-block;
+  min-width: 1.4em;
+  margin-left: 2px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--t-fg);
+  color: var(--t-surface);
+  font-size: 11px;
+  line-height: 1.5;
+  text-align: center;
 }

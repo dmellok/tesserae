@@ -41,6 +41,9 @@ CONTENT_FIELDS: Final = (
     "on_slide",
     "update_on_change",
     "update_schedule",
+    # "Show when" rules and their alternative travel with the widget.
+    "show_when",
+    "otherwise",
 )
 
 # The smallest side a cell may have, in panel pixels, when it is new or its

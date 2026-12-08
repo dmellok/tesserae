@@ -314,13 +314,11 @@ def test_plus_adds_a_cell_and_the_catalog_fills_it_without_a_reload(
         browser.close()
 
 
-def test_rules_tab_mounts_rules_js_when_it_is_there(server: tuple[str, Flask], pw: Any) -> None:
-    base, _app = server
-    stub = (
-        "window.EV2Rules = { mount(el, pageId, cellId) {"
-        " el.textContent = 'rules for ' + pageId + '/' + cellId; } };"
-    )
-    browser, page, errors = _open(pw, base, init=stub)
+def test_rules_tab_mounts_the_show_when_builder(server: tuple[str, Flask], pw: Any) -> None:
+    """The side panel's Rules tab holds rules.js's builder for the selected
+    widget, built again for each cell; an empty space has no Rules tab."""
+    base, app = server
+    browser, page, errors = _open(pw, base)
     try:
         page.click('.ev2pv-cell[data-cell-id="c1"]')
         assert page.is_visible('[data-ev2-tab="rules"]')
@@ -328,15 +326,29 @@ def test_rules_tab_mounts_rules_js_when_it_is_there(server: tuple[str, Flask], p
         assert page.is_visible('[data-ev2-cp="c1"] [data-ev2-pane="look"]')
         assert not page.is_visible('[data-ev2-cp="c1"] [data-ev2-pane="content"]')
         page.click('[data-ev2-tab="rules"]')
-        assert page.text_content("#ev2-rules") == "rules for demo/c1"
+        page.locator("#ev2-rules").get_by_label("Show this tile").wait_for()
         assert page.get_attribute("#ev2-rules", "data-cell-id") == "c1"
-        assert not errors, errors
-    finally:
-        browser.close()
+        page.locator("#ev2-rules").get_by_label("Show this tile").select_option("when")
+        page.locator("#ev2-rules").get_by_label("Rule 1: what to check").select_option("days")
+        page.locator("#ev2-rules").get_by_role("button", name="Weekend").click()
+        page.wait_for_function("() => EV2.direct.history().slice(-1)[0] === 'Rules change'")
+        page.wait_for_function(
+            "() => document.querySelector('[data-ev2-tab-rules-n]').textContent === '1'"
+        )
+        page.wait_for_selector('.ev2pv-cell[data-cell-id="c1"] .ev2r-pvbadge', state="attached")
 
-    browser, page, errors = _open(pw, base)
-    try:
-        page.click('.ev2pv-cell[data-cell-id="c1"]')
+        # Swapping carries the rule (and its badge) to the other box.
+        page.evaluate("() => EV2.direct.op({op: 'swap', cell: 'c1', target: 'c3'})")
+        page.wait_for_function("() => EV2.direct.history().slice(-1)[0] === 'Swap'")
+        assert _cells(app)["c3"][4] == "clock_word"
+        page_cells = app.config["PAGE_STORE"].get("demo").cells
+        assert next(c for c in page_cells if c.id == "c3").show_when is not None
+        assert next(c for c in page_cells if c.id == "c1").show_when is None
+        page.wait_for_selector('.ev2pv-cell[data-cell-id="c3"] .ev2r-pvbadge', state="attached")
+        assert page.locator('.ev2pv-cell[data-cell-id="c1"] .ev2r-pvbadge').count() == 0
+
+        page.click('.ev2pv-cell[data-cell-id="c4"]', position={"x": 8, "y": 30})
+        page.wait_for_function("() => EV2.direct.selected() === 'c4'")
         assert not page.is_visible('[data-ev2-tab="rules"]')
         assert not errors, errors
     finally:

@@ -47,6 +47,8 @@
     "on_slide",
     "update_on_change",
     "update_schedule",
+    "show_when",
+    "otherwise",
   ];
 
   const S = {
@@ -82,7 +84,14 @@
     S.bar = body.status_bar_cell_id || null;
     S.panel = body.panel || S.panel;
     S.min = body.min || S.min;
+    // "Show when" rules travel with a widget (move, swap, undo): keep the
+    // preview's "rule" badges on the cells that have them now.
+    const rules = window.EV2Rules;
+    if (rules && typeof rules.setRuled === "function")
+      rules.setRuled(S.cells.filter((c) => ruleCount(c) > 0).map((c) => c.id));
   }
+  const ruleCount = (c) =>
+    c && c.show_when && Array.isArray(c.show_when.rules) ? c.show_when.rules.length : 0;
   const refused = (err) => Boolean(err && (err.status === 409 || err.status === 404));
 
   // Let pending autosaves land first, and the cells catch up with them.
@@ -203,6 +212,10 @@
       before.length !== S.cells.length ||
       S.cells.some((c) => !old.has(c.id) || boxKey(old.get(c.id)) !== boxKey(c));
     if (o.record) record(o.record, o.key);
+    // The selected cell's rules changed under the Rules tab (undo, a swap):
+    // build it again from the saved rules.
+    const rulesEl = document.getElementById("ev2-rules");
+    if (rulesEl && changed.includes(S.selected)) rulesEl.__ev2Mounted = null;
     EV2.emit("ev2:saved", { cells: geom(S.cells) });
     if (moved) EV2.emit("ev2:layout-changed", { cells: geom(S.cells) });
     try {
@@ -293,8 +306,13 @@
         );
         if (changed || moved)
           record(
-            keys.length === 1 && keys[0].includes(":plugin:") ? "Widget change" : "Settings change",
-            keys.length === 1 ? keys[0] : null
+            keys.length === 1 && keys[0].includes(":plugin:")
+              ? "Widget change"
+              : keys.length === 1 && keys[0].startsWith("rules:")
+                ? "Rules change"
+                : "Settings change",
+            // (rules saves are debounced already: each one is a step)
+            keys.length === 1 && !keys[0].startsWith("rules:") ? keys[0] : null
           );
         if (moved) EV2.emit("ev2:cells", { cells: geom(S.cells) });
         // The row's summary line follows the options; the open form stays.
@@ -307,6 +325,13 @@
     })();
     return syncing;
   }
+  // The Rules tab saves through its own route (rules.js): read the cells
+  // back so the next layout change carries the rules, and keep each save
+  // in the history.
+  document.addEventListener("ev2:rules-changed", (ev) => {
+    const id = ev.detail && ev.detail.cellId;
+    if (id) scheduleSync(`rules:${id}`);
+  });
   EV2.on("ev2:saved", (d) => {
     const form = d && d.form;
     if (!form || !form.matches || !form.matches("[data-ev2-cell-form]")) return;
@@ -458,11 +483,13 @@
     // Tabs: Look for a widget, Rules when rules.js is loaded.
     const hasLook = filled && !isBar;
     const hasRules =
-      Boolean(window.EV2Rules && typeof window.EV2Rules.mount === "function") && !isBar;
+      Boolean(window.EV2Rules && typeof window.EV2Rules.mount === "function") && filled && !isBar;
+    const n = ruleCount(c);
+    q("[data-ev2-tab-rules-n]").textContent = n ? String(n) : "";
     q('[data-ev2-tab="look"]').hidden = !hasLook;
     q('[data-ev2-tab="rules"]').hidden = !hasRules;
     q("[data-ev2-rules-soon]").hidden = true;
-    q("[data-ev2-insp-tabs]").hidden = !filled && !hasRules;
+    q("[data-ev2-insp-tabs]").hidden = !filled;
     if ((S.tab === "look" && !hasLook) || (S.tab === "rules" && !hasRules)) S.tab = "content";
     setTab(S.tab);
     // The actions under the panel.
@@ -510,7 +537,7 @@
     el.replaceChildren();
     el.__ev2Mounted = S.selected;
     try {
-      api.mount(el, EV2.pageId, S.selected);
+      api.mount(el, cfg.pageId, S.selected);
     } catch (err) {
       console.error("[ev2] rules failed to mount:", err);
     }

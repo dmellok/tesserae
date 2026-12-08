@@ -2741,24 +2741,8 @@ def update_cell(page_id: str, cell_id: str) -> Response:
 # Geometry (x/y/w/h) and the cell id itself are deliberately absent: they belong
 # to the slot, and keeping them put means list order, the status-bar index and
 # preset detection (all of which key off position) are untouched by a move.
-_CELL_CONTENT_FIELDS: Final = (
-    "plugin",
-    "options",
-    "theme",
-    "style",
-    "font",
-    "zoom",
-    "padding_override",
-    "dither",
-    "on_tap",
-    "on_swipe",
-    "on_slide",
-    "update_on_change",
-    "update_schedule",
-    # "Show when" rules and their alternative travel with the widget.
-    "show_when",
-    "otherwise",
-)
+# (The list lives in app.cell_tiling, shared with the preview's operations.)
+_CELL_CONTENT_FIELDS: Final = cell_tiling.CONTENT_FIELDS
 
 
 @bp.post("/<page_id>/cells/<cell_id>/swap")

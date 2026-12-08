@@ -132,12 +132,17 @@ def test_add_a_rule_in_the_editor(pw: Any, server: Any, width: int) -> None:
     page.on("pageerror", lambda e: errors.append(str(e)))
     try:
         page.goto(f"{base}/pages/{PAGE_ID}", wait_until="domcontentloaded")
-        page.wait_for_function("() => window.EV2 && EV2.widgets && window.EV2Rules")
+        page.wait_for_function(
+            "() => window.EV2 && EV2.widgets && window.EV2Rules && EV2.direct"
+            " && EV2.direct.cells().length"
+        )
+        # Select the cell; its side panel's Rules tab holds the builder.
         page.evaluate("() => { EV2.steps.open('widgets'); EV2.widgets.openRow('right'); }")
-        hook = page.locator('[data-ev2-rules-hook][data-cell-id="right"]')
-        assert hook.locator("[data-ev2r-sum]").inner_text() == "always"
-        hook.locator("summary").click()
-        builder = hook.locator(".ev2r")
+        tab = page.locator('[data-ev2-insp] [data-ev2-tab="rules"]')
+        count = tab.locator("[data-ev2-tab-rules-n]")
+        assert count.inner_text() == ""
+        tab.click()
+        builder = page.locator("#ev2-rules .ev2r")
         show = builder.get_by_label("Show this tile")
         show.wait_for()
         show.select_option("when")
@@ -155,7 +160,7 @@ def test_add_a_rule_in_the_editor(pw: Any, server: Any, width: int) -> None:
             "match": "all",
             "rules": [{"kind": "time", "start": "00:00", "end": "23:59"}],
         }
-        assert hook.locator("[data-ev2r-sum]").inner_text() == "1 rule"
+        _wait(lambda: count.inner_text() == "1")
 
         # A second rule, the weekend, joined by "any".
         builder.get_by_role("button", name="Add a rule").click()
@@ -211,7 +216,13 @@ def test_add_a_rule_in_the_editor(pw: Any, server: Any, width: int) -> None:
         # Back to always: the rules go.
         builder.get_by_label("Show this tile").select_option("always")
         _wait(lambda: right().show_when is None)
-        assert hook.locator("[data-ev2r-sum]").inner_text() == "always"
+        _wait(lambda: count.inner_text() == "")
+        # Each save is one step in the editor's history; undo brings the
+        # rules back, and the builder shows them again.
+        page.locator("[data-ev2-undo]").click()
+        _wait(lambda: right().show_when is not None and len(right().show_when.rules) == 2)
+        builder.get_by_label("Rule 2: what to check").wait_for()
+        assert count.inner_text() == "2"
         assert page.evaluate("() => document.documentElement.scrollWidth <= innerWidth + 1")
         assert errors == []
     finally:

@@ -168,6 +168,18 @@ def test_swap_moves_content_and_keeps_boxes() -> None:
     assert (out[1].plugin, out[1].options) == ("clock", {"k": "a"})
 
 
+def test_show_when_rules_go_with_the_widget() -> None:
+    rules = {"match": "all", "rules": [{"kind": "days", "days": [5, 6]}]}
+    a = Cell(id="a", plugin="clock", x=0, y=0, w=400, h=480, show_when=rules)
+    cells = [a, c("b", 400, 0, 400, 480, plugin="weather")]
+    out = T.swap(cells, "a", "b")
+    assert out[0].show_when is None
+    assert out[1].show_when is not None and out[1].show_when.rules[0].kind == "days"
+    # Removing the widget takes its rules too: an empty space is always empty.
+    emptied, _ = T.remove(out, "b")
+    assert emptied[1].plugin is None and emptied[1].show_when is None
+
+
 def test_move_beside_splits_the_target_and_fills_the_old_space() -> None:
     # | a | b | c |, drag a onto c's bottom edge.
     cells = [
