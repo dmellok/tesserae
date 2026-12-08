@@ -8,10 +8,14 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ### Added
 
+- The control panel editor has a "Show when" section for every part: Always, Show when or Hide when, a thing from Home Assistant, and "is on" or one of its states, written as the part's `when`, `unless` and `is`. The preview can be shown as if the rule were met or not, without telling the house, and the layers mark each part that has a rule.
+- The control panel editor counts what on the panel will not draw or work as written, in its top bar. The list picks the part a warning names, the part is marked in the layers and the inspector, and a misspelt key, an icon that is not there or a page that is not there is fixed in a click.
+- The control panel editor's preview can be paused and played: playing, as before, what blinks, drifts, spins or rolls moves; paused, the page holds still. Nothing moves on paper.
 - An agent saving or previewing a control panel is told what will not draw or work as written: an unknown icon, type or key, a bind or an action that names nothing, a page opened that is not there, a spin with nothing to turn it. Each warning names the page and the node. The scene is saved and drawn as before.
 - An agent can see a control panel move: the preview draws the page at up to 12 moments over up to ten seconds and lays them out as one picture, each labelled with its time and what moved outlined, or as an animated GIF.
 - An agent can change one page or one node of a control panel without sending the whole of it, and can hand a large scene over as a file.
 - The device list an agent reads gives each screen's firmware version and, for a screen that draws its own page, its size in the design pixels a page is written in (a 1280x800 glass is 768x480).
+- Arranging a control panel by hand. On a page drawn freely a part dragged or sized snaps to the page's edges, padding and middle, to the edges and middles of the parts beside it and to an even gap between two of them, and else to steps of eight; thin lines show what it snapped to and a label gives its place and size. Alt places it freely and Shift keeps a move to one line. Shift-click, a rectangle dragged round, or Ctrl/Cmd-A picks several, which move together and are lined up, spread evenly, made the same width or height or tidied from a bar over the stage, each as one step to undo. On a grid page a tile is sized by its right or bottom edge as well as its corner, swaps with a tile of its size it is dropped on, and an empty cell has a + to put something there. A finger picks a tile first and drags it after, so a swipe still scrolls.
 
 ### Fixed
 

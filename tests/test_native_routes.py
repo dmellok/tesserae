@@ -1965,3 +1965,32 @@ def test_a_detailed_history_says_its_zone_only_when_one_is_set(
     offset = datetime.fromtimestamp(got["to"], zone).utcoffset()
     assert offset is not None and got["tz"] == int(offset.total_seconds())
     assert got["tz"] in (9 * 3600 + 1800, 10 * 3600 + 1800)
+
+
+def test_the_editor_is_told_what_will_not_draw(app: Flask) -> None:
+    client = app.test_client()
+    _register(app, client)
+    scene = {
+        "scene": 0,
+        "pages": [
+            {
+                "id": "home",
+                "root": {
+                    "type": "box",
+                    "children": [{"type": "text", "text": "Hi", "colour": "#fff"}],
+                },
+            }
+        ],
+    }
+    got = client.post("/devices/native/sticky/warnings.json", json=scene).get_json()
+    assert got["ok"] is True
+    assert got["warnings"] == [
+        'page[0] "home" > box > text[0]: unknown key "colour" on a text: it is ignored'
+        ' (did you mean "color"?)'
+    ]
+    # Nothing is saved, and what is not JSON is said so.
+    assert "colour" not in json.dumps(client.get("/devices/native/sticky/scene.json").get_json())
+    bad = client.post(
+        "/devices/native/sticky/warnings.json", data="{", content_type="application/json"
+    )
+    assert bad.status_code == 400
