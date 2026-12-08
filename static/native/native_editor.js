@@ -700,9 +700,10 @@ const setPreview = (key, value) => {
   shown.set(key, value);
   withString(key, (k) => withString(text, (v) => tn._tnw_set(k, v)));
 };
-// In the editor a camera is a still. Played, each frame is the whole picture
-// in raw pixels, fetched, copied and drawn several times a second, and the
-// editor crawls. The document keeps "live"; only the preview goes without it.
+// While a page is arranged a camera is a still. Played, each frame is the
+// whole picture in raw pixels, fetched, copied and drawn several times a
+// second, and the editor crawls. The document keeps "live"; only the preview
+// goes without it, and Try it plays the camera as the screen would.
 const stills = (key, value) => {
   if (value && value.type === "image" && value.live) {
     const still = { ...value };
@@ -860,14 +861,27 @@ const pictures = new Map();
 // Six-colour paper (kind 3) is drawn in colour like a lit glass, so its pictures come the same way.
 const INKS = [0, 4, 2, 0];
 // How long a picture is kept: every change to the document builds the page
-// again and asks again, and a camera in the editor is a still (see `stills`).
+// again and asks again, and a camera being arranged is a still (see `stills`).
 const PICTURE_KEPT_MS = 60000;
+// Is the picture under this key played somewhere in the document? While the
+// page is tried such a picture is not kept: the renderer asks for the next
+// one only when the last has come, and each ask is for a new one.
+function shownLive(key) {
+  let found = false;
+  (function walk(node) {
+    if (found || !node || typeof node !== "object") return;
+    if (node.type === "image" && node.bind === key && node.live) found = true;
+    else for (const inner of Object.values(node)) walk(inner);
+  })(doc.pages);
+  return found;
+}
 async function loadPicture(glass, key, w, h) {
   const source = doc.sources?.[key];
   if (!source?.picture) return;
   const name = JSON.stringify([source, w, h, kind]);
   let got = pictures.get(name);
-  if (!got || Date.now() - got.at > PICTURE_KEPT_MS) {
+  const keep = tryIt && shownLive(key) ? 100 : PICTURE_KEPT_MS;
+  if (!got || Date.now() - got.at > keep) {
     got = {
       at: Date.now(),
       bytes: fetch(urls.picture, {
@@ -4402,7 +4416,7 @@ const peeks = new Map();
 const peekOf = (stack) =>
   Math.min(peeks.get(stack.id) ?? 0, Math.max(0, (stack.children?.length ?? 1) - 1));
 function rendered() {
-  if (tryIt) return forPreview(doc);
+  if (tryIt) return JSON.stringify(doc);
   // While arranging, the page is not dimmed for being left alone and nothing is
   // laid over it: resting and alerts are seen when the page is tried.
   let shown = { ...doc };

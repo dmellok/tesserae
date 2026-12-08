@@ -254,11 +254,12 @@ def test_a_tile_keeps_its_settings_on_a_freed_page_and_a_box_is_given_a_tap(
         page.context.browser.close()
 
 
-def test_a_camera_that_plays_is_a_still_in_the_editor(
+def test_a_camera_that_plays_is_a_still_until_the_page_is_tried(
     live: tuple[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Played, each frame is the whole picture in raw pixels: the editor asks
-    for it once and keeps it, where it used to ask again as each one came."""
+    """Played, each frame is the whole picture in raw pixels: while the page is
+    arranged the editor asks for it once and keeps it, where it used to ask
+    again as each one came. Try it plays it."""
     from playwright.sync_api import sync_playwright
 
     from app import native_pictures
@@ -287,6 +288,17 @@ def test_a_camera_that_plays_is_a_still_in_the_editor(
         page.locator("[data-ne-glass]").select_option("0")
         page.wait_for_timeout(3000)
         assert 1 <= len(asked) <= 4, len(asked)
+        # Try it is the page as the screen has it: there the camera plays.
+        before = len(asked)
+        page.locator("label:has([data-ne-try])").click()
+        page.wait_for_timeout(2000)
+        assert len(asked) - before >= 6, len(asked) - before
+        # And is a still again once the page is back to being arranged.
+        page.locator("label:has([data-ne-try])").click()
+        page.wait_for_timeout(500)
+        before = len(asked)
+        page.wait_for_timeout(2000)
+        assert len(asked) - before <= 2, len(asked) - before
         # What is saved still plays: only the editor's own preview is a still.
         saved = _saved(page, client)
         assert saved["pages"][0]["root"]["children"][0]["live"] == 15
