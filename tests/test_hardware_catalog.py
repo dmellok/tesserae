@@ -682,3 +682,8 @@ def test_waveshare_touch_lcd_4_is_a_lit_colour_glass(
     assert board.manifest.get("touch") is True
     # 0 is the renderer's lit glass: colour, no inks.
     assert native_routes._glass(board) == (480, 480, 0)
+    # The other lit board, which lies down: an ESP32-P4 with an 8 inch glass.
+    wide = registry.devices["seeed_reterminal_d1001"]
+    assert wide.kind_of is None and wide.manifest.get("touch") is True
+    assert kind_protocol(wide) == kind_protocol(registry.devices["esp32_client"])
+    assert native_routes._glass(wide) == (1280, 800, 0)
