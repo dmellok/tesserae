@@ -6,6 +6,11 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+### Fixed
+
+- A picture on a page drawn freely had no settings in the control panel editor beyond its place: picked there, it now says what it shows (and can be given a camera or anything else from Home Assistant), whether it plays as video, its video quality, how often a still is fetched, and whether it opens to the whole screen. Any part on such a page can be given a page that a tap opens.
+- A click on the stage of a freely drawn page passes through a tap area (a box that draws nothing and only takes a tap) to what is drawn under it, where before the tap area was all that could be picked. Layers names each part by what it is ("Picture · Drive", "Tap area · opens home"), and comes into view when a part on such a page is picked.
+
 ### Added
 
 - A live camera on a control panel has a quality: Video, on the picture in the editor, is Sharp, Balanced or Smooth (`"quality": "medium"` or `"low"` on the image). Smooth packs each frame harder, and a screen that says it can scale a picture up itself (`fit=1` on its ask, the ESP32-P4 boards) is sent one at half the size, with sides its own JPEG decoder takes; that is a fraction of the bytes, and the bytes are what holds a small screen's Wi-Fi back. Such a screen is sent every live frame with sides that divide by 16, whatever the quality.

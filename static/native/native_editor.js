@@ -1866,10 +1866,41 @@ function hitPath(e) {
   return text === "" ? [] : text.split("/").map(Number);
 }
 
+// A tap area lies over other things and cannot be seen, so a click that
+// lands on one picks what is drawn under it: the topmost part at that point
+// which is not itself a tap area. The tap area is picked from Layers.
+function underTapArea(e, path) {
+  if (path && path.length && !isTapArea(nodeAt(path))) return path;
+  const [x, y] = local(e),
+    s = W / overlay.clientWidth,
+    px = x * s,
+    py = y * s;
+  let found = null;
+  const walk = (node, at) =>
+    (node.children ?? []).forEach((child, i) => {
+      const here = [...at, i],
+        r = isTapArea(child) ? null : rectAt(here);
+      if (r && px >= r.x && px < r.x + r.w && py >= r.y && py < r.y + r.h) found = here;
+      walk(child, here);
+    });
+  walk(rootNode(), []);
+  return found ?? path;
+}
+
+// The left panel's tab, by name.
+function showLeftTab(name) {
+  $("tabs").dataset.tab = name;
+  for (const t of $("tabs").querySelectorAll("[role=tab]"))
+    t.setAttribute("aria-selected", String(t.dataset.tab === name));
+}
+
 function pickDeep(path) {
   queueMicrotask(drawTree);
   sel = -1;
   deep = path && path.length ? path : null;
+  // On a page drawn freely the parts lie over one another: the list of them
+  // is how one that is covered is reached, so it is shown.
+  if (deep && !grid()) showLeftTab("layers");
   if (deep && deep.length === 1 && grid()) {
     sel = deep[0];
     deep = null;
@@ -1989,9 +2020,30 @@ overlay.addEventListener("pointerleave", () => {
 });
 
 const LAYOUT_NAMES = { card: "Card", row: "Row", col: "Column", grid: "Grid", space: "Space" };
-const describe = (n) =>
-  (FREE_PARTS[n.type]?.[0] ?? TYPES[n.type]?.name ?? LAYOUT_NAMES[n.type] ?? n.type) +
-  (n.label || n.text || n.icon ? " · " + String(n.label || n.text || n.icon).slice(0, 18) : "");
+// A box that draws nothing and holds nothing: a place to tap, laid over
+// whatever is under it.
+const isTapArea = (n) =>
+  n?.type === "box" &&
+  !n.children?.length &&
+  !n.fill &&
+  !n.border &&
+  Boolean(n.opens || n.action || n.do || n.hold);
+// What a picture shows, in a word or two: the camera's name, the dashboard's.
+const pictureWord = (n) => {
+  const of = doc?.sources?.[n.bind]?.picture;
+  if (!of) return "";
+  if (of.ha) return ha.entities.find((e) => e.entity_id === of.ha)?.name ?? of.ha;
+  return pictureName(of);
+};
+const describe = (n) => {
+  if (isTapArea(n)) {
+    const to = doc.pages.find((p) => p.id === n.opens);
+    return "Tap area" + (n.opens ? " · opens " + (to?.title || n.opens) : "");
+  }
+  const what = FREE_PARTS[n.type]?.[0] ?? TYPES[n.type]?.name ?? LAYOUT_NAMES[n.type] ?? n.type;
+  const word = n.label || n.text || (n.type === "image" && pictureWord(n)) || n.icon;
+  return what + (word ? " · " + String(word).slice(0, 22) : "");
+};
 
 // Every element of the page as a list, each a click away.
 function drawTree() {
@@ -2194,6 +2246,17 @@ const PART_FIELDS = {
     number("saturation", "Saturation", 100),
   ],
   line: [number("width", "Thickness", 2), colour("color", "Colour")],
+  image: [
+    flag("live", "Plays as video (a camera)", false),
+    choice("quality", "Video", [
+      ["", "Sharp"],
+      ["medium", "Balanced"],
+      ["low", "Smooth"],
+    ]),
+    number("every", "A new still every (seconds)"),
+    flag("open", "Opens to the whole screen on a tap", false),
+    flag("frame", "In a card", true),
+  ],
 };
 
 function drawDeep() {
@@ -2251,7 +2314,49 @@ function drawDeep() {
       );
     parts.push(row("x", "y"), row("w", "h"));
   }
+  if (node.type === "image") {
+    // What the picture is: a camera, a player's cover, anything the house has.
+    const of = doc.sources[node.bind]?.picture;
+    parts.push(
+      field(
+        "Shows",
+        el(
+          "button",
+          {
+            type: "button",
+            className: "ne-entity",
+            onclick: async () => {
+              const chosen = await pickEntity(ACCEPTS.image, "Picture: shows");
+              if (!chosen) return;
+              change(() => {
+                let key = node.bind;
+                if (!key || !doc.sources[key]?.picture) {
+                  let n = 1;
+                  while (doc.sources["picture_" + n]) n++;
+                  key = "picture_" + n;
+                }
+                doc.sources[key] = { picture: { ha: chosen.entity_id } };
+                node.bind = key;
+                if (chosen.entity_id.startsWith("camera.") && node.live == null && !node.every)
+                  node.live = true;
+              });
+            },
+          },
+          phIcon("image"),
+          el(
+            "span",
+            {},
+            of ? pictureWord(node) : "Choose from Home Assistant",
+            el("small", { textContent: of?.ha ?? "a camera, a player's cover, a person" })
+          ),
+          phIcon("caret-right")
+        )
+      )
+    );
+  }
   for (const f of PART_FIELDS[node.type] ?? []) {
+    // A video's quality is nothing to a picture that does not play.
+    if (node.type === "image" && f.prop === "quality" && !node.live) continue;
     let control;
     if (f.kind === "flag") {
       parts.push(
@@ -2302,6 +2407,24 @@ function drawDeep() {
       });
     }
     parts.push(field(f.label, control));
+  }
+  // A tap that turns to another page: any part can carry one.
+  if (doc.pages.length > 1) {
+    const opens = el(
+      "select",
+      { onchange: (e) => set("opens", e.target.value) },
+      el("option", { value: "", textContent: "Nothing" }),
+      ...doc.pages
+        .filter((p, i) => i !== page && !isSheet(p) && p.id)
+        .map((p) =>
+          el("option", {
+            value: p.id,
+            textContent: p.title || `Page ${doc.pages.indexOf(p) + 1}` + ` (${p.id})`,
+          })
+        )
+    );
+    opens.value = typeof node.opens === "string" ? node.opens : "";
+    parts.push(field("A tap opens", opens));
   }
   // Everything else a node can say, as it is written.
   const own = Object.fromEntries(Object.entries(node).filter(([k]) => k !== "children"));
@@ -2387,7 +2510,7 @@ overlay.addEventListener("pointerdown", (e) => {
   }
   if (!grid()) {
     // A page drawn freely: a click picks what is under it, and can drag it at once.
-    const path = hitPath(e);
+    const path = underTapArea(e, hitPath(e));
     pickDeep(path);
     if (deep && isFree(nodeAt(deep.slice(0, -1)))) startFreeDrag(e, false);
     return;
@@ -5016,11 +5139,7 @@ $("zoom-out").addEventListener("click", () =>
 $("zoom-fit").addEventListener("click", () => setZoom(0));
 
 for (const tab of $("tabs").querySelectorAll("[role=tab]"))
-  tab.addEventListener("click", () => {
-    $("tabs").dataset.tab = tab.dataset.tab;
-    for (const t of $("tabs").querySelectorAll("[role=tab]"))
-      t.setAttribute("aria-selected", String(t === tab));
-  });
+  tab.addEventListener("click", () => showLeftTab(tab.dataset.tab));
 $("blank-add").addEventListener("click", () => $("ha-add").click());
 $("ha-add").addEventListener("click", async () => {
   const entity = await pickEntity();
