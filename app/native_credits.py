@@ -44,3 +44,9 @@ CREDITS: tuple[str, ...] = (
     "bfaist",
     "adrian-dotco",
 )
+
+
+def shown() -> list[str]:
+    """The names as the sheet rolls them: each as it is written on GitHub,
+    with the @ before it."""
+    return [f"@{name}" for name in CREDITS]

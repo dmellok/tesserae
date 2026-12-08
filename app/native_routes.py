@@ -1193,7 +1193,7 @@ def device_scene(device: Device, *, seen: bool = False) -> dict[str, Any]:
     listed = panels(device)
     if len(listed) > 1:
         scene["_panels"] = [{"id": p["id"], "name": p["name"]} for p in listed]
-    scene["_credits"] = list(native_credits.CREDITS)
+    scene["_credits"] = native_credits.shown()
     light = _state(device).get("light")
     if isinstance(light, int) and not isinstance(light, bool) and SHEET_LIGHT_LEAST <= light < 100:
         scene["light"] = light
