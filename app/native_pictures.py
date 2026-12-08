@@ -32,7 +32,7 @@ import threading
 import time
 import urllib.parse
 import urllib.request
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, tzinfo
 from pathlib import Path
 from typing import Any
 
@@ -197,6 +197,229 @@ def history_points(app: Flask, entity_id: str, hours: int = 24, points: int = 48
             index += 1
         out.append(round(last, 2))
     return out
+
+
+# A history source's bounds. The plain list keeps the bounds it always had, so
+# an older device is sent what it always was; the detailed form reaches further.
+_LIST_HOURS, _LIST_POINTS = (1, 24 * 14), (2, 200)
+_DETAIL_HOURS, _DETAIL_POINTS = (1, 24 * 90), (2, 400)
+# Past this many hours a detailed history is read from Home Assistant's
+# long-term statistics (a mean, a lowest and a highest each hour), when the
+# entity has them: the raw states of a month are a heavy thing to ask for.
+_STATISTICS_PAST_H = 48
+
+# States that mean on or off, so a door, a switch or a presence graphs as steps.
+_BINARY = {
+    "on": 1.0,
+    "off": 0.0,
+    "open": 1.0,
+    "closed": 0.0,
+    "home": 1.0,
+    "not_home": 0.0,
+    "true": 1.0,
+    "false": 0.0,
+    "detected": 1.0,
+    "clear": 0.0,
+    "locked": 1.0,
+    "unlocked": 0.0,
+}
+
+
+def _bounded(value: Any, fallback: int, bounds: tuple[int, int]) -> int:
+    """A whole number within bounds; nothing, nought or nonsense is the fallback."""
+    try:
+        number = int(float(value)) if value else fallback
+    except (TypeError, ValueError):
+        number = fallback
+    return max(bounds[0], min(bounds[1], number))
+
+
+def history_window(source: dict[str, Any]) -> tuple[int, int, bool]:
+    """A history source's (hours, points, detail), each held within its bounds.
+
+    ``"detail": true`` asks for the object form (see ``history_detail``);
+    without it the source gives the plain list of numbers it always did."""
+    detail = source.get("detail") is True
+    hours_in, points_in = (_DETAIL_HOURS, _DETAIL_POINTS) if detail else (_LIST_HOURS, _LIST_POINTS)
+    return (
+        _bounded(source.get("hours"), 24, hours_in),
+        _bounded(source.get("points"), 48, points_in),
+        detail,
+    )
+
+
+def _reading(state: Any) -> tuple[bool, float | None]:
+    """A state as a number for a graph: (usable, number). An unavailable or
+    unknown entity is usable and None (a gap); a word that is neither a number
+    nor on/off is not usable at all and is passed over."""
+    text = str(state).strip().lower() if state is not None else "unknown"
+    if text in ("unavailable", "unknown"):
+        return True, None
+    if text in _BINARY:
+        return True, _BINARY[text]
+    try:
+        number = float(text)
+    except ValueError:
+        return False, None
+    if number != number or number in (float("inf"), float("-inf")):
+        return False, None
+    return True, number
+
+
+def _stamp(value: Any) -> float | None:
+    """A time from Home Assistant as seconds since the epoch: an ISO text, or
+    a number in seconds or (as its statistics say it) milliseconds."""
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, (int, float)):
+        return float(value) / 1000.0 if value > 1e11 else float(value)
+    try:
+        return datetime.fromisoformat(str(value).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
+def _r(value: float | None) -> float | None:
+    return None if value is None else round(value, 2)
+
+
+def _from_states(
+    rows: list[dict[str, Any]], start: float, end: float, points: int
+) -> dict[str, list[float | None]] | None:
+    """Raw states as evenly spaced points: each the last reading at or before
+    its moment (None while the entity was unavailable), with the lowest and
+    highest reading in the stretch since the moment before."""
+    events: list[tuple[float, float | None]] = []
+    for row in rows:
+        at = _stamp(row.get("last_changed") or row.get("last_updated"))
+        usable, value = _reading(row.get("state"))
+        if at is not None and usable:
+            events.append((at, value))
+    if not any(value is not None for _, value in events):
+        return None
+    events.sort(key=lambda e: e[0])
+    step = (end - start) / (points - 1)
+    out: dict[str, list[float | None]] = {"points": [], "min": [], "max": []}
+    index = 0
+    last = events[0][1]  # before the first reading, the first reading (as the list does)
+    for i in range(points):
+        moment = start + step * i
+        inside: list[float] = []
+        while index < len(events) and events[index][0] <= moment:
+            at, value = events[index]
+            last = value
+            if value is not None and at > moment - step:
+                inside.append(value)
+            index += 1
+        out["points"].append(_r(last))
+        out["min"].append(_r(None if last is None else min(inside, default=last)))
+        out["max"].append(_r(None if last is None else max(inside, default=last)))
+    return out
+
+
+def _from_statistics(
+    rows: list[dict[str, Any]], start: float, end: float, points: int
+) -> dict[str, list[float | None]] | None:
+    """Hourly statistics as evenly spaced points: the mean of the hours each
+    point's stretch touches, and their lowest and highest. A stretch no hour
+    touches is a gap, except at the end, where the hour not yet summed up
+    holds the last one's."""
+    hours: list[tuple[float, float, float, float]] = []
+    for row in rows:
+        at, mean = _stamp(row.get("start")), row.get("mean")
+        if at is None or not isinstance(mean, (int, float)) or isinstance(mean, bool):
+            continue
+        low, high = row.get("min"), row.get("max")
+        hours.append(
+            (
+                at,
+                float(mean),
+                float(low) if isinstance(low, (int, float)) else float(mean),
+                float(high) if isinstance(high, (int, float)) else float(mean),
+            )
+        )
+    if not hours:
+        return None
+    hours.sort(key=lambda h: h[0])
+    step = (end - start) / (points - 1)
+    out: dict[str, list[float | None]] = {"points": [], "min": [], "max": []}
+    # Home Assistant sums an hour up after it is over: the last row it has
+    # ends up to a couple of hours ago even when the entity never stopped.
+    fresh = end - (hours[-1][0] + 3600) <= 2 * 3600
+    for i in range(points):
+        moment = start + step * i
+        touched = [h for h in hours if h[0] <= moment and h[0] + 3600 > moment - step]
+        if not touched and fresh and moment >= hours[-1][0]:
+            touched = [hours[-1]]
+        if not touched:
+            for name in out:
+                out[name].append(None)
+            continue
+        out["points"].append(_r(sum(h[1] for h in touched) / len(touched)))
+        out["min"].append(_r(min(h[2] for h in touched)))
+        out["max"].append(_r(max(h[3] for h in touched)))
+    return out
+
+
+def _zone_offset(app: Flask, at: float) -> int | None:
+    """Seconds east of UTC at that moment in the zone set under Settings, App,
+    Timezone, for a graph's time labels. None when it is left to the system:
+    a server in a container is often on UTC whatever the house is, and the
+    device then works its zone out from its own clock."""
+    resolver = app.config.get("RESOLVE_TIMEZONE")
+    try:
+        zone = resolver() if callable(resolver) else None
+    except Exception:
+        return None
+    if not isinstance(zone, tzinfo):
+        return None
+    offset = datetime.fromtimestamp(at, zone).utcoffset()
+    return None if offset is None else int(offset.total_seconds())
+
+
+def history_detail(app: Flask, entity_id: str, hours: int = 24, points: int = 48) -> dict[str, Any]:
+    """An entity's recent history as the graph's object form::
+
+        {"from": <epoch s>, "to": <epoch s>, "tz": <seconds east of UTC>?,
+         "points": [n | None, ...], "min": [...], "max": [...]}
+
+    Points are evenly spaced from ``from`` to ``to``. None is a gap: the entity
+    was unavailable or unknown. On/off states (a door, a switch, a presence)
+    are 1 and 0. Past 48 hours the entity's long-term statistics are read when
+    Home Assistant keeps them, and its raw states when it does not."""
+    hours = max(_DETAIL_HOURS[0], min(_DETAIL_HOURS[1], int(hours)))
+    points = max(_DETAIL_POINTS[0], min(_DETAIL_POINTS[1], int(points)))
+    end = time.time()
+    start = end - hours * 3600
+    made: dict[str, Any] = {"from": int(start), "to": int(end), "points": [], "min": [], "max": []}
+    offset = _zone_offset(app, end)
+    if offset is not None:
+        made["tz"] = offset
+    mod = _ha(app)
+    if mod is None:
+        return made
+    shaped = None
+    read_statistics = getattr(mod, "statistics", None)
+    if hours > _STATISTICS_PAST_H and callable(read_statistics):
+        try:
+            rows = read_statistics(entity_id, hours=hours) or []
+            shaped = _from_statistics(rows, start, end, points)
+        except Exception:
+            shaped = None  # no statistics to be had: the raw states will do
+    if shaped is None:
+        shaped = _from_states(list(mod.history(entity_id, hours=hours) or []), start, end, points)
+    if shaped is not None:
+        made.update(shaped)
+    return made
+
+
+def history_value(app: Flask, entity_id: str, source: dict[str, Any]) -> Any:
+    """What a history source gives: the plain list, or with ``"detail": true``
+    the object form."""
+    hours, points, detail = history_window(source)
+    if detail:
+        return history_detail(app, entity_id, hours, points)
+    return history_points(app, entity_id, hours, points)
 
 
 def tick_todo(app: Flask, entity_id: str, value: Any) -> str | None:

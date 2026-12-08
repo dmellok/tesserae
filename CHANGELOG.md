@@ -12,11 +12,13 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 - The names a lit screen's sheet rolls when its mark is tapped have an @ before them, as they are written on GitHub.
 - The control panel editor's preview draws with the renderer at tesserae-native f9b248f, which keeps pages built and writes slides straight onto a lit glass where its host can.
 - The control panel editor's preview draws with the renderer at tesserae-native 6971397: the sheet's credits are headed "Credits" and roll by once.
+- The control panel editor's preview draws with the renderer at tesserae-native 20aee2b, which has graphs with several series.
 
 ### Added
 
 - The names a lit screen's sheet rolls when its mark is tapped end with those who sponsor Tesserae on GitHub, under "Sponsored by". Only sponsors who sponsor in public are named.
 - While Demo is on for a lit screen, it shows a ring where it is touched, by a hand as well as by a played touch, for filming. It goes when Demo is turned off.
+- Graphs on a control panel take several series, each from its own Home Assistant entity, with a name, a colour, a way of being drawn (a line, a filled area, steps or bars), a side for its scale, and the lowest and highest of each stretch shaded or its average drawn as a line. The graph can show its scales, a grid, a key to its series, and read out each point under a finger. In the editor a graph's series are added, ordered and taken away from a list, each picked from Home Assistant, and a time range (6 hours to 30 days) is one tap. A history source given `"detail": true` says when its points are, where the entity was unavailable, and the lowest and highest in each stretch; a door, a switch or a presence graphs as 1 and 0; and past two days it is read from Home Assistant's hourly statistics where the entity has them. A source without `"detail"` gives the list it always did. Drawing them needs firmware with the renderer that has them.
 
 ### Added
 

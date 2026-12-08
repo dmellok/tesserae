@@ -222,6 +222,24 @@ MORE PARTS
             a ring with a knob to take round; sends the number where the finger lifts
   graph     history (a key holding a list of numbers), history2 (a second series behind it),
             kind ("line" | "bars"), range (true: its highest and lowest written beside it), unit, base
+            Several series, each its own (at most 6): "series": [{"history": key, "label",
+            "color": "#RRGGBB", "kind": "line" | "area" | "step" | "bars", "axis": "left" | "right",
+            "unit", "precision", "band": true (the lowest and highest of each stretch, shaded; the line
+            is drawn over it with no area fill), "average": true (a dashed line at the series' mean)}].
+            On the graph: "stacked": true (bars one on another, for 2+ bar series), "axes", "grid",
+            "legend", "scrub" (a finger along it reads each point: on by itself when "series" is
+            given; a graph of only history / history2 scrubs only with "scrub": true).
+            A word unit ("W", "kWh") is written on the top scale label only, a sign ("°", "%") on
+            every label. A series of only 0 and 1 gets an off / on scale. The mean is shown in the
+            legend, or with no legend as a pill at the end of its line. Over 720 points a series is
+            averaged down. A null is a gap in the line; the old history / history2 graph holds the
+            last value over it instead. Feed each series from a history source with "detail": true.
+            "step" suits on and off (a heater):
+              "sources": {"temp_h": {"history": "sensor.lounge_temp", "hours": 24, "points": 96, "detail": true},
+                          "heat_h": {"history": "switch.heater", "hours": 24, "points": 96, "detail": true}}
+              {"type": "graph", "w": 360, "h": 160, "axes": true, "legend": true, "series": [
+                {"history": "temp_h", "label": "Lounge", "kind": "area", "unit": "°", "band": true},
+                {"history": "heat_h", "label": "Heater", "kind": "step", "axis": "right", "color": "#12A594"}]}
   heatmap   bind (a list of numbers, or of lists: weeks of days), rows (7), gap, radius, color, empty:
             a year of days as squares, each as dark as it was busy
   stepper   bind, action, min, max, step, unit, size: a number with a large key either side
@@ -279,6 +297,15 @@ VALUES
     {"todo": "todo.x"}  {"calendar": "calendar.x", "days": 2}  {"forecast": "weather.x"}
     A calendar's items are {text, detail, icon, title, start, end, day, where, notes, all_day}.
     {"history": "sensor.x", "hours": 24, "points": 48}   a list of numbers, oldest first, for a graph
+    {"history": "sensor.x", "hours": 168, "points": 168, "detail": true}   the same as an object:
+        {"points": [n | null, ...], "from": <epoch s>, "to": <epoch s>, "tz": <s east of UTC>?,
+         "min": [...], "max": [...]}, evenly spaced from "from" to "to" (epoch seconds or ISO 8601
+        text, if you write one yourself); "tz" for the time labels (the server gives it when a zone
+        is set under Settings; without it the screen works the zone out from its clock, else UTC);
+        null while the entity was unavailable; min and max per point for a series' "band"; on/off,
+        open/closed, home/not_home, detected/clear and locked/unlocked as 1 and 0. "hours" 1 to 2160 (90 days), "points" 2 to 400. Past 48 hours
+        it is read from Home Assistant's hourly statistics where the entity has them. A firmware
+        older than "series" draws only a plain list: give it "history" from a source without detail.
     {"widget": "<widget key>", "options": {...}, "field": "current.temp", "every": 300}
         ANY Tesserae widget's own data, as a value: the same data a dashboard's data element binds.
         Find the key with list_widgets, its options with get_widget_options, and the paths with
