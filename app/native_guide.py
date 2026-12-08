@@ -35,7 +35,10 @@ PARTS (lay these out yourself inside a card, a row or a col: any layout is a sce
   text   text | bind, style (caption label body strong title number hero), muted, align (left center right)
   icon   icon, size, muted
   key    icon, size, action; with bind + icon_on it shows icon_on while the value is on or "playing"
-  bar    bind, min, max, size; with action (+ step) it can be dragged and sends the number.
+  bar    bind, min, max, size, color, track; with action (+ step) it can be dragged and sends the number.
+         Its ends are always round (square in the os7 look): "radius" does nothing on a bar.
+         "ends": "square" squares them on a renderer newer than 6971397.
+         In a free box, given more height than width, it stands up and fills from the foot: a fader.
          With "of" it goes on by itself, for how far a record has played: bind is the seconds it stood at
          when read, "of" a key holding the whole, "since" a key holding when it was read and "running" a
          key that is on while it goes on. The screen counts the seconds in between (paper shows the last word):
@@ -63,8 +66,14 @@ FREE DRAWING (a fully custom interface: a cassette player, a hi-fi, a console; n
   bottom-right) says what x and y are measured from. A landscape 800x480 glass is 800x480 design pixels.
   ANY node takes "accent": "#RRGGBB": it and what is in it use that accent instead of the page's
   (the document's own "accent" or its palette's). What is written on it is kept readable.
-  ANY node takes: font (regular semibold display outfit pixel pixel-bold dot), font_size, letter_space,
+  ANY node may carry "id": it is for tools only (patch_native_scene finds a node by it); the
+  renderer never reads a node's id. Only "color" is a colour key ("colour" is ignored), and
+  only "font_size" sizes text ("size" is an icon's or a key's).
+  Firmware with a renderer up to 6971397 draws the pixel-bold C like an O.
+  ANY node takes: font (regular semibold display outfit pixel pixel-bold dot condensed chicago), font_size, letter_space,
   color; and "when": key / "unless": key (+ "is") to be there only while a value is on, or is not.
+  "is" may be any JSON value, a string included ("when": "mode", "is": "night"); it must match
+  exactly, type and all: "is": "3" does not match the number 3.
   "spin": {"bind": key, "period": ms, "origin": [x, y], "reverse": false} on a line or an arc turns it
   while the value is on (a tape reel is a round box with three lines that spin). Nothing moves on paper.
   "turn" stands a node at an angle instead: {"bind": key, "min": 0, "max": 100, "from": -135, "to": 135}
@@ -100,6 +109,8 @@ LIVE STACK (tiles that are only there while they matter)
     {"ha": "climate.x", "off_states": ["off"]}        anything but these words
     {"ha": "sensor.battery", "below": 20}            also "above"
   "linger": seconds it stays true after it stops, so a pause does not take the tile away.
+  A stack also stands in a free box (give the stack x, y, w, h): each child then fills the whole
+  stack, and a child's own x, y, w, h are ignored.
   A sleeping paper screen learns of a change at its next wake, so a stack there can lag by "wake_every".
   "settle": seconds a tile stays once shown (30 on paper, 0 lit), so paper does not print over and over.
 
@@ -206,14 +217,39 @@ RESTING, TIMERS, THE ALARM
   "alarm": {"at": "<key holding 07:30>", "on": "<key>", "title", "action", "snooze": 9} on the
   document rings over every page with Snooze and Stop, and sends the action "ringing" / "snoozed"
   / "stopped" so an automation can sound it.
-  text     "roll": true keeps a long line to one line that rolls round on a lit screen.
+  text     "roll": true keeps a long line to one line that rolls round on a lit screen (on paper
+           it ends in dots). The line stands at the TOP of the text's height, not in its middle.
+           Always give it "h" of at least one line: about 1.2 x font_size (the dot face 1.43 x,
+           chicago 1 x; regular 20 needs h 24). Shorter, a long line has its foot cut off and a
+           line that fits across goes BLANK (it scrolls upward instead). With no "h" it takes
+           the body height (about 23) whatever its face.
   ICONS    any Phosphor icon name works (phosphoricons.com), not only the common ones.
 
 MOVING ICONS (lit screens; paper stands still)
   "motion" on any node, an icon most of all: "spin" (a fan, a wait), "pulse", "beat" (a heart),
   "swing", "shake" (a bell), "bounce", "float". As a word it runs always; to run only while
-  something is on: {"kind": "spin", "bind": "<value key>", "is": <value>?, "period": ms?}.
+  something is on: {"kind": "spin", "bind": "<value key>", "is": <value>?, "period": ms?, "delay": ms?}.
     {"type": "icon", "icon": "fan", "size": 48, "motion": {"kind": "spin", "bind": "fan_on"}}
+  How far each goes, about the node's middle (default period in ms):
+    spin    a whole turn (1600)           pulse   swells to 14% larger and back (1800)
+    beat    two swells, 19% then 11% (1200)   swing   14 degrees each way (2400)
+    shake   20 degrees each way, dying away in the first half, then still (2200)
+    bounce  10 design px up and down in the first 3/5, then still (1500)
+    float   4 design px up and down (3200)
+  These are small: a pulse on a small icon is easy to miss. Check them with
+  render_native_preview(frames=...), which outlines what moved.
+  The period is at least 100 ms.
+  "blink" on any node flashes it: {"period": 1000, "on": period/2, "delay": 0, "low": 0,
+  "smooth": false, "bind": key?}: shown for "on" ms of every "period" (at least 40), at "low"
+  percent opacity the rest; "smooth": true breathes down and up instead; "delay" (first start
+  only) sets one behind another, so a row chases.
+  "drift" on any node moves it to and fro: {"x": 0, "y": 0, "period": 1000, "delay": 0,
+  "back": true, "bind": key?} (x, y in design px), eased; "back": false starts again from
+  where it began. Without "bind" either always runs; with one, only while the value is on
+  (true, a non-zero number, "on", "true"; not "playing", and no "is"). Never on paper.
+  "spin" on a line or an arc needs a "bind": it turns only while that value is on. Without
+  one an arc stands still and a LINE IS NOT DRAWN AT ALL. For something that always turns,
+  use "motion": "spin" instead.
   More icons: backspace arrow-fat-up keyboard magnifying-glass spinner circle-notch
   arrows-clockwise video-camera ("circle-notch" with "spin" is a wait).
 
@@ -267,7 +303,13 @@ WHOLE CARDS (fixed layout, each takes label and icon)
   chips    bind, options | options_bind, action
   list     bind, max, action, scroll               with action, rows can be ticked; "scroll": true for a long one
   chart    bind, unit, history
-  clock    hours ("24" | "12"), date, caption_bind
+  clock    hours ("24" | "12"), date, caption_bind   the time fits the card's WIDTH only (112 down to
+           44 design px), never its height: a card 380 wide loses its date under about 150 high
+           and the foot of the time under about 120 (a narrower card has a smaller time). It
+           keeps its own face: font, font_size, letter_space and align do not reach it ("color"
+           tints it). For a small or styled clock use a text with "time", or (renderer newer than
+           6971397) "style": "text", a plain time label that takes align, muted, hours, flip,
+           flip_start, font, font_size and color.
   image    bind, frame, every, live                bind names a picture key; "every": seconds asks again (a camera's still);
            "live": true (or frames a second, 5 by default, 15 at most) is a camera as it is on a lit
            screen: the next picture is asked for as soon as the last has come. Paper takes one a minute.
@@ -385,6 +427,16 @@ COLOURS THAT ARE VALUES
 WORKFLOW
   list_devices -> get_native_scene(device_id) -> edit -> render_native_preview(device_id, scene)
   -> LOOK and fix -> set_native_scene(device_id, scene). Always look before you save.
+  Both answer with WARNINGS: an unknown icon, type or key, a bind or action that names nothing,
+  an "opens" that names no page, each with its page and node path. The scene still saves and
+  draws; a warning is a part that will be blank or dead. Fix them.
+  A page that moves: render_native_preview(..., frames=4, span_ms=2000, glass="lcd") gives the
+  page at four moments with what moved outlined. Look at it for every blink, drift, motion,
+  spin and roll: one still picture cannot show them.
+  A LARGE SCENE: get_native_scene(save_path=...) writes it to a file, set_native_scene and
+  render_native_preview take scene_path=... in place of scene, and patch_native_scene changes
+  one page (by index, id or title) or one node (by its "id") without sending the rest.
+  Give the nodes you will come back to an "id".
   set_native_scene(device_id, scene, enabled=True) also sets the device to draw it: without that it
   keeps showing its dashboards (the result's "enabled" says how it stands). It changes over at its
   next check-in. Saving sends the scene to a connected screen at once. A type the device's firmware does not

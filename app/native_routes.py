@@ -2648,9 +2648,25 @@ try {
     }));
   }
   step(2600);
+  if (job.frames > 1) {
+    // The scene over time: the clock is stepped to each frame's moment and
+    // the frames are laid out in a grid, which the server cuts up again.
+    c.width = job.w * job.cols; c.height = job.h * Math.ceil(job.frames / job.cols);
+    const ctx = c.getContext("2d");
+    let done = 0;
+    for (let i = 0; i < job.frames; i++) {
+      const want = job.times[i];
+      for (let left = want - done; left > 0; left -= 16) tn._tnw_step(Math.min(16, left));
+      done = want;
+      const at = tn._tnw_pixels();
+      const px = new Uint8ClampedArray(tn.HEAPU8.buffer, at, job.w * job.h * 4).slice();
+      ctx.putImageData(new ImageData(px, job.w, job.h), (i % job.cols) * job.w, Math.floor(i / job.cols) * job.h);
+    }
+  } else {
   const at = tn._tnw_pixels();
   const px = new Uint8ClampedArray(tn.HEAPU8.buffer, at, job.w * job.h * 4).slice();
   c.getContext("2d").putImageData(new ImageData(px, job.w, job.h), 0, 0);
+  }
 } catch (err) {
   document.body.dataset.error = String(err);
   document.body.append(String(err));
@@ -2659,39 +2675,76 @@ window.__tesseraeComposed = true;
 </script>"""
 
 
+def preview_size(device: Device, scene: dict[str, Any]) -> tuple[int, int]:
+    """The glass a preview of `scene` is drawn on, in glass pixels."""
+    long_side, short_side, _kind = _glass(device)
+    if scene.get("orientation") == "portrait":
+        return short_side, long_side
+    return long_side, short_side
+
+
+def design_size(w: int, h: int, scale: Any = 1) -> tuple[int, int]:
+    """A glass's size in design pixels, the units a scene's sizes are in: one
+    design pixel is a glass pixel on a glass 480 on its short side, and the
+    scene's own "scale" multiplies every size (tn_core.c, scale_pct)."""
+    try:
+        factor = float(scale) if scale is not None else 1.0
+    except (TypeError, ValueError):
+        factor = 1.0
+    if factor <= 0:
+        factor = 1.0
+    per = factor * min(w, h) / 480.0
+    return round(w / per), round(h / per)
+
+
 def render_preview(
-    app: Flask, device: Device, scene: dict[str, Any], *, page: int = 0, glass: str | None = None
+    app: Flask,
+    device: Device,
+    scene: dict[str, Any],
+    *,
+    page: int = 0,
+    glass: str | None = None,
+    times: list[int] | None = None,
 ) -> bytes:
     """A PNG of a scene as the device would draw it: the same renderer, the
     values its sources say now, its pictures. `glass` overrides the device's
-    own ("lcd", "ink4", "ink2")."""
+    own ("lcd", "ink4", "ink2").
+
+    With `times` (ms after the usual moment, one per frame, more than one)
+    the scene is drawn at each, its virtual clock stepped between them, and the
+    PNG is the frames in a grid of ``native_motion.grid_cols`` columns: cut it
+    up with ``native_motion.split_grid``. Without it the picture is the one
+    frame it always was."""
+    from app.native_motion import grid_cols
     from app.renderer import RenderRequest, render_to_png, to_loopback_url
 
-    long_side, short_side, kind = _glass(device)
-    w, h = (
-        (short_side, long_side)
-        if scene.get("orientation") == "portrait"
-        else (long_side, short_side)
-    )
+    _long, _short, kind = _glass(device)
+    w, h = preview_size(device, scene)
     if glass in _GLASS_KINDS:
         kind = _GLASS_KINDS[glass]
     hub = _hub(app)
-    ticket = hub.put_job(
-        {
-            "scene": scene,
-            "values": resolve_values(app, device, scene),
-            "w": w,
-            "h": h,
-            "kind": kind,
-            "page": max(0, int(page)),
-            "ready": False,
-        }
-    )
+    job_doc: dict[str, Any] = {
+        "scene": scene,
+        "values": resolve_values(app, device, scene),
+        "w": w,
+        "h": h,
+        "kind": kind,
+        "page": max(0, int(page)),
+        "ready": False,
+    }
+    view_w, view_h = w, h
+    if times and len(times) > 1:
+        cols = grid_cols(len(times))
+        job_doc.update({"frames": len(times), "times": list(times), "cols": cols})
+        view_w, view_h = w * cols, h * -(-len(times) // cols)
+    ticket = hub.put_job(job_doc)
     job = hub.job(ticket) or {}
     try:
         base = app.config["BASE_URL_FN"]().rstrip("/")
         request_ = RenderRequest(
-            url=to_loopback_url(f"{base}/compose/_native/{ticket}"), viewport_w=w, viewport_h=h
+            url=to_loopback_url(f"{base}/compose/_native/{ticket}"),
+            viewport_w=view_w,
+            viewport_h=view_h,
         )
         pool = app.config.get("BROWSER_POOL")
         png = bytes(render_to_png(request_, pool=pool))
@@ -2701,7 +2754,8 @@ def render_preview(
         # The page wanted pictures. They are made now, with the browser free
         # again (a dashboard shown as a picture is itself a render), and the
         # scene is drawn a second time with them to hand.
-        inks = {0: 0, 1: 4, 2: 2}[kind]
+        # As the page asks for them (six-colour paper takes full colour).
+        inks = {0: 0, 1: 4, 2: 2}.get(kind, 0)
         made: dict[str, bytes] = {}
         sources = scene.get("sources") or {}
         for key, pw, ph in asks[:12]:
@@ -2743,6 +2797,8 @@ def preview_page(ticket: str) -> Response:
 def preview_job(ticket: str) -> Response:
     job = _preview_job(ticket)
     told = {k: job[k] for k in ("scene", "values", "w", "h", "kind", "page", "ready")}
+    # A preview over time says how many frames, at which moments, in how many columns.
+    told.update({k: job[k] for k in ("frames", "times", "cols") if k in job})
     resp = Response(json.dumps(told), mimetype="application/json")
     resp.headers["Cache-Control"] = "no-store"
     return resp

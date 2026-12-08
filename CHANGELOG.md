@@ -6,13 +6,27 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+### Added
+
+- An agent saving or previewing a control panel is told what will not draw or work as written: an unknown icon, type or key, a bind or an action that names nothing, a page opened that is not there, a spin with nothing to turn it. Each warning names the page and the node. The scene is saved and drawn as before.
+- An agent can see a control panel move: the preview draws the page at up to 12 moments over up to ten seconds and lays them out as one picture, each labelled with its time and what moved outlined, or as an animated GIF.
+- An agent can change one page or one node of a control panel without sending the whole of it, and can hand a large scene over as a file.
+- The device list an agent reads gives each screen's firmware version and, for a screen that draws its own page, its size in the design pixels a page is written in (a 1280x800 glass is 768x480).
+
+### Fixed
+
+- The preview of a control panel for six-colour paper with a picture on it failed to draw.
+
 ### Changed
+
+- The guide an agent reads for control panels says how far each motion goes (a pulse swells 14%), adds blink and drift, and says where roll, the clock card, a bar's radius, a stack in a free box and "is" behave other than they read.
 
 - The control panel editor's preview draws with the renderer at tesserae-native ae043d8: a page that slides, and the screen's sheet as it comes and goes, slide as pictures taken once, and the pull that brings the sheet is read from the pointer itself, down in the top sixth of the glass and a tenth of its height down.
 - The names a lit screen's sheet rolls when its mark is tapped have an @ before them, as they are written on GitHub.
 - The control panel editor's preview draws with the renderer at tesserae-native f9b248f, which keeps pages built and writes slides straight onto a lit glass where its host can.
 - The control panel editor's preview draws with the renderer at tesserae-native 6971397: the sheet's credits are headed "Credits" and roll by once.
 - The control panel editor's preview draws with the renderer at tesserae-native 20aee2b, which has graphs with several series.
+- The control panel editor's preview draws with the renderer at tesserae-native 63d3638: a clock that is only its time, square bar ends, and a pixel-bold C that no longer reads as O.
 
 ### Added
 
