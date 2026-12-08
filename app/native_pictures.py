@@ -647,7 +647,9 @@ def to_glass(png: bytes, w: int, h: int, inks: int, *, cover: bool) -> bytes:
     return bytes(out)
 
 
-def to_jpeg(picture: Any, w: int, h: int, *, cover: bool, photo: bool) -> bytes:
+def to_jpeg(
+    picture: Any, w: int, h: int, *, cover: bool, photo: bool, quality: int | None = None
+) -> bytes:
     """A picture as a lit screen that decodes JPEG takes it: w x h, baseline
     (the small decoders read no other kind). A photo is packed as photos are;
     something Tesserae drew keeps its colour at every pixel and a higher
@@ -674,7 +676,7 @@ def to_jpeg(picture: Any, w: int, h: int, *, cover: bool, photo: bool) -> bytes:
     img.save(
         out,
         format="JPEG",
-        quality=80 if photo else 92,
+        quality=quality or (80 if photo else 92),
         subsampling="4:2:0" if photo else "4:4:4",
         progressive=False,
         optimize=False,
@@ -691,7 +693,7 @@ def live_camera(source: dict[str, Any]) -> str | None:
 # The last frame made for each place a camera is shown, so a screen asking
 # faster than the camera gives frames is not sent the same one packed twice.
 _live_lock = threading.Lock()
-_live_made: dict[tuple[str, int, int], tuple[int, bytes]] = {}
+_live_made: dict[tuple[str, int, int, int], tuple[int, bytes]] = {}
 
 
 # The number of the frame each asker was last given, so its next ask can wait
@@ -702,10 +704,46 @@ _live_given: dict[str, int] = {}
 _LIVE_WAIT_S = 0.3
 
 
-def live_jpeg(app: Flask, entity_id: str, w: int, h: int, *, asker: str = "") -> bytes | None:
+# What a live picture's "quality" means: the share of its size it is sent at
+# to a screen that scales it back up, and how hard the JPEG is packed. The
+# bytes are what a frame costs on the way to the screen, and a small chip's
+# Wi-Fi is the slowest part of the road.
+LIVE_QUALITY: dict[str, tuple[float, int]] = {
+    "high": (1.0, 80),
+    "medium": (2 / 3, 70),
+    "low": (0.5, 60),
+}
+# A chip's own JPEG decoder takes sides that divide by its blocks.
+_LIVE_BLOCK = 16
+
+
+def live_size(w: int, h: int, quality: str, fit: bool) -> tuple[int, int]:
+    """The size a live frame is sent at. A screen that scales (`fit`) is sent
+    a share of the size it asked for, with both sides whole blocks; any other
+    is sent exactly what it asked for, since it shows the picture as it comes."""
+    if not fit:
+        return w, h
+    share = LIVE_QUALITY.get(quality, LIVE_QUALITY["high"])[0]
+    return (
+        max(_LIVE_BLOCK, int(w * share) // _LIVE_BLOCK * _LIVE_BLOCK),
+        max(_LIVE_BLOCK, int(h * share) // _LIVE_BLOCK * _LIVE_BLOCK),
+    )
+
+
+def live_jpeg(
+    app: Flask,
+    entity_id: str,
+    w: int,
+    h: int,
+    *,
+    asker: str = "",
+    quality: str = "high",
+    fit: bool = False,
+) -> bytes | None:
     """A camera's newest frame as a JPEG of the size it is drawn at. None when
     the camera has none to give (it is off, or Home Assistant is not set up).
-    An `asker` that already has the newest frame waits a moment for the next."""
+    An `asker` that already has the newest frame waits a moment for the next.
+    `quality` and `fit`: see live_size."""
     from app import native_live
 
     mod = _ha(app)
@@ -724,13 +762,15 @@ def live_jpeg(app: Flask, entity_id: str, w: int, h: int, *, asker: str = "") ->
                 _live_given.pop(next(iter(_live_given)))
     w = max(_MIN_SIDE, min(_MAX_SIDE, w))
     h = max(_MIN_SIDE, min(_MAX_SIDE, h))
-    place = (entity_id, w, h)
+    w, h = live_size(w, h, quality, fit)
+    packing = LIVE_QUALITY.get(quality, LIVE_QUALITY["high"])[1]
+    place = (entity_id, w, h, packing)
     with _live_lock:
         made = _live_made.get(place)
         if made is not None and made[0] == seq:
             return made[1]
     try:
-        packed = to_jpeg(frame, w, h, cover=True, photo=True)
+        packed = to_jpeg(frame, w, h, cover=True, photo=True, quality=packing)
     except Exception:
         return None
     with _live_lock:
