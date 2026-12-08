@@ -4949,6 +4949,21 @@ $("doorbell-add").addEventListener("click", async () => {
   });
   status("Added. Try it: tick Try it, then set the bell on in Home Assistant.");
 });
+// How the screen hangs: the screen's own setting, kept by the server and told
+// to the screen at once. The glass here changes shape with it, so the page is
+// opened again; what is unsaved is saved first.
+$("turn")?.addEventListener("change", async (e) => {
+  if (JSON.stringify(doc) !== savedText) await save();
+  const resp = await fetch(root.dataset.turnUrl, {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ turn: Number(e.target.value) }),
+  });
+  const got = await resp.json().catch(() => ({}));
+  if (!resp.ok || !got.ok) return status(got.error ?? "Could not turn the screen.");
+  window.location.reload();
+});
 $("look").addEventListener("change", (e) =>
   change(() => {
     if (e.target.value === "soft") delete doc.look;

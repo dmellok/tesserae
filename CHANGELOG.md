@@ -8,6 +8,7 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ### Added
 
+- A lit screen that draws a control panel can be turned: Screen, How it hangs, in the control panel editor, says whether it is mounted as it is made, a quarter turn either way, or upside down. It is the screen's setting, not a panel's. The editor, the preview and the pictures in a panel go by the glass as it hangs, and the screen is told in the scene it is handed (`"_turn"`), which firmware that knows it uses to lay the page out and turn the picture and the touches.
 - Hardware kind `seeed_reterminal_d1001` for the Seeed reTerminal D1001, an 8 inch 1280x800 colour touch screen on an ESP32-P4 with an ESP32-C6 for Wi-Fi, experimental. It is a lit screen that draws its own page (a native control panel), with the firmware build `seeed-reterminal-d1001`. Seen on one sample: picture, backlight, touch and Wi-Fi.
 - A picture on a control panel can open to the whole screen on a tap: tick "Opens to the whole screen on a tap" on it in the editor (`"open": true`). A camera goes on playing there, and a tap anywhere or a turn of the page puts it away. Needs firmware with the renderer that does it.
 - Add a doorbell, in a control panel's Screen settings, makes an alert from three choices: the bell or a person sensor, the camera to show, and a lock if one is wanted. While the bell is on the camera has the whole screen, playing, with the bell's name across the foot; a tap or a minute and a half puts it away. With a lock there is a key that opens the door after asking.

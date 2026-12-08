@@ -278,6 +278,40 @@ def test_preview_reads_the_sources_it_is_given(app: Flask) -> None:
     assert bad.status_code == 400
 
 
+def test_a_lit_screen_can_be_turned(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+    """How a lit screen hangs is the screen's own setting: the scene it is
+    handed says it, and the glass the editor and the pictures go by stands up
+    for a quarter turn. Paper is not turned."""
+    client = app.test_client()
+    auth = _register(app, client)
+    client.put("/devices/native/sticky/scene.json", json=SCENE)
+    device = app.config["DEVICE_REGISTRY"].get("sticky")
+    # The test's screen is paper: it cannot be turned here.
+    assert client.post("/devices/native/sticky/turn", json={"turn": 90}).status_code == 400
+    assert native_routes.device_turn(device) == 0
+
+    lit = native_routes._glass
+    monkeypatch.setattr(
+        native_routes,
+        "_glass",
+        lambda d: (
+            lambda w, h, _k: (
+                (h, w, 0) if native_routes._state(d).get("turn") in (90, 270) else (w, h, 0)
+            )
+        )(*lit(d)),
+    )
+    assert client.post("/devices/native/sticky/turn", json={"turn": 45}).status_code == 400
+    got = client.post("/devices/native/sticky/turn", json={"turn": 90}).get_json()
+    assert got == {"ok": True, "turn": 90, "w": 480, "h": 800}
+    handed = client.get("/api/v1/device/sticky/native/scene", headers=auth).get_json()
+    assert handed["_turn"] == 90
+    page = client.get("/devices/native/sticky").get_data(as_text=True)
+    assert 'data-glass-w="480"' in page and 'value="90" selected' in page
+    # Back as it is made: nothing is said of it.
+    assert client.post("/devices/native/sticky/turn", json={"turn": 0}).get_json()["w"] == 800
+    assert "_turn" not in client.get("/api/v1/device/sticky/native/scene", headers=auth).get_json()
+
+
 def test_an_agent_building_a_control_panel_can_be_followed(app: Flask) -> None:
     """Each MCP call about a control panel says which one, with the address
     of its editor, so the follow toast can go there and an open editor knows
