@@ -8,6 +8,7 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ### Changed
 
+- The control panel editor's preview draws with the renderer at tesserae-native ae043d8: a page that slides, and the screen's sheet as it comes and goes, slide as pictures taken once, and the pull that brings the sheet is read from the pointer itself, down in the top sixth of the glass and a tenth of its height down.
 - The names a lit screen's sheet rolls when its mark is tapped have an @ before them, as they are written on GitHub.
 
 ### Added
