@@ -1180,6 +1180,10 @@ def device_scene(device: Device, *, seen: bool = False) -> dict[str, Any]:
     # its light up from dark, and one handed the same panel again (a save)
     # does not. Keys beginning with an underscore are the server's.
     scene = {**load_scene(device), "_panel": active_panel(device)}
+    # And how the glass hangs, for a lit screen that is turned: its firmware
+    # lays the page out for that and turns the picture and the touches.
+    if device_turn(device):
+        scene["_turn"] = device_turn(device)
     sent = _sent_now(device, seen=seen)
     if sent is None:
         return scene
@@ -1787,7 +1791,30 @@ def _glass(device: Device) -> tuple[int, int, int]:
         if gamut in _SIX_INK_GAMUTS
         else 0
     )
-    return max(w, h), min(w, h), kind
+    long_side, short_side = max(w, h), min(w, h)
+    # Hung a quarter turn round, a lit screen stands up: the page is laid out
+    # for the glass as it hangs.
+    if kind == 0 and _state(device).get("turn") in (90, 270):
+        return short_side, long_side, kind
+    return long_side, short_side, kind
+
+
+def device_turn(device: Device) -> int:
+    """How a lit screen hangs: 0, 90, 180 or 270 degrees clockwise from the
+    way it is made to lie. Paper is not turned here: its firmware draws one
+    way."""
+    turn = _state(device).get("turn")
+    return turn if turn in (90, 180, 270) and _glass(device)[2] == 0 else 0
+
+
+def set_device_turn(device: Device, turn: Any) -> int:
+    doc = _state(device)
+    if turn in (90, 180, 270):
+        doc["turn"] = turn
+    else:
+        doc.pop("turn", None)
+    _write_state(device, doc)
+    return device_turn(device)
 
 
 def _device_page_url(device: Device) -> str:
@@ -1839,6 +1866,8 @@ def editor(device_id: str) -> str:
         fresh=not _scene_path(device, panel_id).exists(),
         glass_w=w,
         glass_h=h,
+        glass_turn=device_turn(device),
+        glass_lit=kind == 0,
         glass_kind=kind,
         enabled=panel_shown(device, panel_id),
     )
@@ -2025,6 +2054,26 @@ def editor_save(device_id: str) -> Response:
             "scene_mark": scene_mark(device, panel_id),
         }
     )
+
+
+# -- how a lit screen hangs -------------------------------------------------------
+
+
+@bp_admin.post("/<device_id>/turn")
+def editor_set_turn(device_id: str) -> Any:
+    """Say how this screen hangs: 0, 90, 180 or 270 degrees clockwise. It is
+    the screen's, not a panel's: every panel on it is laid out for the glass
+    as it hangs. The screen is told at once."""
+    device = _instance(device_id)
+    if _glass(device)[2] != 0:
+        return jsonify({"ok": False, "error": "Only a lit screen can be turned here."}), 400
+    asked = (request.get_json(silent=True) or {}).get("turn")
+    if asked not in (0, 90, 180, 270):
+        return jsonify({"ok": False, "error": "A turn is 0, 90, 180 or 270."}), 400
+    turn = set_device_turn(device, asked)
+    _hub().publish(device.id, "scene", {})
+    w, h, _kind = _glass(device)
+    return jsonify({"ok": True, "turn": turn, "w": w, "h": h})
 
 
 # -- a shared panel behind a link, for a code to scan ----------------------------

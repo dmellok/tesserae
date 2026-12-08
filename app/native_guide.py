@@ -118,6 +118,12 @@ KEYS (what the device's own buttons do; the Sticky and the E1003 have "left", "r
   left the page before, right the next. A long hold of refresh is the device's own (Bluetooth
   setup) and cannot be given away.
 
+HOW THE SCREEN HANGS
+  A lit screen can be mounted a quarter turn round or upside down. That is the screen's own
+  setting (Screen, How it hangs, in the editor), not the scene's: get_native_scene's glass and
+  the preview are already the glass as it hangs, so lay the page out for the size you are given
+  and never write "_turn" yourself. Keys beginning with "_" are the server's.
+
 A SENT PICTURE (something sent to the screen from the Send page while it draws a control panel)
   It is shown over the panel on the whole glass; the server adds it to the scene the device is
   handed and takes it out again, so never write it yourself. A panel may say how it leaves:

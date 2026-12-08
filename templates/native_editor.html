@@ -109,6 +109,7 @@
        data-demo-url="{{ url_for('native_admin.demo_allow', device_id=device_id) }}"
        data-demo-state-url="{{ url_for('native_admin.demo_state', device_id=device_id) }}"
        data-demo-play-url="{{ url_for('native_admin.demo_play', device_id=device_id) }}"
+       data-turn-url="{{ url_for('native_admin.editor_set_turn', device_id=device_id) }}"
        data-share-url="{{ url_for('native_admin.share_export', device_id=device_id, panel=panel_id) }}"
        data-share-link-url="{{ url_for('native_admin.share_link', device_id=device_id, panel=panel_id) }}"
        data-qrcode-src="{{ url_for('static', filename='vendor/qrcode/qrcode.js') }}"
@@ -248,6 +249,18 @@
                   <option value="off">Dark until touched</option>
                 </select>
               </label>
+              {% if glass_lit %}
+              <h3>How it hangs</h3>
+              <p class="ne-says">Which way this screen is mounted. Every control panel on it is laid out for the glass as it hangs, and its touches are turned with it. It is the screen's setting, not this panel's, and takes effect at once.</p>
+              <label class="prow"><span class="plab">Turned</span>
+                <select data-ne-turn aria-label="How the screen is mounted">
+                  <option value="0"{% if glass_turn == 0 %} selected{% endif %}>As it is made</option>
+                  <option value="90"{% if glass_turn == 90 %} selected{% endif %}>A quarter turn right</option>
+                  <option value="180"{% if glass_turn == 180 %} selected{% endif %}>Upside down</option>
+                  <option value="270"{% if glass_turn == 270 %} selected{% endif %}>A quarter turn left</option>
+                </select>
+              </label>
+              {% endif %}
               <h3>Buttons</h3>
               <p class="ne-says">What the device's own buttons do. A long hold of the refresh button stays the way into Bluetooth setup.</p>
               <label class="prow"><span class="plab">Left / up</span><select data-ne-key-left aria-label="What the left or up button does"></select></label>
