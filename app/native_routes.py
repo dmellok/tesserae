@@ -2564,6 +2564,26 @@ def editor_touches(device_id: str) -> Response:
     return jsonify({"ok": True, "scene": doc, **got})
 
 
+@bp_admin.post("/<device_id>/warnings.json")
+def editor_warnings(device_id: str) -> Response:
+    """What in the scene in the body will not draw or work as written
+    (app/native_lint.py), one line each, for the editor to list and to mark
+    on the parts they name. Advice only: nothing is saved or refused."""
+    from app import native_lint
+
+    _instance(device_id)
+    raw = request.get_data(cache=False)
+    if len(raw) > _SCENE_MAX_BYTES:
+        return jsonify({"ok": False, "error": "the scene is too large"}), 413  # type: ignore[return-value]
+    try:
+        doc = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        return jsonify({"ok": False, "error": "the scene is not JSON"}), 400  # type: ignore[return-value]
+    resp = jsonify({"ok": True, "warnings": native_lint.scene_warnings(doc)})
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
 @bp_admin.get("/<device_id>/entities.json")
 def editor_entities(device_id: str) -> Response:
     """Home Assistant's entities, for the editor's picker. Empty when Home

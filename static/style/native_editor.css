@@ -1827,3 +1827,330 @@ button.ne-swatch-lamp {
 .ne-mode button:not([aria-pressed="true"]):hover {
   background: none;
 }
+
+/* A section's heading says in a word what is set inside: "when ... is playing". */
+.isec-note {
+  flex: 1;
+  min-width: 0;
+  margin-left: 4px;
+  overflow: hidden;
+  font: 500 11.5px var(--t-font);
+  color: var(--t-muted);
+  text-align: right;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* Show when: a sentence of three parts, "Show when" [thing] [is playing]. */
+.ne-when {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ne-when select {
+  flex: 1 1 96px;
+  min-width: 0;
+}
+.ne-inspector .ne-when .ne-when-what {
+  flex: 1 1 100%;
+  width: auto;
+}
+.ne-when-what > span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* Warnings: the count in the bar, the list, and a part's own. */
+.ne-warnbtn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px;
+  font: 600 12px var(--t-font);
+  color: color-mix(in oklab, var(--t-warn) 75%, var(--t-fg));
+  background: color-mix(in oklab, var(--t-warn) 14%, transparent);
+  border: 0;
+  border-radius: 13px;
+  cursor: pointer;
+}
+.ne-warnbtn[hidden] {
+  display: none;
+}
+.ne-warnbtn:hover {
+  background: color-mix(in oklab, var(--t-warn) 24%, transparent);
+}
+.ne-warn-list,
+.ne-warns {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ne-warn-list {
+  max-height: 60vh;
+  overflow: auto;
+}
+.ne-warn {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  background: color-mix(in oklab, var(--t-warn) 8%, var(--t-surface));
+  border: 1px solid color-mix(in oklab, var(--t-warn) 30%, var(--t-border));
+  border-radius: 8px;
+}
+.ne-warn-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  font: 500 12.5px/1.4 var(--t-font);
+  color: var(--t-fg);
+  text-align: left;
+  background: none;
+  border: 0;
+}
+button.ne-warn-main {
+  cursor: pointer;
+}
+button.ne-warn-main:disabled {
+  cursor: default;
+}
+.ne-warn-main > i {
+  flex: none;
+  margin-top: 2px;
+  color: var(--t-warn);
+}
+.ne-warn-main small {
+  display: block;
+  color: var(--t-muted);
+  font-size: 11px;
+}
+.ne-warn-fixes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-left: 22px;
+}
+.ne-warn-fix {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 9px;
+  font: 600 12px var(--t-font);
+  color: var(--t-fg);
+  background: var(--t-surface);
+  border: 1px solid var(--t-border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+.ne-warn-fix:hover {
+  border-color: var(--t-accent);
+}
+
+/* Marks beside a part in the layers. */
+.ne-layer-mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  font-size: 13px;
+  opacity: 0.6;
+}
+.ne-layer-warn {
+  color: var(--t-warn);
+  opacity: 1;
+}
+.ne-layer[aria-current="true"] .ne-layer-warn {
+  color: inherit;
+}
+
+/* The preview's clock: nothing to play on paper. */
+.zoombar .ne-play:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+/* ---- arranging: snapping guides, several parts, sizing tiles by an edge ---- */
+.ne-snap {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.ne-snap .ne-ghost {
+  border-radius: 2px;
+}
+.ne-guide,
+.ne-gap {
+  position: absolute;
+  pointer-events: none;
+}
+.ne-guide[data-axis="x"] {
+  border-left: 1px solid var(--t-danger);
+}
+.ne-guide[data-axis="y"] {
+  border-top: 1px solid var(--t-danger);
+}
+.ne-gap[data-axis="y"] {
+  border-top: 1px dashed var(--t-danger);
+}
+.ne-gap[data-axis="x"] {
+  border-left: 1px dashed var(--t-danger);
+}
+.ne-gap::after {
+  content: attr(data-gap);
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  padding: 0 3px;
+  font: 400 10px/14px var(--t-font-mono);
+  color: #fff;
+  background: var(--t-danger);
+  border-radius: 2px;
+}
+.ne-measure {
+  position: absolute;
+  padding: 0 6px;
+  font: 400 11px/20px var(--t-font-mono);
+  white-space: pre;
+  color: var(--t-fg);
+  background: var(--ed-sheet, var(--t-bg));
+  border: 1px solid var(--t-border);
+  border-radius: 3px;
+  pointer-events: none;
+}
+.ne-marquee {
+  position: absolute;
+  pointer-events: none;
+  border: 1px solid var(--t-accent);
+  background: color-mix(in srgb, var(--t-accent) 10%, transparent);
+}
+.ne-pick[data-free="1"],
+.ne-node[data-sel="1"] {
+  /* A finger on what is picked moves it; anywhere else it scrolls. */
+  touch-action: none;
+}
+.ne-pick[data-member] {
+  outline-style: dashed;
+}
+
+/* The bar of alignments, over the stage while several parts are picked. */
+.ne-align {
+  top: 10px;
+  right: auto;
+  bottom: auto;
+  left: 50%;
+  transform: translateX(-50%);
+}
+.ne-align .zlab {
+  white-space: nowrap;
+  padding: 0 6px;
+}
+.ne-align[hidden] {
+  display: none;
+}
+.ne-align .zb:disabled {
+  color: var(--t-muted);
+  cursor: default;
+  background: none;
+}
+@media (max-width: 900px) {
+  .zoombar.ne-align:not([hidden]) {
+    display: flex;
+  }
+  .zoombar.ne-align .zb,
+  .zoombar.ne-align .zsep,
+  .zoombar.ne-align .zlab {
+    display: grid;
+  }
+}
+
+/* A tile picked on a grid is sized by its right or bottom edge, or its corner. */
+.ne-edge {
+  position: absolute;
+}
+.ne-edge[data-edge="r"] {
+  top: 18%;
+  bottom: 18%;
+  right: -5px;
+  width: 10px;
+  cursor: ew-resize;
+}
+.ne-edge[data-edge="b"] {
+  left: 18%;
+  right: 18%;
+  bottom: -5px;
+  height: 10px;
+  cursor: ns-resize;
+}
+.ne-edge::after {
+  content: "";
+  position: absolute;
+  border-radius: 2px;
+  background: var(--t-accent);
+}
+.ne-edge[data-edge="r"]::after {
+  left: 3px;
+  top: 50%;
+  width: 4px;
+  height: 28px;
+  transform: translateY(-50%);
+}
+.ne-edge[data-edge="b"]::after {
+  top: 3px;
+  left: 50%;
+  width: 28px;
+  height: 4px;
+  transform: translateX(-50%);
+}
+.ne-ghost[data-swap="1"],
+.ne-ghost-swap {
+  border-style: dashed;
+}
+
+/* An empty cell offers a quiet + to put something there, seen when the
+   pointer is over the cell. */
+.ne-overlay .ne-cell {
+  pointer-events: auto;
+}
+.ne-cell-add {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 28px;
+  height: 28px;
+  margin: -14px 0 0 -14px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  font-size: 14px;
+  color: var(--t-accent);
+  background: var(--ed-sheet, var(--t-bg));
+  border: 1px solid color-mix(in srgb, var(--t-accent) 45%, transparent);
+  border-radius: 50%;
+  cursor: pointer;
+  pointer-events: auto;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.ne-cell:hover .ne-cell-add,
+.ne-cell-add:focus-visible {
+  opacity: 1;
+}
+.ne-cell-add:hover {
+  color: var(--t-bg);
+  background: var(--t-accent);
+  border-color: var(--t-accent);
+  box-shadow: none;
+  transform: none;
+}
+@media (hover: none) {
+  .ne-cell-add {
+    opacity: 1;
+  }
+}

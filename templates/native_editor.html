@@ -104,6 +104,7 @@
        data-widget-data-url="{{ url_for('native_admin.editor_widget_data', device_id=device_id, panel=panel_id) }}"
        data-upload-url="{{ url_for('native_admin.editor_upload', device_id=device_id, panel=panel_id) }}"
        data-touches-url="{{ url_for('native_admin.editor_touches', device_id=device_id, panel=panel_id) }}"
+       data-warnings-url="{{ url_for('native_admin.editor_warnings', device_id=device_id, panel=panel_id) }}"
        data-rename-url="{{ url_for('native_admin.panel_rename', device_id=device_id, panel_id=panel_id) }}"
        data-screens-url="{{ url_for('native_admin.editor_screens', device_id=device_id, panel=panel_id) }}"
        data-demo-url="{{ url_for('native_admin.demo_allow', device_id=device_id) }}"
@@ -140,6 +141,9 @@
                 aria-label="This control panel's name" title="Rename this control panel">{{ panel_name }}</span>
           <span class="ed-sub"><span data-ne-where>control panel on {{ device_name }}{% if also_on %} and {{ also_on }} more{% endif %}</span><span aria-hidden="true"> · </span><span data-ne-dims></span><span aria-hidden="true"> · </span><span data-ne-status role="status">loading…</span></span>
         </div>
+        {# What in the page will not draw or work as written (app/native_lint.py):
+           a count, and the list a click away. Hidden while there is nothing. #}
+        <button type="button" class="ne-warnbtn" data-ne-warnings hidden title="What on this panel will not draw or work as written"><i class="ph-bold ph-warning"></i><span data-ne-warnings-count></span></button>
         <span class="tdiv"></span>
         <button type="button" class="tbtn" data-ne-undo title="Undo (Cmd/Ctrl+Z)" aria-label="Undo"><i class="ph-bold ph-arrow-counter-clockwise"></i></button>
         <button type="button" class="tbtn" data-ne-redo title="Redo (Shift+Cmd/Ctrl+Z)" aria-label="Redo"><i class="ph-bold ph-arrow-clockwise"></i></button>
@@ -334,6 +338,10 @@
         {# Every page of the screen, drawn by the same renderer. A tile dragged
            off the page above and let go on one of these moves there. #}
         <div class="zoombar ne-zoom" role="group" aria-label="Zoom">
+          {# The preview's clock: running, what blinks, drifts, spins or rolls
+             moves as on the glass; paused, the page holds still. #}
+          <button type="button" class="zb ne-play" data-ne-play aria-pressed="true" title="Pause the preview's motion" aria-label="Pause motion"><i class="ph-bold ph-pause"></i></button>
+          <span class="zsep"></span>
           <button type="button" class="zb" data-ne-zoom-out title="Zoom out" aria-label="Zoom out"><i class="ph-bold ph-minus"></i></button>
           <span class="zlab" data-ne-zoom-label>Fit</span>
           <button type="button" class="zb" data-ne-zoom-in title="Zoom in" aria-label="Zoom in"><i class="ph-bold ph-plus"></i></button>
@@ -435,6 +443,14 @@
           </div>
           <p class="ne-share-error" data-ne-share-error hidden></p>
         </section>
+      </form>
+    </dialog>
+
+    <dialog class="ne-dialog ne-warnings" data-ne-warnings-dialog>
+      <form method="dialog">
+        <header><h2>Warnings</h2><button class="btn" value="cancel" aria-label="Close"><i class="ph-bold ph-x"></i></button></header>
+        <p class="ne-screens-hint">These still save and the rest of the page still draws, but each of these parts will not draw or work as written. Click one to pick that part.</p>
+        <div class="ne-warn-list" data-ne-warnings-list></div>
       </form>
     </dialog>
 

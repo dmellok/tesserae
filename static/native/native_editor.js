@@ -27,6 +27,7 @@ const urls = {
   widgetData: root.dataset.widgetDataUrl,
   touches: root.dataset.touchesUrl,
   upload: root.dataset.uploadUrl,
+  warnings: root.dataset.warningsUrl,
 };
 // The glass's long and short sides. Which of them is the width is the scene's
 // to say ("orientation"), so W and H follow the document.
@@ -706,10 +707,15 @@ const shown = new Map();
 // What the renderer was last told for each key, as text: a value that has not
 // changed is not told again, so a page nothing happened on is not drawn again.
 const told = new Map();
+// Values the author has the preview take for a while, whatever the house says:
+// "Show as if" in a part's Show when. The preview's only; nothing is sent.
+const asIf = new Map();
 const setPreview = (key, value) => {
+  if (asIf.has(key)) value = asIf.get(key);
   const text = JSON.stringify(value);
   if (told.get(key) === text) return;
   told.set(key, text);
+  wakePreview();
   shown.set(key, value);
   withString(key, (k) => withString(text, (v) => tn._tnw_set(k, v)));
 };
@@ -865,6 +871,7 @@ async function makeGlass() {
   canvas.dataset.paper = kind === 0 ? "0" : "1";
   $("theme-wrap").hidden = kind !== 0;
   $("accent-wrap").hidden = (kind !== 0 && kind !== 3) || !doc?.theme_id;
+  drawPlay();
 }
 
 // A picture the renderer asks for: fetched in the glass's own pixels, of the
@@ -916,6 +923,7 @@ async function loadPicture(glass, key, w, h) {
   tn.HEAPU8.set(bytes, p);
   withString(key, (k) => tn._tnw_set_image(k, w, h, p));
   tn._free(p);
+  wakePreview();
 }
 
 function rect(index) {
@@ -1598,6 +1606,8 @@ function writeJson() {
 
 function refresh() {
   const ok = withString(rendered(), (p) => tn._tnw_load(p));
+  wakePreview(); // a paused preview still settles what was built again
+  lintSoon();
   $("error").textContent = ok ? "" : tn.UTF8ToString(tn._tnw_error());
   // The page built again is told what it was showing, whatever the load kept.
   if (ok)
@@ -1902,9 +1912,9 @@ function drawOverlay() {
   $("stage-hint").textContent = tryIt
     ? "Taps go to the preview. Untick Try it to arrange."
     : g
-      ? "Drag a component to move it, drag its corner to size it. Click it again to pick what is inside it."
+      ? "Drag a component to move it, or onto one its size to swap them. Drag its edge or corner to size it. Click it again to pick what is inside it."
       : isFree(rootNode())
-        ? "Click anything to pick it, drag to move it, drag its corner to size it. Shift snaps, arrows nudge."
+        ? "Click to pick, Shift-click or drag round to pick several. Drags snap to edges and middles; Alt places freely, Shift keeps to one line. Arrows nudge."
         : "Click to pick a part of this page. Its layout is edited under Scene JSON.";
   if (!g || !geo) return drawPick();
   for (let r = 0; r < g.rows; r++)
@@ -1912,6 +1922,12 @@ function drawOverlay() {
       if (fits(c, r, 1, 1)) {
         const cell = el("div", { className: "ne-cell" });
         place(cell, geo.box(c, r));
+        // A cell with nothing on it offers to take something.
+        const add = el("button", { type: "button", className: "ne-cell-add" }, phIcon("plus"));
+        add.setAttribute("aria-label", "Add here");
+        add.title = "Add something here";
+        add.addEventListener("click", () => addHere([c, r]));
+        cell.append(add);
         overlay.append(cell);
       }
   kids().forEach((n, i) => {
@@ -1920,6 +1936,12 @@ function drawOverlay() {
     node.dataset.index = i;
     node.dataset.sel = i === sel ? "1" : "0";
     place(node, geo.box(n.at[0], n.at[1], ...spanOf(n)));
+    if (i === sel)
+      for (const edge of ["r", "b"]) {
+        const bar = el("div", { className: "ne-edge" });
+        bar.dataset.edge = edge;
+        node.append(bar);
+      }
     if (i === sel) node.append(el("div", { className: "ne-handle" }));
     overlay.append(node);
   });
@@ -1934,6 +1956,7 @@ function showGhost(box, bad) {
 const dropGhost = () => {
   ghost?.remove();
   ghost = null;
+  overlay.querySelector(".ne-ghost-swap")?.remove();
 };
 
 // ---- any node, wherever it is -------------------------------------------------
@@ -1989,6 +2012,7 @@ function showLeftTab(name) {
 
 function pickDeep(path) {
   queueMicrotask(drawTree);
+  many = []; // a part picked alone; pickAlso and the marquee pick several
   sel = -1;
   deep = path && path.length ? path : null;
   showLeftTab("layers");
@@ -2003,10 +2027,25 @@ function pickDeep(path) {
 // The frame round the node picked, with a corner to size it by when it stands
 // in a box that places its children freely.
 function drawPick() {
+  const together = tryIt ? [] : group();
+  drawAlign(together.length);
   if (!deep || tryIt) return;
+  const s = overlay.clientWidth / W;
+  if (together.length) {
+    // Parts picked together: a frame round each, and any of them drags them all.
+    for (const path of together) {
+      const r = rectAt(path);
+      if (!r) continue;
+      const pick = el("div", { className: "ne-pick" });
+      place(pick, { left: r.x * s, top: r.y * s, width: r.w * s, height: r.h * s });
+      pick.dataset.free = "1";
+      pick.dataset.member = path.join("/");
+      overlay.append(pick);
+    }
+    return;
+  }
   const r = rectAt(deep);
   if (!r) return;
-  const s = overlay.clientWidth / W;
   const pick = el("div", { className: "ne-pick" });
   place(pick, { left: r.x * s, top: r.y * s, width: r.w * s, height: r.h * s });
   if (isFree(nodeAt(deep.slice(0, -1)))) {
@@ -2031,10 +2070,151 @@ function placeOf(path) {
   };
 }
 
+// ---- free pages: snapping, guides, several parts at once -----------------------
+//
+// A part dragged or sized on a free page snaps, unless Alt is held: its edges
+// and its middle go to the box's edges, padding and middle (the glass's too, on
+// the page itself), to the edges and middles of the parts beside it in the same
+// box, to an even gap between two neighbours, and else to steps of eight. Thin
+// lines show what it snapped to. Shift keeps a move to one axis.
+
+// Within this many pixels of the screen a line takes hold, whatever the zoom.
+const SNAP_REACH = 6;
+const GRID_STEP = 8;
+// Parts picked together with `deep`, side by side in one free box, in the order
+// they were picked. They count only while `deep` is one of them.
+let many = [];
+let marquee = null;
+const samePath = (a, b) =>
+  Boolean(a && b) && a.length === b.length && a.every((v, i) => v === b[i]);
+function group() {
+  if (!deep || many.length < 2 || !many.some((p) => samePath(p, deep))) return [];
+  const parent = deep.slice(0, -1);
+  if (!isFree(nodeAt(parent))) return [];
+  return many.filter((p) => samePath(p.slice(0, -1), parent) && nodeAt(p));
+}
+// Design pixels for one pixel of the screen, as the stage is now drawn.
+const designPerScreen = () => (W * 100) / (overlay.clientWidth * tn._tnw_scale_pct());
+
+// What a free box offers to snap to, in the design pixels its children are
+// placed in (from the inside of its padding). A line is { v, from, to }: where
+// it is on its axis and how far it runs along the other.
+function snapLines(parentPath, skip) {
+  const pr = rectAt(parentPath),
+    parent = nodeAt(parentPath);
+  const xs = [],
+    ys = [],
+    sibs = [];
+  if (!pr) return { xs, ys, sibs };
+  const pad = Number(parent.pad) || 0,
+    w = designPx(pr.w),
+    h = designPx(pr.h);
+  const frame = (x0, y0, x1, y1) => {
+    for (const v of [x0, (x0 + x1) / 2, x1]) xs.push({ v: Math.round(v), from: y0, to: y1 });
+    for (const v of [y0, (y0 + y1) / 2, y1]) ys.push({ v: Math.round(v), from: x0, to: x1 });
+  };
+  frame(-pad, -pad, w - pad, h - pad);
+  if (pad > 0) frame(0, 0, w - 2 * pad, h - 2 * pad);
+  if (!parentPath.length) {
+    // The page: the glass's own edges and middle, outside the page's padding.
+    const gx = designPx(-pr.x) - pad,
+      gy = designPx(-pr.y) - pad;
+    frame(gx, gy, gx + designPx(W), gy + designPx(H));
+  }
+  (parent.children ?? []).forEach((_, i) => {
+    const path = [...parentPath, i];
+    if (skip.some((p) => samePath(p, path))) return;
+    const r = placeOf(path);
+    if (!r || r.w <= 0 || r.h <= 0) return;
+    sibs.push(r);
+    for (const v of [r.x, r.x + r.w / 2, r.x + r.w])
+      xs.push({ v: Math.round(v), from: r.y, to: r.y + r.h });
+    for (const v of [r.y, r.y + r.h / 2, r.y + r.h])
+      ys.push({ v: Math.round(v), from: r.x, to: r.x + r.w });
+  });
+  return { xs, ys, sibs };
+}
+
+// An even gap: a place between the nearest neighbours on either side (that
+// overlap it across the axis) where the gaps to both are the same.
+function gapLine(b, sibs, axis) {
+  const [p, s, q, t] = axis === "x" ? ["x", "w", "y", "h"] : ["y", "h", "x", "w"];
+  const across = sibs.filter((r) => r[q] < b[q] + b[t] && b[q] < r[q] + r[t]);
+  const before = across
+    .filter((r) => r[p] + r[s] <= b[p] + b[s] / 2)
+    .sort((m, n) => n[p] + n[s] - (m[p] + m[s]))[0];
+  const after = across.filter((r) => r[p] >= b[p] + b[s] / 2).sort((m, n) => m[p] - n[p])[0];
+  if (!before || !after) return null;
+  const v = (before[p] + before[s] + after[p] - b[s]) / 2;
+  if (v < before[p] + before[s]) return null;
+  return { v: Math.round(v), gap: { before, after } };
+}
+
+// The nearest line within reach of a rectangle's edges or middle, on one axis.
+function snapAxis(start, size, lines, reach, feats) {
+  let best = null;
+  for (const f of feats)
+    for (const l of lines) {
+      const d = l.v - (start + size * f);
+      if (Math.abs(d) <= reach && (!best || Math.abs(d) < Math.abs(best.d))) best = { d, line: l };
+    }
+  return best;
+}
+
+// Snap a moved or sized rectangle; it comes back with the lines it is on.
+function snapRect(b, lines, sizing, keep) {
+  const reach = SNAP_REACH * designPerScreen(),
+    guides = [],
+    gaps = [];
+  for (const axis of ["x", "y"]) {
+    const [p, s] = axis === "x" ? ["x", "w"] : ["y", "h"];
+    if (keep[axis]) continue;
+    const pool = [...(axis === "x" ? lines.xs : lines.ys)];
+    const feats = sizing ? [1] : [0, 0.5, 1];
+    const even = sizing ? null : gapLine(b, lines.sibs, axis);
+    let hit = snapAxis(b[p], b[s], pool, reach, feats);
+    const evenHit = even && Math.abs(even.v - b[p]) <= reach ? { d: even.v - b[p], even } : null;
+    if (evenHit && (!hit || Math.abs(evenHit.d) < Math.abs(hit.d))) hit = evenHit;
+    if (hit) {
+      if (sizing) b[s] = Math.max(GRID_STEP, Math.round(b[s] + hit.d));
+      else b[p] = Math.round(b[p] + hit.d);
+      if (hit.even) gaps.push({ axis, ...hit.even.gap });
+    } else if (sizing)
+      b[s] = Math.max(GRID_STEP, Math.round((b[p] + b[s]) / GRID_STEP) * GRID_STEP - b[p]);
+    else b[p] = Math.round(b[p] / GRID_STEP) * GRID_STEP;
+    // Every line the rectangle now lies on is shown, not only the one it went to.
+    const on = sizing ? [b[p] + b[s]] : [b[p], b[p] + b[s] / 2, b[p] + b[s]];
+    for (const l of pool) if (on.some((v) => Math.abs(v - l.v) < 0.5)) guides.push({ axis, ...l });
+  }
+  return { guides, gaps };
+}
+
 function startFreeDrag(e, sizing) {
-  const at = placeOf(deep);
-  if (!at) return;
-  freeDrag = { sizing, from: local(e), at, now: { ...at }, moved: false };
+  const paths = sizing ? [deep] : group().length ? group() : [deep];
+  const items = paths.map((path) => ({ path, at: placeOf(path) }));
+  if (items.some((it) => !it.at)) return;
+  const parent = deep.slice(0, -1),
+    pr = rectAt(parent);
+  if (!pr) return;
+  const x0 = Math.min(...items.map((it) => it.at.x)),
+    y0 = Math.min(...items.map((it) => it.at.y));
+  const box = {
+    x: x0,
+    y: y0,
+    w: Math.max(...items.map((it) => it.at.x + it.at.w)) - x0,
+    h: Math.max(...items.map((it) => it.at.y + it.at.h)) - y0,
+  };
+  freeDrag = {
+    sizing,
+    from: local(e),
+    items,
+    box,
+    now: { ...box },
+    moved: false,
+    lines: snapLines(parent, paths),
+    origin: { x: pr.x, y: pr.y, pad: Number(nodeAt(parent).pad) || 0 },
+    layer: null,
+  };
   try {
     overlay.setPointerCapture(e.pointerId);
   } catch {
@@ -2047,46 +2227,334 @@ function moveFreeDrag(e) {
   const d = freeDrag,
     [x, y] = local(e),
     s = W / overlay.clientWidth;
-  const dx = designPx((x - d.from[0]) * s),
+  let dx = designPx((x - d.from[0]) * s),
     dy = designPx((y - d.from[1]) * s);
-  // Shift holds it to steps of eight, the grid most pages are drawn on.
-  const snap = (v) => (e.shiftKey ? Math.round(v / 8) * 8 : v);
-  d.now = d.sizing
-    ? { ...d.at, w: Math.max(8, snap(d.at.w + dx)), h: Math.max(8, snap(d.at.h + dy)) }
-    : { ...d.at, x: snap(d.at.x + dx), y: snap(d.at.y + dy) };
-  d.moved = dx !== 0 || dy !== 0;
-  const r = rectAt(deep),
-    k = overlay.clientWidth / W,
-    px = (v) => (v * tn._tnw_scale_pct()) / 100;
-  if (r)
-    showGhost(
-      {
-        left: (r.x + px(d.now.x - d.at.x)) * k,
-        top: (r.y + px(d.now.y - d.at.y)) * k,
-        width: px(d.now.w) * k,
-        height: px(d.now.h) * k,
-      },
-      false
-    );
+  const keep = { x: false, y: false };
+  // Shift keeps a move to the axis it has gone furthest along.
+  if (e.shiftKey && !d.sizing) {
+    if (Math.abs(dx) >= Math.abs(dy)) keep.y = true;
+    else keep.x = true;
+    if (keep.y) dy = 0;
+    else dx = 0;
+  }
+  const b = d.sizing
+    ? { ...d.box, w: Math.max(GRID_STEP, d.box.w + dx), h: Math.max(GRID_STEP, d.box.h + dy) }
+    : { ...d.box, x: d.box.x + dx, y: d.box.y + dy };
+  const snapped = e.altKey ? { guides: [], gaps: [] } : snapRect(b, d.lines, d.sizing, keep);
+  d.now = b;
+  d.moved = b.x !== d.box.x || b.y !== d.box.y || b.w !== d.box.w || b.h !== d.box.h;
+  drawSnap(d, snapped);
+}
+
+// The ghosts where the parts would go, the guides they are on, and where they are.
+function drawSnap(d, { guides, gaps }) {
+  if (!d.layer?.isConnected) d.layer = overlay.appendChild(el("div", { className: "ne-snap" }));
+  const k = overlay.clientWidth / W,
+    unit = (tn._tnw_scale_pct() / 100) * k,
+    o = d.origin;
+  const cx = (v) => (o.x * k + (o.pad + v) * unit).toFixed(1),
+    cy = (v) => (o.y * k + (o.pad + v) * unit).toFixed(1);
+  const b = d.now,
+    shift = [b.x - d.box.x, b.y - d.box.y];
+  const box = (r, cls) => {
+    const g = el("div", { className: cls });
+    place(g, {
+      left: cx(r.x),
+      top: cy(r.y),
+      width: (r.w * unit).toFixed(1),
+      height: (r.h * unit).toFixed(1),
+    });
+    return g;
+  };
+  const marks = d.sizing
+    ? [box(b, "ne-ghost")]
+    : d.items.map((it) =>
+        box({ ...it.at, x: it.at.x + shift[0], y: it.at.y + shift[1] }, "ne-ghost")
+      );
+  const line = (axis, v, from, to, cls = "ne-guide") => {
+    const g = el("div", { className: cls });
+    g.dataset.axis = axis;
+    if (axis === "x")
+      place(g, { left: cx(v), top: cy(from), width: 0, height: (to - from) * unit });
+    else place(g, { left: cx(from), top: cy(v), width: (to - from) * unit, height: 0 });
+    return g;
+  };
+  const seen = new Set();
+  for (const gd of guides) {
+    const [lo, hi] =
+      gd.axis === "x"
+        ? [Math.min(gd.from, b.y), Math.max(gd.to, b.y + b.h)]
+        : [Math.min(gd.from, b.x), Math.max(gd.to, b.x + b.w)];
+    const key = `${gd.axis}${gd.v}:${lo}:${hi}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    marks.push(line(gd.axis, gd.v, lo, hi));
+  }
+  // An even gap: a short mark across each of the two gaps, with its size.
+  for (const gp of gaps) {
+    const along = gp.axis === "x" ? "y" : "x",
+      size = gp.axis === "x" ? "h" : "w",
+      p = gp.axis,
+      s = gp.axis === "x" ? "w" : "h";
+    const mid = b[along] + b[size] / 2;
+    for (const [a0, a1] of [
+      [gp.before[p] + gp.before[s], b[p]],
+      [b[p] + b[s], gp.after[p]],
+    ]) {
+      const m = line(along, mid, a0, a1, "ne-gap");
+      m.dataset.gap = String(Math.round(a1 - a0));
+      marks.push(m);
+    }
+  }
+  const label = el("div", {
+    className: "ne-measure",
+    textContent: `x ${b.x}  y ${b.y}  ${b.w} × ${b.h}`,
+  });
+  const below = Number(cy(b.y + b.h)) + 6;
+  Object.assign(label.style, {
+    left: cx(b.x) + "px",
+    top: (below + 22 > overlay.clientHeight ? Number(cy(b.y)) - 26 : below) + "px",
+  });
+  marks.push(label);
+  d.layer.replaceChildren(...marks);
 }
 
 function endFreeDrag() {
   const d = freeDrag;
   freeDrag = null;
+  d?.layer?.remove();
   dropGhost();
   if (!d?.moved) return;
+  const shift = [d.now.x - d.box.x, d.now.y - d.box.y];
   change(() => {
-    const node = nodeAt(deep);
-    if (d.sizing) {
-      node.w = d.now.w;
-      node.h = d.now.h;
-    } else {
+    for (const it of d.items) {
+      const node = nodeAt(it.path);
       // Its place is now said from the box's top left corner, in pixels.
-      delete node.anchor;
-      node.x = d.now.x;
-      node.y = d.now.y;
+      if (!d.sizing || (node.anchor && node.anchor !== "top-left")) {
+        delete node.anchor;
+        node.x = it.at.x + shift[0];
+        node.y = it.at.y + shift[1];
+      }
+      if (d.sizing) {
+        node.w = d.now.w;
+        node.h = d.now.h;
+      }
     }
   });
+}
+
+// Shift and a click picks a part beside the one picked, or lets it go again.
+function pickAlso(path) {
+  if (!deep || !path?.length) return pickDeep(path);
+  const parent = deep.slice(0, -1);
+  if (path.length > parent.length + 1 && samePath(path.slice(0, parent.length), parent))
+    path = path.slice(0, parent.length + 1);
+  if (!isFree(nodeAt(parent)) || !samePath(path.slice(0, -1), parent)) return pickDeep(path);
+  let now = group().length ? group() : [deep];
+  now = now.some((p) => samePath(p, path)) ? now.filter((p) => !samePath(p, path)) : [...now, path];
+  if (!now.length) return pickDeep(null);
+  pickDeep(now[now.length - 1]);
+  many = now.length > 1 ? now : [];
+  drawOverlay();
+}
+
+// A rectangle dragged out from an empty place on a free page picks what it touches.
+function startMarquee(e) {
+  marquee = { from: local(e), el: overlay.appendChild(el("div", { className: "ne-marquee" })) };
+  try {
+    overlay.setPointerCapture(e.pointerId);
+  } catch {
+    /* a pointer that is already gone */
+  }
+  e.preventDefault();
+}
+function marqueeBox(e) {
+  const [x, y] = local(e),
+    [fx, fy] = marquee.from;
+  return {
+    left: Math.min(x, fx),
+    top: Math.min(y, fy),
+    width: Math.abs(x - fx),
+    height: Math.abs(y - fy),
+  };
+}
+function moveMarquee(e) {
+  marquee.box = marqueeBox(e);
+  // The overlay may have been drawn again under it (new values came).
+  if (!marquee.el.isConnected) overlay.append(marquee.el);
+  place(marquee.el, marquee.box);
+}
+function endMarquee() {
+  const m = marquee;
+  marquee = null;
+  m.el.remove();
+  const b = m.box;
+  if (!b || b.width < 4 || b.height < 4) return;
+  const s = W / overlay.clientWidth,
+    x0 = b.left * s,
+    y0 = b.top * s,
+    x1 = (b.left + b.width) * s,
+    y1 = (b.top + b.height) * s;
+  const hits = [];
+  (rootNode().children ?? []).forEach((child, i) => {
+    const r = rectAt([i]);
+    if (!r) return;
+    // A tap area most often lies over everything: it is taken only when wholly inside.
+    const inside = r.x >= x0 && r.y >= y0 && r.x + r.w <= x1 && r.y + r.h <= y1;
+    const touches = r.x < x1 && x0 < r.x + r.w && r.y < y1 && y0 < r.y + r.h;
+    if (isTapArea(child) ? inside : touches) hits.push([i]);
+  });
+  if (!hits.length) return;
+  pickDeep(hits[hits.length - 1]);
+  many = hits.length > 1 ? hits : [];
+  drawOverlay();
+}
+
+// ---- several parts: align, distribute, tidy ------------------------------------
+
+// Each of these is one change, so one undo puts it all back.
+function arrange(how) {
+  const paths = group();
+  if (paths.length < 2) return;
+  const parts = paths.map((path) => ({ path, at: placeOf(path) })).filter((p) => p.at);
+  if (parts.length < 2) return;
+  const left = Math.min(...parts.map((p) => p.at.x)),
+    top = Math.min(...parts.map((p) => p.at.y)),
+    right = Math.max(...parts.map((p) => p.at.x + p.at.w)),
+    bottom = Math.max(...parts.map((p) => p.at.y + p.at.h));
+  const to = new Map(parts.map((p) => [p, { ...p.at }]));
+  const spread = (p, s) => {
+    const order = [...parts].sort((a, b) => a.at[p] - b.at[p]);
+    const first = order[0].at[p],
+      last = Math.max(...order.map((q) => q.at[p] + q.at[s]));
+    const gap = (last - first - order.reduce((sum, q) => sum + q.at[s], 0)) / (order.length - 1);
+    let at = first;
+    for (const q of order) {
+      to.get(q)[p] = Math.round(at);
+      at += q.at[s] + gap;
+    }
+  };
+  const lead = parts[0].at;
+  for (const p of parts) {
+    const t = to.get(p);
+    if (how === "left") t.x = left;
+    if (how === "centre") t.x = Math.round((left + right) / 2 - p.at.w / 2);
+    if (how === "right") t.x = right - p.at.w;
+    if (how === "top") t.y = top;
+    if (how === "middle") t.y = Math.round((top + bottom) / 2 - p.at.h / 2);
+    if (how === "bottom") t.y = bottom - p.at.h;
+    if (how === "width") t.w = lead.w;
+    if (how === "height") t.h = lead.h;
+  }
+  if (how === "across") spread("x", "w");
+  if (how === "down") spread("y", "h");
+  if (how === "tidy") tidy(parts, to);
+  putParts(parts, to);
+}
+
+// Edges and middles that nearly line up (within four design pixels) are put on
+// the line most of them already share. A part moves once on each axis at most.
+const TIDY_REACH = 4;
+function tidy(parts, to) {
+  for (const [p, s] of [
+    ["x", "w"],
+    ["y", "h"],
+  ]) {
+    const moved = new Set();
+    for (const f of [0, 1, 0.5]) {
+      const feats = parts.map((q) => ({ q, v: q.at[p] + q.at[s] * f }));
+      for (const a of feats) {
+        if (moved.has(a.q)) continue;
+        const near = feats.filter((b) => !moved.has(b.q) && Math.abs(b.v - a.v) <= TIDY_REACH);
+        if (near.length < 2) continue;
+        // The line: the value most of them are already on, the smaller on a tie.
+        const count = new Map();
+        for (const b of near) count.set(b.v, (count.get(b.v) ?? 0) + 1);
+        const line = [...count].sort((m, n) => n[1] - m[1] || m[0] - n[0])[0][0];
+        for (const b of near) {
+          if (b.v === line) continue;
+          to.get(b.q)[p] = Math.round(b.q.at[p] + line - b.v);
+          moved.add(b.q);
+        }
+      }
+    }
+  }
+}
+
+function putParts(parts, to) {
+  const differs = parts.some((p) => ["x", "y", "w", "h"].some((k) => to.get(p)[k] !== p.at[k]));
+  if (!differs) return status("They are already in line.");
+  status("");
+  change(() => {
+    for (const p of parts) {
+      const node = nodeAt(p.path),
+        t = to.get(p);
+      delete node.anchor;
+      node.x = t.x;
+      node.y = t.y;
+      if (t.w !== p.at.w) node.w = t.w;
+      if (t.h !== p.at.h) node.h = t.h;
+    }
+  });
+}
+
+// Delete with several picked takes them all, as one change.
+function removeGroup() {
+  const paths = [...group()].sort((a, b) => b[b.length - 1] - a[a.length - 1]);
+  change(() => {
+    for (const path of paths) {
+      const [gone] = nodeAt(path.slice(0, -1)).children.splice(path[path.length - 1], 1);
+      if (gone?.id) forget(gone.id);
+      dropUnused(graphKeys(gone));
+    }
+    sel = -1;
+    deep = null;
+    many = [];
+  });
+}
+
+// The bar over the stage while two or more parts are picked together.
+const ALIGNS = [
+  ["left", "align-left", "Align left edges"],
+  ["centre", "align-center-horizontal", "Align centres across"],
+  ["right", "align-right", "Align right edges"],
+  ["top", "align-top", "Align top edges"],
+  ["middle", "align-center-vertical", "Align middles"],
+  ["bottom", "align-bottom", "Align bottom edges"],
+  null,
+  ["across", "arrows-horizontal", "Spread evenly across"],
+  ["down", "arrows-vertical", "Spread evenly down"],
+  ["width", "arrows-out-line-horizontal", "Same width as the first picked"],
+  ["height", "arrows-out-line-vertical", "Same height as the first picked"],
+  null,
+  ["tidy", "magnet", "Tidy: put what nearly lines up on the line"],
+];
+let alignBar = null;
+function drawAlign(count) {
+  if (!alignBar) {
+    alignBar = el("div", { className: "zoombar ne-align" });
+    alignBar.setAttribute("role", "toolbar");
+    alignBar.setAttribute("aria-label", "Arrange the parts picked");
+    alignBar.append(
+      el("span", { className: "zlab", textContent: "" }),
+      ...ALIGNS.map((a) => {
+        if (!a) return el("span", { className: "zsep" });
+        const [how, icon, title] = a;
+        const b = el("button", { type: "button", className: "zb", title }, phIcon(icon));
+        b.dataset.neAlign = how;
+        b.setAttribute("aria-label", title);
+        b.addEventListener("click", () => arrange(how));
+        return b;
+      })
+    );
+    root.querySelector(".ne-desk").append(alignBar);
+  }
+  alignBar.hidden = count < 2;
+  // It stands where the hint is: the hint gives way while it is there.
+  $("stage-hint").style.visibility = count < 2 ? "" : "hidden";
+  alignBar.firstChild.textContent = `${count} picked`;
+  for (const b of alignBar.querySelectorAll("[data-ne-align=across], [data-ne-align=down]"))
+    b.disabled = count < 3;
 }
 
 // A thin outline of whatever is under the pointer, so it can be seen what a
@@ -2231,7 +2699,9 @@ function drawTree() {
     for (const i of order) {
       const child = node.children[i],
         at = [...path, i];
-      const picked = deep ? deep.join() === at.join() : at.length === 1 && g && sel === i;
+      const picked = deep
+        ? deep.join() === at.join() || group().some((p) => p.join() === at.join())
+        : at.length === 1 && g && sel === i;
       const row = el("div", { className: "ne-layer" });
       row.style.paddingLeft = 4 + depth * 14 + "px";
       row.dataset.path = at.join("/");
@@ -2247,7 +2717,8 @@ function drawTree() {
           },
           phIcon(layerIcon(child)),
           el("span", { textContent: describe(child) })
-        )
+        ),
+        ...partMarks(child, at)
       );
       if (isFree(node)) {
         const key = hideKey(at),
@@ -2634,8 +3105,17 @@ const local = (e) => {
 };
 
 overlay.addEventListener("pointerdown", (e) => {
-  if (e.target.closest(".ne-pick") && deep) {
-    // The node already picked: drag it, or size it by its corner, in a free box.
+  if (e.target.closest(".ne-cell-add")) return; // a button of its own
+  // A finger on something not yet picked only picks it, so a swipe still
+  // scrolls the desk: what is picked can then be dragged.
+  const touch = e.pointerType === "touch";
+  const frame = e.target.closest(".ne-pick");
+  if (frame && deep) {
+    if (e.shiftKey && frame.dataset.member)
+      return pickAlso(frame.dataset.member.split("/").map(Number));
+    if (e.shiftKey) return pickAlso(underTapArea(e, hitPath(e)));
+    // The node already picked: drag it (with any picked beside it), or size it
+    // by its corner, in a free box.
     if (isFree(nodeAt(deep.slice(0, -1))))
       startFreeDrag(e, e.target.classList.contains("ne-handle"));
     return;
@@ -2643,8 +3123,11 @@ overlay.addEventListener("pointerdown", (e) => {
   if (!grid()) {
     // A page drawn freely: a click picks what is under it, and can drag it at once.
     const path = underTapArea(e, hitPath(e));
+    if (e.shiftKey && path?.length) return pickAlso(path);
     pickDeep(path);
-    if (deep && isFree(nodeAt(deep.slice(0, -1)))) startFreeDrag(e, false);
+    // From an empty place, a drag picks what it goes round.
+    if (!deep && isFree(rootNode()) && !touch) return startMarquee(e);
+    if (deep && isFree(nodeAt(deep.slice(0, -1))) && !touch) startFreeDrag(e, false);
     return;
   }
   const target = e.target.closest(".ne-node");
@@ -2660,13 +3143,24 @@ overlay.addEventListener("pointerdown", (e) => {
   const index = Number(target.dataset.index),
     geo = cells(),
     n = kids()[index];
+  if (touch && sel !== index) {
+    sel = index;
+    deep = null;
+    drawOverlay();
+    drawInspector();
+    return;
+  }
   const [c, r] = geo.at(...local(e));
+  const edge = e.target.closest(".ne-edge")?.dataset.edge;
   drag = {
-    kind: e.target.classList.contains("ne-handle") ? "size" : "move",
+    kind: edge || e.target.classList.contains("ne-handle") ? "size" : "move",
+    // Which way a size goes: across ("r"), down ("b"), or both from the corner.
+    edge: edge ?? "rb",
     index,
     grab: [c - n.at[0], r - n.at[1]],
     at: n.at,
     span: spanOf(n),
+    swap: -1,
     ok: false,
     moved: false,
     again: sel === index,
@@ -2686,6 +3180,7 @@ overlay.addEventListener("pointerdown", (e) => {
 });
 
 overlay.addEventListener("pointermove", (e) => {
+  if (marquee) return moveMarquee(e);
   if (freeDrag) return moveFreeDrag(e);
   if (!drag) return showHover(e);
   const geo = cells(),
@@ -2694,25 +3189,56 @@ overlay.addEventListener("pointermove", (e) => {
     [c, r] = geo.at(...local(e));
   let at = n.at,
     span = spanOf(n);
-  if (drag.kind === "move")
+  drag.swap = -1;
+  if (drag.kind === "move") {
     at = [
       Math.max(0, Math.min(g.cols - span[0], c - drag.grab[0])),
       Math.max(0, Math.min(g.rows - span[1], r - drag.grab[1])),
     ];
-  else {
+    // Over another tile of the same size, where this one would not fit: they swap.
+    const over = kids().findIndex((o, j) => {
+      if (j === drag.index || !o.at) return false;
+      const [oc, or] = o.at,
+        [ocs, ors] = spanOf(o);
+      return c >= oc && c < oc + ocs && r >= or && r < or + ors;
+    });
+    const other = kids()[over];
+    if (
+      other &&
+      !fits(at[0], at[1], span[0], span[1], drag.index) &&
+      spanOf(other)[0] === span[0] &&
+      spanOf(other)[1] === span[1]
+    ) {
+      at = other.at;
+      drag.swap = over;
+    }
+  } else {
+    // Cell by cell, from the edge or the corner taken hold of.
     const least = leastOf(n.type, g);
-    span = [Math.max(least[0], c - at[0] + 1), Math.max(least[1], r - at[1] + 1)];
+    span = [
+      drag.edge.includes("r") ? Math.max(least[0], c - at[0] + 1) : span[0],
+      drag.edge.includes("b") ? Math.max(least[1], r - at[1] + 1) : span[1],
+    ];
   }
   drag.at = at;
   drag.span = span;
-  drag.ok = fits(at[0], at[1], span[0], span[1], drag.index);
+  drag.ok = drag.swap >= 0 || fits(at[0], at[1], span[0], span[1], drag.index);
   drag.moved =
     at[0] !== n.at[0] || at[1] !== n.at[1] || span[0] !== spanOf(n)[0] || span[1] !== spanOf(n)[1];
-  if (drag.moved) showGhost(geo.box(at[0], at[1], span[0], span[1]), !drag.ok);
-  else dropGhost();
+  if (drag.moved) {
+    showGhost(geo.box(at[0], at[1], span[0], span[1]), !drag.ok);
+    ghost.dataset.swap = drag.swap >= 0 ? "1" : "0";
+    // Where the other tile would go.
+    let back = overlay.querySelector(".ne-ghost-swap");
+    if (drag.swap >= 0) {
+      back ??= overlay.appendChild(el("div", { className: "ne-ghost ne-ghost-swap" }));
+      place(back, geo.box(n.at[0], n.at[1], span[0], span[1]));
+    } else back?.remove();
+  } else dropGhost();
 });
 
 function endDrag(e) {
+  if (marquee) return endMarquee();
   if (freeDrag) return endFreeDrag();
   const d = drag;
   drag = null;
@@ -2725,6 +3251,11 @@ function endDrag(e) {
   if (d?.moved && d.ok)
     change(() => {
       const n = kids()[d.index];
+      if (d.swap >= 0) {
+        const other = kids()[d.swap];
+        [n.at, other.at] = [other.at, n.at];
+        return;
+      }
       n.at = d.at;
       n.span = d.span;
     });
@@ -2794,6 +3325,33 @@ function drawPalette() {
       .map(button),
   ];
   $("palette").replaceChildren(...group("show", "Show"), ...group("control", "Control"));
+}
+
+// The + on an empty cell: what goes there is chosen from the palette's own list,
+// or from the house.
+async function addHere(at) {
+  const items = Object.entries(TYPES)
+    .filter(([, T]) => T.group === "show" || T.group === "control")
+    .map(([type, T]) => ({
+      value: type,
+      label: T.name,
+      icon: T.ui,
+      sub: T.group === "show" ? "Shows" : "Controls",
+      search: (T.name + " " + type).toLowerCase(),
+    }));
+  if (ha.configured)
+    items.unshift({
+      value: "=ha",
+      label: "From Home Assistant",
+      icon: "house-line",
+      sub: "A tile for something in your home",
+      search: "home assistant entity",
+    });
+  const chosen = await pick("Add here", items);
+  if (!chosen) return;
+  if (chosen !== "=ha") return addNode(chosen, at);
+  const entity = await pickEntity();
+  if (entity) addNode(typeFor(entity), at, entity);
 }
 
 // ---- a new page, blank or begun from a template ---------------------------------
@@ -3576,6 +4134,7 @@ function drawInspector() {
     sections.push(crumbs);
   }
   if (inStack) sections.push(stackSection(host));
+  sections.push(...partWarnings(deep ?? (inStack ? [sel, peekOf(host)] : [sel])));
 
   const numberInput = (prop, fallback) =>
     el("input", {
@@ -3915,6 +4474,7 @@ function drawInspector() {
   }
   if (tile && (kind === 0 || kind === 3) && node.type !== "image") look.push(accentField(node));
   if (look.length) sections.push(plain(sec("look", "Looks", look)));
+  sections.push(whenSection(node));
 
   // ---- what a finger does ---------------------------------------------------------
   const touch = [];
@@ -5033,6 +5593,549 @@ function showWhenField(node, entity) {
   return field("Show it", select);
 }
 
+// ---- show when -------------------------------------------------------------------
+//
+// Any part can be there only while a value is on ("when"), or only while it is
+// not ("unless"). "is" names the one value that counts, compared exactly, type
+// and case; with no "is", on is true, a number other than 0, "on", "true" or
+// "playing" (tn_components.c, value_is). The value is a key of the scene: a
+// thing of the house is given a source of its own, "when_1", as a value a part
+// follows is given "value_1".
+
+// The states a kind of thing in Home Assistant goes through, the likely one first.
+const ON_OFF = new Set([
+  "light",
+  "switch",
+  "fan",
+  "input_boolean",
+  "binary_sensor",
+  "automation",
+  "siren",
+  "humidifier",
+  "remote",
+  "script",
+  "schedule",
+  "update",
+]);
+const STATES = {
+  media_player: ["playing", "paused", "idle", "off", "standby", "buffering"],
+  person: ["home", "not_home"],
+  device_tracker: ["home", "not_home"],
+  cover: ["open", "closed", "opening", "closing"],
+  valve: ["open", "closed", "opening", "closing"],
+  lock: ["unlocked", "locked", "jammed", "locking", "unlocking"],
+  climate: ["heat", "cool", "heat_cool", "auto", "dry", "fan_only", "off"],
+  water_heater: ["eco", "electric", "gas", "heat_pump", "performance", "off"],
+  vacuum: ["cleaning", "docked", "returning", "idle", "paused", "error"],
+  lawn_mower: ["mowing", "docked", "returning", "paused", "error"],
+  alarm_control_panel: [
+    "triggered",
+    "armed_away",
+    "armed_home",
+    "armed_night",
+    "arming",
+    "pending",
+    "disarmed",
+  ],
+  timer: ["active", "paused", "idle"],
+  sun: ["above_horizon", "below_horizon"],
+  weather: ["sunny", "clear-night", "partlycloudy", "cloudy", "rainy", "pouring", "snowy", "fog"],
+};
+const whenKey = (node) => node.when ?? node.unless ?? null;
+// A node's "is" also says when a stack shows it ("while") and when a box is
+// lit ("on"): there it is not this section's alone to change.
+const sharedIs = (node) =>
+  Boolean(node.while) || (node.type === "box" && typeof node.on === "string");
+// The thing of the house a key reads as it is, or null: a key that reads an
+// attribute, or works out on and off itself, has no states to offer.
+function whenEntity(key) {
+  const s = doc.sources?.[key];
+  if (!s?.ha || Object.keys(s).some((k) => k !== "ha")) return null;
+  return (
+    ha.entities.find((e) => e.entity_id === s.ha) ?? {
+      entity_id: s.ha,
+      domain: String(s.ha).split(".")[0],
+      name: s.ha,
+    }
+  );
+}
+function statesOf(entity) {
+  if (!entity) return [];
+  // "on" is "is on" itself, first in the list, so it is not offered twice.
+  const known = ON_OFF.has(entity.domain) ? ["off"] : (STATES[entity.domain] ?? []);
+  const now = entity.state;
+  const more =
+    typeof now === "string" &&
+    now &&
+    now !== "on" &&
+    !known.includes(now) &&
+    Number.isNaN(Number(now)) &&
+    !["unknown", "unavailable"].includes(now);
+  return more ? [...known, now] : known;
+}
+// The "is" a rule for a thing starts with: none where "on" already says it.
+function firstIs(entity) {
+  const d = entity?.domain;
+  if (!d || ON_OFF.has(d)) return undefined;
+  if (d === "media_player") return "playing";
+  return STATES[d]?.[0];
+}
+const stateWords = (v) => String(v).replace(/_/g, " ");
+const isWords = (v) =>
+  v === undefined ? "is on" : "is " + (typeof v === "string" ? stateWords(v) : JSON.stringify(v));
+// What a typed "is" stands for: a number, true or false, else the text itself.
+const readIs = (t) => {
+  const s = t.trim();
+  if (/^-?\d+(\.\d+)?$/.test(s)) return Number(s);
+  if (s === "true" || s === "false") return s === "true";
+  return t;
+};
+// "when Living room speaker is playing", for the section's heading and the layers.
+function whenSummary(node) {
+  const key = whenKey(node);
+  if (!key) return "";
+  const entity = whenEntity(key);
+  return `${node.when ? "when" : "hidden when"} ${entity?.name ?? key} ${isWords(node.is)}`;
+}
+// Inside a change: the rule as asked. "always" takes it away.
+function writeWhen(node, mode, key, is) {
+  const old = whenKey(node);
+  delete node.when;
+  delete node.unless;
+  if (mode !== "always" && key) node[mode === "hide" ? "unless" : "when"] = key;
+  if (!sharedIs(node)) {
+    if (mode === "always" || is === undefined) delete node.is;
+    else node.is = is;
+  }
+  if (old && old !== whenKey(node)) {
+    told.delete(old);
+    if (/^when_\d+$/.test(old)) dropUnused([old]);
+  }
+  // A rule changed is seen as the house has it again, not as it was asked to look.
+  let dropped = false;
+  for (const k of new Set([old, whenKey(node)]))
+    if (k && asIf.delete(k)) {
+      told.delete(k);
+      dropped = true;
+    }
+  if (dropped) setTimeout(refreshValues);
+}
+// A thing of the house to show by: a source of its own, or one already made
+// that reads the same thing as it is.
+async function whenFromHouse(node, mode) {
+  const chosen = await pickEntity(null, mode === "hide" ? "Hide when" : "Show when");
+  if (!chosen) return drawInspector();
+  change(() => {
+    const now = whenKey(node);
+    const same = (k) =>
+      /^(when|value)_\d+$/.test(k) &&
+      Object.keys(doc.sources[k]).length === 1 &&
+      doc.sources[k].ha === chosen.entity_id;
+    const key =
+      Object.keys(doc.sources).find(same) ??
+      (now && /^when_\d+$/.test(now) && uses(now) <= 1 ? now : freshKey("when"));
+    doc.sources[key] = { ha: chosen.entity_id };
+    writeWhen(node, mode, key, sharedIs(node) ? node.is : firstIs(chosen));
+  });
+  refreshValues(); // what the thing says now, not at the next round
+}
+// What the preview takes the value to be, for "Show as if".
+const metValue = (node) => (node.is === undefined ? true : node.is);
+const unmetValue = (node) => node.is === false;
+function setAsIf(key, value) {
+  if (value === undefined) {
+    asIf.delete(key);
+    told.delete(key);
+    shown.delete(key);
+    refresh(); // what the scene holds for it, then the house's own value
+    refreshValues();
+    return;
+  }
+  asIf.set(key, value);
+  setPreview(key, value);
+  drawInspector();
+}
+let whenTyped = null; // the node whose "is" is being typed rather than chosen
+function whenSection(node) {
+  const key = whenKey(node),
+    mode = node.when ? "show" : node.unless ? "hide" : "always";
+  const entity = key ? whenEntity(key) : null;
+  const rows = [];
+  const how = el(
+    "select",
+    {
+      className: "ne-when-how",
+      onchange: (e) => {
+        const to = e.target.value;
+        if (to === "always") return change(() => writeWhen(node, "always"));
+        if (key) return change(() => writeWhen(node, to, key, node.is));
+        whenFromHouse(node, to);
+      },
+    },
+    el("option", { value: "always", textContent: "Always" }),
+    el("option", { value: "show", textContent: "Show when" }),
+    el("option", { value: "hide", textContent: "Hide when" })
+  );
+  how.value = mode;
+  how.setAttribute("aria-label", "When it is there");
+  const sentence = el("div", { className: "ne-when" }, how);
+  if (key) {
+    const what = el(
+      "button",
+      {
+        type: "button",
+        className: "ne-entity ne-when-what",
+        title: entity ? entity.entity_id : "A value of the scene",
+        onclick: () => whenFromHouse(node, mode),
+      },
+      phIcon(entity ? domainIcon(entity.domain) : "brackets-curly"),
+      el("span", { textContent: entity?.name ?? key }),
+      phIcon("caret-down")
+    );
+    const states = statesOf(entity);
+    const typing = whenTyped === node || (node.is !== undefined && !states.includes(node.is));
+    const is = el(
+      "select",
+      {
+        className: "ne-when-is",
+        disabled: sharedIs(node),
+        title: sharedIs(node)
+          ? node.while
+            ? "In a live stack its value also says when the stack shows it, so it is set there."
+            : "Its value also says when the box is lit, so it is set with that."
+          : "",
+        onchange: (e) => {
+          const v = e.target.value;
+          if (v === "other") {
+            whenTyped = node;
+            return drawInspector();
+          }
+          whenTyped = null;
+          change(() => writeWhen(node, mode, key, v === "" ? undefined : v.slice(2)));
+        },
+      },
+      el("option", { value: "", textContent: "is on" }),
+      ...states.map((s) => el("option", { value: "s:" + s, textContent: "is " + stateWords(s) })),
+      el("option", { value: "other", textContent: "is…" })
+    );
+    is.value = typing ? "other" : node.is === undefined ? "" : "s:" + node.is;
+    is.setAttribute("aria-label", "Which value");
+    sentence.append(what, is);
+    rows.push(sentence);
+    if (typing && !sharedIs(node)) {
+      const typed = el("input", {
+        type: "text",
+        className: "ne-when-typed",
+        value: node.is === undefined ? "" : String(node.is),
+        placeholder: "a value, as the house says it",
+        onchange: (e) => {
+          whenTyped = null;
+          change(() =>
+            writeWhen(node, mode, key, e.target.value.trim() ? readIs(e.target.value) : undefined)
+          );
+        },
+      });
+      typed.setAttribute("aria-label", "The value it is");
+      rows.push(typed);
+    }
+    rows.push(
+      el("p", {
+        className: "ne-says",
+        textContent:
+          node.is === undefined
+            ? "On means on, playing, true or a number other than 0."
+            : "Exactly this value, as the house says it.",
+      })
+    );
+    // The preview's own: never sent to the house.
+    const now = asIf.has(key) ? (asIf.get(key) === metValue(node) ? "met" : "unmet") : "";
+    const asIfRow = segmented(
+      [
+        ["", "As it is"],
+        ["met", "Met"],
+        ["unmet", "Not met"],
+      ],
+      now,
+      (v) =>
+        setAsIf(key, v === "met" ? metValue(node) : v === "unmet" ? unmetValue(node) : undefined),
+      "Preview as if"
+    );
+    asIfRow.classList.add("ne-when-asif");
+    // Not a <label>: a label hands a click on any of its buttons to its first one.
+    rows.push(el("div", { className: "ne-field" }, "In the preview, as if", asIfRow));
+  } else
+    rows.push(
+      sentence,
+      el("p", {
+        className: "ne-says",
+        textContent:
+          "Always there. Show it or hide it by something in the house: music playing, a door open, somebody home.",
+      })
+    );
+  rows.push(
+    ex(
+      field(
+        "Its value key",
+        el("input", {
+          type: "text",
+          value: key ?? "",
+          placeholder: "a key of the scene",
+          onchange: (e) => {
+            const typed = e.target.value.trim();
+            change(() =>
+              writeWhen(
+                node,
+                typed ? (mode === "always" ? "show" : mode) : "always",
+                typed,
+                node.is
+              )
+            );
+          },
+        })
+      )
+    )
+  );
+  return sec("when", "Show when", rows, key ? whenSummary(node) : "always");
+}
+
+// ---- warnings --------------------------------------------------------------------
+//
+// What in the page will not draw or work as written: the server's own list
+// (app/native_lint.py), asked for a moment after a change and only when the
+// document is not the one last asked about. Each line names a page and a path
+// of nodes; the editor reads that back to the part it names, to pick it and
+// to mark it, and offers a fix where one is plain.
+let warnings = [],
+  lintTimer = 0,
+  lintedText = null;
+function lintSoon() {
+  clearTimeout(lintTimer);
+  lintTimer = setTimeout(lint, 700);
+}
+async function lint() {
+  if (!urls.warnings || !doc) return;
+  const text = JSON.stringify(doc);
+  if (text === lintedText) return;
+  lintedText = text;
+  let got;
+  try {
+    const resp = await fetch(urls.warnings, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: text,
+    });
+    got = await resp.json();
+  } catch {
+    lintedText = null;
+    return;
+  }
+  if (JSON.stringify(doc) !== text) return lintSoon(); // changed while it was asked
+  const before = JSON.stringify(warnings.map((w) => w.line));
+  warnings = (got.warnings ?? []).map(readWarning);
+  drawWarnings();
+  if (JSON.stringify(warnings.map((w) => w.line)) === before) return;
+  drawTree();
+  // Not under a hand that is typing in the inspector.
+  if (
+    !$("inspector").contains(document.activeElement) ||
+    document.activeElement.tagName === "BUTTON"
+  )
+    drawInspector();
+}
+// `page[1] "Music" > card[0] > icon[2]#n1: unknown icon "speeker"` as
+// { page: 1, path: [0, 2], problem }. A line about the document has no page;
+// one about what a list draws for each item names its list.
+function readWarning(line) {
+  const w = { line, page: -1, path: null, problem: line };
+  const m = /^page\[(\d+)\] /.exec(line);
+  if (!m) {
+    const cut = line.indexOf(": ");
+    if (cut > 0) w.problem = line.slice(cut + 2);
+    return w;
+  }
+  w.page = Number(m[1]);
+  const p = doc.pages[w.page];
+  const head = `"${p ? String(p.title || p.id || "") : ""}"`;
+  let rest = line.slice(m[0].length);
+  if (!rest.startsWith(head)) {
+    w.problem = rest.replace(/^"[^"]*": /, "");
+    return w;
+  }
+  rest = rest.slice(head.length);
+  const step = /^ > ([a-z_]+)(?:\[(\d+)\])?(?:#[^\s:>]+)?/;
+  let root = true,
+    inside = true;
+  w.path = [];
+  for (let s; (s = step.exec(rest)); rest = rest.slice(s[0].length)) {
+    if (root) root = false;
+    else if (inside && s[2] !== undefined) w.path.push(Number(s[2]));
+    else inside = false; // inside a list's item: the list is the part
+  }
+  w.problem = rest.replace(/^: /, "");
+  return w;
+}
+const nodeOn = (i, path) => path.reduce((n, j) => n?.children?.[j], doc.pages[i]?.root);
+const warningsAt = (path) => warnings.filter((w) => w.page === page && samePath(w.path, path));
+function whereWords(w) {
+  if (w.page < 0) return "The screen";
+  const p = doc.pages[w.page];
+  const node = w.path ? nodeOn(w.page, w.path) : null;
+  const name = p ? pageName(p, w.page) : `Page ${w.page + 1}`;
+  return node && w.path.length ? `${name} › ${describe(node)}` : name;
+}
+function goToWarning(w) {
+  if (w.page < 0 || !doc.pages[w.page]) return;
+  if (w.page !== page) goToPage(w.page);
+  pickDeep(w.path?.length ? w.path : null);
+}
+// The fix a warning plainly asks for, as [words, icon, do it], or none.
+function fixesFor(w) {
+  if (w.page < 0 || !w.path) return [];
+  const node = nodeOn(w.page, w.path);
+  if (!node) return [];
+  const fixes = [];
+  let m = /^unknown key "([^"]+)" on an? [a-z_]+: it is ignored \(did you mean "([^"]+)"\?\)$/.exec(
+    w.problem
+  );
+  if (m && m[1] in node && !(m[2] in node)) {
+    const [, from, to] = m;
+    fixes.push([
+      `Make it “${to}”`,
+      "check",
+      () =>
+        change(() => {
+          node[to] = node[from];
+          delete node[from];
+        }),
+    ]);
+  }
+  m = /^(?:(icon_on): )?unknown icon "([^"]+)"(?: \(did you mean "([^"]+)"\?\))?/.exec(w.problem);
+  if (m && node[m[1] ?? "icon"] === m[2]) {
+    const prop = m[1] ?? "icon",
+      near = m[3];
+    if (near) fixes.push([`Use “${near}”`, near, () => change(() => (node[prop] = near))]);
+    fixes.push([
+      "Choose an icon",
+      "smiley",
+      async () => {
+        const name = await pickIcon();
+        if (name) change(() => (node[prop] = name));
+      },
+    ]);
+  }
+  m = /^(opens|hold\.opens) "([^"]+)" names no page/.exec(w.problem);
+  const holder = m && (m[1] === "opens" ? node : node.hold);
+  if (m && holder?.opens === m[2]) {
+    const pages = doc.pages.filter((p, i) => i !== w.page && !isSheet(p) && p.id);
+    if (pages.length)
+      fixes.push([
+        "Choose a page",
+        "file",
+        async () => {
+          const to = await pick(
+            "Which page it opens",
+            pages.map((p) => ({
+              value: p.id,
+              label: pageName(p),
+              sub: p.id,
+              icon: "file",
+              search: `${pageName(p)} ${p.id}`.toLowerCase(),
+            }))
+          );
+          if (to) change(() => (holder.opens = to));
+        },
+      ]);
+  }
+  return fixes;
+}
+function warningRow(w, onPick) {
+  const fixes = fixesFor(w).map(([words, icon, run]) =>
+    el(
+      "button",
+      {
+        type: "button",
+        className: "ne-warn-fix",
+        onclick: () => {
+          $("warnings-dialog").close();
+          run();
+        },
+      },
+      phIcon(icon),
+      " " + words
+    )
+  );
+  const main = onPick
+    ? el(
+        "button",
+        { type: "button", className: "ne-warn-main", disabled: w.page < 0, onclick: onPick },
+        phIcon("warning"),
+        el("span", {}, w.problem, el("small", { textContent: whereWords(w) }))
+      )
+    : el(
+        "p",
+        { className: "ne-warn-main" },
+        phIcon("warning"),
+        el("span", { textContent: w.problem })
+      );
+  return el(
+    "div",
+    { className: "ne-warn" },
+    main,
+    ...(fixes.length ? [el("div", { className: "ne-warn-fixes" }, ...fixes)] : [])
+  );
+}
+function drawWarnings() {
+  const b = $("warnings");
+  b.hidden = !warnings.length;
+  b.dataset.count = String(warnings.length);
+  $("warnings-count").textContent = String(warnings.length);
+  b.title = `${warnings.length} ${warnings.length === 1 ? "thing" : "things"} on this panel will not draw or work as written`;
+  const dialog = $("warnings-dialog");
+  if (!dialog.open) return;
+  if (!warnings.length) return dialog.close();
+  $("warnings-list").replaceChildren(
+    ...warnings.map((w) =>
+      warningRow(w, () => {
+        dialog.close();
+        goToWarning(w);
+      })
+    )
+  );
+}
+$("warnings").addEventListener("click", () => {
+  $("warnings-dialog").showModal();
+  drawWarnings();
+});
+// The part's own warnings, at the top of the inspector.
+function partWarnings(path) {
+  const here = warningsAt(path);
+  return here.length
+    ? [el("div", { className: "ne-warns" }, ...here.map((w) => warningRow(w, null)))]
+    : [];
+}
+// Small marks beside a part in the layers: a rule for when it is there, and a warning.
+function partMarks(node, at) {
+  const marks = [];
+  if (whenKey(node)) {
+    const m = el("span", { className: "ne-layer-mark", title: "Shown only " + whenSummary(node) });
+    m.append(phIcon("funnel-simple"));
+    m.dataset.mark = "when";
+    marks.push(m);
+  }
+  const warned = warningsAt(at);
+  if (warned.length) {
+    const m = el("span", {
+      className: "ne-layer-mark ne-layer-warn",
+      title: warned.map((w) => w.problem).join("\n"),
+    });
+    m.append(phIcon("warning"));
+    m.dataset.mark = "warning";
+    marks.push(m);
+  }
+  return marks;
+}
+
 // The inspector's heading: what is picked, and what kind of thing it is.
 function inspTitle(title, meta = "") {
   $("insp-title").textContent = title;
@@ -5042,7 +6145,7 @@ function inspTitle(title, meta = "") {
 // A section of the inspector, with a heading that folds it; which are open is
 // remembered, as the canvas editor remembers its own.
 const SEC_KEY = "tesserae.native.sections";
-function sec(key, title, rows) {
+function sec(key, title, rows, note = "") {
   let open = {};
   try {
     open = JSON.parse(localStorage.getItem(SEC_KEY)) || {};
@@ -5069,7 +6172,9 @@ function sec(key, title, rows) {
       },
     },
     el("i", { className: "ph-bold ph-caret-right isec-car" }),
-    el("span", { textContent: title })
+    el("span", { textContent: title }),
+    // A word of what is set inside, seen with the section folded.
+    ...(note ? [el("small", { className: "isec-note", textContent: note, title: note })] : [])
   );
   head.setAttribute("aria-expanded", String(isOpen));
   const wrap = el("div", { className: "isec" + (isOpen ? " is-open" : "") }, head, body);
@@ -5210,9 +6315,51 @@ async function save() {
   refreshValues();
 }
 
+// The preview's clock. Playing (as it always has been), it runs in real time
+// and whatever blinks, drifts, spins or rolls moves. Paused, it runs only a
+// moment after something changes (the page built again, a value, a finger,
+// a picture come), long enough for the page to settle, then holds still.
+// Paper never moves whatever this says: the renderer has no motion on paper.
+const PLAY_KEY = "tesserae.native.motion";
+let playing = true;
+try {
+  playing = localStorage.getItem(PLAY_KEY) !== "paused";
+} catch {
+  /* private mode */
+}
+let wakeUntil = 0;
+function wakePreview(ms = 1200) {
+  wakeUntil = Math.max(wakeUntil, performance.now() + ms);
+}
+const paper = () => kind !== 0;
+function drawPlay() {
+  const b = $("play");
+  const moving = playing && !paper();
+  b.disabled = paper();
+  b.setAttribute("aria-pressed", String(moving));
+  b.title = paper()
+    ? "Nothing moves on paper"
+    : moving
+      ? "Pause the preview's motion"
+      : "Play the preview's motion: blink, drift, spin and roll as on the glass";
+  b.setAttribute("aria-label", moving ? "Pause motion" : "Play motion");
+  b.replaceChildren(phIcon(moving ? "pause" : "play"));
+}
+$("play").addEventListener("click", () => {
+  playing = !playing;
+  try {
+    localStorage.setItem(PLAY_KEY, playing ? "playing" : "paused");
+  } catch {
+    /* private mode */
+  }
+  drawPlay();
+});
+
 let last = 0;
 function frame(now) {
-  if (tn._tnw_step(Math.round(last ? Math.min(now - last, 250) : 16))) {
+  // Paper keeps its clock running as before: nothing on it moves.
+  const runs = playing || paper() || now < wakeUntil;
+  if (runs && tn._tnw_step(Math.round(last ? Math.min(now - last, 250) : 16))) {
     const p = tn._tnw_pixels();
     image.data.set(tn.HEAPU8.subarray(p, p + image.data.length));
     ctx.putImageData(image, 0, 0);
@@ -5230,6 +6377,7 @@ function frame(now) {
 
 function point(e, down) {
   if (!tryIt) return;
+  wakePreview();
   const r = canvas.getBoundingClientRect();
   tn._tnw_pointer(
     Math.round(((e.clientX - r.left) * W) / r.width),
@@ -6206,21 +7354,37 @@ document.addEventListener("keydown", (e) => {
   }
   if ((e.key === "Delete" || e.key === "Backspace") && !typing && (sel >= 0 || deep)) {
     e.preventDefault();
-    removeSelected();
+    if (group().length) removeGroup();
+    else removeSelected();
+  }
+  // Everything beside the part picked (or on a free page), picked together.
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "a" && !typing && !tryIt) {
+    const parent = deep ? deep.slice(0, -1) : grid() ? null : [];
+    if (parent && isFree(nodeAt(parent))) {
+      e.preventDefault();
+      const all = (nodeAt(parent).children ?? []).map((_, i) => [...parent, i]);
+      if (all.length) {
+        pickDeep(deep ?? all[all.length - 1]);
+        many = all.length > 1 ? all : [];
+        drawOverlay();
+      }
+    }
   }
   const nudge = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[
     e.key
   ];
   if (nudge && deep && !typing && isFree(nodeAt(deep.slice(0, -1)))) {
     e.preventDefault();
-    const at = placeOf(deep),
-      by = e.shiftKey ? 8 : 1;
-    if (at)
+    const by = e.shiftKey ? 8 : 1,
+      parts = (group().length ? group() : [deep]).map((path) => [path, placeOf(path)]);
+    if (parts.every(([, at]) => at))
       change(() => {
-        const node = nodeAt(deep);
-        delete node.anchor;
-        node.x = at.x + nudge[0] * by;
-        node.y = at.y + nudge[1] * by;
+        for (const [path, at] of parts) {
+          const node = nodeAt(path);
+          delete node.anchor;
+          node.x = at.x + nudge[0] * by;
+          node.y = at.y + nudge[1] * by;
+        }
       });
   }
   if (e.key === "Escape" && deep && !typing) pickDeep(deep.slice(0, -1));

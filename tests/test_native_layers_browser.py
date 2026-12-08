@@ -208,8 +208,8 @@ def test_a_camera_wall_is_begun_from_a_template(live: tuple[str, Any]) -> None:
         assert back["opens"] == "cameras"
         # A tile has the same sections as any other part.
         page.locator(".ne-layer-main").first.click()
-        heads = page.locator("[data-ne-inspector] .isec-h:visible")
-        expect(heads).to_have_text(["Shows", "Looks", "Touch", "Place"])
+        heads = page.locator("[data-ne-inspector] .isec-h:visible > span")
+        expect(heads).to_have_text(["Shows", "Looks", "Show when", "Touch", "Place"])
         page.context.browser.close()
 
 
@@ -234,8 +234,8 @@ def test_a_tile_keeps_its_settings_on_a_freed_page_and_a_box_is_given_a_tap(
         page.locator(".ne-layer-main").first.click()
         # The tile is still a light: what it shows, its kinds, its touch.
         expect(inspector.get_by_text("light.kitchen")).to_be_visible()
-        expect(inspector.locator(".isec-h:visible")).to_have_text(
-            ["Shows", "Show it as", "Looks", "Touch", "Place", "Advanced"]
+        expect(inspector.locator(".isec-h:visible > span")).to_have_text(
+            ["Shows", "Show it as", "Looks", "Show when", "Touch", "Place", "Advanced"]
         )
         # A box drawn by hand is told what a tap on it does, from the house.
         page.locator(".ne-layer-top").click()
