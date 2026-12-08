@@ -1235,6 +1235,108 @@ button.ne-swatch-own {
   outline-offset: 2px;
 }
 
+/* A row of buttons of which one is in force: how a series is drawn, the range. */
+.ne-seg {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  background: var(--t-surface-sunk);
+  border-radius: 8px;
+}
+.ne-seg button {
+  display: inline-flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 5px 4px;
+  font: 500 12px var(--t-font);
+  color: var(--t-fg-soft);
+  white-space: nowrap;
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.ne-seg button:hover {
+  color: var(--t-fg);
+}
+.ne-seg button[aria-pressed="true"] {
+  color: var(--t-accent);
+  background: var(--t-surface);
+  box-shadow: inset 0 0 0 1px var(--t-accent);
+}
+.ne-seg button i {
+  font-size: 14px;
+}
+
+/* A graph's series, each a block of its own. */
+.ne-series-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ne-series {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid var(--t-border);
+  border-radius: 8px;
+}
+.ne-series-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.ne-series-head .ne-entity {
+  flex: 1;
+  min-width: 0;
+}
+.ne-series-head .ne-entity small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ne-inspector .ne-entity > .ne-series-dot {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+}
+.ne-inspector .ne-entity > .ne-series-dot[data-auto="1"] {
+  border: 2px dashed var(--t-muted);
+}
+.ne-series-tool {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  color: var(--t-fg-soft);
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.ne-series-tool:hover:not(:disabled) {
+  color: var(--t-fg);
+  border-color: var(--t-border);
+}
+.ne-series-tool:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.ne-series-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+}
+.ne-series-add {
+  align-self: flex-start;
+}
+
 /* A live stack's tiles, in the order they are tried. */
 .ne-stack {
   display: flex;

@@ -1362,9 +1362,7 @@ def _source_value(app: Flask, mod: Any | None, source: dict[str, Any]) -> tuple[
         "todo": lambda e: native_pictures.todo_items(app, e),
         "calendar": lambda e: native_pictures.calendar_events(app, e, days),
         "forecast": lambda e: native_pictures.forecast_days(app, e),
-        "history": lambda e: native_pictures.history_points(
-            app, e, int(source.get("hours") or 24), int(source.get("points") or 48)
-        ),
+        "history": lambda e: native_pictures.history_value(app, e, source),
     }
     for kind, read in readers.items():
         entity = source.get(kind)
@@ -1372,6 +1370,10 @@ def _source_value(app: Flask, mod: Any | None, source: dict[str, Any]) -> tuple[
             if mod is None:
                 return False, None
             name = f"{kind}:{entity}:{source.get('hours')}:{source.get('points')}"
+            if kind == "history":
+                # Held within bounds, and the detailed form kept apart from the list.
+                hours, points, detail = native_pictures.history_window(source)
+                name = f"history:{entity}:{hours}:{points}" + (":detail" if detail else "")
             return True, hub.cached(name, _SLOW_TTL_S[kind], lambda e=str(entity), r=read: r(e))
     entity = source.get("ha")
     if not entity or mod is None:

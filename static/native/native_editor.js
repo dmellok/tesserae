@@ -269,6 +269,19 @@ const TYPES = {
     keys: { bind: ["", 6], history: ["_history", [3, 4, 3, 5, 6, 5, 7, 6]] },
     fields: [text("unit", "Unit")],
   },
+  // A graph of one or more series, each from its own entity. Not a tile wired
+  // by one entity: its series are picked in the inspector, so it is never
+  // offered as another way to show a tile ("alone").
+  graph: {
+    name: "Graph",
+    ui: "chart-line-up",
+    group: "show",
+    span: [2, 1],
+    node: { series: [{ kind: "area" }], axes: true },
+    entity: false,
+    alone: true,
+    fields: [],
+  },
   weather: {
     name: "Weather",
     ui: "cloud-sun",
@@ -1465,12 +1478,25 @@ function addNode(type, at, entity = null, tweak = null) {
   });
 }
 
+// The keys the series of every graph in a part read (the part, or what is in it).
+function graphKeys(node) {
+  const keys = [];
+  const walk = (n) => {
+    if (!n || typeof n !== "object") return;
+    if (n.type === "graph") keys.push(...seriesOf(n).map((s) => s.history));
+    (n.children ?? []).forEach(walk);
+  };
+  walk(node);
+  return keys;
+}
+
 function removeSelected() {
   if (deep) {
     const path = deep;
     return change(() => {
       const [gone] = nodeAt(path.slice(0, -1)).children.splice(path[path.length - 1], 1);
       if (gone?.id) forget(gone.id);
+      dropUnused(graphKeys(gone));
       sel = -1;
       deep = null;
     });
@@ -1479,6 +1505,7 @@ function removeSelected() {
   change(() => {
     const [gone] = kids().splice(sel, 1);
     if (gone.id) forget(gone.id);
+    dropUnused(graphKeys(gone));
     for (const inside of gone.type === "stack" ? (gone.children ?? []) : [])
       if (inside.id) forget(inside.id);
     peeks.delete(gone.id);
@@ -2339,7 +2366,7 @@ const FREE_PARTS = {
   key: ["Key", "hand-tap", { icon: "power", size: 64 }],
   bar: ["Bar", "minus", { w: 200, bind: "", size: 12 }],
   arc: ["Ring", "circle-notch", { w: 90, h: 90, start: 135, end: 45, width: 8 }],
-  graph: ["Graph", "chart-line", { w: 260, h: 120, history: "" }],
+  graph: ["Graph", "chart-line-up", { w: 320, h: 160, ...structuredClone(TYPES.graph.node) }],
   stepper: ["Stepper", "plus-minus", { w: 240, bind: "", min: 0, max: 100, step: 1 }],
   segments: ["Segments", "rows", { w: 300, options: ["One", "Two", "Three"], bind: "" }],
   hue: ["Colour strip", "palette", { w: 300, h: 40, bind: "" }],
@@ -2452,15 +2479,14 @@ const PART_FIELDS = {
     colour("color", "Colour"),
     colour("track", "Track"),
   ],
+  // What it shows is its series and its time range (graphRows); these are how
+  // the graph around them looks.
   graph: [
-    text("history", "History value"),
-    text("history2", "Second history"),
-    choice("kind", "Drawn as", [
-      ["line", "A line"],
-      ["bars", "Bars"],
-    ]),
-    flag("range", "Show its range", false),
-    text("unit", "Unit"),
+    flag("axes", "Axes", false),
+    flag("grid", "Grid", false),
+    flag("legend", "Legend", false),
+    flag("stacked", "Stacked bars", false),
+    flag("scrub", "Touch to read", false),
   ],
   stepper: [
     text("bind", "Value"),
@@ -3505,7 +3531,7 @@ function drawInspector() {
     T = TYPES[node.type] ?? null;
   // A tile is wired by its id: what it shows and what a tap does are worked out
   // from the thing it is given. A part with no id says both for itself.
-  const tile = Boolean(T && (node.id || !PART_FIELDS[node.type]));
+  const tile = Boolean(T && (node.id || !PART_FIELDS[node.type])) && !T.alone;
   const fields = tile
     ? [
         ...(node.type === "image" ? PART_FIELDS.image.filter((f) => f.prop !== "frame") : []),
@@ -3808,6 +3834,7 @@ function drawInspector() {
     );
   const camera =
     Boolean(node.live) || String(picture?.ha ?? node.entity ?? "").startsWith("camera.");
+  if (node.type === "graph") shows.push(...graphRows(node));
   for (const f of fields) {
     if (secOf(f) !== "shows" || (tile && node.type !== "image")) continue;
     if (tile && !PART_FIELDS.image.includes(f)) continue;
@@ -3848,7 +3875,9 @@ function drawInspector() {
     : entity
       ? Object.keys(TYPES).filter((t) => t === node.type || ACCEPTS[t]?.includes(entity.domain))
       : Object.keys(TYPES).filter(
-          (t) => t === node.type || (TYPES[t].group === T.group && !TYPES[t].plain === !T.plain)
+          (t) =>
+            t === node.type ||
+            (TYPES[t].group === T.group && !TYPES[t].plain === !T.plain && !TYPES[t].alone)
         );
   if (node.id && kinds.length > 1)
     sections.push(
@@ -3879,6 +3908,9 @@ function drawInspector() {
   if (tile && !T.plain) look.push(field("Name", textInput("label")), field("Icon", iconButton()));
   for (const f of fields) {
     if (tile ? PART_FIELDS.image.includes(f) : secOf(f) !== "look") continue;
+    // Bars stand one on another only where there are two lots of bars.
+    if (f.prop === "stacked" && seriesOf(node).filter((s) => s.kind === "bars").length < 2)
+      continue;
     look.push(control(f));
   }
   if (tile && (kind === 0 || kind === 3) && node.type !== "image") look.push(accentField(node));
@@ -4322,6 +4354,327 @@ function accentField(node) {
       any
     )
   );
+}
+
+// ---- a graph's series ---------------------------------------------------------------
+//
+// A graph draws one or more series, each the history of an entity. Each series
+// reads a source of its own ({"history": entity, "hours", "points", "detail":
+// true}) under a key made for it; the time range is the sources' hours, the same
+// for every series of the graph.
+
+// The ranges offered, with how many points each is drawn from: about one every
+// five minutes for a few hours, one every few hours for a month.
+const GRAPH_RANGES = [
+  [6, "6 h", 72],
+  [24, "24 h", 96],
+  [72, "3 days", 144],
+  [168, "7 days", 168],
+  [720, "30 days", 180],
+];
+const GRAPH_KINDS = [
+  ["line", "Line", "chart-line"],
+  ["area", "Area", "mountains"],
+  ["step", "Step", "wave-square"],
+  ["bars", "Bars", "chart-bar"],
+];
+// Kinds of entity that are on or off: they are graphed as steps.
+const STEPPED = new Set([
+  "binary_sensor",
+  "switch",
+  "input_boolean",
+  "light",
+  "fan",
+  "lock",
+  "person",
+  "device_tracker",
+]);
+const pointsFor = (hours) => GRAPH_RANGES.find(([h]) => h === hours)?.[2] ?? 96;
+// The range chosen for a graph that has no series to hold it yet.
+const graphWanted = new WeakMap();
+
+// A graph's series as written, or as an older graph says them (history, history2).
+function seriesOf(node) {
+  if (Array.isArray(node.series)) return node.series;
+  return [node.history, node.history2]
+    .filter((k) => typeof k === "string" && k)
+    .map((k) => ({ history: k, kind: node.kind === "bars" ? "bars" : "line" }));
+}
+
+// Inside a change: the graph's series, written as a list from now on.
+function ensureSeries(node) {
+  if (!Array.isArray(node.series)) {
+    node.series = seriesOf(node);
+    delete node.history;
+    delete node.history2;
+  }
+  return node.series;
+}
+
+function graphHours(node) {
+  for (const s of seriesOf(node)) {
+    const hours = Number(doc.sources[s.history]?.hours);
+    if (doc.sources[s.history]?.history && hours > 0) return hours;
+  }
+  return graphWanted.get(node) ?? 24;
+}
+
+// How many times a value key is named in the scene, outside the sources, the
+// data and the actions: in a part's bind, a series, a colour ("@key").
+function uses(key) {
+  let count = 0;
+  const walk = (v) => {
+    if (typeof v === "string") {
+      const bare = v.startsWith("@") ? v.slice(1) : v;
+      if (bare === key || bare.startsWith(key + ".")) count++;
+    } else if (Array.isArray(v)) v.forEach(walk);
+    else if (v && typeof v === "object") Object.values(v).forEach(walk);
+  };
+  for (const [part, v] of Object.entries(doc))
+    if (!["sources", "data", "actions"].includes(part)) walk(v);
+  return count;
+}
+
+// Inside a change: the sources of these keys go when nothing names them any more.
+function dropUnused(keys) {
+  for (const key of keys)
+    if (key && !uses(key)) {
+      delete doc.sources[key];
+      delete doc.data[key];
+    }
+}
+
+// Inside a change: one series follows an entity, through a source of its own.
+function followEntity(node, series, entity) {
+  const old = series.history;
+  const before = ha.entities.find((e) => e.entity_id === doc.sources[old]?.history);
+  const key = old && doc.sources[old]?.history && uses(old) <= 1 ? old : freshKey("history");
+  const hours = graphHours(node);
+  doc.sources[key] = {
+    history: entity.entity_id,
+    hours,
+    points: pointsFor(hours),
+    detail: true,
+  };
+  series.history = key;
+  if (!series.label || series.label === before?.name) series.label = entity.name;
+  if (entity.unit && (!series.unit || series.unit === before?.unit)) series.unit = entity.unit;
+  if (STEPPED.has(entity.domain) && series.kind !== "bars") series.kind = "step";
+  if (old && old !== key) dropUnused([old]);
+}
+
+// A row of buttons of which one is in force.
+function segmented(options, now, pick, label) {
+  const row = el("div", { className: "ne-seg", role: "group", ariaLabel: label });
+  for (const [value, word, icon] of options) {
+    const b = el(
+      "button",
+      { type: "button", title: word, onclick: () => value !== now && pick(value) },
+      ...(icon ? [phIcon(icon)] : []),
+      el("span", { textContent: word })
+    );
+    b.dataset.value = String(value);
+    b.setAttribute("aria-pressed", String(value === now));
+    row.append(b);
+  }
+  return row;
+}
+
+const HISTORY_KINDS = [
+  "sensor",
+  "binary_sensor",
+  "number",
+  "input_number",
+  "counter",
+  "switch",
+  "input_boolean",
+];
+
+// What the inspector shows of a graph: its series, a list to add to, order and
+// take from, and the time range they cover.
+function graphRows(node) {
+  const list = seriesOf(node);
+  const edit = (fn) =>
+    change(() => {
+      fn(ensureSeries(node));
+    });
+  const choose = async (i, title) => {
+    const chosen = await pickEntity(HISTORY_KINDS, title);
+    if (!chosen) return;
+    edit((all) => {
+      if (!all[i]) all[i] = { kind: all.some((s) => s.kind === "bars") ? "bars" : "line" };
+      followEntity(node, all[i], chosen);
+    });
+  };
+  const row = (s, i) => {
+    const eid = doc.sources[s.history]?.history ?? null;
+    const entity = ha.entities.find((e) => e.entity_id === eid);
+    const dot = el("span", { className: "ne-series-dot" });
+    // "color" is the scene's spelling; the renderer reads "colour" too.
+    const hue = s.color ?? s.colour;
+    if (hue) dot.style.background = hue;
+    else dot.dataset.auto = "1";
+    const setProp = (prop, value) =>
+      edit((all) => {
+        if (prop === "color") delete all[i].colour;
+        if (value === "" || value === false || value === undefined) delete all[i][prop];
+        else all[i][prop] = value;
+      });
+    const tool = (icon, title, onclick, disabled = false) =>
+      el(
+        "button",
+        { type: "button", className: "ne-series-tool", title, disabled, onclick },
+        phIcon(icon)
+      );
+    const colours = el(
+      "span",
+      { className: "ne-swatches" },
+      (() => {
+        const b = el(
+          "button",
+          {
+            type: "button",
+            className: "ne-swatch ne-swatch-own",
+            title: "Its own, picked for it",
+            onclick: () => setProp("color", ""),
+          },
+          phIcon("circle-dashed")
+        );
+        b.setAttribute("aria-pressed", String(!hue));
+        return b;
+      })(),
+      ...ACCENTS.map(([hex, name]) => {
+        const b = el("button", {
+          type: "button",
+          className: "ne-swatch",
+          title: name,
+          onclick: () => setProp("color", hex),
+        });
+        b.style.background = hex;
+        b.setAttribute("aria-pressed", String((hue ?? "").toUpperCase() === hex));
+        return b;
+      })
+    );
+    const check = (prop, words) =>
+      el(
+        "label",
+        { className: "ne-check" },
+        el("input", {
+          type: "checkbox",
+          checked: Boolean(s[prop]),
+          onchange: (e) => setProp(prop, e.target.checked),
+        }),
+        " " + words
+      );
+    const card = el(
+      "div",
+      { className: "ne-series" },
+      el(
+        "div",
+        { className: "ne-series-head" },
+        el(
+          "button",
+          {
+            type: "button",
+            className: "ne-entity",
+            onclick: () => choose(i, "Graph: what this series shows"),
+          },
+          dot,
+          el(
+            "span",
+            {},
+            entity?.name ?? eid ?? "Choose from Home Assistant",
+            el("small", { textContent: eid ?? "a sensor, a switch, anything with a history" })
+          )
+        ),
+        tool(
+          "arrow-up",
+          "Move up",
+          () => edit((all) => all.splice(i - 1, 0, ...all.splice(i, 1))),
+          i === 0
+        ),
+        tool(
+          "arrow-down",
+          "Move down",
+          () => edit((all) => all.splice(i + 1, 0, ...all.splice(i, 1))),
+          i === list.length - 1
+        ),
+        tool("trash", "Remove this series", () =>
+          edit((all) => {
+            const [gone] = all.splice(i, 1);
+            dropUnused([gone?.history]);
+          })
+        )
+      ),
+      field(
+        "Name",
+        el("input", {
+          type: "text",
+          value: s.label ?? "",
+          placeholder: entity?.name ?? "",
+          onchange: (e) => setProp("label", e.target.value.trim()),
+        })
+      ),
+      field(
+        "Drawn as",
+        segmented(GRAPH_KINDS, s.kind ?? "line", (v) => setProp("kind", v), "Drawn as")
+      ),
+      field("Colour", colours),
+      field(
+        "Scale",
+        segmented(
+          [
+            ["left", "Left"],
+            ["right", "Right"],
+          ],
+          s.axis ?? "left",
+          (v) => setProp("axis", v === "left" ? "" : v),
+          "Scale"
+        )
+      ),
+      el(
+        "div",
+        { className: "ne-series-checks" },
+        check("band", "Lowest to highest"),
+        check("average", "Average line")
+      )
+    );
+    card.dataset.neSeries = String(i);
+    return card;
+  };
+  const add = el(
+    "button",
+    {
+      type: "button",
+      className: "pbtn ne-series-add",
+      onclick: () => choose(list.length, "Graph: add a series"),
+    },
+    phIcon("plus"),
+    " Add a series"
+  );
+  add.dataset.neSeriesAdd = "";
+  const hours = graphHours(node);
+  const range = segmented(
+    GRAPH_RANGES.map(([h, word]) => [h, word]),
+    hours,
+    (h) =>
+      change(() => {
+        graphWanted.set(node, h);
+        for (const s of ensureSeries(node)) {
+          const src = doc.sources[s.history];
+          if (!src?.history) continue;
+          src.hours = h;
+          src.points = pointsFor(h);
+          src.detail = true;
+        }
+      }),
+    "Time range"
+  );
+  range.classList.add("ne-seg-range");
+  return [
+    field("Time range", range),
+    el("div", { className: "ne-series-list" }, ...list.map(row), add),
+  ];
 }
 
 // ---- pictures and logos from this computer -----------------------------------------
