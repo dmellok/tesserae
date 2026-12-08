@@ -1001,6 +1001,33 @@ def pending_hint(items: Iterable[Mapping[str, Any]]) -> int:
     return min(total, 10_000)
 
 
+def _apply_tile_rules(page_dict: dict[str, Any]) -> dict[str, Any]:
+    """Decide every ruled cell of a grid page for this render. Never raises:
+    a failure leaves the rules' own content showing and is logged."""
+    cells = page_dict.get("cells") or []
+    if not any("show_when" in c or "otherwise" in c for c in cells):
+        return page_dict
+    from app import tile_rules
+
+    try:
+        app = current_app._get_current_object()  # type: ignore[attr-defined]
+        if tile_rules.cells_need_ha(cells):
+            evaluator = app.config.get("CONDITION_EVALUATOR")
+            if evaluator is not None:
+                evaluator.refresh_if_stale()
+        ctx = tile_rules.context_from_app(app, str(page_dict.get("target_device_id") or ""))
+        mode = page_dict.get("rules_mode")
+        new_cells = tile_rules.apply_to_cells(
+            cells, ctx, mode=mode if mode in ("show", "otherwise") else "live"
+        )
+    except Exception:
+        logger.exception("compose: tile rules failed; showing every tile's own widget")
+        new_cells = [
+            {k: v for k, v in c.items() if k not in ("show_when", "otherwise")} for c in cells
+        ]
+    return {**page_dict, "cells": new_cells}
+
+
 def _hydrate_page(
     page_dict: dict[str, Any],
     *,
@@ -1040,6 +1067,11 @@ def _hydrate_page(
     corner_radius = int(page_dict.get("corner_radius", 0) or 0)
     panel_w = int(page_dict["panel"]["w"])
     panel_h = int(page_dict["panel"]["h"])
+
+    # "Show when" rules (app.tile_rules): decide each ruled cell before
+    # anything else reads it, so the widget fetched, drawn and measured is
+    # the one the display should show. Pages without rules pass through.
+    page_dict = _apply_tile_rules(page_dict)
 
     # Auto-rotate/scale cells if the saved layout doesn't match the
     # current panel orientation (e.g. dashboard designed for landscape
@@ -1982,6 +2014,11 @@ def compose(page_id: str) -> Response:
         )
 
     page_dict["panel"] = {"w": panel_w, "h": panel_h}
+    # ``?rules=show|otherwise``: the editor's preview of a ruled tile as if
+    # its rules held / didn't. Never on a push, which always decides live.
+    rules_mode = (request.args.get("rules") or "").strip()
+    if rules_mode in ("show", "otherwise") and not for_push:
+        page_dict["rules_mode"] = rules_mode
     if target_device_id:
         page_dict["target_device_id"] = target_device_id
     elif for_push:
@@ -2098,7 +2135,24 @@ def page_preview_token(page: Page, dims: tuple[int, int]) -> str:
     payload.pop("updated_at", None)
     payload.pop("updated_by", None)
     blob = json.dumps(payload, sort_keys=True, default=str) + f"|{dims[0]}x{dims[1]}"
+    # A ruled tile looks different when a rule changes its answer, with no
+    # edit to the page. Empty (so the token is unchanged) for pages without.
+    rules_sig = _rules_signature(page)
+    if rules_sig:
+        blob += f"|rules:{rules_sig}"
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()[:16]
+
+
+def _rules_signature(page: Page) -> str:
+    if not any(c.show_when is not None for c in page.cells):
+        return ""
+    from app import tile_rules
+
+    try:
+        app = current_app._get_current_object()  # type: ignore[attr-defined]
+        return tile_rules.page_rules_signature(page, tile_rules.context_from_app(app))
+    except Exception:
+        return ""
 
 
 @bp.get("/compose/thumbs/v1/<kind>/<key>.<ext>")

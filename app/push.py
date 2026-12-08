@@ -202,6 +202,12 @@ def _page_needs_per_device_render(page: Any, registry: Any = None) -> bool:
     Falls back to False when no registry is available (unit-test
     setups), which keeps the pre-v0.71.x panel-group behaviour intact
     for callers that don't care."""
+    # A "show when ... only on <display>" tile rule draws differently per
+    # display, so it needs a render per display too (app.tile_rules).
+    from app.tile_rules import page_has_device_rules, page_rule_plugins
+
+    if page_has_device_rules(page):
+        return True
     if registry is None:
         try:
             from flask import current_app
@@ -222,6 +228,8 @@ def _page_needs_per_device_render(page: Any, registry: Any = None) -> bool:
     for cell in getattr(page, "cells", []) or []:
         if _wants(getattr(cell, "plugin", None)):
             return True
+    if any(_wants(p) for p in page_rule_plugins(page)):
+        return True
     # Canvas pages: a placed widget (``el.widget``), or a code element that
     # pulls a per-device widget as a data source (``el.sources[].key``).
     canvas = getattr(page, "canvas", None)

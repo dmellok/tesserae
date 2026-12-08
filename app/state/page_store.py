@@ -22,6 +22,7 @@ from typing import Any
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.state.panel_store import CanvasLayout, CanvasStore
+from app.state.tile_rules import ShowWhen, TileContent, lenient_otherwise, lenient_show_when
 from app.state.widget_update_schedule import WidgetUpdateSchedule
 
 logger = logging.getLogger(__name__)
@@ -176,6 +177,23 @@ class Cell(BaseModel):
     # the whole cell becomes a slider, ``{value}`` in the action receives
     # the stroke's 0-100 position along the axis.
     on_slide: dict[str, Any] | None = None
+    # "Show when" rules (app.state.tile_rules). None, the default, is
+    # "always shown", so every page saved before this keeps its behaviour.
+    # ``otherwise`` is what the tile shows while the rules don't hold; None
+    # leaves the box blank in the page background. Read leniently: a rule
+    # this version can't read is dropped rather than failing the page store.
+    show_when: ShowWhen | None = None
+    otherwise: TileContent | None = None
+
+    @field_validator("show_when", mode="before")
+    @classmethod
+    def _read_show_when(cls, value: Any) -> Any:
+        return lenient_show_when(value)
+
+    @field_validator("otherwise", mode="before")
+    @classmethod
+    def _read_otherwise(cls, value: Any) -> Any:
+        return lenient_otherwise(value)
 
     @model_validator(mode="after")
     def _canonicalize_touch(self) -> Cell:

@@ -129,6 +129,10 @@
       text-align: center;
     }
     .cell-empty-placeholder strong { color: #555; display: block; }
+    /* A tile whose "show when" rules don't hold and that has nothing to show
+       otherwise: blank, in the page background, so the layout keeps its
+       shape without a hole (app.tile_rules). */
+    .cell.cell--ruled-off { background: transparent; }
   </style>
 </head>
 <!-- The dashboard's own CSS (#366). Printed verbatim: the store neutralises
@@ -139,8 +143,9 @@
 <body data-for-push="{{ '1' if for_push else '0' }}" data-theme="{{ page.theme|default('light') }}" data-style="{{ page.style|default('standard') }}"{% if page.font %} style="--font-family: '{{ page.font_family }}', system-ui, sans-serif;"{% endif %}>
   <div class="panel">
     {% for cell in page.cells %}
-    <div class="cell{% if cell.full_bleed %} full-bleed{% endif %}{% if cell.overlay %} cell--overlay{% endif %}{% if not cell.plugin %} cell--empty{% endif %}"
+    <div class="cell{% if cell.full_bleed %} full-bleed{% endif %}{% if cell.overlay %} cell--overlay{% endif %}{% if not cell.plugin %}{% if cell.rule_hidden %} cell--ruled-off{% else %} cell--empty{% endif %}{% endif %}"
          data-cell-id="{{ cell.id }}"
+         {% if cell.rule_state %}data-rule="{{ cell.rule_state }}"{% endif %}
          data-cell-index="{{ loop.index }}"
          data-plugin="{{ cell.plugin }}"
          {% if cell.disabled_name %}data-disabled="{{ cell.disabled_name }}"{% endif %}
@@ -176,7 +181,7 @@
                 {% if cell.font %}--font-family: '{{ cell.font_family }}', system-ui, sans-serif;{% endif %}
                 --c-zoom: {{ cell.zoom }};">
       <div class="cell-content">
-        {% if not cell.plugin %}
+        {% if not cell.plugin and not cell.rule_hidden %}
         <div class="cell-empty-placeholder">
           <strong>Cell {{ loop.index }}</strong>
           <span>pick a widget</span>

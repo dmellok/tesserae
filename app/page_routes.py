@@ -2755,6 +2755,9 @@ _CELL_CONTENT_FIELDS: Final = (
     "on_slide",
     "update_on_change",
     "update_schedule",
+    # "Show when" rules and their alternative travel with the widget.
+    "show_when",
+    "otherwise",
 )
 
 

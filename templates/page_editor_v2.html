@@ -10,6 +10,7 @@
 {% block head_extra %}
 <link rel="stylesheet" href="{{ url_for('static', filename='style/touch_interaction.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='style/editor_v2.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='style/editor_v2_rules.css') }}">
 {% endblock %}
 
 {#- ------------------------------------------------------------ context -#}
@@ -559,7 +560,7 @@
 <script src="{{ url_for('static', filename='pages/editor_v2/catalog.js') }}"></script>
 <script src="{{ url_for('static', filename='pages/editor_v2/look.js') }}"></script>
 <script src="{{ url_for('static', filename='pages/editor_v2/lineup.js') }}"></script>
-{% if ev2_rules_js %}<script src="{{ url_for('static', filename='pages/editor_v2/rules.js') }}"></script>{% endif %}
+{% if ev2_rules_js %}<script src="{{ url_for('static', filename='pages/editor_v2/rules.js') }}" data-ruled="{{ page.cells | selectattr('show_when') | map(attribute='id') | list | tojson | forceescape }}"></script>{% endif %}
 <script src="{{ url_for('static', filename='pages/editor_v2/direct.js') }}"></script>
 {{ schedule_form_scripts() }}
 {% endblock %}

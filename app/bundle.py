@@ -107,6 +107,17 @@ def _redact_page(doc: dict[str, Any], registry: Any, requires: set[str], notes: 
     for cell in doc.get("cells") or []:
         _note_plugin(requires, cell.get("plugin"))
         _blank_secrets(registry, cell.get("plugin"), cell.get("options"), name, notes)
+        # A tile's "otherwise" widget (show-when rules) is content too.
+        other = cell.get("otherwise")
+        if isinstance(other, dict):
+            _note_plugin(requires, other.get("plugin"))
+            _blank_secrets(registry, other.get("plugin"), other.get("options"), name, notes)
+        rules = (cell.get("show_when") or {}).get("rules") or []
+        if any(isinstance(r, dict) and r.get("kind") == "device" for r in rules):
+            notes.append(
+                f"{name}: a tile rule names a display; on another server it matches"
+                " no display until it is changed there"
+            )
     canvas = doc.get("canvas") or {}
     for el in canvas.get("els") or []:
         for key in ("widget", "source"):

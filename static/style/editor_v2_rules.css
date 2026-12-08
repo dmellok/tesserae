@@ -1,0 +1,232 @@
+/*
+ * Dashboard editor v2: the "Show when" rule builder (static/pages/editor_v2/
+ * rules.js) and its badge on the preview. Uses the editor's tokens and
+ * controls (.ev2-select, .ev2-input, .ev2-btn, .ev2-seg) so it reads as part
+ * of editor_v2.css; the fallbacks cover a mount outside .ev2.
+ */
+
+.ev2r {
+  display: grid;
+  gap: var(--ev2-gap-tight, 8px);
+  min-width: 0;
+  font-size: var(--ev2-fs-body, 14px);
+}
+.ev2r-line,
+.ev2r-rule {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ev2-gap-tight, 8px);
+  min-width: 0;
+}
+.ev2r-lead {
+  flex: none;
+  color: var(--t-fg-soft);
+  font-size: var(--ev2-fs-label, 13px);
+  font-weight: 600;
+}
+.ev2r-head .ev2r-lead {
+  color: var(--t-fg);
+}
+/* Selects and fields size to their content in a sentence, not the row. */
+#ev2 .ev2r :where(.ev2-select, .ev2-input),
+.ev2r :where(.ev2-select, .ev2-input) {
+  width: auto;
+  max-width: 100%;
+  height: var(--ev2-control-sm, 32px);
+  font-size: var(--ev2-fs-label, 13px);
+}
+.ev2r .ev2r-entity {
+  flex: 1 1 14em;
+  min-width: 10em;
+}
+.ev2r .ev2r-attr {
+  flex: 0 1 11em;
+  min-width: 8em;
+}
+.ev2r .ev2r-val {
+  flex: 0 1 8em;
+  min-width: 6em;
+}
+.ev2r .ev2r-time {
+  flex: none;
+  width: 7.5em;
+}
+
+.ev2r-rules {
+  display: grid;
+  gap: var(--ev2-gap-tight, 8px);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ev2r-rule {
+  position: relative;
+  padding: var(--ev2-gap-tight, 8px) 40px var(--ev2-gap-tight, 8px) var(--t-space-3, 12px);
+  border: 1px solid var(--ev2-divider, var(--t-border));
+  border-radius: var(--ev2-r, 6px);
+  background: var(--t-surface);
+}
+.ev2r-rule.is-bad {
+  border-color: var(--t-warn);
+}
+.ev2r-fields {
+  display: contents;
+}
+.ev2r-hint {
+  flex: 1 0 100%;
+  color: var(--t-muted);
+  font-size: var(--ev2-fs-help, 12px);
+}
+.ev2r-hint:empty {
+  display: none;
+}
+.ev2r-now {
+  color: var(--t-muted);
+  font-size: var(--ev2-fs-help, 12px);
+}
+.ev2r-now.is-true {
+  color: var(--t-fg);
+  font-weight: 600;
+}
+.ev2r-rm {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ev2-r, 6px);
+  background: transparent;
+  color: var(--t-muted);
+  cursor: pointer;
+}
+.ev2r-rm:hover {
+  background: var(--p-hover, var(--t-surface-soft));
+  color: var(--t-fg);
+}
+.ev2r-rm:focus-visible,
+.ev2r-dev input:focus-visible,
+.ev2r-opt--check input:focus-visible {
+  outline: none;
+  box-shadow: var(--ev2-ring, 0 0 0 2px var(--t-accent));
+}
+.ev2r-rule-err {
+  flex: 1 0 100%;
+  margin: 0;
+  color: var(--t-warn);
+  font-size: var(--ev2-fs-help, 12px);
+}
+
+.ev2r .ev2r-days {
+  flex-wrap: nowrap;
+}
+.ev2r .ev2r-days button {
+  min-width: 0;
+  padding: 0 var(--t-space-2, 8px);
+}
+.ev2r-quick {
+  font-size: var(--ev2-fs-help, 12px);
+}
+.ev2r-devs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--t-space-1, 4px) var(--ev2-gap, 16px);
+}
+.ev2r-dev,
+.ev2r-opt--check {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--t-space-1, 4px);
+  font-size: var(--ev2-fs-label, 13px);
+  cursor: pointer;
+}
+
+.ev2r-other {
+  display: grid;
+  gap: var(--ev2-gap-tight, 8px);
+  padding-top: var(--ev2-gap-tight, 8px);
+  border-top: 1px solid var(--ev2-divider, var(--t-border));
+}
+.ev2r-opts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(12em, 1fr));
+  gap: var(--ev2-gap-tight, 8px) var(--ev2-gap, 16px);
+}
+.ev2r-opt {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.ev2r-opt > label {
+  color: var(--t-fg-soft);
+  font-size: var(--ev2-fs-label, 13px);
+  font-weight: 600;
+}
+#ev2 .ev2r-opt :where(.ev2-select, .ev2-input),
+.ev2r-opt :where(.ev2-select, .ev2-input) {
+  width: 100%;
+}
+
+.ev2r-help,
+.ev2r-msg {
+  margin: 0;
+  color: var(--t-muted);
+  font-size: var(--ev2-fs-help, 12px);
+}
+.ev2r-msg:empty {
+  display: none;
+}
+.ev2r-msg.is-bad {
+  color: var(--t-warn);
+}
+
+/* Touch: every control a 44px target. */
+@media (max-width: 640px), (pointer: coarse) {
+  #ev2 .ev2r :where(.ev2-select, .ev2-input),
+  .ev2r :where(.ev2-select, .ev2-input),
+  .ev2r .ev2-seg button,
+  .ev2r .ev2-btn--sm {
+    height: 44px;
+  }
+  /* 16px or more, so a phone doesn't zoom into the field. */
+  #ev2 .ev2r :where(.ev2-select, .ev2-input),
+  .ev2r :where(.ev2-select, .ev2-input) {
+    font-size: max(16px, var(--ev2-input-fs, 16px));
+  }
+  .ev2r-rm {
+    width: 44px;
+    height: 44px;
+    top: 0;
+    right: 0;
+  }
+  .ev2r-rule {
+    padding-right: 48px;
+  }
+  .ev2r-dev,
+  .ev2r-opt--check {
+    min-height: 44px;
+  }
+  .ev2r .ev2r-entity,
+  .ev2r .ev2r-attr {
+    flex-basis: 100%;
+  }
+}
+
+/* The preview: a small tag on tiles that have rules, opposite the number. */
+.ev2r-pvbadge {
+  position: absolute;
+  right: 4px;
+  top: 4px;
+  z-index: 1;
+  height: 18px;
+  padding: 0 5px;
+  background: var(--t-fg);
+  color: var(--t-surface);
+  font: 600 var(--ev2-fs-tag, 11px) / 18px var(--t-font-mono, ui-monospace, monospace);
+  border-radius: 2px;
+  pointer-events: none;
+}

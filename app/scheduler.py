@@ -528,6 +528,9 @@ class Scheduler:
         self._device_ids_for_page = device_ids_for_page
         self._device_telemetry = device_telemetry
         self._condition_evaluator = condition_evaluator
+        # Tile "show when" rules (app.tile_rules.TileRuleRefresher.check):
+        # set by the app factory, called once a tick with (now, paused).
+        self.tile_rules_pass: Callable[[datetime, set[str]], object] | None = None
         self._tick = tick_seconds
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -1028,6 +1031,13 @@ class Scheduler:
         # data-change events. Resolve all due widgets first so placements on the
         # same page coalesce into one render/delivery pass.
         self._maybe_refresh_scheduled_widgets(now, paused)
+        # Tiles whose "show when" rules changed their answer since the last
+        # tick (a time window opened, a polled entity moved) get a fresh frame.
+        if self.tile_rules_pass is not None:
+            try:
+                self.tile_rules_pass(now, paused)
+            except Exception:
+                logger.exception("tile rules pass failed")
         # Unified timed-content pass (#167 Phase 1): rotations, timer
         # decks, and schedules are collected together and fired in ONE
         # ascending sort. E-ink shows the most recent frame, so firing

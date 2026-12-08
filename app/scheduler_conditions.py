@@ -18,6 +18,7 @@ from __future__ import annotations
 import logging
 import math
 import threading
+import time
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
@@ -60,6 +61,8 @@ class ConditionEvaluator:
         self._loc_provider = location_provider or (lambda: (None, None))
         self._ha_cache: dict[str, dict[str, Any]] = {}
         self._ha_cache_ts: float = 0.0
+        # monotonic time of the last refresh_if_stale poll (0 = never).
+        self._ha_attempt_ts: float = 0.0
         # False while neither REST nor the event stream has current state.
         self._ha_fresh = False
         self._ha_streaming = False
@@ -162,6 +165,27 @@ class ConditionEvaluator:
     def ha_state(self, entity_id: str) -> dict[str, Any] | None:
         with self._ha_lock:
             return self._ha_cache.get(entity_id)
+
+    def ha_readable(self) -> bool:
+        """True while the cache holds current Home Assistant state (the last
+        poll worked, or the event stream is feeding it)."""
+        with self._ha_lock:
+            return self._ha_fresh
+
+    def refresh_if_stale(self, max_age_s: float = 30.0) -> None:
+        """Poll Home Assistant when the cache isn't current and nobody has
+        tried in the last ``max_age_s`` seconds. For a render that needs
+        entity state before the scheduler's first tick; throttled by the
+        attempt, not the success, so an unreachable HA costs one timeout per
+        window rather than one per render."""
+        now = time.monotonic()
+        with self._ha_lock:
+            if self._ha_fresh or self._ha_streaming:
+                return
+            if self._ha_attempt_ts and now - self._ha_attempt_ts < max_age_s:
+                return
+            self._ha_attempt_ts = now
+        self.refresh_ha_states()
 
     # -- top-level evaluate --------------------------------------------
 

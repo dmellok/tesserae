@@ -1243,6 +1243,16 @@ def create_app(
     )
     app.config["CONDITION_EVALUATOR"] = condition_evaluator
 
+    # Home Assistant state events feed priority lineups and tile "show when"
+    # rules (app.tile_rules). ``scheduler`` and ``tile_refresher`` are bound
+    # below, before the listener thread can start.
+    def _ha_events_needed() -> bool:
+        return bool(scheduler.has_ha_lineup_conditions() or tile_refresher.has_ha_rules())
+
+    def _on_ha_state_changed(entity_id: str, state: dict[str, Any] | None) -> None:
+        scheduler.on_ha_state_changed(entity_id, state)
+        tile_refresher.on_ha_state(entity_id)
+
     def _listen_ha_states(stop: Any) -> None:
         retry_delay = 30.0
         connected = False
@@ -1263,7 +1273,7 @@ def create_app(
             try:
                 with app.app_context():
                     if (
-                        scheduler.has_ha_lineup_conditions()
+                        _ha_events_needed()
                         and module is not None
                         and callable(watch)
                         and module.is_configured()
@@ -1276,8 +1286,8 @@ def create_app(
                         watch(
                             stop,
                             snapshot,
-                            scheduler.on_ha_state_changed,
-                            is_needed=scheduler.has_ha_lineup_conditions,
+                            _on_ha_state_changed,
+                            is_needed=_ha_events_needed,
                         )
             except Exception as err:
                 logger.warning("HA state events disconnected (%s); retrying", type(err).__name__)
@@ -1323,6 +1333,21 @@ def create_app(
         refresh_pages=_refresh_data_change_pages,
     )
     app.config["DATA_CHANGE_COORDINATOR"] = data_change_coordinator
+    from app.tile_rules import TileRuleRefresher, context_from_app
+
+    def _refresh_ruled_pages(page_ids: set[str], now: Any, paused: Any) -> None:
+        scheduler.refresh_pages_for_update(page_ids, source="tile_rules", now=now, paused=paused)
+
+    # A tile rule that changes its answer (a door opens, 07:00 passes) sends a
+    # fresh frame to displays already showing the page: on every scheduler
+    # tick, and a second after an HA event on an entity a rule watches.
+    tile_refresher = TileRuleRefresher(
+        page_store=page_store,
+        context=lambda now: context_from_app(app, now=now),
+        refresh_pages=_refresh_ruled_pages,
+    )
+    app.config["TILE_RULE_REFRESHER"] = tile_refresher
+    scheduler.tile_rules_pass = tile_refresher.check
     if not testing and not is_watcher:
         scheduler.start()
         from app import heartbeat
@@ -1388,6 +1413,9 @@ def create_app(
     if not testing and not is_watcher:
         native_routes.start_timetable(app)
     page_routes.register(app)
+    from app import tile_rules_routes
+
+    tile_rules_routes.register(app)
     onboarding.register(app)
     themes_routes.register(app)
     webhook_routes.register(app)

@@ -569,6 +569,9 @@
     if (g.deviceIds && g.deviceIds.length) u.searchParams.set("device_id", g.deviceIds[0]);
     if (data.version) u.searchParams.set("v", data.version);
     if (fresh) u.searchParams.set("fresh", "1");
+    // Show-when rules (rules.js): preview ruled tiles as shown / otherwise.
+    const rulesMode = window.EV2Rules ? window.EV2Rules.previewParam() : "";
+    if (rulesMode) u.searchParams.set("rules", rulesMode);
     u.searchParams.set("_t", String(Date.now()));
     return u.pathname + u.search;
   }
