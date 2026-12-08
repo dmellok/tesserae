@@ -11,7 +11,7 @@ import pytest
 from flask import Flask
 from flask.testing import FlaskClient
 
-from app import native_routes
+from app import native_credits, native_routes
 from app.main import REPO_ROOT, create_app
 
 SCENE: dict[str, Any] = {
@@ -64,7 +64,12 @@ def test_scene_needs_the_device_token(app: Flask) -> None:
     resp = client.get("/api/v1/device/sticky/native/scene", headers=auth)
     assert resp.status_code == 200
     # The scene, and which of the screen's panels it is.
-    assert resp.get_json() == {**native_routes.DEFAULT_SCENE, "_panel": "main"}
+    assert resp.get_json() == {
+        **native_routes.DEFAULT_SCENE,
+        "_panel": "main",
+        "_name": "ESP32 client (sticky)",
+        "_credits": list(native_credits.CREDITS),
+    }
 
 
 def test_editor_saves_a_scene_and_refuses_one_without_pages(app: Flask) -> None:
@@ -77,7 +82,12 @@ def test_editor_saves_a_scene_and_refuses_one_without_pages(app: Flask) -> None:
     assert ok.status_code == 200
     assert ok.get_json()["ok"] is True and ok.get_json()["connected"] is False
     handed = client.get("/api/v1/device/sticky/native/scene", headers=auth).get_json()
-    assert handed == {**SCENE, "_panel": "main"}
+    assert handed == {
+        **SCENE,
+        "_panel": "main",
+        "_name": "ESP32 client (sticky)",
+        "_credits": list(native_credits.CREDITS),
+    }
     assert client.get("/devices/native/sticky").status_code == 200
 
 
@@ -1681,3 +1691,52 @@ def test_a_live_picture_is_sized_by_its_quality_for_a_screen_that_scales() -> No
     assert _live_quality(pages, "cam") == "low"
     assert _live_quality(pages, "still") is None
     assert _live_quality(pages, "other") is None
+
+
+def test_a_screen_s_own_sheet_changes_its_panel_and_its_light(app: Flask) -> None:
+    client = app.test_client()
+    token = _register(app, client)
+    device = app.config["DEVICE_REGISTRY"].get("sticky")
+    app.config["NATIVE_HUB"].note_firmware("sticky", True, True)
+    client.put("/devices/native/sticky/scene.json", json=SCENE)
+
+    def scene() -> dict[str, Any]:
+        return client.get("/api/v1/device/sticky/native/scene", headers=token).get_json()
+
+    def act(action: str, value: Any) -> int:
+        return client.post(
+            "/api/v1/device/sticky/native/action",
+            headers=token,
+            json={"id": action, "value": value},
+        ).status_code
+
+    # With one panel there is nothing to choose from, and no level was set.
+    assert "_panels" not in scene() and "light" not in scene()
+    made = client.post(
+        "/pages/new",
+        data={"layout_kind": "native", "native_device": "sticky", "name": "Evening"},
+    )
+    second = made.headers["Location"].rsplit("panel=", 1)[1]
+    assert scene()["_panels"] == [
+        {"id": "main", "name": "Control panel"},
+        {"id": second, "name": "Evening"},
+    ]
+    assert scene()["_panel"] == "main"
+    # The panel chosen on the glass is the one the screen draws from then on.
+    assert act("_panel", second) == 200
+    assert native_routes.active_panel(device) == second
+    assert scene()["_panel"] == second
+    assert act("_panel", "nosuch") == 422
+    assert act("_panel", 7) == 422
+    assert native_routes.active_panel(device) == second
+    # The level set on the glass is kept and handed back, within its limits.
+    assert act("_light", 45) == 200
+    assert scene()["light"] == 45
+    assert act("_light", 2) == 200
+    assert scene()["light"] == 10
+    assert act("_light", "bright") == 422
+    assert act("_light", True) == 422
+    assert scene()["light"] == 10
+    # All of it is no level at all: the scene says nothing.
+    assert act("_light", 100) == 200
+    assert "light" not in scene()

@@ -69,7 +69,7 @@ from flask import (
 )
 from werkzeug.wrappers import Response
 
-from app import experiments, native_kit, native_pictures
+from app import experiments, native_credits, native_kit, native_pictures
 from app.device_loader import Device, DeviceRegistry
 
 bp_device = Blueprint("native_device", __name__, url_prefix="/api/v1/device")
@@ -1074,6 +1074,11 @@ def start_timetable(app: Flask) -> None:
 SENT_PICTURE = "_sent"
 SENT_ON = "_sent_on"
 SENT_CLOSE = "_sent.close"
+# What a lit screen's own sheet sends: the panel chosen there, and the level
+# its light was set to (a share of what the scene's "rest" allows).
+SHEET_PANEL = "_panel"
+SHEET_LIGHT = "_light"
+SHEET_LIGHT_LEAST = 10
 SENT_FOR_S = 60
 _SENT_CLOSES = ("tap", "double", "none")
 # After its time on the glass, a little longer before the scene goes back, so
@@ -1180,6 +1185,18 @@ def device_scene(device: Device, *, seen: bool = False) -> dict[str, Any]:
     # its light up from dark, and one handed the same panel again (a save)
     # does not. Keys beginning with an underscore are the server's.
     scene = {**load_scene(device), "_panel": active_panel(device)}
+    # For the sheet a lit screen pulls down from its top edge: its name, its
+    # panels to choose from, and how bright a hand last set it there.
+    name = " ".join(str(getattr(device, "name", "") or "").split())
+    if name:
+        scene["_name"] = name[:40]
+    listed = panels(device)
+    if len(listed) > 1:
+        scene["_panels"] = [{"id": p["id"], "name": p["name"]} for p in listed]
+    scene["_credits"] = list(native_credits.CREDITS)
+    light = _state(device).get("light")
+    if isinstance(light, int) and not isinstance(light, bool) and SHEET_LIGHT_LEAST <= light < 100:
+        scene["light"] = light
     # And how the glass hangs, for a lit screen that is turned: its firmware
     # lays the page out for that and turns the picture and the touches.
     if device_turn(device):
@@ -1543,6 +1560,18 @@ def run_action(app: Flask, device: Device, action_id: str, value: Any) -> str | 
         # The sent picture was put away on the glass: the panel's own scene again.
         if clear_sent(device):
             _hub(app).publish(device.id, "scene", {})
+        return None
+    if action_id == SHEET_PANEL:
+        if not isinstance(value, str) or not show_panel(device, value):
+            return "the screen has no such panel"
+        _hub(app).publish(device.id, "scene", {})
+        return None
+    if action_id == SHEET_LIGHT:
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return "the light wants a number"
+        doc = _state(device)
+        doc["light"] = max(SHEET_LIGHT_LEAST, min(100, round(value)))
+        _write_state(device, doc)
         return None
     spec = (load_scene(device).get("actions") or {}).get(action_id)
     if not isinstance(spec, dict):
