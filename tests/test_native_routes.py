@@ -1744,8 +1744,18 @@ def test_a_screen_s_own_sheet_changes_its_panel_and_its_light(app: Flask) -> Non
 
 def test_the_sheet_s_credits_are_names_with_an_at_before_them() -> None:
     shown = native_credits.shown()
-    assert len(shown) == len(native_credits.CREDITS) > 0
+    makers = shown[: len(native_credits.CREDITS)]
+    assert len(native_credits.CREDITS) > 0
     assert all(
         name.startswith("@") and name[1:] == plain
-        for name, plain in zip(shown, native_credits.CREDITS, strict=True)
+        for name, plain in zip(makers, native_credits.CREDITS, strict=True)
     )
+
+
+def test_the_sponsors_follow_the_makers_under_a_line_of_their_own() -> None:
+    shown = native_credits.shown()
+    rest = shown[len(native_credits.CREDITS) :]
+    assert rest[:2] == [" ", native_credits.SPONSORS_HEAD]
+    assert rest[2:] == [f"@{name}" for name in native_credits.SPONSORS]
+    # The sheet leaves out an empty line: the gap must be a space, not "".
+    assert all(line for line in shown)
