@@ -68,7 +68,7 @@ def test_scene_needs_the_device_token(app: Flask) -> None:
         **native_routes.DEFAULT_SCENE,
         "_panel": "main",
         "_name": "ESP32 client (sticky)",
-        "_credits": list(native_credits.CREDITS),
+        "_credits": native_credits.shown(),
     }
 
 
@@ -86,7 +86,7 @@ def test_editor_saves_a_scene_and_refuses_one_without_pages(app: Flask) -> None:
         **SCENE,
         "_panel": "main",
         "_name": "ESP32 client (sticky)",
-        "_credits": list(native_credits.CREDITS),
+        "_credits": native_credits.shown(),
     }
     assert client.get("/devices/native/sticky").status_code == 200
 
@@ -1740,3 +1740,12 @@ def test_a_screen_s_own_sheet_changes_its_panel_and_its_light(app: Flask) -> Non
     # All of it is no level at all: the scene says nothing.
     assert act("_light", 100) == 200
     assert "light" not in scene()
+
+
+def test_the_sheet_s_credits_are_names_with_an_at_before_them() -> None:
+    shown = native_credits.shown()
+    assert len(shown) == len(native_credits.CREDITS) > 0
+    assert all(
+        name.startswith("@") and name[1:] == plain
+        for name, plain in zip(shown, native_credits.CREDITS, strict=True)
+    )
