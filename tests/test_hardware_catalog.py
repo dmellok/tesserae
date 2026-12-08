@@ -230,6 +230,42 @@ def test_lilygo_t5s3_pro_is_its_own_kind_sharing_the_papers3_wire_contract(
     assert t5.manifest.get("touch") is not True
 
 
+
+def test_lilygo_t5s3_epd47_is_its_own_kind_sharing_the_papers3_wire_contract(
+    tmp_path: Path, device_schema_path: Path, hardware_schema_path: Path
+) -> None:
+    """The T5 4.7" E-Paper S3 V2.4 drives the same ED047TC1 glass as the
+    PaperS3 and the T5 S3 Pro and packs the identical 4-bpp frame, used
+    landscape. Its panel control sits behind a 74HCT4094, not the Pro's
+    TPS65185, so the firmware images differ and it is its own kind (the kind
+    names the OTA lineage), never inferred from a relay self-report."""
+    registry = device_loader.discover(
+        REPO_ROOT / "devices",
+        schema_path=device_schema_path,
+        data_root=tmp_path,
+        hardware_dir=REPO_ROOT / "hardware",
+        hardware_schema_path=hardware_schema_path,
+    )
+    assert registry.errors == []
+
+    board = registry.devices["lilygo_t5s3_epd47"]
+    pro = registry.devices["lilygo_t5s3_pro"]
+    papers3 = registry.devices["m5stack_papers3"]
+
+    assert len({board.id, pro.id, papers3.id}) == 3
+    assert board.kind_of is None
+
+    assert board.manifest["_catalog_entry"]["protocol"] == "esp32_client"
+    assert board.manifest["renderers"] == papers3.manifest["renderers"] == ["esp32_gray_bin"]
+    assert board.panel is not None
+    assert (board.panel["w"], board.panel["h"]) == (960, 540)
+    assert board.panel["orientation"] == "landscape"
+    assert board.panel["gamut"] == "gray_16"
+    assert board.panel["w"] * board.panel["h"] // 2 == 259200
+
+    assert board.manifest["_catalog_entry"]["auto_select"] is False
+    assert board.manifest.get("touch") is not True
+
 def test_kobo_colour_readers_take_the_kaleido_png_renderer_first(
     tmp_path: Path, hardware_schema_path: Path, device_schema_path: Path
 ) -> None:
