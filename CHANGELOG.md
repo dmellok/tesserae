@@ -6,6 +6,14 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+### Added
+
+- A lit screen that draws its own page has a sheet of its own, pulled down from the top edge of the glass: the screen's control panels to choose from, how bright the glass is, and its network and firmware. It is in Tesserae's colours, dark over a dark page and light over a light one, and is the same over every panel. The panel chosen there is the one the screen draws from then on, as if it had been shown from the editor, and the level its light is set to is kept and handed back with the scene. `"sheet": false` on a scene leaves it out. Needs firmware with the renderer that has it.
+
+### Fixed
+
+- A slider that stands upright in a control panel follows the pointer up and down in the editor's preview, as it does on the glass with new firmware.
+
 ### Changed
 
 - A camera is a still in the control panel editor while a page is arranged. A camera set to play as video was fetched there frame after frame, each the whole picture in raw pixels, which made the editor slow and kept the server busy; it is now fetched once and kept for a minute. Try it plays the camera as before. What is saved and what the screen shows are unchanged.
