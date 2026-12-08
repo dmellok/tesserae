@@ -690,10 +690,28 @@ const withString = (s, fn) => {
 };
 // The values last shown, kept so the small pictures of the other pages show them too.
 const shown = new Map();
+// What the renderer was last told for each key, as text: a value that has not
+// changed is not told again, so a page nothing happened on is not drawn again.
+const told = new Map();
 const setPreview = (key, value) => {
+  const text = JSON.stringify(value);
+  if (told.get(key) === text) return;
+  told.set(key, text);
   shown.set(key, value);
-  withString(key, (k) => withString(JSON.stringify(value), (v) => tn._tnw_set(k, v)));
+  withString(key, (k) => withString(text, (v) => tn._tnw_set(k, v)));
 };
+// In the editor a camera is a still. Played, each frame is the whole picture
+// in raw pixels, fetched, copied and drawn several times a second, and the
+// editor crawls. The document keeps "live"; only the preview goes without it.
+const stills = (key, value) => {
+  if (value && value.type === "image" && value.live) {
+    const still = { ...value };
+    delete still.live;
+    return still;
+  }
+  return value;
+};
+const forPreview = (scene) => JSON.stringify(scene, stills);
 let mini = null,
   miniShot = null,
   thumbTimer = 0;
@@ -706,22 +724,41 @@ const inMini = (text, fn) => {
   }
 };
 // Draw every page into its small canvas in the strip under the screen.
+// The small picture last drawn of each page, by the page's id, with what it
+// was drawn from. A page that has not changed keeps its picture: only the
+// pages a change touched are drawn again.
+const thumbs = new Map();
+let thumbRound = 0; // goes up when a picture a small page waited for arrives
+function paintThumb(c) {
+  const kept = thumbs.get(doc.pages[Number(c.dataset.neThumb)]?.id);
+  if (kept && kept.picture.width === c.width && kept.picture.height === c.height)
+    c.getContext("2d").drawImage(kept.picture, 0, 0);
+  return kept;
+}
 function drawThumbs() {
   if (!mini || !doc) return;
   const canvases = [...root.querySelectorAll("canvas[data-ne-thumb]")];
   if (!canvases.length) return;
+  // Everything a page's picture is drawn from besides the page itself.
+  const around = JSON.stringify([
+    { ...doc, pages: undefined, rest: undefined, alerts: undefined },
+    [...shown],
+    kind,
+    W,
+    H,
+    thumbRound,
+  ]);
+  const from = (c) => around + JSON.stringify(doc.pages[Number(c.dataset.neThumb)]);
+  const stale = canvases.filter((c) => paintThumb(c)?.from !== from(c));
+  if (!stale.length) return;
   // The little pictures are of the pages themselves: never dimmed, nothing laid over them.
-  if (
-    !inMini(JSON.stringify({ ...doc, rest: undefined, alerts: undefined }), (p) =>
-      mini._tnw_load(p)
-    )
-  )
+  if (!inMini(forPreview({ ...doc, rest: undefined, alerts: undefined }), (p) => mini._tnw_load(p)))
     return;
   for (const [key, value] of shown)
     inMini(key, (k) => inMini(JSON.stringify(value), (v) => mini._tnw_set(k, v)));
   const shot = miniShot.getContext("2d"),
     pixels = shot.createImageData(W, H);
-  for (const c of canvases) {
+  for (const c of stale) {
     mini._tnw_show_page(Number(c.dataset.neThumb));
     for (let i = 0; i < 14; i++) mini._tnw_step(100); // past the page's way of coming in
     while (mini._tnw_take_action());
@@ -737,6 +774,11 @@ function drawThumbs() {
     const to = c.getContext("2d");
     to.imageSmoothingQuality = "high";
     to.drawImage(miniShot, 0, 0, c.width, c.height);
+    const picture = document.createElement("canvas");
+    picture.width = c.width;
+    picture.height = c.height;
+    picture.getContext("2d").drawImage(c, 0, 0);
+    thumbs.set(doc.pages[Number(c.dataset.neThumb)]?.id, { from: from(c), picture });
   }
 }
 // A picture for the small renderer: handed over at once when it is already
@@ -765,7 +807,10 @@ function miniPicture(key, w, h) {
       got.waited = true;
       got.bytes.then((buffer) => {
         got.ready = buffer ? new Uint8Array(buffer) : null;
-        if (got.ready) thumbsSoon();
+        if (got.ready) {
+          thumbRound++;
+          thumbsSoon();
+        }
       });
     }
     return false;
@@ -790,6 +835,8 @@ async function makeGlass() {
   // The glass is drawn as large as its place allows, at its own shape.
   $("glassbox").style.setProperty("--ne-ratio", String(W / H));
   pictures.clear();
+  told.clear();
+  thumbs.clear();
   const fresh = await createTn();
   if (!fresh._tnw_create(W, H, kind)) throw new Error("the preview could not start");
   tn = fresh;
@@ -812,25 +859,15 @@ async function makeGlass() {
 const pictures = new Map();
 // Six-colour paper (kind 3) is drawn in colour like a lit glass, so its pictures come the same way.
 const INKS = [0, 4, 2, 0];
-// Is the picture under this key shown live somewhere in the document? Such a
-// picture is not kept: the renderer asks for the next one only when the last
-// has come, and each ask is for a new one.
-function shownLive(key) {
-  let found = false;
-  (function walk(node) {
-    if (found || !node || typeof node !== "object") return;
-    if (node.type === "image" && node.bind === key && node.live) found = true;
-    else for (const inner of Object.values(node)) walk(inner);
-  })(doc.pages);
-  return found;
-}
+// How long a picture is kept: every change to the document builds the page
+// again and asks again, and a camera in the editor is a still (see `stills`).
+const PICTURE_KEPT_MS = 60000;
 async function loadPicture(glass, key, w, h) {
   const source = doc.sources?.[key];
   if (!source?.picture) return;
   const name = JSON.stringify([source, w, h, kind]);
-  const keep = shownLive(key) ? 100 : 20000;
   let got = pictures.get(name);
-  if (!got || Date.now() - got.at > keep) {
+  if (!got || Date.now() - got.at > PICTURE_KEPT_MS) {
     got = {
       at: Date.now(),
       bytes: fetch(urls.picture, {
@@ -1510,9 +1547,21 @@ function status(message) {
   $("status").textContent = message;
 }
 
+// The scene as text, under Screen: written out only while it is open to be
+// read. It is the whole document, and most changes are made with it shut.
+function writeJson() {
+  const text = $("json");
+  if (text.closest("details").open && document.activeElement !== text)
+    text.value = JSON.stringify(doc, null, 2);
+}
+
 function refresh() {
   const ok = withString(rendered(), (p) => tn._tnw_load(p));
   $("error").textContent = ok ? "" : tn.UTF8ToString(tn._tnw_error());
+  // The page built again is told what it was showing, whatever the load kept.
+  if (ok)
+    for (const [key, text] of told)
+      withString(key, (k) => withString(text, (v) => tn._tnw_set(k, v)));
   if (ok && tn._tnw_page() !== page) {
     tn._tnw_show_page(page);
     // The page slides in, and where its tiles are is only true once it has
@@ -1522,7 +1571,7 @@ function refresh() {
         if (!drag && !freeDrag) drawOverlay();
       }, ms);
   }
-  if (document.activeElement !== $("json")) $("json").value = JSON.stringify(doc, null, 2);
+  writeJson();
   $("look").value = doc.look === "os7" ? "os7" : "soft";
   $("icons").value = doc.icons === "regular" ? "regular" : "bold";
   // The accent every tile follows: the page's own colour, or the theme's.
@@ -1634,6 +1683,7 @@ function drawPages() {
     if (isSheet(p) && i !== page) return "";
     const picture = el("canvas", { width: tw * 2, height: th * 2 });
     picture.dataset.neThumb = String(i);
+    paintThumb(picture); // the one it had, until it is drawn again
     const name = el("span", {}, (opensFromTap(p) ? "↳ " : "") + pageName(p, i));
     const card = el(
       "button",
@@ -3205,7 +3255,7 @@ const field = (label, control) => el("label", { className: "ne-field" }, label, 
 async function pushHeld(key, value) {
   doc.data[key] = value;
   setPreview(key, value);
-  if (document.activeElement !== $("json")) $("json").value = JSON.stringify(doc, null, 2);
+  writeJson();
   await fetch(urls.values, {
     method: "POST",
     credentials: "same-origin",
@@ -4352,7 +4402,7 @@ const peeks = new Map();
 const peekOf = (stack) =>
   Math.min(peeks.get(stack.id) ?? 0, Math.max(0, (stack.children?.length ?? 1) - 1));
 function rendered() {
-  if (tryIt) return JSON.stringify(doc);
+  if (tryIt) return forPreview(doc);
   // While arranging, the page is not dimmed for being left alone and nothing is
   // laid over it: resting and alerts are seen when the page is tried.
   let shown = { ...doc };
@@ -4373,11 +4423,10 @@ function rendered() {
       if (inside?.children?.[last]) inside.children[last] = { type: "box", x: 0, y: 0, w: 1, h: 1 };
     }
   }
-  if (!peeks.size) return JSON.stringify(shown);
   return JSON.stringify(shown, (key, value) =>
     value && value.type === "stack" && peeks.has(value.id)
       ? { ...value, peek: peekOf(value) }
-      : value
+      : stills(key, value)
   );
 }
 
@@ -5760,6 +5809,7 @@ $("orient").addEventListener("change", (e) => {
   reshape();
 });
 
+$("json").closest("details").addEventListener("toggle", writeJson);
 let jsonTimer = 0;
 $("json").addEventListener("input", () => {
   clearTimeout(jsonTimer);
