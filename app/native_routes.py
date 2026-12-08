@@ -1468,14 +1468,43 @@ def _shown_live(node: Any, key: str) -> bool:
     return False
 
 
+def _live_quality(node: Any, key: str) -> str | None:
+    """The "quality" of the live picture a scene shows under `key`, if it
+    says one."""
+    if isinstance(node, dict):
+        if node.get("type") == "image" and node.get("bind") == key and node.get("live"):
+            quality = node.get("quality")
+            if quality in native_pictures.LIVE_QUALITY:
+                return str(quality)
+        children: Any = list(node.values())
+    elif isinstance(node, list):
+        children = node
+    else:
+        return None
+    for child in children:
+        found = _live_quality(child, key)
+        if found:
+            return found
+    return None
+
+
 def picture(
-    app: Flask, device: Device, key: str, w: int, h: int, inks: int, *, jpeg: bool = False
+    app: Flask,
+    device: Device,
+    key: str,
+    w: int,
+    h: int,
+    inks: int,
+    *,
+    jpeg: bool = False,
+    fit: bool = False,
 ) -> bytes | None:
     """The picture a scene's key names, for a glass of `inks` (0 for a lit
     one). Kept until the key's word changes, so a device and the editor's
     preview asking for the same picture share one render. `jpeg`: a lit screen
     that decodes JPEG gets one, and a camera it shows live gets the camera's
-    newest frame every time it asks (app/native_live.py)."""
+    newest frame every time it asks (app/native_live.py). `fit`: the screen
+    scales a picture up to its place, so a live frame may be sent smaller."""
     scene = device_scene(device)
     source = (scene.get("sources") or {}).get(key)
     if not isinstance(source, dict) or "picture" not in source:
@@ -1483,7 +1512,15 @@ def picture(
     jpeg = jpeg and inks not in native_pictures.PAPER_INKS
     camera = native_pictures.live_camera(source) if jpeg else None
     if camera and _shown_live(scene.get("pages"), key):
-        frame = native_pictures.live_jpeg(app, camera, w, h, asker=f"{device.id}:{key}")
+        frame = native_pictures.live_jpeg(
+            app,
+            camera,
+            w,
+            h,
+            asker=f"{device.id}:{key}",
+            quality=_live_quality(scene.get("pages"), key) or "high",
+            fit=fit,
+        )
         if frame is not None:
             return frame
     word = native_pictures.picture_word(app, source)
@@ -1697,7 +1734,8 @@ def get_events(device_id: str) -> Response:
 def _picture_response(device: Device, key: str) -> Response:
     """`?w=&h=&inks=`: the size the picture is drawn at, and the inks of the
     glass (4, 2, or 0 for a lit one). The body is the raw pixels; a lit screen
-    that asks with `fmt=jpeg` gets a JPEG, said by the content type."""
+    that asks with `fmt=jpeg` gets a JPEG, said by the content type, and one
+    that adds `fit=1` scales a picture up itself and may be sent a smaller one."""
     try:
         w, h = int(request.args["w"]), int(request.args["h"])
         inks = int(request.args.get("inks", 0))
@@ -1707,7 +1745,9 @@ def _picture_response(device: Device, key: str) -> Response:
     inks = inks if inks in native_pictures.PAPER_INKS else 0
     jpeg = inks == 0 and request.args.get("fmt") == "jpeg"
     try:
-        body = picture(app_obj, device, key, w, h, inks, jpeg=jpeg)
+        body = picture(
+            app_obj, device, key, w, h, inks, jpeg=jpeg, fit=request.args.get("fit") == "1"
+        )
     except Exception:
         current_app.logger.info("native: picture %s for %s failed", key, device.id, exc_info=True)
         body = None

@@ -3177,6 +3177,25 @@ function drawInspector() {
           " Opens to the whole screen on a tap"
         )
       );
+      if (node.live || String(of?.ha ?? "").startsWith("camera.")) {
+        const quality = el(
+          "select",
+          {
+            title:
+              "Smooth sends a smaller, lighter picture, which comes faster: more pictures a second, each a little softer. A screen that can scale a picture brings it back up to size.",
+            onchange: (e) =>
+              change(() => {
+                if (e.target.value === "high") delete node.quality;
+                else node.quality = e.target.value;
+              }),
+          },
+          el("option", { value: "high", textContent: "Sharp" }),
+          el("option", { value: "medium", textContent: "Balanced" }),
+          el("option", { value: "low", textContent: "Smooth" })
+        );
+        quality.value = ["medium", "low"].includes(node.quality) ? node.quality : "high";
+        shows.push(field("Video", quality));
+      }
       shows.push(...uploadParts(node, of));
       if (!of?.file)
         shows.push(

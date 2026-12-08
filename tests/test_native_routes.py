@@ -1651,3 +1651,33 @@ def test_a_video_camera_is_decoded_from_its_stream(
         assert asked[0] == {"type": "camera/stream", "entity_id": "camera.printer", "format": "hls"}
     finally:
         native_live.stop_all()
+
+
+def test_a_live_picture_is_sized_by_its_quality_for_a_screen_that_scales() -> None:
+    from app import native_pictures
+    from app.native_routes import _live_quality
+
+    # A screen that shows a picture as it comes is sent the size it asked for.
+    assert native_pictures.live_size(1275, 677, "low", fit=False) == (1275, 677)
+    # One that scales is sent whole blocks, and a share of the size.
+    assert native_pictures.live_size(1275, 677, "high", fit=True) == (1264, 672)
+    assert native_pictures.live_size(1280, 800, "low", fit=True) == (640, 400)
+    assert native_pictures.live_size(1280, 800, "medium", fit=True) == (848, 528)
+    assert native_pictures.live_size(1280, 800, "what", fit=True) == (1280, 800)
+    assert native_pictures.live_size(20, 20, "low", fit=True) == (16, 16)
+
+    pages = [
+        {
+            "root": {
+                "type": "box",
+                "children": [
+                    {"type": "image", "bind": "still", "quality": "low"},
+                    {"type": "image", "bind": "cam", "live": 10, "quality": "low"},
+                    {"type": "image", "bind": "other", "live": True, "quality": "best"},
+                ],
+            }
+        }
+    ]
+    assert _live_quality(pages, "cam") == "low"
+    assert _live_quality(pages, "still") is None
+    assert _live_quality(pages, "other") is None

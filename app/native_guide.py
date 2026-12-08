@@ -253,6 +253,8 @@ WHOLE CARDS (fixed layout, each takes label and icon)
   image    bind, frame, every, live                bind names a picture key; "every": seconds asks again (a camera's still);
            "live": true (or frames a second, 5 by default, 15 at most) is a camera as it is on a lit
            screen: the next picture is asked for as soon as the last has come. Paper takes one a minute.
+           "quality": "medium" | "low" on a live one sends a smaller, lighter picture: more pictures a
+           second, each a little softer (a screen that can scale brings it back up to size).
            "open": true: a tap opens the picture to the whole screen (a camera goes on playing there);
            a tap anywhere, or a turn of the page, puts it away. Good on a camera in a tile.
   print    bind (0..100), state, remaining (+ remaining_in: min|h|s), layer, layers, nozzle, bed, title, art
