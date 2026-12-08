@@ -6,10 +6,19 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+### Changed
+
+- The control panel editor is laid out anew. The left side is the page's layers all the time: every part by what it is ("Camera · Drive", "Tap area · opens Home"), the one in front first, with the page's name above them to change in place. A part dragged onto another in the same box takes its place, and the eye beside a part on a freely drawn page puts it out of sight while you work, to reach what is under it (nothing of that is saved, and the screen still shows it). Add is a button over the layers, and the screen's own settings (theme, dimming, buttons, alerts) are behind the gear in the top bar.
+- Every part has the same settings panel wherever it stands, in the same order: Shows, Looks, Touch, Place. A tile keeps all of its settings on a page that has been arranged freely, where before it was left with its place and its JSON. A part drawn by hand picks what it follows and what it does from Home Assistant, where before both were keys to type.
+- What a tap does is one choice on a part: nothing, a page (by its name), or something in the house. A tap area can be added like any other part.
+- Simple and Expert, in the top bar. Simple, which the editor opens in, keeps to tiles and plain choices. Expert adds drawing a page freely, places in pixels, value keys and action ids, and the scene and each part as JSON. The choice is kept in the browser.
+- New page offers templates: a camera wall (every camera as a still, and a tap opens one playing on the whole screen, with a tap there to come back), room controls (the lights, switches and heating you pick, a tile each), a media player, and a clock with the weather. Each is ordinary pages and tiles once made.
+- A page with no name is called by its id put in words ("Cameras") where it used to be "Page 3", and a page no swipe lands on says what opens it.
+
 ### Fixed
 
-- A picture on a page drawn freely had no settings in the control panel editor beyond its place: picked there, it now says what it shows (and can be given a camera or anything else from Home Assistant), whether it plays as video, its video quality, how often a still is fetched, and whether it opens to the whole screen. Any part on such a page can be given a page that a tap opens.
-- A click on the stage of a freely drawn page passes through a tap area (a box that draws nothing and only takes a tap) to what is drawn under it, where before the tap area was all that could be picked. Layers names each part by what it is ("Picture · Drive", "Tap area · opens home"), and comes into view when a part on such a page is picked.
+- A picture on a page drawn freely had no settings in the control panel editor beyond its place: picked there, it now says what it shows (and can be given a camera or anything else from Home Assistant), whether it plays as video, its video quality, how often a still is fetched, and whether it opens to the whole screen.
+- A click on the stage of a freely drawn page passes through a tap area (a box that draws nothing and only takes a tap) to what is drawn under it, where before the tap area was all that could be picked.
 
 ### Added
 

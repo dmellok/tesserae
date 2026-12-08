@@ -755,38 +755,6 @@
   outline: 1px dashed var(--t-accent);
   outline-offset: 1px;
 }
-.ne-palette h2 + .ne-tree,
-.ne-tree {
-  display: flex;
-  flex-direction: column;
-  max-height: 320px;
-  overflow: auto;
-}
-.ne-palette h2:not(:first-child) {
-  margin-top: 14px;
-}
-.ne-tree button {
-  padding: 4px 6px;
-  cursor: pointer;
-  text-align: left;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font: inherit;
-  font-size: 12px;
-  color: var(--t-fg-soft);
-  background: none;
-  border: 0;
-  border-radius: 4px;
-}
-.ne-tree button:hover {
-  background: var(--t-surface-sunk);
-}
-.ne-tree button[aria-current="true"] {
-  color: var(--t-accent-fg);
-  background: var(--t-accent);
-}
-
 /* What each touch does, listed under the page's own settings. */
 .ne-touches {
   display: flex;
@@ -895,13 +863,6 @@
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--t-muted);
-}
-.ne-tree {
-  max-height: none;
-}
-.ne-tree button {
-  display: block;
-  width: 100%;
 }
 .ne-setup h3 {
   margin: 14px 0 6px;
@@ -1558,4 +1519,208 @@ button.ne-swatch-lamp {
 .ne-share-code code {
   font-size: 11px;
   overflow-wrap: anywhere;
+}
+
+/* ---- the left sheet: layers, with adding and the screen a step away -------------- */
+.ne-pane-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+  flex: none;
+}
+.ne-pane-title {
+  flex: 1;
+  margin: 0;
+  font: 700 14px var(--t-font);
+  color: var(--t-fg);
+}
+.ne-pane-head .pbtn {
+  margin: 0;
+}
+.ne-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 8px;
+  font: 500 12.5px var(--t-font);
+  color: var(--t-fg-soft);
+  background: var(--t-surface-sunk);
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.ne-back:hover {
+  color: var(--t-fg);
+  background: var(--t-surface-sunk);
+}
+.ne-layer-page {
+  width: 100%;
+  height: 32px;
+  margin-bottom: 8px;
+  font: 600 13px var(--t-font);
+}
+.ne-tree {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.ne-layer {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 30px;
+  padding-right: 2px;
+  border-radius: 6px;
+  color: var(--t-fg-soft);
+}
+.ne-layer:hover {
+  background: var(--t-surface-sunk);
+}
+.ne-layer[aria-current="true"] {
+  color: var(--t-accent-fg);
+  background: var(--t-accent);
+}
+.ne-layer[data-drop="1"] {
+  box-shadow: inset 0 2px 0 var(--t-accent);
+}
+.ne-layer[data-off="1"] .ne-layer-main {
+  opacity: 0.45;
+}
+.ne-layer[draggable="true"] {
+  cursor: grab;
+}
+.ne-layer-top,
+.ne-layer-main {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 6px;
+  font: 500 12.5px var(--t-font);
+  color: inherit;
+  text-align: left;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.ne-layer-top {
+  flex: none;
+  width: 100%;
+  font-weight: 600;
+}
+.ne-layer-top span,
+.ne-layer-main span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.ne-layer-top i,
+.ne-layer-main i {
+  flex: none;
+  font-size: 15px;
+}
+.ne-layer-eye {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  color: inherit;
+  background: none;
+  border: 0;
+  border-radius: 5px;
+  cursor: pointer;
+  opacity: 0.55;
+}
+.ne-layer-eye:hover,
+.ne-layer-eye[aria-pressed="true"] {
+  opacity: 1;
+}
+
+/* Simple and Expert: what is only for an expert is out of sight in Simple. */
+.ne[data-mode="simple"] [data-expert] {
+  display: none !important;
+}
+.ne-mode {
+  display: inline-flex;
+  flex: none;
+  margin-left: 6px;
+  padding: 2px;
+  background: var(--t-surface-sunk);
+  border-radius: 8px;
+}
+.ne-mode button {
+  height: 28px;
+  padding: 0 10px;
+  font: 500 12.5px var(--t-font);
+  color: var(--t-fg-soft);
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.ne-mode button[aria-pressed="true"] {
+  color: var(--t-fg);
+  background: var(--t-surface);
+  box-shadow: 0 0 0 1px var(--t-border);
+}
+
+/* The foot of the inspector: a copy, and taking the part away. */
+.ne-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--ed-line);
+}
+.ne-foot .pbtn {
+  margin: 0;
+}
+
+/* A list to choose a row from: each row the width of the list, read from the left. */
+.ne-dialog-list[data-kind="rows"] button {
+  width: 100%;
+  justify-content: flex-start;
+}
+
+/* The bar on a narrower window: the words go from the buttons that have a
+   picture to say them, and nothing in it breaks over two lines. */
+.ne-device,
+.ne-enable {
+  white-space: nowrap;
+}
+.ne .ed-name {
+  flex: 0 1 auto;
+  max-width: 24vw;
+}
+@media (max-width: 1720px) {
+  .ne .ed-tright .pbtn:not(.accent) .lbl {
+    display: none;
+  }
+}
+
+/* The app's own buttons lift and whiten under the pointer; a row of the
+   layers, the way back to them and the mode switch do not. */
+.ne-layer-top:hover,
+.ne-layer-main:hover,
+.ne-layer-eye:hover,
+.ne-mode button:hover,
+.ne-back:hover {
+  border-color: transparent;
+  box-shadow: none;
+  transform: none;
+}
+.ne-layer-top:hover,
+.ne-layer-main:hover,
+.ne-layer-eye:hover {
+  background: none;
+}
+.ne-mode button:not([aria-pressed="true"]):hover {
+  background: none;
 }

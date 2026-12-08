@@ -663,6 +663,20 @@ const history = [],
 // card, and anything on a page that is drawn freely.
 let deep = null,
   freeDrag = null;
+// Simple keeps to tiles and plain choices. Expert adds drawing a page freely,
+// places in pixels, value keys and the scene as JSON. Whatever is only for an
+// expert carries data-expert, and the style sheet keeps it out of sight.
+const MODE_KEY = "tesserae.native.mode";
+let expert = false;
+try {
+  expert = localStorage.getItem(MODE_KEY) === "expert";
+} catch {
+  /* private mode */
+}
+const ex = (node) => {
+  node.dataset.expert = "";
+  return node;
+};
 
 // ---- the renderer ----------------------------------------------------------
 
@@ -994,7 +1008,7 @@ function holdField(node) {
       ? [el("option", { value: "=auto", textContent: "Its own controls (automatic)" })]
       : []),
     el("option", { value: "=none", textContent: "Nothing" }),
-    ...pages.map((p) => el("option", { value: p.id, textContent: `Opens ${p.title || p.id}` }))
+    ...pages.map((p) => el("option", { value: p.id, textContent: `Opens ${pageName(p)}` }))
   );
   const mine =
     node.hold && typeof node.hold === "object" && !node.hold_auto ? node.hold.opens : null;
@@ -1090,6 +1104,14 @@ function touchParts() {
   ];
 }
 
+// How much, for the kinds that have a level: the attribute it is read from,
+// the service that sets it and under which name, and what full is.
+const LEVELS = {
+  light: ["brightness", "light.turn_on", "brightness_pct", 255],
+  fan: ["percentage", "fan.set_percentage", "percentage", 0],
+  cover: ["current_position", "cover.set_cover_position", "position", 0],
+  humidifier: ["humidity", "humidifier.set_humidity", "humidity", 0],
+};
 // Give a node its keys, and say where its values come from and what a tap does:
 // a Home Assistant entity, or values the server holds itself.
 function wire(node, entity) {
@@ -1118,14 +1140,6 @@ function wire(node, entity) {
   };
   const src = (suffix, spec) => {
     doc.sources[id + suffix] = { ha: eid, ...spec };
-  };
-  // How much, for the kinds that have a level: the attribute it is read from,
-  // the service that sets it and under which name, and what full is.
-  const LEVELS = {
-    light: ["brightness", "light.turn_on", "brightness_pct", 255],
-    fan: ["percentage", "fan.set_percentage", "percentage", 0],
-    cover: ["current_position", "cover.set_cover_position", "position", 0],
-    humidifier: ["humidity", "humidifier.set_humidity", "humidity", 0],
   };
   const levelSource = (suffix, level) =>
     src(suffix, { attribute: level[0], ...(level[3] ? { percent_of: level[3] } : {}) });
@@ -1361,6 +1375,7 @@ function wire(node, entity) {
 function addNode(type, at, entity = null, tweak = null) {
   const T = TYPES[type],
     g = grid();
+  showLeftTab("layers"); // where what was added is seen, picked
   if (!g) {
     // On a page drawn freely a component goes into the box picked, or the page's own.
     const into = deep && isFree(nodeAt(deep)) ? deep : [];
@@ -1593,7 +1608,7 @@ function moveToPage(index, to) {
     sel = g.children.length - 1;
     deep = null;
   });
-  status(`Moved to ${doc.pages[to].title || `Page ${to + 1}`}.`);
+  status(`Moved to ${pageName(doc.pages[to], to)}.`);
 }
 
 // The page under a point of the window, if it is one of the strip's.
@@ -1619,7 +1634,7 @@ function drawPages() {
     if (isSheet(p) && i !== page) return "";
     const picture = el("canvas", { width: tw * 2, height: th * 2 });
     picture.dataset.neThumb = String(i);
-    const name = el("span", {}, (p.detail ? "↳ " : "") + (p.title || `Page ${i + 1}`));
+    const name = el("span", {}, (opensFromTap(p) ? "↳ " : "") + pageName(p, i));
     const card = el(
       "button",
       {
@@ -1627,8 +1642,10 @@ function drawPages() {
         className: "ne-page",
         role: "tab",
         draggable: !isSheet(p),
-        title: p.detail
-          ? "Opens from a tile"
+        title: opensFromTap(p)
+          ? "No swipe lands on this page: it opens from " +
+            (openers(p)[0]?.says ?? "a tap, once something is told to open it") +
+            ". Double-click the name to rename."
           : "Click to open, double-click the name to rename, drag to reorder",
         onclick: () => goToPage(i),
       },
@@ -1643,7 +1660,7 @@ function drawPages() {
       const input = el("input", {
         type: "text",
         value: p.title ?? "",
-        placeholder: `Page ${i + 1}`,
+        placeholder: pageName(p, i),
       });
       let over = false;
       const done = (keep) => {
@@ -1712,32 +1729,18 @@ function drawPages() {
     });
     return card;
   });
-  const adder = (icon, title, make) =>
-    el(
-      "button",
-      {
-        type: "button",
-        className: "ne-page ne-page-add",
-        title,
-        onclick: () =>
-          change(() => {
-            doc.pages.push(make());
-            page = doc.pages.length - 1;
-            sel = -1;
-            deep = null;
-          }),
-      },
-      phIcon(icon),
-      el("span", {}, title)
-    );
-  $("pages").replaceChildren(
-    ...cards,
-    adder("plus", "New page", blankPage),
-    adder("pencil-simple", "Free page", () => ({
-      id: "page" + newId(),
-      root: { type: "box", children: [] },
-    }))
+  const adder = el(
+    "button",
+    {
+      type: "button",
+      className: "ne-page ne-page-add",
+      title: "A new page: blank, or begun from a template",
+      onclick: newPage,
+    },
+    phIcon("plus"),
+    el("span", {}, "New page")
   );
+  $("pages").replaceChildren(...cards, adder);
   thumbsSoon();
 }
 
@@ -1887,20 +1890,17 @@ function underTapArea(e, path) {
   return found ?? path;
 }
 
-// The left panel's tab, by name.
+// What the left sheet shows: the page's layers, or one of the two steps away
+// from them (adding a part, the screen's settings).
 function showLeftTab(name) {
   $("tabs").dataset.tab = name;
-  for (const t of $("tabs").querySelectorAll("[role=tab]"))
-    t.setAttribute("aria-selected", String(t.dataset.tab === name));
 }
 
 function pickDeep(path) {
   queueMicrotask(drawTree);
   sel = -1;
   deep = path && path.length ? path : null;
-  // On a page drawn freely the parts lie over one another: the list of them
-  // is how one that is covered is reached, so it is shown.
-  if (deep && !grid()) showLeftTab("layers");
+  showLeftTab("layers");
   if (deep && deep.length === 1 && grid()) {
     sel = deep[0];
     deep = null;
@@ -2020,6 +2020,7 @@ overlay.addEventListener("pointerleave", () => {
 });
 
 const LAYOUT_NAMES = { card: "Card", row: "Row", col: "Column", grid: "Grid", space: "Space" };
+const LAYER_ICONS = { card: "cards", row: "rows", col: "columns", stack: "stack", space: "minus" };
 // A box that draws nothing and holds nothing: a place to tap, laid over
 // whatever is under it.
 const isTapArea = (n) =>
@@ -2035,42 +2036,203 @@ const pictureWord = (n) => {
   if (of.ha) return ha.entities.find((e) => e.entity_id === of.ha)?.name ?? of.ha;
   return pictureName(of);
 };
+const kindName = (n) =>
+  isTapArea(n)
+    ? "Tap area"
+    : n.type === "image" && n.live
+      ? "Camera"
+      : (TYPES[n.type]?.name ?? FREE_PARTS[n.type]?.[0] ?? LAYOUT_NAMES[n.type] ?? n.type);
 const describe = (n) => {
   if (isTapArea(n)) {
     const to = doc.pages.find((p) => p.id === n.opens);
-    return "Tap area" + (n.opens ? " · opens " + (to?.title || n.opens) : "");
+    return "Tap area" + (to ? " · opens " + pageName(to) : "");
   }
-  const what = FREE_PARTS[n.type]?.[0] ?? TYPES[n.type]?.name ?? LAYOUT_NAMES[n.type] ?? n.type;
-  const word = n.label || n.text || (n.type === "image" && pictureWord(n)) || n.icon;
-  return what + (word ? " · " + String(word).slice(0, 22) : "");
+  const word =
+    n.label ||
+    n.text ||
+    (n.type === "image" && pictureWord(n)) ||
+    (n.children?.length ? `${n.children.length} inside` : "") ||
+    n.icon;
+  return kindName(n) + (word ? " · " + String(word).slice(0, 24) : "");
+};
+const layerIcon = (n) =>
+  isTapArea(n)
+    ? "hand-tap"
+    : n.type === "image"
+      ? n.live
+        ? "video-camera"
+        : "image"
+      : (TYPES[n.type]?.ui ?? FREE_PARTS[n.type]?.[1] ?? LAYER_ICONS[n.type] ?? "square");
+
+// A part put out of sight while the page is worked on, so what lies under it
+// can be reached. It is the editor's own business: nothing of it is saved, and
+// the screen and Try it show the part as ever.
+const hiddenParts = new Set();
+const hideKey = (path) => doc.pages[page].id + ":" + path.join("/");
+const unhide = () => {
+  for (const key of [...hiddenParts])
+    if (key.startsWith(doc.pages[page].id + ":")) hiddenParts.delete(key);
 };
 
-// Every element of the page as a list, each a click away.
+// One part to another's place among the parts of the same box.
+let dragLayer = null;
+function moveLayer(from, to) {
+  if (from.length !== to.length || from.slice(0, -1).join() !== to.slice(0, -1).join()) return;
+  const parent = nodeAt(from.slice(0, -1)),
+    a = from[from.length - 1],
+    b = to[to.length - 1];
+  if (a === b || !parent?.children) return;
+  change(() => {
+    parent.children.splice(b, 0, parent.children.splice(a, 1)[0]);
+    unhide();
+    sel = -1;
+    deep = [...from.slice(0, -1), b];
+  });
+}
+
+// Every part of the page as a list, the one in front first, each a click away.
 function drawTree() {
-  let tree = root.querySelector(".ne-tree");
-  if (!tree) {
-    tree = el("div", { className: "ne-tree" });
-    $("treebox").append(tree);
-  }
-  const rows = [];
-  const walk = (node, path) => {
-    (node.children ?? []).forEach((child, i) => {
-      const at = [...path, i];
-      const picked = deep ? deep.join() === at.join() : at.length === 1 && grid() && sel === i;
-      const row = el("button", {
-        type: "button",
-        textContent: describe(child),
-        onclick: () => pickDeep(at),
+  const box = $("treebox");
+  if (box.querySelector("input:focus")) return;
+  const here = doc.pages[page],
+    g = grid();
+  const name = el("input", {
+    type: "text",
+    className: "ne-layer-page",
+    value: here.title ?? "",
+    placeholder: pageName(here, page),
+    title: "This page's name",
+    disabled: isSheet(here),
+    onchange: (e) => {
+      const to = e.target.value.trim();
+      e.target.blur();
+      change(() => {
+        if (to) here.title = to;
+        else delete here.title;
       });
-      row.style.paddingLeft = 6 + (at.length - 1) * 12 + "px";
+    },
+  });
+  name.setAttribute("aria-label", "This page's name");
+  const head = el(
+    "button",
+    {
+      type: "button",
+      className: "ne-layer ne-layer-top",
+      title: "The page itself: its name, what is behind it, its touches",
+      onclick: () => pickDeep(null),
+    },
+    phIcon(g ? "squares-four" : "frame-corners"),
+    el("span", { textContent: g ? `Page, a grid ${g.cols} by ${g.rows}` : "Page, drawn freely" })
+  );
+  if (!deep && sel < 0) head.setAttribute("aria-current", "true");
+  const rows = [];
+  const walk = (node, path, depth) => {
+    let order = (node.children ?? []).map((_, i) => i);
+    // What is drawn last lies in front, and is listed first. A grid's tiles
+    // lie side by side, and are listed as they are read.
+    if (isFree(node)) order.reverse();
+    else if (node === g)
+      order.sort((a, b) => {
+        const [ac, ar] = node.children[a].at ?? [0, 0],
+          [bc, br] = node.children[b].at ?? [0, 0];
+        return ar - br || ac - bc;
+      });
+    for (const i of order) {
+      const child = node.children[i],
+        at = [...path, i];
+      const picked = deep ? deep.join() === at.join() : at.length === 1 && g && sel === i;
+      const row = el("div", { className: "ne-layer" });
+      row.style.paddingLeft = 4 + depth * 14 + "px";
+      row.dataset.path = at.join("/");
       if (picked) row.setAttribute("aria-current", "true");
+      row.append(
+        el(
+          "button",
+          {
+            type: "button",
+            className: "ne-layer-main",
+            title: describe(child),
+            onclick: () => pickDeep(at),
+          },
+          phIcon(layerIcon(child)),
+          el("span", { textContent: describe(child) })
+        )
+      );
+      if (isFree(node)) {
+        const key = hideKey(at),
+          off = hiddenParts.has(key);
+        if (off) row.dataset.off = "1";
+        const eye = el(
+          "button",
+          {
+            type: "button",
+            className: "ne-layer-eye",
+            title: off
+              ? "Show it again"
+              : "Out of sight while you work, to reach what is under it. The screen still shows it.",
+            onclick: () => {
+              if (off) hiddenParts.delete(key);
+              else hiddenParts.add(key);
+              refresh();
+            },
+          },
+          phIcon(off ? "eye-slash" : "eye")
+        );
+        eye.setAttribute("aria-label", off ? "Show it again" : "Hide while editing");
+        eye.setAttribute("aria-pressed", String(off));
+        row.append(eye);
+      }
+      if (node !== g) {
+        // Its order among the parts of its box: dragged onto another, it takes
+        // that one's place.
+        row.draggable = true;
+        row.addEventListener("dragstart", (e) => {
+          dragLayer = at;
+          e.dataTransfer.setData("text/plain", "layer");
+          e.dataTransfer.effectAllowed = "move";
+        });
+        row.addEventListener("dragend", () => {
+          dragLayer = null;
+        });
+        const takes = () =>
+          dragLayer &&
+          dragLayer.length === at.length &&
+          dragLayer.slice(0, -1).join() === path.join() &&
+          dragLayer.join() !== at.join();
+        row.addEventListener("dragover", (e) => {
+          if (!takes()) return;
+          e.preventDefault();
+          row.dataset.drop = "1";
+        });
+        row.addEventListener("dragleave", () => delete row.dataset.drop);
+        row.addEventListener("drop", (e) => {
+          if (!takes()) return;
+          e.preventDefault();
+          const from = dragLayer;
+          dragLayer = null;
+          moveLayer(from, at);
+        });
+      }
       rows.push(row);
-      walk(child, at);
-    });
+      walk(child, at, depth + 1);
+    }
   };
-  if (rootNode()) walk(rootNode(), []);
-  tree.replaceChildren(
-    ...(rows.length ? rows : [el("p", { className: "ne-hint", textContent: "Nothing yet." })])
+  if (rootNode()) walk(rootNode(), [], 0);
+  box.replaceChildren(
+    name,
+    el(
+      "div",
+      { className: "ne-tree" },
+      head,
+      ...(rows.length
+        ? rows
+        : [
+            el("p", {
+              className: "ne-hint",
+              textContent: "Nothing on this page yet. Add something with the button above.",
+            }),
+          ])
+    )
   );
 }
 
@@ -2117,6 +2279,8 @@ const FREE_PARTS = {
   stepper: ["Stepper", "plus-minus", { w: 240, bind: "", min: 0, max: 100, step: 1 }],
   segments: ["Segments", "rows", { w: 300, options: ["One", "Two", "Three"], bind: "" }],
   hue: ["Colour strip", "palette", { w: 300, h: 40, bind: "" }],
+  // A place to tap that draws nothing: laid over a picture, say, to open a page.
+  tap: ["Tap area", "hand-tap", { w: 160, h: 100 }, "box"],
   line: [
     "Line",
     "line-segment",
@@ -2135,7 +2299,12 @@ function addFree(type, into) {
   if (!isFree(box)) return;
   change(() => {
     box.children ??= [];
-    box.children.push({ type, x: 24, y: 24, ...structuredClone(FREE_PARTS[type][2]) });
+    const part = { type: FREE_PARTS[type][3] ?? type, x: 24, y: 24 };
+    Object.assign(part, structuredClone(FREE_PARTS[type][2]));
+    // A tap area is one for what it opens: the first other page, until told.
+    const to = doc.pages.find((p, i) => i !== page && !isSheet(p) && p.id);
+    if (type === "tap" && to) part.opens = to.id;
+    box.children.push(part);
     sel = -1;
     deep = [...into, box.children.length - 1];
   });
@@ -2259,240 +2428,113 @@ const PART_FIELDS = {
   ],
 };
 
-function drawDeep() {
-  const box = $("inspector"),
-    path = deep,
-    node = nodeAt(path);
-  if (!node) {
-    deep = null;
-    return drawInspector();
-  }
-  const parent = nodeAt(path.slice(0, -1)),
-    free = isFree(parent);
-  const set = (prop, value) =>
-    change(() => {
-      if (value === "" || value === undefined || Number.isNaN(value)) delete node[prop];
-      else node[prop] = value;
-    });
-  const nameOf = (n) =>
-    FREE_PARTS[n.type]?.[0] ?? TYPES[n.type]?.name ?? LAYOUT_NAMES[n.type] ?? n.type;
-  // The way back out: the page, and every box this one is in.
-  const crumbs = el("div", { className: "ne-crumbs" });
-  crumbs.append(
-    el("button", { type: "button", textContent: "Page", onclick: () => pickDeep(null) })
-  );
-  path.forEach((_, i) => {
-    const upTo = path.slice(0, i + 1);
-    crumbs.append(
-      " › ",
-      el("button", {
-        type: "button",
-        textContent: nameOf(nodeAt(upTo)),
-        disabled: i === path.length - 1,
-        onclick: () => pickDeep(upTo),
-      })
-    );
-  });
-  inspTitle(nameOf(node), "on a free page");
-  const parts = [crumbs];
-  const numberInput = (prop, fallback) =>
-    el("input", {
-      type: "number",
-      step: "any",
-      value: typeof node[prop] === "number" ? node[prop] : "",
-      placeholder: node[prop] ?? fallback ?? "",
-      onchange: (e) => set(prop, e.target.value === "" ? "" : Number(e.target.value)),
-    });
-  if (free) {
-    const at = placeOf(path) ?? {};
-    const row = (a, b) =>
-      el(
-        "div",
-        { className: "ne-field-row" },
-        field(a.toUpperCase(), numberInput(a, at[a])),
-        field(b.toUpperCase(), numberInput(b, at[b]))
-      );
-    parts.push(row("x", "y"), row("w", "h"));
-  }
-  if (node.type === "image") {
-    // What the picture is: a camera, a player's cover, anything the house has.
-    const of = doc.sources[node.bind]?.picture;
-    parts.push(
-      field(
-        "Shows",
-        el(
-          "button",
-          {
-            type: "button",
-            className: "ne-entity",
-            onclick: async () => {
-              const chosen = await pickEntity(ACCEPTS.image, "Picture: shows");
-              if (!chosen) return;
-              change(() => {
-                let key = node.bind;
-                if (!key || !doc.sources[key]?.picture) {
-                  let n = 1;
-                  while (doc.sources["picture_" + n]) n++;
-                  key = "picture_" + n;
-                }
-                doc.sources[key] = { picture: { ha: chosen.entity_id } };
-                node.bind = key;
-                if (chosen.entity_id.startsWith("camera.") && node.live == null && !node.every)
-                  node.live = true;
-              });
-            },
-          },
-          phIcon("image"),
-          el(
-            "span",
-            {},
-            of ? pictureWord(node) : "Choose from Home Assistant",
-            el("small", { textContent: of?.ha ?? "a camera, a player's cover, a person" })
-          ),
-          phIcon("caret-right")
-        )
-      )
-    );
-  }
-  for (const f of PART_FIELDS[node.type] ?? []) {
-    // A video's quality is nothing to a picture that does not play.
-    if (node.type === "image" && f.prop === "quality" && !node.live) continue;
-    let control;
-    if (f.kind === "flag") {
-      parts.push(
-        el(
-          "label",
-          { className: "ne-check" },
-          el("input", {
-            type: "checkbox",
-            checked: node[f.prop] ?? f.fallback,
-            onchange: (e) => set(f.prop, e.target.checked === f.fallback ? "" : e.target.checked),
-          }),
-          " " + f.label
-        )
-      );
-      continue;
-    }
-    if (f.kind === "choice") {
-      control = el(
-        "select",
-        { onchange: (e) => set(f.prop, e.target.value) },
-        ...f.options.map(([value, label]) => el("option", { value, textContent: label }))
-      );
-      control.value = node[f.prop] ?? f.options[0][0];
-    } else if (f.kind === "number") control = numberInput(f.prop, f.fallback);
-    else if (f.kind === "color") {
-      const hex = /^#[0-9a-f]{6}$/i.test(node[f.prop] ?? "") ? node[f.prop] : "#000000";
-      control = el(
-        "span",
-        { className: "ne-colour" },
-        el("input", { type: "color", value: hex, onchange: (e) => set(f.prop, e.target.value) }),
-        el("input", {
-          type: "text",
-          value: node[f.prop] ?? "",
-          placeholder: "none",
-          onchange: (e) => set(f.prop, e.target.value.trim()),
-        })
-      );
-    } else {
-      const raw = node[f.prop];
-      control = el("input", {
-        type: "text",
-        value: raw ?? "",
-        placeholder: f.placeholder ?? "",
-        onchange: (e) => {
-          const v = e.target.value;
-          set(f.prop, f.prop === "radius" && v !== "" && !Number.isNaN(Number(v)) ? Number(v) : v);
-        },
-      });
-    }
-    parts.push(field(f.label, control));
-  }
-  // A tap that turns to another page: any part can carry one.
-  if (doc.pages.length > 1) {
-    const opens = el(
-      "select",
-      { onchange: (e) => set("opens", e.target.value) },
-      el("option", { value: "", textContent: "Nothing" }),
-      ...doc.pages
-        .filter((p, i) => i !== page && !isSheet(p) && p.id)
-        .map((p) =>
-          el("option", {
-            value: p.id,
-            textContent: p.title || `Page ${doc.pages.indexOf(p) + 1}` + ` (${p.id})`,
-          })
-        )
-    );
-    opens.value = typeof node.opens === "string" ? node.opens : "";
-    parts.push(field("A tap opens", opens));
-  }
-  // Everything else a node can say, as it is written.
-  const own = Object.fromEntries(Object.entries(node).filter(([k]) => k !== "children"));
-  const raw = el("textarea", {
-    className: "ne-raw",
-    spellcheck: false,
-    value: JSON.stringify(own, null, 1),
-  });
-  raw.onchange = () => {
-    let parsed;
-    try {
-      parsed = JSON.parse(raw.value);
-    } catch (err) {
-      return status("Not JSON: " + err.message);
-    }
-    status("");
-    change(() => {
-      for (const k of Object.keys(node)) if (k !== "children") delete node[k];
-      Object.assign(node, parsed);
-    });
-  };
-  parts.push(
-    el("details", { className: "ne-rawbox" }, el("summary", { textContent: "As JSON" }), raw)
-  );
-  if (isFree(node)) parts.push(el("hr"), ...freeAdders(path));
-  const siblings = parent.children,
-    index = path[path.length - 1];
-  const shift = (by) => () =>
-    change(() => {
-      const to = index + by;
-      if (to < 0 || to >= siblings.length) return;
-      siblings.splice(to, 0, siblings.splice(index, 1)[0]);
-      deep = [...path.slice(0, -1), to];
-    });
-  parts.push(
-    el("hr"),
-    el(
-      "div",
-      { className: "ne-field-row" },
-      el("button", { type: "button", className: "btn", onclick: shift(1) }, "Forward"),
-      el("button", { type: "button", className: "btn", onclick: shift(-1) }, "Back")
-    ),
-    el(
-      "button",
-      {
-        type: "button",
-        className: "btn",
-        onclick: () =>
-          change(() => {
-            const copy = structuredClone(node);
-            if (typeof copy.x === "number") copy.x += 16;
-            if (typeof copy.y === "number") copy.y += 16;
-            delete copy.id;
-            siblings.splice(index + 1, 0, copy);
-            deep = [...path.slice(0, -1), index + 1];
-          }),
-      },
-      "Duplicate"
-    ),
-    el(
-      "button",
-      { type: "button", className: "btn ne-remove", onclick: removeSelected },
-      phIcon("trash"),
-      " Remove"
-    )
-  );
-  box.replaceChildren(...grouped(parts, "This part"));
+// Which of the inspector's sections a part's field belongs under. A tile's own
+// fields (TYPES) are all part of how it looks.
+const SHOWS_PROPS = new Set([
+  "text",
+  "bind",
+  "history",
+  "history2",
+  "unit",
+  "min",
+  "max",
+  "step",
+  "kind",
+  "range",
+  "live",
+  "quality",
+  "every",
+  "open",
+]);
+const VALUE_PROPS = new Set(["bind", "history", "history2"]);
+const secOf = (f) =>
+  ["action", "hold", "toggle"].includes(f.prop)
+    ? "touch"
+    : f.prop === "layout"
+      ? "place"
+      : SHOWS_PROPS.has(f.prop)
+        ? "shows"
+        : "look";
+
+// A key nothing in the scene has yet: value_1, tap_2.
+function freshKey(stem) {
+  let n = 1;
+  while (
+    [doc.data, doc.sources, doc.actions].some((part) => `${stem}_${n}` in part) ||
+    doc.pages.some((p) => p.id === `${stem}_${n}`)
+  )
+    n++;
+  return `${stem}_${n}`;
 }
+
+// What a part does to something of the house: a key or a box presses it, and
+// a bar, a stepper, a strip of choices or of colours sends it the new value.
+function actionFor(type, entity) {
+  const d = entity.domain,
+    eid = entity.entity_id;
+  if (type === "hue") return { ha: "light.turn_on", entity_id: eid, value_key: "hs_color" };
+  if (type === "segments")
+    return d === "climate"
+      ? { ha: "climate.set_hvac_mode", entity_id: eid, value_key: "hvac_mode" }
+      : { ha: `${d}.select_option`, entity_id: eid, value_key: "option" };
+  if (type === "bar" || type === "stepper") {
+    const level = LEVELS[d];
+    if (level) return { ha: level[1], entity_id: eid, value_key: level[2] };
+    if (d === "climate" || d === "water_heater")
+      return { ha: `${d}.set_temperature`, entity_id: eid, value_key: "temperature" };
+    return { ha: `${d}.set_value`, entity_id: eid, value_key: "value" };
+  }
+  const press = {
+    scene: "scene.turn_on",
+    script: "script.turn_on",
+    button: "button.press",
+    input_button: "input_button.press",
+    automation: "automation.trigger",
+    lock: "lock.lock",
+    cover: "cover.toggle",
+    media_player: "media_player.media_play_pause",
+  }[d];
+  return { ha: press ?? "homeassistant.toggle", entity_id: eid };
+}
+// An action in a few plain words: "Toggle · Hall lamp".
+function actionWords(spec) {
+  if (!spec) return "";
+  if (spec.todo) return "Ticks an item of a list";
+  if (spec.set) return "Changes a value the server keeps";
+  if (!spec.ha) return "An action of the scene";
+  const did = String(spec.ha).split(".").pop().replace(/_/g, " ");
+  const what =
+    ha.entities.find((e) => e.entity_id === spec.entity_id)?.name ?? spec.entity_id ?? "";
+  return did.charAt(0).toUpperCase() + did.slice(1) + (what ? " · " + what : "");
+}
+
+// A page's name: the one it was given, else its id put in words, else its number.
+const autoId = (id) => /^(page[a-z0-9]*|p\d+|\d+)$/i.test(id ?? "");
+function pageName(p, i = doc.pages.indexOf(p)) {
+  if (p?.title) return p.title;
+  if (p?.id && !autoId(p.id) && !isSheet(p)) {
+    const words = p.id.replace(/[_-]+/g, " ").trim();
+    return words.charAt(0).toUpperCase() + words.slice(1);
+  }
+  return `Page ${i + 1}`;
+}
+// Whatever opens a page on a tap or a hold: where it is and what it is called.
+function openers(target) {
+  const found = [];
+  doc.pages.forEach((p, i) => {
+    if (p === target || isSheet(p)) return;
+    const walk = (node) => {
+      if (!node) return;
+      if (node.opens === target.id || node.hold?.opens === target.id)
+        found.push({ page: i, says: `${describe(node)}, on ${pageName(p, i)}` });
+      (node.children ?? []).forEach(walk);
+    };
+    walk(p.root);
+  });
+  return found;
+}
+// A page no swipe lands on: it is opened from something tapped.
+const opensFromTap = (p) => Boolean(p.detail || p.hidden);
 
 // ---- moving and sizing --------------------------------------------------------
 
@@ -2662,6 +2704,168 @@ function drawPalette() {
       .map(button),
   ];
   $("palette").replaceChildren(...group("show", "Show"), ...group("control", "Control"));
+}
+
+// ---- a new page, blank or begun from a template ---------------------------------
+
+// A tile put on the page being looked at, inside a change: where it first fits,
+// or where it is told to stand.
+function putTile(type, entity, at = null, span = null) {
+  const T = TYPES[type],
+    g = grid();
+  span ??= [Math.min(T.span[0], g.cols), Math.min(T.span[1], g.rows)];
+  at ??= firstFree(span[0], span[1]);
+  while (!at && g.rows < 12) {
+    g.rows++; // no room: the page grows a row for it
+    at = firstFree(span[0], span[1]);
+  }
+  if (!at) return null;
+  const node = { type, id: newId(), at, span, ...structuredClone(T.node) };
+  wire(node, entity);
+  g.children.push(node);
+  return node;
+}
+const freshPageId = (stem) => {
+  let id = stem,
+    n = 2;
+  while (doc.pages.some((p) => p.id === id)) id = `${stem}_${n++}`;
+  return id;
+};
+// The new page becomes the one looked at.
+function openNewPage(made) {
+  doc.pages.push(made);
+  page = doc.pages.length - 1;
+  sel = -1;
+  deep = null;
+}
+const gridPage = (id, title, cols, rows) => ({
+  id,
+  title,
+  root: { type: "grid", cols, rows, children: [] },
+});
+
+const TEMPLATES = [
+  ["blank", "Blank page", "An empty grid to fill", "squares-four"],
+  [
+    "cameras",
+    "Camera wall",
+    "Every camera as a still. A tap opens one, playing, on the whole screen",
+    "security-camera",
+  ],
+  ["room", "Room controls", "The lights, switches and heating you pick, a tile each", "lightbulb"],
+  ["media", "Media player", "What is playing on one player, with its controls", "play-circle"],
+  ["clock", "Clock and weather", "The time, and the weather beside it", "cloud-sun"],
+  ["free", "Free page", "Nothing on it: draw it by the pixel", "pencil-simple"],
+];
+
+async function newPage() {
+  const which = await pick(
+    "New page",
+    TEMPLATES.filter(([value]) => expert || value !== "free").map(([value, label, sub, icon]) => ({
+      value,
+      label,
+      sub,
+      icon,
+      search: (label + " " + sub).toLowerCase(),
+    }))
+  );
+  if (!which) return;
+  const wide = W >= H;
+  if (which === "blank") return change(() => openNewPage(blankPage()));
+  if (which === "free")
+    return change(() => openNewPage({ id: "page" + newId(), root: { type: "box", children: [] } }));
+  if (!ha.configured)
+    return status(
+      "That page is made from Home Assistant, which is not set up on this server (Settings, Widgets, Home Assistant Core)."
+    );
+  if (which === "cameras") {
+    const cameras = ha.entities.filter((e) => e.domain === "camera").slice(0, 12);
+    if (!cameras.length) return status("Home Assistant has no cameras to show.");
+    let cols = Math.ceil(Math.sqrt(cameras.length)),
+      rows = Math.ceil(cameras.length / cols);
+    if (!wide) [cols, rows] = [rows, cols];
+    return change(() => {
+      const wall = freshPageId("cameras");
+      openNewPage(gridPage(wall, "Cameras", cols, rows));
+      const views = [];
+      for (const camera of cameras) {
+        const tile = putTile("image", camera, null, [1, 1]);
+        if (!tile) continue;
+        // Its own page for the whole glass: the camera playing, and a tap
+        // anywhere on it to come back.
+        const view = freshPageId(tile.id + "_live");
+        doc.sources[view] = { picture: { ha: camera.entity_id } };
+        tile.opens = view;
+        views.push({
+          id: view,
+          title: camera.name,
+          hidden: true,
+          pad: 0,
+          root: {
+            type: "box",
+            fill: "#000000",
+            children: [
+              {
+                type: "image",
+                bind: view,
+                frame: false,
+                live: true,
+                quality: "medium",
+                x: 0,
+                y: 0,
+                w: "100%",
+                h: "100%",
+              },
+              { type: "box", x: 0, y: 0, w: "100%", h: "100%", opens: wall },
+            ],
+          },
+        });
+      }
+      doc.pages.push(...views);
+    });
+  }
+  if (which === "media") {
+    const player = await pickEntity(["media_player"], "Media player: which one");
+    if (!player) return;
+    return change(() => {
+      const [cols, rows] = wide ? [2, 2] : [2, 3];
+      openNewPage(gridPage(freshPageId("player"), player.name, cols, rows));
+      putTile("media", player, [0, 0], [cols, rows]);
+    });
+  }
+  if (which === "clock") {
+    const all = ha.entities.filter((e) => e.domain === "weather");
+    const weather =
+      all.length > 1 ? await pickEntity(["weather"], "Clock and weather: which weather") : all[0];
+    if (all.length > 1 && !weather) return;
+    change(() => {
+      const [cols, rows] = wide ? [4, 2] : [2, 4];
+      openNewPage(gridPage(freshPageId("clock"), "Clock", cols, rows));
+      putTile("clock", null, [0, 0], weather ? [2, 2] : [cols, rows]);
+      if (weather) putTile("weather", weather, wide ? [2, 0] : [0, 2], [2, 2]);
+    });
+    if (!weather) status("Home Assistant has no weather to show, so the page has the clock alone.");
+    return;
+  }
+  if (which === "room") {
+    // One thing after another, until the picker is closed without a choice.
+    const things = [];
+    for (;;) {
+      const next = await pickEntity(
+        ["light", "switch", "climate", "cover", "fan"],
+        things.length
+          ? `Room controls: ${things.length} chosen. Pick another, or close this to finish`
+          : "Room controls: pick the first thing"
+      );
+      if (!next) break;
+      if (!things.some((e) => e.entity_id === next.entity_id)) things.push(next);
+    }
+    if (!things.length) return;
+    change(() => {
+      openNewPage(gridPage(freshPageId("room"), "Room", wide ? 4 : 2, wide ? 2 : 4));
+      for (const thing of things) putTile(typeFor(thing), thing);
+    });
+  }
 }
 
 // ---- pickers -----------------------------------------------------------------
@@ -3031,11 +3235,13 @@ function heldInput(key) {
 }
 
 function drawInspector() {
-  if (deep) return drawDeep();
+  if (deep && !nodeAt(deep)) deep = null;
   const box = $("inspector"),
-    host = kids()[sel];
+    path = deep ?? [sel],
+    parent = deep ? nodeAt(deep.slice(0, -1)) : grid(),
+    host = deep ? nodeAt(deep) : kids()[sel];
   // A stack is worked on through the tile of it that is picked.
-  const node = host?.type === "stack" ? host.children[peekOf(host)] : host;
+  const node = !deep && host?.type === "stack" ? host.children[peekOf(host)] : host;
   if (host && !node) return box.replaceChildren(stackSection(host));
   if (!node && isSheet(doc.pages[page])) {
     // A page a hold opens is the server's making: there is nothing here to set.
@@ -3070,14 +3276,14 @@ function drawInspector() {
   }
   if (!node) {
     const here = doc.pages[page];
-    inspTitle(here.title || `Page ${page + 1}`, here.detail ? "opens from a tile" : "page");
+    inspTitle(pageName(here, page), opensFromTap(here) ? "opens from a tap" : "page");
     const parts = [
       field(
         "Name",
         el("input", {
           type: "text",
           value: here.title ?? "",
-          placeholder: `Page ${page + 1}`,
+          placeholder: pageName(here, page),
           onchange: (e) =>
             change(() => {
               if (e.target.value) here.title = e.target.value;
@@ -3131,6 +3337,26 @@ function drawInspector() {
             }),
         })
       );
+    if (opensFromTap(here)) {
+      const from = openers(here);
+      parts.push(
+        el(
+          "p",
+          { className: "ne-says" },
+          from.length
+            ? "No swipe lands on this page. It opens from:"
+            : "No swipe lands on this page, and nothing opens it yet. Pick a part on another page and choose this one under Touch."
+        ),
+        ...from.map((o) =>
+          el("button", {
+            type: "button",
+            className: "ne-link",
+            textContent: o.says,
+            onclick: () => goToPage(o.page),
+          })
+        )
+      );
+    }
     if (page > 0 || here.detail)
       parts.push(
         el(
@@ -3186,37 +3412,206 @@ function drawInspector() {
       );
     if (grid())
       parts.push(
-        el(
-          "button",
-          {
-            type: "button",
-            className: "btn",
-            title:
-              "Every component keeps its place, and can then be dragged and sized freely, by the pixel. The columns and rows no longer apply to this page.",
-            onclick: freeThePage,
-          },
-          phIcon("arrows-out-cardinal"),
-          " Arrange this page freely"
+        ex(
+          el(
+            "button",
+            {
+              type: "button",
+              className: "btn",
+              title:
+                "Every component keeps its place, and can then be dragged and sized freely, by the pixel. The columns and rows no longer apply to this page.",
+              onclick: freeThePage,
+            },
+            phIcon("arrows-out-cardinal"),
+            " Arrange this page freely"
+          )
         )
       );
-    if (isFree(rootNode())) parts.push(el("hr"), ...freeAdders([]));
-    box.replaceChildren(...grouped(parts, "Page"));
+    const made = grouped(parts, "Page");
+    if (isFree(rootNode()))
+      made.push(ex(sec("inside", "Add to this page", freeAdders([]).slice(1))));
+    box.replaceChildren(...made);
     return;
   }
-  const T = TYPES[node.type] ?? { name: node.type, fields: [], entity: false };
+  // ---- a part of the page: one inspector, wherever it stands -----------------
+  // The same sections for a tile in the grid, a tile in a stack and a part
+  // drawn freely: what it shows, how it looks, what a touch does, where it sits.
+  const onGrid = !deep,
+    inStack = host !== node,
+    T = TYPES[node.type] ?? null;
+  // A tile is wired by its id: what it shows and what a tap does are worked out
+  // from the thing it is given. A part with no id says both for itself.
+  const tile = Boolean(T && (node.id || !PART_FIELDS[node.type]));
+  const fields = tile
+    ? [
+        ...(node.type === "image" ? PART_FIELDS.image.filter((f) => f.prop !== "frame") : []),
+        ...(T.fields ?? []),
+      ]
+    : (PART_FIELDS[node.type] ?? []);
   const set = (prop, value) =>
     change(() => {
       if (value === "" || value === undefined || Number.isNaN(value)) delete node[prop];
       else node[prop] = value;
     });
   const entity = ha.entities.find((e) => e.entity_id === node.entity);
-  inspTitle(node.label || entity?.name || T.name, host === node ? T.name : `${T.name}, in a stack`);
+  const picture = node.type === "image" ? doc.sources[node.bind]?.picture : null;
+  const others = doc.pages.filter((p, i) => i !== page && !isSheet(p) && p.id);
+  // A tap area is only its touch and its place: the rest of what a box can
+  // say is kept for an expert.
+  const bare = isTapArea(node),
+    plain = (made) => (bare ? ex(made) : made);
+  inspTitle(
+    node.label || entity?.name || (picture && pictureWord(node)) || kindName(node),
+    inStack ? `${kindName(node)}, in a stack` : kindName(node)
+  );
   const sections = [];
-  if (host !== node) sections.push(stackSection(host));
+  if (deep) {
+    // The way back out: the page, and every box this one is in.
+    const crumbs = el("div", { className: "ne-crumbs" });
+    crumbs.append(
+      el("button", { type: "button", textContent: "Page", onclick: () => pickDeep(null) })
+    );
+    path.forEach((_, i) => {
+      const upTo = path.slice(0, i + 1);
+      crumbs.append(
+        " › ",
+        el("button", {
+          type: "button",
+          textContent: kindName(nodeAt(upTo)),
+          disabled: i === path.length - 1,
+          onclick: () => pickDeep(upTo),
+        })
+      );
+    });
+    sections.push(crumbs);
+  }
+  if (inStack) sections.push(stackSection(host));
+
+  const numberInput = (prop, fallback) =>
+    el("input", {
+      type: "number",
+      step: "any",
+      value: typeof node[prop] === "number" ? node[prop] : "",
+      placeholder: node[prop] ?? fallback ?? "",
+      onchange: (e) => set(prop, e.target.value === "" ? "" : Number(e.target.value)),
+    });
+  const textInput = (prop, placeholder = "") =>
+    el("input", {
+      type: "text",
+      value: node[prop] ?? "",
+      placeholder,
+      onchange: (e) => {
+        const v = e.target.value;
+        set(prop, prop === "radius" && v !== "" && !Number.isNaN(Number(v)) ? Number(v) : v);
+      },
+    });
+  const iconButton = () =>
+    el(
+      "button",
+      {
+        type: "button",
+        className: "ne-iconbtn",
+        onclick: async () => {
+          const name = await pickIcon();
+          if (name) set("icon", name);
+        },
+      },
+      phIcon(node.icon ?? "circle-dashed"),
+      node.icon ?? "None"
+    );
+  // One field of a part, as its row in the inspector.
+  const control = (f) => {
+    if (f.kind === "flag")
+      return el(
+        "label",
+        { className: "ne-check" },
+        el("input", {
+          type: "checkbox",
+          checked: Boolean(node[f.prop] ?? f.fallback),
+          onchange: (e) => set(f.prop, e.target.checked === f.fallback ? "" : e.target.checked),
+        }),
+        " " + f.label
+      );
+    if (f.prop === "icon") return field(f.label, iconButton());
+    if (f.kind === "choice") {
+      const select = el(
+        "select",
+        { onchange: (e) => set(f.prop, e.target.value) },
+        ...f.options.map(([value, label]) => el("option", { value, textContent: label }))
+      );
+      select.value = node[f.prop] ?? f.options[0][0];
+      return field(f.label, select);
+    }
+    if (f.kind === "number") return field(f.label, numberInput(f.prop, f.fallback));
+    if (f.kind === "color") {
+      const hex = /^#[0-9a-f]{6}$/i.test(node[f.prop] ?? "") ? node[f.prop] : "#000000";
+      return field(
+        f.label,
+        el(
+          "span",
+          { className: "ne-colour" },
+          el("input", { type: "color", value: hex, onchange: (e) => set(f.prop, e.target.value) }),
+          el("input", {
+            type: "text",
+            value: node[f.prop] ?? "",
+            placeholder: "none",
+            onchange: (e) => set(f.prop, e.target.value.trim()),
+          })
+        )
+      );
+    }
+    return field(f.label, textInput(f.prop, f.placeholder ?? ""));
+  };
+  // A value a part follows, chosen from the house; its key in the scene is
+  // there to be written by hand for whoever wants it.
+  const valueRows = (f) => {
+    const key = node[f.prop],
+      from = doc.sources[key],
+      eid = from?.ha ?? from?.history ?? null;
+    return [
+      field(
+        f.label,
+        el(
+          "button",
+          {
+            type: "button",
+            className: "ne-entity",
+            onclick: async () => {
+              const chosen = await pickEntity(null, f.label);
+              if (!chosen) return;
+              change(() => {
+                const k = /^value_\d+$/.test(key ?? "") ? key : freshKey("value");
+                doc.sources[k] = f.prop.startsWith("history")
+                  ? { history: chosen.entity_id, hours: 24, points: 48 }
+                  : { ha: chosen.entity_id };
+                node[f.prop] = k;
+                if (chosen.unit && !node.unit && fields.some((x) => x.prop === "unit"))
+                  node.unit = chosen.unit;
+              });
+            },
+          },
+          phIcon("house-line"),
+          el(
+            "span",
+            {},
+            eid
+              ? (ha.entities.find((e) => e.entity_id === eid)?.name ?? eid)
+              : key || "Choose from Home Assistant",
+            el("small", {
+              textContent:
+                eid ?? (key ? "a value of the scene" : "a sensor, a light, anything it has"),
+            })
+          ),
+          phIcon("caret-right")
+        )
+      ),
+      ex(field("Its value key", textInput(f.prop))),
+    ];
+  };
 
   // ---- what it shows -------------------------------------------------------
   const shows = [];
-  if (T.entity !== false && node.id) {
+  if (tile && T.entity !== false && node.id) {
     shows.push(
       el(
         "button",
@@ -3279,46 +3674,7 @@ function drawInspector() {
       );
     }
     if (node.type === "image") {
-      const of = node.entity ? null : doc.sources[node.bind]?.picture;
-      shows.push(
-        el(
-          "label",
-          {
-            className: "ne-check",
-            title:
-              "A tap on the picture opens it to the whole screen, and a tap anywhere puts it away. A camera goes on playing there.",
-          },
-          el("input", {
-            type: "checkbox",
-            checked: Boolean(node.open),
-            onchange: (e) =>
-              change(() => {
-                if (e.target.checked) node.open = true;
-                else delete node.open;
-              }),
-          }),
-          " Opens to the whole screen on a tap"
-        )
-      );
-      if (node.live || String(of?.ha ?? "").startsWith("camera.")) {
-        const quality = el(
-          "select",
-          {
-            title:
-              "Smooth sends a smaller, lighter picture, which comes faster: more pictures a second, each a little softer. A screen that can scale a picture brings it back up to size.",
-            onchange: (e) =>
-              change(() => {
-                if (e.target.value === "high") delete node.quality;
-                else node.quality = e.target.value;
-              }),
-          },
-          el("option", { value: "high", textContent: "Sharp" }),
-          el("option", { value: "medium", textContent: "Balanced" }),
-          el("option", { value: "low", textContent: "Smooth" })
-        );
-        quality.value = ["medium", "low"].includes(node.quality) ? node.quality : "high";
-        shows.push(field("Video", quality));
-      }
+      const of = node.entity ? null : picture;
       shows.push(...uploadParts(node, of));
       if (!of?.file)
         shows.push(
@@ -3355,7 +3711,51 @@ function drawInspector() {
         })
       );
   }
-  if (!node.entity) {
+  if (!tile && node.type === "image")
+    // A picture written by hand keeps the key it is bound to: only what the
+    // key stands for changes.
+    shows.push(
+      el(
+        "button",
+        {
+          type: "button",
+          className: "ne-entity",
+          onclick: async () => {
+            const chosen = await pickEntity(ACCEPTS.image, "Picture: shows");
+            if (!chosen) return;
+            change(() => {
+              const key =
+                node.bind && doc.sources[node.bind]?.picture ? node.bind : freshKey("picture");
+              doc.sources[key] = { picture: { ha: chosen.entity_id } };
+              node.bind = key;
+              if (chosen.domain === "camera" && node.live == null && !node.every) node.live = true;
+            });
+          },
+        },
+        phIcon("image"),
+        el(
+          "span",
+          {},
+          picture ? pictureWord(node) : "Choose from Home Assistant",
+          el("small", { textContent: picture?.ha ?? "a camera, a player's cover, a person" })
+        ),
+        phIcon("caret-right")
+      )
+    );
+  const camera =
+    Boolean(node.live) || String(picture?.ha ?? node.entity ?? "").startsWith("camera.");
+  for (const f of fields) {
+    if (secOf(f) !== "shows" || (tile && node.type !== "image")) continue;
+    if (tile && !PART_FIELDS.image.includes(f)) continue;
+    // A video's quality is nothing to a picture that does not play, and a
+    // still's pace is nothing to one that does.
+    if (node.type === "image" && f.prop === "quality" && !camera) continue;
+    if (node.type === "image" && f.prop === "live" && !camera) continue;
+    if (node.type === "image" && f.prop === "every" && node.live) continue;
+    if (!tile && VALUE_PROPS.has(f.prop)) shows.push(...valueRows(f));
+    else shows.push(control(f));
+  }
+  if (tile && !node.entity) {
     const names = {
       bind: "Value",
       level: "Level",
@@ -3373,17 +3773,19 @@ function drawInspector() {
         .map(([prop, input]) => field(names[prop] ?? prop, input))
     );
   }
-  if (host !== node && node.entity) shows.push(showWhenField(node, entity));
-  if (shows.length) sections.push(sec("shows", "Shows", shows));
+  if (inStack && node.entity) shows.push(showWhenField(node, entity));
+  if (shows.length) sections.push(plain(sec("shows", "Shows", shows)));
 
   // ---- which kind of tile ----------------------------------------------------
   // The same thing can be shown several ways: a lamp as a light, a switch or a
   // slider; a sensor as a number, a dial or a chart.
-  const kinds = entity
-    ? Object.keys(TYPES).filter((t) => t === node.type || ACCEPTS[t]?.includes(entity.domain))
-    : Object.keys(TYPES).filter(
-        (t) => t === node.type || (TYPES[t].group === T.group && !TYPES[t].plain === !T.plain)
-      );
+  const kinds = !tile
+    ? []
+    : entity
+      ? Object.keys(TYPES).filter((t) => t === node.type || ACCEPTS[t]?.includes(entity.domain))
+      : Object.keys(TYPES).filter(
+          (t) => t === node.type || (TYPES[t].group === T.group && !TYPES[t].plain === !T.plain)
+        );
   if (node.id && kinds.length > 1)
     sections.push(
       sec("kind", "Show it as", [
@@ -3408,8 +3810,131 @@ function drawInspector() {
       ])
     );
 
-  // ---- how large, and where ----------------------------------------------------
-  if (grid() && sel >= 0) {
+  // ---- how it looks ------------------------------------------------------------
+  const look = [];
+  if (tile && !T.plain) look.push(field("Name", textInput("label")), field("Icon", iconButton()));
+  for (const f of fields) {
+    if (tile ? PART_FIELDS.image.includes(f) : secOf(f) !== "look") continue;
+    look.push(control(f));
+  }
+  if (tile && (kind === 0 || kind === 3) && node.type !== "image") look.push(accentField(node));
+  if (look.length) sections.push(plain(sec("look", "Looks", look)));
+
+  // ---- what a finger does ---------------------------------------------------------
+  const touch = [];
+  const pageChoice = (prop, none) => {
+    const select = el(
+      "select",
+      { onchange: (e) => set(prop, e.target.value) },
+      ...(none ? [el("option", { value: "", textContent: none })] : []),
+      ...others.map((p) => el("option", { value: p.id, textContent: pageName(p) }))
+    );
+    const now = typeof node[prop] === "string" ? node[prop] : "";
+    if (now && !others.some((p) => p.id === now)) select.add(new Option(now, now));
+    select.value = now;
+    return select;
+  };
+  if (tile) {
+    const row = touches.find((t) => t.id && t.id === node.id);
+    if (row?.tap)
+      touch.push(
+        el(
+          "p",
+          { className: "ne-says" },
+          el("b", { textContent: "A tap" }),
+          ` ${row.tap.toLowerCase()}.`
+        )
+      );
+    if (others.length) touch.push(field("A tap also opens", pageChoice("opens", "Nothing more")));
+    if (!isSheet(doc.pages[page])) touch.push(...holdField(node));
+  } else {
+    // A key or a box is pressed; a bar, a stepper or a strip sends what it was set to.
+    const acts = fields.some((f) => f.prop === "action"),
+      pressed = acts && ["box", "key"].includes(node.type);
+    const mine = /^tap_\d+$/.test(node.action ?? "");
+    const choose = async (title, alone) => {
+      const chosen = await pickEntity(null, title);
+      if (!chosen) return false;
+      change(() => {
+        const key = mine ? node.action : freshKey("tap");
+        doc.actions[key] = actionFor(node.type, chosen);
+        node.action = key;
+        if (alone) delete node.opens;
+      });
+      return true;
+    };
+    const actionRows = (title, alone) => {
+      const spec = doc.actions[node.action];
+      return [
+        el(
+          "button",
+          { type: "button", className: "ne-entity", onclick: () => choose(title, alone) },
+          phIcon("lightning"),
+          el(
+            "span",
+            {},
+            spec ? actionWords(spec) : node.action || "Choose from Home Assistant",
+            el("small", {
+              textContent:
+                spec?.entity_id ??
+                (node.action
+                  ? "an action of the scene"
+                  : "a light, a scene, a script, anything it has"),
+            })
+          ),
+          phIcon("caret-right")
+        ),
+        ex(field("Its action id", textInput("action"))),
+      ];
+    };
+    const how = node.action && pressed ? "action" : node.opens ? "opens" : "";
+    if (pressed || others.length || how) {
+      const tap = el(
+        "select",
+        {
+          onchange: async (e) => {
+            const v = e.target.value;
+            if (v === "action") {
+              if (!(await choose("A tap: what it does", true))) e.target.value = how;
+              return;
+            }
+            change(() => {
+              if (mine) delete doc.actions[node.action];
+              delete node.action;
+              if (v === "opens") node.opens ||= others[0].id;
+              else delete node.opens;
+            });
+          },
+        },
+        el("option", { value: "", textContent: "Does nothing" }),
+        ...(others.length || how === "opens"
+          ? [el("option", { value: "opens", textContent: "Opens a page" })]
+          : []),
+        ...(pressed
+          ? [el("option", { value: "action", textContent: "Does something in the house" })]
+          : [])
+      );
+      tap.value = how;
+      touch.push(field("A tap", tap));
+      if (how === "opens") touch.push(field("Which page", pageChoice("opens", "")));
+      if (how === "action") {
+        touch.push(...actionRows("A tap: what it does", false));
+        if (node.opens) touch.push(field("And then opens", pageChoice("opens", "Nothing more")));
+      }
+    }
+    if (acts && !pressed)
+      touch.push(
+        el("div", { className: "ne-field" }, "When it is set, it sets"),
+        ...actionRows("What it sets", false)
+      );
+    for (const f of fields)
+      if (secOf(f) === "touch" && f.prop !== "action") touch.push(plain(control(f)));
+  }
+  if (touch.length) sections.push(sec("touch", "Touch", touch));
+
+  // ---- where it sits -----------------------------------------------------------
+  const where = [];
+  if (onGrid && grid() && sel >= 0) {
     const g = grid(),
       [cs, rs] = spanOf(host);
     const sizes = [
@@ -3435,7 +3960,7 @@ function drawInspector() {
         host.at = at;
         host.span = [c, r];
       });
-    const rows = [
+    where.push(
       el(
         "div",
         { className: "ne-sizes" },
@@ -3461,26 +3986,26 @@ function drawInspector() {
           b.setAttribute("aria-pressed", String(c === cs && r === rs));
           return b;
         })
-      ),
-    ];
-    const others = doc.pages
+      )
+    );
+    const grids = doc.pages
       .map((p, i) => [p, i])
       .filter(([p, i]) => i !== page && p.root?.type === "grid" && !isSheet(p));
-    if (others.length) {
-      const where = el(
+    if (grids.length) {
+      const to = el(
         "select",
         {
           onchange: (e) => e.target.value !== "" && moveToPage(sel, Number(e.target.value)),
         },
-        el("option", { value: "", textContent: doc.pages[page].title || `Page ${page + 1}` }),
-        ...others.map(([p, i]) =>
-          el("option", { value: String(i), textContent: `Move to ${p.title || `Page ${i + 1}`}` })
+        el("option", { value: "", textContent: pageName(doc.pages[page], page) }),
+        ...grids.map(([p, i]) =>
+          el("option", { value: String(i), textContent: `Move to ${pageName(p, i)}` })
         )
       );
-      rows.push(field("On page", where));
+      where.push(field("On page", to));
     }
-    if (host === node)
-      rows.push(
+    if (!inStack)
+      where.push(
         el(
           "button",
           {
@@ -3494,105 +4019,138 @@ function drawInspector() {
           " Make it a live stack"
         )
       );
-    sections.push(sec("size", "Size and place", rows));
-  }
-
-  // ---- how it looks ------------------------------------------------------------
-  const look = [];
-  if (!T.plain) {
-    look.push(
-      field(
-        "Name",
-        el("input", {
-          type: "text",
-          value: node.label ?? "",
-          onchange: (e) => set("label", e.target.value),
-        })
-      ),
-      field(
-        "Icon",
+  } else if (deep) {
+    const siblings = parent?.children ?? [],
+      index = path[path.length - 1],
+      free = isFree(parent);
+    if (free) {
+      const at = placeOf(path) ?? {};
+      const pair = (a, b) =>
+        ex(
+          el(
+            "div",
+            { className: "ne-field-row" },
+            field(a.toUpperCase(), numberInput(a, at[a])),
+            field(b.toUpperCase(), numberInput(b, at[b]))
+          )
+        );
+      where.push(
+        pair("x", "y"),
+        pair("w", "h"),
         el(
           "button",
           {
             type: "button",
-            className: "ne-iconbtn",
-            onclick: async () => {
-              const name = await pickIcon();
-              if (name) set("icon", name);
-            },
+            className: "btn",
+            title: "As wide and as high as the box it is in, from its top left corner",
+            onclick: () =>
+              change(() => {
+                delete node.anchor;
+                Object.assign(node, { x: 0, y: 0, w: "100%", h: "100%" });
+              }),
           },
-          phIcon(node.icon ?? "circle-dashed"),
-          node.icon ?? "None"
+          phIcon("arrows-out"),
+          path.length === 1 ? " Fill the page" : " Fill its box"
         )
-      )
-    );
-  }
-  for (const f of T.fields ?? []) {
-    let control;
-    if (f.kind === "choice") {
-      control = el(
-        "select",
-        { onchange: (e) => set(f.prop, e.target.value) },
-        ...f.options.map(([value, label]) => el("option", { value, textContent: label }))
       );
-      control.value = node[f.prop] ?? f.options[0][0];
-    } else if (f.kind === "flag") {
-      const tick = el("input", {
-        type: "checkbox",
-        checked: node[f.prop] ?? f.fallback,
-        onchange: (e) => set(f.prop, e.target.checked === f.fallback ? "" : e.target.checked),
-      });
-      look.push(el("label", { className: "ne-check" }, tick, " " + f.label));
-      continue;
-    } else if (f.kind === "number") {
-      control = el("input", {
-        type: "number",
-        step: "any",
-        value: node[f.prop] ?? "",
-        placeholder: f.fallback ?? "",
-        onchange: (e) => set(f.prop, e.target.value === "" ? "" : Number(e.target.value)),
-      });
-    } else {
-      control = el("input", {
-        type: "text",
-        value: node[f.prop] ?? "",
-        placeholder: f.placeholder ?? "",
-        onchange: (e) => set(f.prop, e.target.value),
-      });
     }
-    look.push(field(f.label, control));
+    if (siblings.length > 1) {
+      const shift = (by) => () =>
+        change(() => {
+          const to = index + by;
+          if (to < 0 || to >= siblings.length) return;
+          siblings.splice(to, 0, siblings.splice(index, 1)[0]);
+          unhide();
+          deep = [...path.slice(0, -1), to];
+        });
+      where.push(
+        el(
+          "div",
+          { className: "ne-field-row" },
+          el(
+            "button",
+            {
+              type: "button",
+              className: "btn",
+              disabled: index >= siblings.length - 1,
+              onclick: shift(1),
+            },
+            free ? "Forward" : "Later"
+          ),
+          el(
+            "button",
+            { type: "button", className: "btn", disabled: index <= 0, onclick: shift(-1) },
+            free ? "Back" : "Earlier"
+          )
+        )
+      );
+    }
+    for (const f of fields) if (!tile && secOf(f) === "place") where.push(plain(control(f)));
   }
-  if ((kind === 0 || kind === 3) && node.type !== "image") look.push(accentField(node));
-  if (look.length) sections.push(sec("look", "Name and look", look));
+  if (where.length) sections.push(sec(onGrid ? "size" : "place", "Place", where));
 
-  // ---- what a finger does ---------------------------------------------------------
-  const touch = [];
-  const row = touches.find((t) => t.id && t.id === node.id);
-  if (row?.tap)
-    touch.push(
-      el(
-        "p",
-        { className: "ne-says" },
-        el("b", { textContent: "A tap" }),
-        ` ${row.tap.toLowerCase()}.`
+  // ---- for whoever wants the workings -------------------------------------------
+  if (deep && isFree(node))
+    sections.push(ex(sec("inside", "Add inside it", freeAdders(path).slice(1))));
+  {
+    // Everything the part says, as it is written.
+    const own = Object.fromEntries(Object.entries(node).filter(([k]) => k !== "children"));
+    const raw = el("textarea", {
+      className: "ne-raw",
+      spellcheck: false,
+      value: JSON.stringify(own, null, 1),
+    });
+    raw.setAttribute("aria-label", "This part as JSON");
+    raw.onchange = () => {
+      let parsed;
+      try {
+        parsed = JSON.parse(raw.value);
+      } catch (err) {
+        return status("Not JSON: " + err.message);
+      }
+      status("");
+      change(() => {
+        for (const k of Object.keys(node)) if (k !== "children") delete node[k];
+        Object.assign(node, parsed);
+      });
+    };
+    sections.push(
+      ex(
+        sec("advanced", "Advanced", [
+          el("p", {
+            className: "ne-says",
+            textContent: "This part as it is written in the scene.",
+          }),
+          raw,
+        ])
       )
     );
-  const details = doc.pages.filter((p) => p.detail && !isSheet(p));
-  if (details.length) {
-    const opens = el(
-      "select",
-      { onchange: (e) => set("opens", e.target.value) },
-      el("option", { value: "", textContent: "Nothing more" }),
-      ...details.map((p) => el("option", { value: p.id, textContent: p.title || p.id }))
-    );
-    opens.value = node.opens ?? "";
-    touch.push(field("A tap also opens", opens));
   }
-  if (!isSheet(doc.pages[page])) touch.push(...holdField(node));
-  if (touch.length) sections.push(sec("touch", "Touch", touch));
 
-  box.replaceChildren(
-    ...sections,
+  const foot = [];
+  if (deep && !node.id)
+    foot.push(
+      el(
+        "button",
+        {
+          type: "button",
+          className: "pbtn",
+          onclick: () =>
+            change(() => {
+              const copy = structuredClone(node),
+                index = path[path.length - 1];
+              if (typeof copy.x === "number") copy.x += 16;
+              if (typeof copy.y === "number") copy.y += 16;
+              parent.children.splice(index + 1, 0, copy);
+              unhide();
+              deep = [...path.slice(0, -1), index + 1];
+            }),
+        },
+        phIcon("copy"),
+        " Duplicate"
+      )
+    );
+  foot.push(
     el(
       "button",
       { type: "button", className: "pbtn ne-remove", onclick: removeSelected },
@@ -3600,6 +4158,7 @@ function drawInspector() {
       " Remove"
     )
   );
+  box.replaceChildren(...sections, el("div", { className: "ne-foot" }, ...foot));
 }
 
 // A flat run of fields, cut at its rules into the inspector's folding sections.
@@ -3796,9 +4355,24 @@ function rendered() {
   if (tryIt) return JSON.stringify(doc);
   // While arranging, the page is not dimmed for being left alone and nothing is
   // laid over it: resting and alerts are seen when the page is tried.
-  const shown = { ...doc };
+  let shown = { ...doc };
   delete shown.rest;
   delete shown.alerts;
+  if (hiddenParts.size) {
+    // What is out of sight while the page is worked on keeps its place in its
+    // box, so every other part is still found where the document has it.
+    shown = JSON.parse(JSON.stringify(shown));
+    for (const key of hiddenParts) {
+      const [id, at] = key.split(":");
+      const steps = at.split("/").map(Number),
+        last = steps.pop();
+      const inside = steps.reduce(
+        (n, i) => n?.children?.[i],
+        shown.pages.find((p) => p.id === id)?.root
+      );
+      if (inside?.children?.[last]) inside.children[last] = { type: "box", x: 0, y: 0, w: 1, h: 1 };
+    }
+  }
   if (!peeks.size) return JSON.stringify(shown);
   return JSON.stringify(shown, (key, value) =>
     value && value.type === "stack" && peeks.has(value.id)
@@ -4090,7 +4664,9 @@ function sec(key, title, rows) {
 // its name and what it shows, and is wired again as the new kind.
 function become(node, type, entity) {
   const keep = { id: node.id, label: node.label };
-  for (const key of ["at", "span", "while"]) if (node[key] !== undefined) keep[key] = node[key];
+  // Where it stands goes with it: its cells on a grid, its pixels on a page drawn freely.
+  for (const key of ["at", "span", "while", "x", "y", "w", "h", "anchor"])
+    if (node[key] !== undefined) keep[key] = node[key];
   const rule = doc.sources[node.while]; // a stack's "show when" outlives the change of kind
   forget(node.id);
   for (const key of Object.keys(node)) delete node[key];
@@ -4850,8 +5426,7 @@ function drawKeys() {
     for (const [to, says] of Object.entries(KEY_PAGES))
       if (says !== usual) options.push(new Option(says, `page:${to}`));
     for (const [i, p] of doc.pages.entries())
-      if (p.id && !p.detail)
-        options.push(new Option(`Go to ${p.title || `Page ${i + 1}`}`, `to:${p.id}`));
+      if (p.id && !p.detail) options.push(new Option(`Go to ${pageName(p, i)}`, `to:${p.id}`));
     if (now.startsWith("action:")) {
       const spec = doc.actions?.[keys[name].action];
       options.push(new Option(`Switches ${spec?.entity_id ?? keys[name].action}`, now));
@@ -5138,8 +5713,26 @@ $("zoom-out").addEventListener("click", () =>
 );
 $("zoom-fit").addEventListener("click", () => setZoom(0));
 
-for (const tab of $("tabs").querySelectorAll("[role=tab]"))
-  tab.addEventListener("click", () => showLeftTab(tab.dataset.tab));
+$("add-open").addEventListener("click", () => showLeftTab("add"));
+$("setup-open").addEventListener("click", () =>
+  showLeftTab($("tabs").dataset.tab === "setup" ? "layers" : "setup")
+);
+for (const back of root.querySelectorAll("[data-ne-pane-back]"))
+  back.addEventListener("click", () => showLeftTab("layers"));
+function setMode(to) {
+  expert = to === "expert";
+  root.dataset.mode = expert ? "expert" : "simple";
+  for (const b of root.querySelectorAll("[data-ne-mode]"))
+    b.setAttribute("aria-pressed", String(b.dataset.neMode === root.dataset.mode));
+  try {
+    localStorage.setItem(MODE_KEY, root.dataset.mode);
+  } catch {
+    /* private mode */
+  }
+}
+for (const b of root.querySelectorAll("[data-ne-mode]"))
+  b.addEventListener("click", () => setMode(b.dataset.neMode));
+setMode(expert ? "expert" : "simple");
 $("blank-add").addEventListener("click", () => $("ha-add").click());
 $("ha-add").addEventListener("click", async () => {
   const entity = await pickEntity();
@@ -5235,6 +5828,7 @@ fetch(urls.entities, { credentials: "same-origin" })
   .then((got) => {
     ha = got;
     drawInspector();
+    drawTree(); // a camera is listed by its name, now that it is known
   })
   .catch(() => {});
 status(""); // the bar said "loading" until the page was here
