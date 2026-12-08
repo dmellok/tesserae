@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300" width="480" height="300" role="img" aria-label="A square code on the left is scanned by a phone on the right, which gets a control panel's file">
+  <title>A square code on the left is scanned by a phone on the right, which gets a control panel's file</title>
+  <rect width="480" height="300" fill="#f1ece1"/>
+  <rect x="60" y="70" width="160" height="160" fill="#fffdf8" stroke="#111111" stroke-width="3"/>
+  <g fill="#111111">
+    <path d="M76 86h40v40h-40zM86 96v20h20v-20z" fill-rule="evenodd"/>
+    <path d="M164 86h40v40h-40zM174 96v20h20v-20z" fill-rule="evenodd"/>
+    <path d="M76 174h40v40h-40zM86 184v20h20v-20z" fill-rule="evenodd"/>
+    <rect x="128" y="86" width="12" height="12"/><rect x="140" y="110" width="12" height="12"/><rect x="128" y="134" width="12" height="12"/>
+    <rect x="76" y="140" width="12" height="12"/><rect x="100" y="146" width="12" height="12"/><rect x="152" y="140" width="12" height="12"/>
+    <rect x="176" y="146" width="12" height="12"/><rect x="192" y="134" width="12" height="12"/><rect x="140" y="170" width="12" height="12"/>
+    <rect x="164" y="176" width="12" height="12"/><rect x="128" y="196" width="12" height="12"/><rect x="188" y="196" width="16" height="16"/><rect x="156" y="200" width="12" height="12"/>
+  </g>
+  <path d="M236 150h36M260 138l12 12-12 12" fill="none" stroke="#111111" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="296" y="50" width="116" height="200" rx="12" fill="#111111"/>
+  <rect x="306" y="64" width="96" height="172" fill="#fffdf8"/>
+  <path d="M326 96h40l16 16v60h-56z" fill="#f5d400" stroke="#111111" stroke-width="3" stroke-linejoin="round"/>
+  <text x="354" y="196" font-family="Helvetica, Arial, sans-serif" font-size="10" font-weight="700" letter-spacing="1" text-anchor="middle" fill="#55524b">THE PANEL</text>
+</svg>

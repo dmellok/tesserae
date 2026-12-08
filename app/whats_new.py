@@ -77,6 +77,50 @@ class Entry:
 # Newest release first; within a release, in the order they are shown.
 ENTRIES: tuple[Entry, ...] = (
     Entry(
+        version="0.532.0",
+        key="picture-open",
+        tag="Experimental",
+        title="Tap a camera to open it",
+        body=(
+            "A picture on a control panel can open to the whole screen on a tap, "
+            "and a tap anywhere puts it away. A camera goes on playing there. "
+            "Tick it on the picture in the panel's editor. Needs firmware with "
+            "the renderer that does it."
+        ),
+        where="A picture's settings in a control panel's editor.",
+        image="picture-open.svg",
+        alt="A small camera tile on a touch screen, tapped, becomes the whole screen.",
+    ),
+    Entry(
+        version="0.532.0",
+        key="doorbell",
+        tag="Experimental",
+        title="A doorbell that takes the screen",
+        body=(
+            "Add a doorbell picks three things: the bell or a person sensor, the "
+            "camera to show, and a lock if you want one. While the bell is on, "
+            "the camera has the whole screen, playing; a tap puts it away. With "
+            "a lock there is a key to open the door, which asks first."
+        ),
+        where="Screen, Add a doorbell in a control panel's editor.",
+        image="doorbell.svg",
+        alt="The door camera across a whole touch screen, with the bell's name and a key to open the door.",
+    ),
+    Entry(
+        version="0.532.0",
+        key="share-code",
+        tag="Experimental",
+        title="Share a panel with a code",
+        body=(
+            "Share now shows a code to scan. Whoever scans it on the same network "
+            "gets the panel's file, with nothing of your home in it. The link "
+            "behind the code works for an hour and needs no login."
+        ),
+        where="Share, in a control panel's editor.",
+        image="share-code.svg",
+        alt="A square code is scanned by a phone, which gets a control panel's file.",
+    ),
+    Entry(
         version="0.529.0",
         key="agent-log",
         tag="Agent",

@@ -2699,7 +2699,13 @@ function pickEntity(prefer = null, title = "Home Assistant") {
       e.preventDefault();
       list.querySelector(".ne-ha-row")?.click();
     };
-    dialog.onclose = () => resolve(null);
+    // Closed without a choice. The word that it closed comes a moment
+    // after it has: when one choice follows another (a doorbell asks three),
+    // the word of the last closing arrives with the picker open again, and
+    // is not about this one.
+    dialog.onclose = () => {
+      if (!dialog.open) resolve(null);
+    };
     draw();
     dialog.showModal();
     search.focus();
@@ -3151,6 +3157,26 @@ function drawInspector() {
     }
     if (node.type === "image") {
       const of = node.entity ? null : doc.sources[node.bind]?.picture;
+      shows.push(
+        el(
+          "label",
+          {
+            className: "ne-check",
+            title:
+              "A tap on the picture opens it to the whole screen, and a tap anywhere puts it away. A camera goes on playing there.",
+          },
+          el("input", {
+            type: "checkbox",
+            checked: Boolean(node.open),
+            onchange: (e) =>
+              change(() => {
+                if (e.target.checked) node.open = true;
+                else delete node.open;
+              }),
+          }),
+          " Opens to the whole screen on a tap"
+        )
+      );
       shows.push(...uploadParts(node, of));
       if (!of?.file)
         shows.push(
@@ -4395,7 +4421,37 @@ $("save").addEventListener("click", save);
     error.textContent = message;
     error.hidden = !message;
   };
-  pictures.addEventListener("change", () => (download.href = href()));
+  pictures.addEventListener("change", () => {
+    download.href = href();
+    $("share-code-box").hidden = true;
+  });
+  // A code to scan: the file behind a link that lasts an hour, drawn as a QR
+  // code with the library the canvas editor already carries.
+  $("share-code").addEventListener("click", async () => {
+    if (JSON.stringify(doc) !== savedText)
+      return status("Save first: the file is made from the saved panel.");
+    const url = root.dataset.shareLinkUrl + (pictures.checked ? "&pictures=1" : "");
+    const resp = await fetch(url, { method: "POST", credentials: "same-origin" });
+    const got = await resp.json().catch(() => ({}));
+    if (!resp.ok || !got.ok) return fail("The link could not be made.");
+    if (!window.qrcode)
+      await new Promise((done, failed) => {
+        const tag = document.createElement("script");
+        tag.src = root.dataset.qrcodeSrc;
+        tag.onload = done;
+        tag.onerror = failed;
+        document.head.append(tag);
+      }).catch(() => {});
+    const box = $("share-qr");
+    if (window.qrcode) {
+      const code = window.qrcode(0, "M");
+      code.addData(got.url);
+      code.make();
+      box.innerHTML = code.createSvgTag({ cellSize: 5, margin: 3, scalable: true });
+    } else box.textContent = "";
+    $("share-code-url").textContent = got.url;
+    $("share-code-box").hidden = false;
+  });
   download.addEventListener("click", (e) => {
     if (JSON.stringify(doc) !== savedText) {
       e.preventDefault();
@@ -4405,6 +4461,7 @@ $("save").addEventListener("click", save);
   });
   $("share").addEventListener("click", () => {
     download.href = href();
+    $("share-code-box").hidden = true;
     shared = null;
     found.hidden = true;
     file.value = "";
@@ -4804,6 +4861,93 @@ $("alert-add").addEventListener("click", async () => {
       },
     ];
   });
+});
+// A doorbell: while the bell (or a person at the door) is on, the camera has
+// the whole screen, playing, with what it is across the foot. A tap puts it
+// away; so does a minute and a half. With a lock chosen there is a key to
+// open the door, which asks before it does.
+$("doorbell-add").addEventListener("click", async () => {
+  const bell = await pickEntity(
+    ["binary_sensor", "event", "input_boolean"],
+    "The doorbell, or who is at the door"
+  );
+  if (!bell) return;
+  const camera = await pickEntity(["camera"], "The camera to show");
+  if (!camera) return;
+  const lock = await pickEntity(["lock"], "A lock to open from here (close this to have none)");
+  change(() => {
+    let n = 1;
+    while (doc.sources[`bell_${n}`] || doc.data[`bell_${n}`] !== undefined) n++;
+    const key = `bell_${n}`,
+      cam = `bell_${n}_cam`;
+    const rule = liveRules(bell)[0]?.spec ?? { on_states: ["on"] };
+    doc.sources[key] = { ha: bell.entity_id, ...rule, linger: 20 };
+    doc.data[key] = false;
+    doc.sources[cam] = { picture: { ha: camera.entity_id }, every: 30 };
+    const bar = Math.round(H * 0.2);
+    const children = [
+      { type: "image", bind: cam, live: 10, frame: false, x: 0, y: 0, w: W, h: H },
+      { type: "box", x: 0, y: H - bar, w: W, h: bar, fill: "#05070A", fill_opa: 72 },
+      {
+        type: "icon",
+        icon: "bell-ringing",
+        size: 30,
+        color: "#FFFFFF",
+        x: 22,
+        y: H - bar + Math.round(bar / 2) - 15,
+      },
+      {
+        type: "text",
+        text: bell.name || "Doorbell",
+        font_size: 24,
+        color: "#FFFFFF",
+        x: 66,
+        y: H - bar + Math.round(bar / 2) - 15,
+        w: W - 66 - (lock ? bar + 10 : 20),
+        h: 32,
+      },
+    ];
+    if (lock) {
+      const open = `bell_${n}.open`;
+      doc.actions ??= {};
+      doc.actions[open] = { ha: "lock.unlock", entity_id: lock.entity_id };
+      const side = bar - 20;
+      children.push({
+        type: "box",
+        x: W - side - 12,
+        y: H - bar + 10,
+        w: side,
+        h: side,
+        radius: "full",
+        fill: "#FFD34D",
+        action: open,
+        guard: { title: `Open ${lock.name || "the door"}?`, yes: "Open" },
+        children: [
+          {
+            type: "icon",
+            icon: "lock-open",
+            size: Math.round(side * 0.5),
+            color: "#05070A",
+            anchor: "center",
+            x: 0,
+            y: 0,
+          },
+        ],
+      });
+    }
+    doc.alerts = [
+      ...(Array.isArray(doc.alerts) ? doc.alerts : []),
+      {
+        while: key,
+        kind: "page",
+        close: "tap",
+        for: 90,
+        title: bell.name || "Doorbell",
+        node: { type: "box", w: W, h: H, children },
+      },
+    ];
+  });
+  status("Added. Try it: tick Try it, then set the bell on in Home Assistant.");
 });
 $("look").addEventListener("change", (e) =>
   change(() => {

@@ -148,3 +148,31 @@ def test_a_panel_is_shared_from_one_screen_and_added_to_it_again(app: Flask) -> 
     assert scene["sources"]["lamp"]["ha"] == "light.kitchen"
     # The panel it was shared from is as it was.
     assert native_routes.load_scene(device, "main")["sources"]["lamp"]["ha"] == "light.office_desk"
+
+
+def test_a_link_to_scan_serves_the_file_for_an_hour_without_a_login(
+    app: Flask,
+    monkeypatch: Any,
+) -> None:
+    client = app.test_client()
+    _register(app, client)
+    client.put("/devices/native/sticky/scene.json", json=SCENE)
+    made = client.post("/devices/native/sticky/share/link").get_json()
+    assert made["ok"] and made["minutes"] == 60 and "/api/v1/shared-panel/" in made["url"]
+    path = "/api/v1/shared-panel/" + made["url"].rsplit("/", 1)[1]
+
+    stranger = app.test_client()  # no session
+    got = stranger.get(path)
+    assert got.status_code == 200
+    assert got.headers["Content-Disposition"].endswith('.tesserae-panel.json"')
+    assert native_share.read_shared(got.get_data())["things"]
+    assert "office_desk" not in got.get_data(as_text=True)
+    assert stranger.get("/api/v1/shared-panel/not-a-token").status_code == 404
+    # The editor itself stays behind the login.
+    assert stranger.get("/devices/native/sticky/share.json").status_code in (302, 401, 403)
+
+    import time as clock
+
+    real = clock.time
+    monkeypatch.setattr(native_routes.time, "time", lambda: real() + 3700)
+    assert stranger.get(path).status_code == 404

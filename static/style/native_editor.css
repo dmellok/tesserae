@@ -1540,3 +1540,22 @@ button.ne-swatch-lamp {
   font-size: 13px;
   color: var(--t-fg-soft);
 }
+
+.ne-share-code {
+  display: grid;
+  grid-template-columns: 148px 1fr;
+  gap: 12px;
+  align-items: center;
+}
+.ne-share-code[hidden] {
+  display: none;
+}
+.ne-share-code [data-ne-share-qr] {
+  background: #fff;
+  border-radius: 6px;
+  line-height: 0;
+}
+.ne-share-code code {
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}

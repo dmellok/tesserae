@@ -63,7 +63,8 @@ def test_scene_needs_the_device_token(app: Flask) -> None:
     assert client.get("/api/v1/device/sticky/native/scene").status_code == 401
     resp = client.get("/api/v1/device/sticky/native/scene", headers=auth)
     assert resp.status_code == 200
-    assert resp.get_json() == native_routes.DEFAULT_SCENE
+    # The scene, and which of the screen's panels it is.
+    assert resp.get_json() == {**native_routes.DEFAULT_SCENE, "_panel": "main"}
 
 
 def test_editor_saves_a_scene_and_refuses_one_without_pages(app: Flask) -> None:
@@ -75,7 +76,8 @@ def test_editor_saves_a_scene_and_refuses_one_without_pages(app: Flask) -> None:
     ok = client.put("/devices/native/sticky/scene.json", json=SCENE)
     assert ok.status_code == 200
     assert ok.get_json()["ok"] is True and ok.get_json()["connected"] is False
-    assert client.get("/api/v1/device/sticky/native/scene", headers=auth).get_json() == SCENE
+    handed = client.get("/api/v1/device/sticky/native/scene", headers=auth).get_json()
+    assert handed == {**SCENE, "_panel": "main"}
     assert client.get("/devices/native/sticky").status_code == 200
 
 

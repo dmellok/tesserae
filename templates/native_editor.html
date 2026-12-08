@@ -110,6 +110,8 @@
        data-demo-state-url="{{ url_for('native_admin.demo_state', device_id=device_id) }}"
        data-demo-play-url="{{ url_for('native_admin.demo_play', device_id=device_id) }}"
        data-share-url="{{ url_for('native_admin.share_export', device_id=device_id, panel=panel_id) }}"
+       data-share-link-url="{{ url_for('native_admin.share_link', device_id=device_id, panel=panel_id) }}"
+       data-qrcode-src="{{ url_for('static', filename='vendor/qrcode/qrcode.js') }}"
        data-share-read-url="{{ url_for('native_admin.share_read', device_id=device_id) }}"
        data-share-add-url="{{ url_for('native_admin.share_add', device_id=device_id) }}"
        data-glass-w="{{ glass_w }}" data-glass-h="{{ glass_h }}" data-glass-kind="{{ glass_kind }}" data-fresh="{{ '1' if fresh else '0' }}">
@@ -274,6 +276,7 @@
               <p class="ne-says">Shown over every page while something is on: a doorbell, the washing done, an alarm. Try the page to see them.</p>
               <div class="ne-stack ne-alerts" data-ne-alerts></div>
               <button type="button" class="pbtn" data-ne-alert-add><i class="ph-bold ph-plus"></i> Add an alert</button>
+              <button type="button" class="pbtn" data-ne-doorbell-add title="A camera over the whole screen while a doorbell or a person sensor is on"><i class="ph-bold ph-bell-ringing"></i> Add a doorbell</button>
               <details class="ne-json">
                 <summary>Scene JSON</summary>
                 <textarea data-ne-json spellcheck="false" aria-label="Scene JSON"></textarea>
@@ -379,7 +382,14 @@
           <h3>Share this control panel</h3>
           <p class="ne-screens-hint">Saves it as a file to send to somebody or post. Nothing of your home is in the file: every light, sensor and camera it uses is replaced by a stand-in, and whoever adds it picks their own.</p>
           <label class="ne-share-tick"><input type="checkbox" data-ne-share-pictures> Include the pictures I uploaded for it</label>
-          <div class="ne-share-acts"><a class="pbtn" data-ne-share-download download><i class="ph-bold ph-download-simple"></i><span>Download the file</span></a></div>
+          <div class="ne-share-acts">
+            <a class="pbtn" data-ne-share-download download><i class="ph-bold ph-download-simple"></i><span>Download the file</span></a>
+            <button type="button" class="pbtn" data-ne-share-code><i class="ph-bold ph-qr-code"></i><span>Show a code to scan</span></button>
+          </div>
+          <div class="ne-share-code" data-ne-share-code-box hidden>
+            <div data-ne-share-qr></div>
+            <p class="ne-screens-hint">Scan it on the same network to get the file. The link works for an hour and needs no login.<br><code data-ne-share-code-url></code></p>
+          </div>
         </section>
         <section class="ne-share-part" data-ne-share-in>
           <h3>Add one somebody shared</h3>

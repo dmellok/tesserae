@@ -58,6 +58,16 @@ class _Ha:
                 "state": "idle",
                 "attributes": {"friendly_name": "Drive"},
             },
+            {
+                "entity_id": "binary_sensor.bell",
+                "state": "off",
+                "attributes": {"friendly_name": "Bell"},
+            },
+            {
+                "entity_id": "lock.front",
+                "state": "locked",
+                "attributes": {"friendly_name": "Front lock"},
+            },
         ]
 
 
@@ -106,6 +116,14 @@ def test_a_shared_panel_is_added_with_this_homes_things(
             assert "pictures" not in (link.get_attribute("href") or "")
             page.check("[data-ne-share-pictures]")
             assert (link.get_attribute("href") or "").endswith("pictures=1")
+            # A code to scan: a link that needs no login, drawn as a QR code.
+            page.click("[data-ne-share-code]")
+            expect(page.locator("[data-ne-share-qr] svg")).to_be_visible()
+            expect(page.locator("[data-ne-share-code-url]")).to_contain_text(
+                "/api/v1/shared-panel/"
+            )
+            if _SHOT:
+                dialog.screenshot(path=_SHOT.replace(".png", "-code.png"))
             # In: the file is read, and each stand-in offers this home's own.
             page.set_input_files("[data-ne-share-file]", str(shared))
             expect(page.locator("[data-ne-share-name]")).to_have_text("Control panel")
@@ -128,3 +146,41 @@ def test_a_shared_panel_is_added_with_this_homes_things(
     assert scene["sources"]["cam"]["picture"]["ha"] == "camera.drive"
     assert scene["sources"]["hall"]["ha"] == "light.shared_2"  # left for later
     assert json.dumps(native_routes.load_scene(device, "main")).count("light.office_desk") >= 3
+
+
+def test_a_doorbell_is_added_in_three_choices(live: tuple[str, Flask, Any]) -> None:
+    from playwright.sync_api import expect, sync_playwright
+
+    base, app_obj, _client = live
+    with sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=_EXE)
+        try:
+            page = browser.new_page(viewport={"width": 1280, "height": 860})
+            page.goto(base + "/login")
+            page.fill('input[type="password"]', "abcdefgh")
+            page.keyboard.press("Enter")
+            page.wait_for_load_state("networkidle")
+            page.goto(base + "/devices/native/sticky")
+            page.wait_for_function("document.querySelector('[data-ne-device]')?.textContent")
+            page.wait_for_load_state("networkidle")  # the things in Home Assistant have come
+            page.get_by_role("tab", name="Screen").click()
+            page.click("[data-ne-doorbell-add]")
+            picker = page.locator("[data-ne-ha]")
+            for entity in ("binary_sensor.bell", "camera.drive", "lock.front"):
+                picker.locator(f'.ne-ha-row[title="{entity}"]').click()
+            expect(page.locator(".ne-alert-row")).to_have_count(1)
+            page.click("[data-ne-save]")
+            expect(page.get_by_text("Saved", exact=False).first).to_be_visible()
+        finally:
+            browser.close()
+    device = app_obj.config["DEVICE_REGISTRY"].get("sticky")
+    scene = native_routes.load_scene(device)
+    alert = scene["alerts"][0]
+    assert alert["kind"] == "page" and alert["close"] == "tap" and alert["for"] == 90
+    assert scene["sources"][alert["while"]]["ha"] == "binary_sensor.bell"
+    picture = alert["node"]["children"][0]
+    assert picture["live"] == 10
+    assert scene["sources"][picture["bind"]]["picture"]["ha"] == "camera.drive"
+    key = alert["node"]["children"][-1]
+    assert scene["actions"][key["action"]] == {"ha": "lock.unlock", "entity_id": "lock.front"}
+    assert key["guard"]["yes"] == "Open"

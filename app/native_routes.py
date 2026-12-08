@@ -74,6 +74,9 @@ from app.device_loader import Device, DeviceRegistry
 
 bp_device = Blueprint("native_device", __name__, url_prefix="/api/v1/device")
 bp_admin = Blueprint("native_admin", __name__, url_prefix="/devices/native")
+# A shared panel's file behind a link (share_link): under /api/v1/, which the
+# login gate lets through, since whoever scans the code has no session.
+bp_shared = Blueprint("native_shared", __name__, url_prefix="/api/v1/shared-panel")
 # The page the server's own browser opens to take a picture of a scene. Under
 # /compose/ so the in-process renderer reaches it over loopback without a
 # session, as it does a dashboard; each address also carries a ticket that is
@@ -1173,7 +1176,10 @@ def sent_is_over(device: Device) -> bool:
 def device_scene(device: Device, *, seen: bool = False) -> dict[str, Any]:
     """The scene as the device is handed it: the panel it draws, and over it
     a picture that was sent, while there is one."""
-    scene = load_scene(device)
+    # Which of the screen's panels this is: a screen handed another one brings
+    # its light up from dark, and one handed the same panel again (a save)
+    # does not. Keys beginning with an underscore are the server's.
+    scene = {**load_scene(device), "_panel": active_panel(device)}
     sent = _sent_now(device, seen=seen)
     if sent is None:
         return scene
@@ -2021,6 +2027,49 @@ def editor_save(device_id: str) -> Response:
     )
 
 
+# -- a shared panel behind a link, for a code to scan ----------------------------
+
+_SHARE_LINK_S = 3600.0
+_share_links: dict[str, tuple[float, bytes, str]] = {}
+_share_lock = threading.Lock()
+
+
+@bp_admin.post("/<device_id>/share/link")
+def share_link(device_id: str) -> Response:
+    """A link to this panel's shared file that works for an hour without a
+    login, for showing as a code somebody scans. The file is made now and
+    kept in memory: it names nothing in Home Assistant (app/native_share.py),
+    and what it holds does not change if the panel does."""
+    made = share_export(device_id)
+    name = _share_filename(str(json.loads(made.get_data())["name"]))
+    token = secrets.token_urlsafe(18)
+    now = time.time()
+    with _share_lock:
+        for old in [t for t, (until, _raw, _name) in _share_links.items() if until <= now]:
+            del _share_links[old]
+        _share_links[token] = (now + _SHARE_LINK_S, made.get_data(), name)
+    base = ""
+    fn = current_app.config.get("BASE_URL_FN")
+    with contextlib.suppress(Exception):
+        base = str(fn() or "").rstrip("/") if fn is not None else ""
+    base = base or request.host_url.rstrip("/")
+    return jsonify({"ok": True, "url": f"{base}/api/v1/shared-panel/{token}", "minutes": 60})
+
+
+@bp_shared.get("/<token>")
+def shared_panel(token: str) -> Response:
+    """The shared file behind a link from share_link. No login: the token is
+    the key, it lasts an hour, and the file has nothing of the home in it."""
+    with _share_lock:
+        held = _share_links.get(token)
+    if held is None or held[0] <= time.time():
+        abort(404)
+    resp = current_app.response_class(held[1], mimetype="application/json")
+    resp.headers["Content-Disposition"] = f'attachment; filename="{held[2]}"'
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
 # -- touches played to the screen, for filming (app/native_demo.py) --------------
 
 
@@ -2603,4 +2652,5 @@ def register(app: Flask) -> None:
     app.config["NATIVE_HUB"] = NativeHub()
     app.register_blueprint(bp_device)
     app.register_blueprint(bp_admin)
+    app.register_blueprint(bp_shared)
     app.register_blueprint(bp_preview)
