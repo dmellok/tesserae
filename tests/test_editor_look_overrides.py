@@ -57,7 +57,9 @@ def test_single_widget_uses_dashboard_look_without_hiding_saved_overrides(
     response = app.test_client().get("/pages/single-look")
     assert response.status_code == 200
     form = response.text.split('id="ev2-cell-form-clock"', 1)[1].split("</form>", 1)[0]
-    look = re.search(r"<details[^>]*data-ev2-look[^>]*>", form)
+    # The cell's theme, style and font sit in its Look tab; with one widget
+    # and none of its own they give way to a pointer at the dashboard's Look.
+    look = re.search(r"<div[^>]*data-ev2-look[ >][^>]*>|<div[^>]*data-ev2-look>", form)
     assert look is not None
     simplified = extra != "widget" and not own
     assert ("hidden" in look.group()) == simplified
@@ -65,12 +67,14 @@ def test_single_widget_uses_dashboard_look_without_hiding_saved_overrides(
     assert hint is not None
     assert ("hidden" in hint.group().split(">", 1)[0]) != simplified
     assert 'href="#look"' in hint.group()
+    # Zoom stays reachable either way: once, in the Look tab, outside the
+    # part that gives way.
     zoom = re.findall(r'<input[^>]*name="zoom"[^>]*>', form)
     assert len(zoom) == 1
     assert 'value="1.25"' in zoom[0]
-    # The last details start before Zoom identifies its containing group.
-    starts = re.findall(r'<details[^>]*data-ev2-adv="([^"]+)"', form[: form.index(zoom[0])])
-    assert starts[-1] == ("extras" if simplified else "look")
+    before = form[: form.index(zoom[0])]
+    assert before.rfind('data-ev2-pane="look"') > before.rfind('data-ev2-pane="content"')
+    assert before.rfind("data-ev2-look-cell") > before.rfind(look.group())
 
 
 @pytest.fixture
@@ -139,7 +143,7 @@ def test_independent_widget_keeps_cell_controls_when_dashboard_look_is_hidden(ap
     )
     response = app.test_client().get("/pages/web-look")
     assert response.status_code == 200
-    look = re.search(r"<details[^>]*data-ev2-look[^>]*>", response.text)
+    look = re.search(r"<div[^>]*data-ev2-look[ >][^>]*>|<div[^>]*data-ev2-look>", response.text)
     hint = re.search(r"<p[^>]*data-ev2-dashboard-look[^>]*>", response.text)
     assert look is not None and "hidden" not in look.group()
     assert hint is not None and "hidden" in hint.group()

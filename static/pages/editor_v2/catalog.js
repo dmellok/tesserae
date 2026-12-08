@@ -1,6 +1,8 @@
 // Dashboard editor v2: the widget catalog, a centred modal that opens for an
-// empty cell or on Replace. Search, a category rail and widget rows; picking
-// one saves the cell's new widget and reopens that cell's settings.
+// empty cell, on Change widget, or with no cell to add one. Search, a
+// category rail and widget rows; picking one saves the cell's new widget and
+// shows its settings in the side panel, without reloading. A row can also be
+// dragged onto the preview: onto a cell's edge to add it beside that cell.
 (function () {
   "use strict";
   const EV2 = window.EV2;
@@ -15,6 +17,8 @@
   const q = pop.querySelector("[data-ev2-pk-q]");
   const catsEl = pop.querySelector("[data-ev2-pk-cats]");
   const listEl = pop.querySelector("[data-ev2-pk-list]");
+  const subEl = pop.querySelector("[data-ev2-pk-sub]");
+  const tapWord = window.matchMedia && window.matchMedia("(hover: none)").matches ? "Tap" : "Click";
 
   // widget_catalog (contract) or the classic widget_picker shape.
   let raw = {};
@@ -83,6 +87,7 @@
       const b = el("button", "ev2-pk-row" + (w.key === S.current ? " on" : ""));
       b.type = "button";
       b.dataset.widget = w.key;
+      b.draggable = true;
       const txt = el("span");
       const name = el("b", "", w.name);
       if (w.family) {
@@ -108,21 +113,28 @@
 
   function open(cellId, opts) {
     const o = opts || {};
-    const li = EV2.widgets && EV2.widgets.rowFor(cellId);
-    if (!li) return;
-    if (EV2.steps) {
+    const li = cellId ? EV2.widgets && EV2.widgets.rowFor(cellId) : null;
+    if (cellId && !li) return;
+    if (EV2.steps && !EV2.direct) {
       if (EV2.isNew) EV2.steps.setProgress(3);
       if (EV2.steps.current() !== "widgets") EV2.steps.open("widgets");
     }
-    S.cellId = cellId;
-    S.current = li.dataset.widget || "";
+    S.cellId = cellId || null;
+    S.current = li ? li.dataset.widget || "" : "";
     S.query = "";
     const cur = WIDGETS.find((w) => w.key === S.current);
     S.cat = o.replace && cur ? cur.cat : "all";
     S.returnTo = document.activeElement;
-    titleEl.textContent = S.current
-      ? `Replace ${li.dataset.item || cur?.name || S.current}`
-      : `Choose a widget for cell ${li.dataset.n}`;
+    titleEl.textContent = !li
+      ? "Add a widget"
+      : S.current
+        ? `Replace ${li.dataset.item || cur?.name || S.current}`
+        : `Choose a widget for cell ${li.dataset.n}`;
+    if (subEl) {
+      subEl.textContent = li
+        ? `${tapWord} one to use it.`
+        : `${tapWord} one to add it, or drag it onto the preview: onto the edge of a cell to put it beside that cell.`;
+    }
     keepBtn.hidden = !S.current;
     q.value = "";
     renderCats();
@@ -130,7 +142,7 @@
     scrim.hidden = false;
     pop.hidden = false;
     document.documentElement.style.overflow = "hidden";
-    EV2.emit("ev2:cell-focus", { cellId });
+    if (cellId) EV2.emit("ev2:cell-focus", { cellId });
     q.focus();
     // Scroll the chosen category / current widget into view.
     pop
@@ -143,6 +155,8 @@
     if (!isOpen()) return;
     pop.hidden = true;
     scrim.hidden = true;
+    pop.classList.remove("is-dragging-out");
+    scrim.classList.remove("is-dragging-out");
     document.documentElement.style.overflow = "";
     const openId = EV2.widgets && EV2.widgets.openId();
     if (openId !== S.cellId) EV2.emit("ev2:cell-focus", { cellId: openId || null });
@@ -151,51 +165,76 @@
     if (back && document.contains(back)) back.focus({ preventScroll: true });
   }
 
-  function pick(key) {
+  // Put widget ``key`` in cell ``cellId``: the cell's settings form saves
+  // the new widget (the server resets the options to its defaults), then the
+  // side panel shows its settings.
+  async function assign(cellId, key) {
+    const form = EV2.widgets && EV2.widgets.formFor(cellId);
+    if (!form) return false;
+    const field = form.querySelector("[data-ev2-plugin]");
+    const was = field.value;
+    if (key === was) return true;
+    EV2.root.inert = true;
+    try {
+      // Send the pending edit while the form still says the old widget, then
+      // swap once (changing the field first would post the old form's values
+      // twice and wipe the new widget's default-on options).
+      await EV2.flush();
+      field.value = key;
+      await EV2.saveForm(form);
+    } catch {
+      field.value = was; // the swap didn't save: the form keeps the current widget
+      return false;
+    } finally {
+      EV2.root.inert = false;
+    }
+    try {
+      await EV2.widgets.refreshRow(cellId);
+    } catch {
+      /* the widget saved; its settings show after the next change */
+    }
+    return true;
+  }
+
+  async function pick(key) {
     const cellId = S.cellId;
-    const li = EV2.widgets && EV2.widgets.rowFor(cellId);
-    if (!li) return;
+    if (!cellId) {
+      close();
+      if (EV2.direct) await EV2.direct.addWidget(key);
+      return;
+    }
     if (key === S.current) {
       close();
       EV2.widgets.openRow(cellId);
       return;
     }
-    const form = li.querySelector("[data-ev2-cell-form]");
     listEl.querySelectorAll("button").forEach((b) => (b.disabled = true));
-    // Send the pending edit while the form still says the old widget, then
-    // swap once: the server resets the options to the new widget's defaults.
-    // (Changing the field first would post the old form's values twice and
-    // wipe the new widget's default-on options.)
-    const field = form.querySelector("[data-ev2-plugin]");
-    const was = field.value;
-    EV2.root.inert = true;
-    EV2.flush()
-      .then(() => {
-        field.value = key;
-        return EV2.saveForm(form);
-      })
-      .then(async () => {
-        try {
-          await EV2.widgets.refreshRow(cellId);
-        } catch {
-          // The widget saved; fetch fresh settings with the existing reload
-          // path if the partial refresh failed.
-          await EV2.reload({ open: "widgets", cell: cellId });
-          return;
-        }
-        close();
-        EV2.root.inert = false;
-        EV2.widgets.openRow(cellId);
-        EV2.widgets.rowFor(cellId).querySelector("[data-ev2-row]")?.focus();
-      })
-      .catch(() => {
-        field.value = was; // the swap didn't save: the form keeps the current widget
-        listEl.querySelectorAll("button").forEach((b) => (b.disabled = false));
-      })
-      .finally(() => {
-        EV2.root.inert = false;
-      });
+    const ok = await assign(cellId, key);
+    listEl.querySelectorAll("button").forEach((b) => (b.disabled = false));
+    if (!ok) return;
+    close();
+    EV2.widgets.openRow(cellId);
   }
+
+  // Drag a row onto the preview. The dialog steps aside while it is dragged
+  // so the preview can take the drop (preview.js).
+  listEl.addEventListener("dragstart", (ev) => {
+    const b = ev.target.closest && ev.target.closest("[data-widget]");
+    if (!b || !ev.dataTransfer) return;
+    ev.dataTransfer.effectAllowed = "copy";
+    ev.dataTransfer.setData("application/x-tesserae-widget", b.dataset.widget);
+    ev.dataTransfer.setData("text/plain", b.dataset.widget);
+    window.EV2DraggedWidget = b.dataset.widget;
+    setTimeout(() => {
+      pop.classList.add("is-dragging-out");
+      scrim.classList.add("is-dragging-out");
+    }, 0);
+  });
+  listEl.addEventListener("dragend", () => {
+    window.EV2DraggedWidget = null;
+    pop.classList.remove("is-dragging-out");
+    scrim.classList.remove("is-dragging-out");
+  });
 
   catsEl.addEventListener("click", (ev) => {
     const b = ev.target.closest("[data-cat]");
@@ -259,5 +298,5 @@
     return true;
   }, true);
 
-  EV2.catalog = { open, close, isOpen };
+  EV2.catalog = { open, close, isOpen, assign };
 })();

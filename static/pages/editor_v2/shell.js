@@ -168,7 +168,7 @@
           postForm(form).then((out) => {
             formSaved.set(form, Date.now());
             (form.__ev2after || []).forEach((fn) => fn(out));
-            emit("ev2:saved", {});
+            emit("ev2:saved", { form });
             resolve(out);
           }, reject);
         }, delay || 0)

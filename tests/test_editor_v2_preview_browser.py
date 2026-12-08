@@ -314,7 +314,7 @@ HARNESS = """{% extends "_base.html" %}
 </section>
 <script>
   window.__events = [];
-  ["ev2:cell-select", "ev2:layout-changed"].forEach((name) =>
+  ["ev2:cell-select", "ev2:layout-changed", "ev2:add"].forEach((name) =>
     document.addEventListener(name, (e) => window.__events.push([name, e.detail])));
 </script>
 {% endblock %}"""
@@ -574,14 +574,23 @@ def test_overlaid_status_bar_lies_on_cells_that_take_the_whole_display(
 def test_click_selects_and_focus_outlines(server: tuple[str, Flask], pw: Any) -> None:
     base, _app = server
     browser, page, errors = _open(pw, base, "tee")
-    page.locator('.ev2pv-cell[data-cell-id="top"]').click()
+    # (an empty cell's middle is its Add widget button)
+    page.locator('.ev2pv-cell[data-cell-id="top"]').click(position={"x": 12, "y": 12})
     assert _events(page, "ev2:cell-select") == [{"cellId": "top"}]
+    # A row under the pointer outlines its cell; the selected one (from the
+    # editor, ev2:selected) gets the selection outline.
     page.evaluate(
         "() => document.dispatchEvent(new CustomEvent('ev2:cell-focus', {detail: {cellId: 'bottom'}}))"
     )
     assert page.evaluate(
-        "() => [...document.querySelectorAll('.ev2pv-cell.is-selected')].map(b => b.dataset.cellId)"
+        "() => [...document.querySelectorAll('.ev2pv-cell.is-focused')].map(b => b.dataset.cellId)"
     ) == ["bottom"]
+    page.evaluate(
+        "() => document.dispatchEvent(new CustomEvent('ev2:selected', {detail: {cellId: 'top'}}))"
+    )
+    assert page.evaluate(
+        "() => [...document.querySelectorAll('.ev2pv-cell.is-selected')].map(b => b.dataset.cellId)"
+    ) == ["top"]
     # Keyboard: cells are buttons; Enter on a focused cell selects it too.
     page.locator('.ev2pv-cell[data-cell-id="tall"]').focus()
     page.keyboard.press("Enter")
@@ -608,30 +617,33 @@ def test_arrow_keys_move_a_line_and_save(server: tuple[str, Flask], pw: Any) -> 
     assert geometry["tall"] == (0, 0, 480, 480)
 
 
-def test_edit_mode_splits_and_removes(server: tuple[str, Flask], pw: Any) -> None:
+def test_a_selected_cell_gets_handles_and_its_lines_a_plus(
+    server: tuple[str, Flask], pw: Any
+) -> None:
+    """The preview on its own: a selected cell shows its resize handles on
+    the sides it shares, and its size; the + on a line asks for a new cell
+    (ev2:add) against that line, in the bigger of the two cells."""
     base, app = server
     browser, page, errors = _open(pw, base, "tee")
     page.evaluate(
-        "() => document.dispatchEvent(new CustomEvent('ev2:edit-mode', {detail: {on: true}}))"
+        "() => document.dispatchEvent(new CustomEvent('ev2:selected', {detail: {cellId: 'top'}}))"
     )
-    page.locator('.ev2pv-cell[data-cell-id="top"]').click()
-    assert _events(page, "ev2:cell-select") == []  # edit mode selects for the tools instead
-    with page.expect_response(lambda r: r.url.endswith("/cells/batch")):
-        page.locator('[data-ev2pv-tool="split-v"]').click()
-    page.wait_for_function("() => document.querySelectorAll('.ev2pv-cell').length === 4")
-    geometry = _geometry(app, "tee")
-    assert geometry["top"] == (480, 0, 160, 240)
-    new_id = next(k for k in geometry if k not in ("tall", "top", "bottom"))
-    assert geometry[new_id] == (640, 0, 160, 240)
-
-    page.keyboard.press("Escape")  # focus is on the Split button; Esc drops the selection
-    assert page.locator(".ev2pv-tools-bar").count() == 0
-    page.locator(f'.ev2pv-cell[data-cell-id="{new_id}"]').click()
-    with page.expect_response(lambda r: r.url.endswith("/cells/batch")):
-        page.locator('[data-ev2pv-tool="remove"]').click()
-    page.wait_for_function("() => document.querySelectorAll('.ev2pv-cell').length === 3")
-    assert _geometry(app, "tee")["top"] == (480, 0, 320, 240)
-    assert len(_events(page, "ev2:layout-changed")) == 2
+    handles = page.evaluate(
+        "() => [...document.querySelectorAll('.ev2pv-handle')].map(h => h.dataset.fk).sort()"
+    )
+    # top: its left side meets "tall", its bottom meets "bottom".
+    assert "handle:l" in handles and "handle:b" in handles
+    assert "handle:t" not in handles and "handle:r" not in handles
+    assert page.locator("[data-ev2pv-size]").inner_text().endswith("320 × 240 px")
+    # The + between tall and top steps aside from top's middle handle.
+    plus = page.locator('.ev2pv-plus[data-fk="plus:tall:top"]')
+    assert "is-aside" in (plus.get_attribute("class") or "")
+    page.locator(".ev2pv-edge--v").hover(position={"x": 7, "y": 20})
+    plus.click()
+    assert _events(page, "ev2:add") == [{"cell": "tall", "side": "right"}]
+    # A click on the + is not a drag of the line: nothing moved.
+    assert _events(page, "ev2:layout-changed") == []
+    assert _geometry(app, "tee")["tall"] == (0, 0, 480, 480)
     assert not errors
     browser.close()
 
@@ -650,7 +662,7 @@ def test_one_tab_per_shape_and_no_resizing_on_a_turned_display(
     assert visible.locator(".ev2pv-edge").count() == 0
     assert "turned the other way" in page.locator("[data-ev2pv-hint]").inner_text()
     # Cells stay clickable there, drawn where the composer draws them.
-    visible.locator('.ev2pv-cell[data-cell-id="b"]').click()
+    visible.locator('.ev2pv-cell[data-cell-id="b"]').click(position={"x": 12, "y": 12})
     assert _events(page, "ev2:cell-select") == [{"cellId": "b"}]
     assert not errors
     browser.close()

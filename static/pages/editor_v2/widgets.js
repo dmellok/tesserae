@@ -1,26 +1,26 @@
-// Dashboard editor v2: step 3, the list of cells. A filled row opens in
-// place with that widget's settings (autosaved through update_cell); an
-// empty row, or Replace, opens the catalog (catalog.js). Drag a row onto
-// another to swap the two widgets (swap_cells).
+// Dashboard editor v2: step 3, the overview of cells, and the cell settings
+// forms the side panel shows (direct.js owns the panel). A row selects its
+// cell; an empty row's "Add widget" opens the catalog (catalog.js). Every
+// settings form autosaves through update_cell. Drag a row onto another to
+// swap the two widgets.
 (function () {
   "use strict";
   const EV2 = window.EV2;
   if (!EV2) return;
   const root = EV2.root;
   const list = root.querySelector("[data-ev2-cells]");
-  if (!list) return;
+  const forms = root.querySelector("[data-ev2-insp-forms]");
+  if (!list || !forms) return;
 
   const rows = () => [...list.querySelectorAll(".ev2-cl[data-cell-id]")];
   const rowFor = (id) => list.querySelector(`.ev2-cl[data-cell-id="${CSS.escape(id)}"]`);
-  let openId = null;
+  const panelFor = (id) => forms.querySelector(`[data-ev2-cp="${CSS.escape(id)}"]`);
+  const formFor = (id) => panelFor(id)?.querySelector("[data-ev2-cell-form]") || null;
+  const selected = () => (EV2.direct ? EV2.direct.selected() : null);
 
-  async function refreshRow(id) {
-    const response = await fetch(location.href, { credentials: "same-origin" });
-    if (!response.ok) throw new Error("Could not refresh widget settings");
-    const doc = new DOMParser().parseFromString(await response.text(), "text/html");
-    const fresh = doc.querySelector(`.ev2-cl[data-cell-id="${CSS.escape(id)}"]`);
-    if (!fresh) throw new Error("Widget cell is missing");
-    rowFor(id).replaceWith(fresh);
+  // Wire the controls of freshly rendered settings (components.js widgets,
+  // the summaries, status lines).
+  function adopt(scope) {
     const components = window.tesseraeComponents;
     if (components) {
       [
@@ -29,64 +29,45 @@
         "attachLocationSearch",
         "attachMultiSelect",
         "attachShowIf",
-      ].forEach((name) => components[name](fresh));
+      ].forEach((name) => components[name] && components[name](scope));
     }
-    fresh.querySelectorAll("[data-ev2-cell-form]").forEach(refreshSums);
-    EV2.cellStatus?.adopt(fresh);
-    ["sum", "vis"].forEach((part) => {
-      const selector = `[data-ev2-${part}="widgets"]`;
-      const from = doc.querySelector(selector);
-      const to = root.querySelector(selector);
-      if (from && to) to.replaceChildren(...from.childNodes);
-    });
-    EV2.look?.refreshOverrides();
-    EV2.steps.render();
-    EV2.emit("ev2:saved", {});
+    scope.querySelectorAll("[data-ev2-cell-form]").forEach(refreshSums);
+    EV2.cellStatus?.adopt(scope);
   }
 
-  function paintRow(li, isOpen) {
-    li.classList.toggle("open", isOpen);
-    const body = li.querySelector(".ev2-cl-b");
-    if (body) body.hidden = !isOpen;
-    li.querySelector("[data-ev2-row]")?.setAttribute("aria-expanded", isOpen ? "true" : "false");
-    const rep = li.querySelector("[data-ev2-replace]");
-    if (rep) rep.hidden = !isOpen;
-    const grip = li.querySelector(".ev2-grip:not(.none)");
-    if (grip) grip.setAttribute("draggable", isOpen ? "false" : "true");
+  // Fetch the cell's row and settings again (after its widget changed).
+  function refreshRow(id) {
+    // Wait for the saved form to be read back, so the side panel names the
+    // new widget, then fetch the row and the settings.
+    return EV2.direct
+      ? EV2.direct.settle().then(() => EV2.direct.refresh([id]))
+      : Promise.resolve();
+  }
+
+  // ------------------------------------------------------------ the rows
+  function markRows() {
+    const id = selected();
+    rows().forEach((li) => {
+      const on = li.dataset.cellId === id;
+      li.classList.toggle("open", on);
+      li.querySelector("[data-ev2-row]")?.setAttribute("aria-pressed", on ? "true" : "false");
+    });
   }
 
   function openRow(id, opts) {
-    const o = opts || {};
-    const li = rowFor(id);
-    if (!li) return;
-    if (!li.dataset.widget && !li.dataset.bar) {
-      EV2.catalog && EV2.catalog.open(id);
-      return;
-    }
-    rows().forEach((r) => paintRow(r, r === li));
-    openId = id;
-    EV2.ui.cell = id;
-    wireTouch(li);
-    hoverId = null;
-    syncFocus();
-    if (o.scroll) li.scrollIntoView({ block: o.block || "nearest", behavior: "smooth" });
+    if (EV2.direct) EV2.direct.select(id, opts);
   }
-
-  function closeAll(opts) {
-    const was = openId;
-    rows().forEach((r) => paintRow(r, false));
-    openId = null;
-    EV2.ui.cell = null;
-    if (was && !(opts && opts.silent)) syncFocus();
+  function closeAll() {
+    if (EV2.direct) EV2.direct.deselect({ silent: true });
   }
 
   // The preview outlines the cell of the row under the pointer or the
-  // keyboard, else the open row's (preview.js, ev2:cell-focus).
+  // keyboard, else the selected one's (preview.js, ev2:cell-focus).
   let hoverId = null;
   let keyId = null;
   let shownId;
   function syncFocus() {
-    const id = hoverId || keyId || openId || null;
+    const id = hoverId || keyId || selected() || null;
     if (id === shownId) return;
     shownId = id;
     EV2.emit("ev2:cell-focus", { cellId: id });
@@ -95,9 +76,12 @@
     hoverId = id || null;
     syncFocus();
   }
-  // The catalog outlines its cell too; keep track of what is showing.
   EV2.on("ev2:cell-focus", (d) => {
     shownId = (d && d.cellId) || null;
+  });
+  EV2.on("ev2:selected", () => {
+    markRows();
+    syncFocus();
   });
   list.addEventListener("pointerover", (ev) => {
     if (ev.pointerType === "touch") return;
@@ -114,65 +98,15 @@
     syncFocus();
   });
 
-  function ensureStep() {
-    if (!EV2.steps) return;
-    if (EV2.isNew) EV2.steps.setProgress(3);
-    if (EV2.steps.current() !== "widgets") EV2.steps.open("widgets");
-  }
-
   list.addEventListener("click", (ev) => {
     const li = ev.target.closest(".ev2-cl");
     if (!li) return;
     const id = li.dataset.cellId;
-    if (ev.target.closest("[data-ev2-replace]")) {
-      EV2.catalog && EV2.catalog.open(id, { replace: true });
-      return;
-    }
     if (ev.target.closest("[data-ev2-choose]")) {
       EV2.catalog && EV2.catalog.open(id);
       return;
     }
-    if (ev.target.closest("[data-ev2-row], [data-ev2-go]")) {
-      if (openId === id) closeAll();
-      else openRow(id);
-      return;
-    }
-    if (ev.target.closest("[data-ev2-done]")) {
-      closeAll();
-      li.querySelector("[data-ev2-row]")?.focus({ preventScroll: true });
-      li.scrollIntoView({ block: "nearest", behavior: "smooth" });
-      return;
-    }
-    if (ev.target.closest("[data-ev2-empty]")) {
-      const name = li.dataset.item || li.dataset.widget || "this";
-      if (
-        !window.confirm(
-          `Empty cell ${li.dataset.n}? This removes its ${name} widget and the settings you made for it.`
-        )
-      )
-        return;
-      const form = li.querySelector("[data-ev2-cell-form]");
-      form.querySelector("[data-ev2-plugin]").value = "";
-      EV2.saveForm(form)
-        .then(() => refreshRow(id))
-        .then(() => {
-          closeAll();
-          rowFor(id).querySelector("[data-ev2-row]")?.focus();
-        })
-        .catch(() => {});
-      return;
-    }
-    const dith = ev.target.closest("[data-ev2-dither-set]");
-    if (dith) {
-      const box = dith.closest("[data-ev2-dither]");
-      const v = dith.dataset.ev2DitherSet;
-      box.querySelector("[data-ev2-dither-on]").checked = Boolean(v);
-      if (v) box.querySelector("[data-ev2-dither-mode]").value = v;
-      box
-        .querySelectorAll("[data-ev2-dither-set]")
-        .forEach((b) => b.setAttribute("aria-pressed", b === dith ? "true" : "false"));
-      EV2.saveForm(dith.form, 0).catch(() => {});
-    }
+    if (ev.target.closest("[data-ev2-row], [data-ev2-go]")) openRow(id, { from: "row" });
   });
 
   // ------------------------------------------------------------ autosave
@@ -199,11 +133,11 @@
     if (ev.type === "change" && delay > 0 && el.type === "range") return; // input already queued it
     EV2.saveForm(form, ev.type === "change" ? 0 : delay).catch(() => {});
   }
-  list.addEventListener("input", onEdit);
-  list.addEventListener("change", onEdit);
+  forms.addEventListener("input", onEdit);
+  forms.addEventListener("change", onEdit);
 
-  // Zoom readout, daily-refresh reveal, padding choice.
-  list.addEventListener("input", (ev) => {
+  // Zoom readout, daily-refresh reveal, padding choice, dithering.
+  forms.addEventListener("input", (ev) => {
     const z = ev.target.closest("[data-ev2-zoom]");
     if (z) {
       const out = z.parentElement.querySelector("[data-ev2-zoom-out]");
@@ -215,7 +149,7 @@
       if (ev.target.type === "range") EV2.saveForm(ev.target.form, 450).catch(() => {});
     }
   });
-  list.addEventListener("change", (ev) => {
+  forms.addEventListener("change", (ev) => {
     const t = ev.target;
     if (t.dataset.ev2Reveal) {
       const target = document.getElementById(t.dataset.ev2Reveal);
@@ -238,10 +172,22 @@
     }
     if (t.matches("[data-ev2-ov]")) EV2.look && EV2.look.refreshOverrides();
   });
+  forms.addEventListener("click", (ev) => {
+    const dith = ev.target.closest("[data-ev2-dither-set]");
+    if (!dith) return;
+    const box = dith.closest("[data-ev2-dither]");
+    const v = dith.dataset.ev2DitherSet;
+    box.querySelector("[data-ev2-dither-on]").checked = Boolean(v);
+    if (v) box.querySelector("[data-ev2-dither-mode]").value = v;
+    box
+      .querySelectorAll("[data-ev2-dither-set]")
+      .forEach((b) => b.setAttribute("aria-pressed", b === dith ? "true" : "false"));
+    EV2.saveForm(dith.form, 0).catch(() => {});
+  });
 
   // ------------------------------------------- "More" group summaries
   // Each group says how many of its settings differ from the default, or
-  // "defaults". Amber (.ovw) only where that overrides the dashboard look.
+  // "defaults".
   function readValue(fields) {
     const own = fields.filter((f) => f.type !== "hidden");
     const f = own[0] || fields[0];
@@ -289,7 +235,6 @@
       const out = d.querySelector("[data-ev2-adv-sum]");
       if (!out) return;
       let n = 0;
-      let ovw = false;
       const kind = d.dataset.ev2Adv;
       if (kind === "more") {
         let defs = {};
@@ -303,11 +248,6 @@
           if (!fields.length || fields[0].closest("[data-show-if][hidden]")) return;
           if (differs(fields, defs[name])) n += 1;
         });
-      } else if (kind === "look") {
-        const own = [...d.querySelectorAll("[data-ev2-ov]")].filter((s) => s.value).length;
-        const zoom = d.querySelector("[data-ev2-zoom]");
-        n = own + (zoom && Math.abs(Number(zoom.value) - 1) > 1e-6 ? 1 : 0);
-        ovw = own > 0;
       } else if (kind === "extras") {
         const on = (sel) => Boolean(d.querySelector(sel)?.checked);
         let touch = {};
@@ -316,32 +256,26 @@
         } catch {
           touch = {};
         }
-        const pad = on("[data-ev2-pad-on]");
         n = [
           on('[name="update_on_change"]'),
           on('[name="update_schedule_enabled"]'),
           Object.values(touch).some(Boolean),
-          pad,
-          on("[data-ev2-dither-on]"),
-          Math.abs(Number(d.querySelector("[data-ev2-zoom]")?.value || 1) - 1) > 1e-6,
         ].filter(Boolean).length;
-        ovw = pad;
       }
       out.textContent = n ? `${n} changed` : "defaults";
-      out.classList.toggle("ovw", ovw);
     });
   }
   ["input", "change", "click"].forEach((name) =>
-    list.addEventListener(name, (ev) => {
+    forms.addEventListener(name, (ev) => {
       const form = ev.target.closest && ev.target.closest("[data-ev2-cell-form]");
       if (form) queueMicrotask(() => refreshSums(form));
     })
   );
 
   // ------------------------------------------------------- touch actions
-  function wireTouch(li) {
-    if (typeof window.TouchInteraction === "undefined") return;
-    li.querySelectorAll("[data-touch-mount]").forEach((mount) => {
+  function wireTouch(scope) {
+    if (typeof window.TouchInteraction === "undefined" || !scope) return;
+    scope.querySelectorAll("[data-touch-mount]").forEach((mount) => {
       if (mount.dataset.touchBound) return;
       mount.dataset.touchBound = "1";
       const input = mount.parentElement.querySelector("[data-touch-input]");
@@ -376,12 +310,9 @@
   let dragFrom = null;
   list.addEventListener("dragstart", (ev) => {
     const grip = ev.target.closest && ev.target.closest(".ev2-grip");
-    // Only a row's own grip starts a swap. Any other drag that begins in the
-    // list belongs to a control inside a row's settings (a multi-select's
-    // reorder handle, an entity override row) and is left alone (#631).
     if (!grip) return;
     const li = grip.closest(".ev2-cl[data-swap-url]");
-    if (!li || li.classList.contains("open")) {
+    if (!li) {
       ev.preventDefault();
       return;
     }
@@ -410,11 +341,14 @@
     clearDrop();
     if (!from || !li || li === from) return;
     ev.preventDefault();
-    EV2.flush()
-      .then(() => EV2.post(from.dataset.swapUrl, { target: li.dataset.cellId }, { json: true }))
-      .then(() => EV2.reload({ cell: null }))
-      .catch(() => {});
+    EV2.direct?.op({ op: "swap", cell: from.dataset.cellId, target: li.dataset.cellId });
   });
+  list.addEventListener("dragend", () => {
+    dragFrom = null;
+    clearDrop();
+    list.querySelectorAll(".ev2-cl.dragging").forEach((x) => x.classList.remove("dragging"));
+  });
+
   // Keyboard: Alt+Up / Alt+Down on a row swaps it with its neighbour.
   const live = root.querySelector("[data-ev2-live]");
   function announce(msg) {
@@ -424,7 +358,6 @@
   }
   EV2.announce = announce;
   const rowName = (li) => (li.dataset.widget ? li.dataset.item || li.dataset.widget : "Empty cell");
-  // Swap a row with its neighbour above or below (keyboard and touch).
   function moveRow(li, dir) {
     const swappable = rows().filter((r) => r.dataset.swapUrl);
     const other = swappable[swappable.indexOf(li) + (dir === "up" ? -1 : 1)];
@@ -433,10 +366,14 @@
       return;
     }
     const msg = `Swapped cell ${li.dataset.n} and cell ${other.dataset.n}. ${rowName(li)} is now in cell ${other.dataset.n}.`;
-    EV2.flush()
-      .then(() => EV2.post(li.dataset.swapUrl, { target: other.dataset.cellId }, { json: true }))
-      .then(() => EV2.reload({ cell: null, focusCell: other.dataset.cellId, announce: msg }))
-      .catch(() => {});
+    const target = other.dataset.cellId;
+    EV2.direct
+      ?.op({ op: "swap", cell: li.dataset.cellId, target }, { select: false })
+      .then((ok) => {
+        if (!ok) return;
+        rowFor(target)?.querySelector("[data-ev2-row]")?.focus({ preventScroll: true });
+        announce(msg);
+      });
   }
   list.addEventListener("keydown", (ev) => {
     if (!ev.altKey || (ev.key !== "ArrowUp" && ev.key !== "ArrowDown")) return;
@@ -446,30 +383,6 @@
     ev.preventDefault();
     moveRow(li, ev.key === "ArrowUp" ? "up" : "down");
   });
-  list.addEventListener("click", (ev) => {
-    const mv = ev.target.closest("[data-ev2-move]");
-    const li = mv && mv.closest(".ev2-cl[data-swap-url]");
-    if (li) moveRow(li, mv.dataset.ev2Move);
-  });
-
-  list.addEventListener("dragend", () => {
-    dragFrom = null;
-    clearDrop();
-    list.querySelectorAll(".ev2-cl.dragging").forEach((x) => x.classList.remove("dragging"));
-  });
-
-  // ------------------------------------------------- preview -> steps
-  EV2.on("ev2:cell-select", (d) => {
-    if (!d.cellId || !rowFor(d.cellId)) return;
-    ensureStep();
-    const li = rowFor(d.cellId);
-    if (!li.dataset.widget && !li.dataset.bar) {
-      EV2.catalog && EV2.catalog.open(d.cellId);
-      return;
-    }
-    if (openId !== d.cellId) openRow(d.cellId);
-    li.scrollIntoView({ block: "nearest", behavior: "smooth" });
-  });
 
   function openFirstEmpty() {
     const li = rows().find((r) => r.dataset.n && !r.dataset.widget);
@@ -477,39 +390,22 @@
   }
 
   EV2.widgets = {
-    openRow: (id, opts) => {
-      ensureStep();
-      openRow(id, opts);
-    },
+    openRow,
     closeAll,
     openFirstEmpty,
-    openId: () => openId,
+    openId: selected,
     rowFor,
     rows,
+    panelFor,
+    formFor,
     refreshSums,
     refreshRow,
+    adopt,
+    wireTouch,
+    markRows,
   };
 
-  // Back from a reload: reopen the row that was open.
   EV2.ready(() => {
-    list.querySelectorAll("[data-ev2-cell-form]").forEach(refreshSums);
-    const requested = new URLSearchParams(location.search).get("widget");
-    if (requested && rowFor(requested)?.dataset.widget) {
-      ensureStep();
-      openRow(requested);
-      rowFor(requested).scrollIntoView({ block: "nearest" });
-      return;
-    }
-    // After a keyboard swap: the moved widget keeps focus, and the result is said.
-    const moved = EV2.restored.focusCell;
-    if (moved && rowFor(moved)) {
-      rowFor(moved).querySelector("[data-ev2-row]")?.focus({ preventScroll: true });
-      if (EV2.restored.announce) announce(EV2.restored.announce);
-    }
-    const id = EV2.restored.cell;
-    if (id && rowFor(id) && EV2.steps && EV2.steps.current() === "widgets") {
-      const li = rowFor(id);
-      if (li.dataset.widget || li.dataset.bar) openRow(id);
-    }
+    forms.querySelectorAll("[data-ev2-cell-form]").forEach(refreshSums);
   });
 })();

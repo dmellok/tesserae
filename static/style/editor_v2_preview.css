@@ -300,6 +300,11 @@
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
 }
+/* A selected cell is picked up by the finger (to swap or place it), so it
+   doesn't pan the page; any other cell lets a swipe scroll. */
+.ev2pv-cell.is-selected {
+  touch-action: none;
+}
 .ev2pv-cell::after {
   content: "";
   position: absolute;
@@ -339,8 +344,7 @@
 }
 .ev2pv-cell:hover .ev2pv-badge,
 .ev2pv-cell:focus-visible .ev2pv-badge,
-.ev2pv-cell.is-selected .ev2pv-badge,
-.ev2pv-overlay.is-edit .ev2pv-badge {
+.ev2pv-cell.is-selected .ev2pv-badge {
   display: grid;
 }
 /* The status bar is pinned: clickable, never resized or split. */
@@ -349,17 +353,6 @@
   transform: translateY(-50%);
 }
 
-/* Edit on preview: every cell outlined so the split is readable. */
-.ev2pv-overlay.is-edit .ev2pv-cell::after {
-  box-shadow: inset 0 0 0 1.5px color-mix(in oklab, var(--ev2pv-line) 60%, transparent);
-}
-.ev2pv-overlay.is-edit .ev2pv-cell.is-selected::after,
-.ev2pv-overlay.is-edit .ev2pv-cell:focus-visible::after {
-  box-shadow: inset 0 0 0 3px var(--ev2pv-line);
-}
-.ev2pv-overlay.is-edit .ev2pv-cell.is-statusbar {
-  cursor: default;
-}
 /* A status bar drawn over the dashboard lies on the cell it covers; lifted
    so it stays clickable (still under the lines, z-index 4). */
 .ev2pv-cell.is-statusbar.is-overlay {
@@ -489,47 +482,6 @@
   pointer-events: none;
 }
 
-/* Split / Split / Remove, centred on the selected cell. */
-.ev2pv-tools-bar {
-  position: absolute;
-  z-index: 5;
-  display: flex;
-  gap: 2px;
-  padding: 3px;
-  background: var(--t-fg);
-  border-radius: 3px;
-  box-shadow: 0 6px 16px -8px rgba(0, 0, 0, 0.6);
-  transform: translate(-50%, -50%);
-}
-.ev2pv-tools-bar button {
-  height: var(--ev2-control-sm, 32px);
-  display: inline-flex;
-  align-items: center;
-  gap: var(--t-space-1, 4px);
-  padding: 0 var(--ev2-gap-tight, 8px);
-  border: 0;
-  border-radius: 2px;
-  background: transparent;
-  color: var(--t-surface);
-  font: inherit;
-  font-size: var(--ev2-fs-help, 12px);
-  white-space: nowrap;
-  cursor: pointer;
-}
-.ev2pv-tools-bar button i {
-  font-size: var(--ev2-icon, 16px);
-}
-.ev2pv-tools-bar button:hover:not([aria-disabled="true"]) {
-  background: color-mix(in oklab, var(--t-surface) 18%, transparent);
-}
-.ev2pv-tools-bar button:focus-visible {
-  box-shadow: inset 0 0 0 2px var(--t-surface);
-}
-.ev2pv-tools-bar button[aria-disabled="true"] {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
 /* ---------- 100% dialog ---------- */
 .ev2pv-native {
   width: min(96vw, 1400px);
@@ -612,8 +564,8 @@
     width: 44px;
     height: 44px;
   }
-  .ev2pv-tools-bar button {
-    min-height: 44px;
+  .ev2pv-handle {
+    --ev2pv-handle: 22px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -628,33 +580,6 @@
   }
 }
 
-/* Done drawing, next to the preview's other controls (shown in edit mode).
-   Scoped like the editor's primary button: the editor's button reset
-   (:is(.ev2, ...) button, color: inherit) and the shell's button:hover both
-   outrank a bare class, which drew it black on black, and black on white
-   under the pointer (#607). */
-:is(.ev2, .ev2-bar) .ev2pv-done {
-  height: var(--ev2-control-sm, 32px);
-  margin: 0 0 0 var(--ev2-gap-tight, 8px);
-  padding: 0 var(--t-space-3, 12px);
-  border: 1px solid var(--t-fg);
-  border-radius: var(--t-radius, 2px);
-  background: var(--t-fg);
-  color: var(--t-surface);
-  font: inherit;
-  font-size: var(--ev2-fs-label, 13px);
-  font-weight: 600;
-  cursor: pointer;
-}
-:is(.ev2, .ev2-bar) .ev2pv-done:hover {
-  background: var(--t-fg);
-  border-color: var(--t-fg);
-  color: var(--t-surface);
-  opacity: 0.88;
-}
-.ev2pv-done[hidden] {
-  display: none;
-}
 @media (max-width: 640px), (pointer: coarse) {
   .ev2pv-tabs button {
     min-width: 44px;
@@ -666,7 +591,7 @@
   .ev2pv-tab-dims {
     white-space: nowrap;
   }
-  :is(.ev2, .ev2-bar) .ev2pv-done {
+  :is(.ev2, .ev2-bar) .ev2pv-add {
     min-height: 44px;
   }
 }
@@ -714,4 +639,305 @@
 /* Fit may shrink an image for an overview; enlargement uses 1x or 2x. */
 .ev2pv.is-panel:not(.is-panel-native) .ev2pv-bezel {
   max-width: calc(var(--ev2pv-pixel-w) + var(--ev2pv-pad-x));
+}
+
+/* ---------- direct editing: selection, handles, moving, adding ---------- */
+/* A cell outlined from the list on the left. */
+.ev2pv-cell.is-focused::after {
+  box-shadow: inset 0 0 0 2px color-mix(in oklab, var(--ev2pv-line) 70%, transparent);
+}
+/* The selected cell: a solid outline, the others step back a little. */
+.ev2pv-overlay.has-selection .ev2pv-cell:not(.is-selected):not(:hover)::after {
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--ev2pv-line) 30%, transparent);
+}
+.ev2pv-cell.is-selected {
+  cursor: grab;
+  touch-action: none;
+}
+/* An empty cell reads as a space to fill. */
+.ev2pv-cell.is-empty {
+  background: repeating-linear-gradient(
+    135deg,
+    color-mix(in oklab, var(--t-fg) 5%, transparent) 0 6px,
+    transparent 6px 12px
+  );
+}
+.ev2pv-cell.is-empty:hover,
+.ev2pv-cell.is-empty:focus-visible {
+  background: repeating-linear-gradient(
+    135deg,
+    color-mix(in oklab, var(--t-fg) 8%, transparent) 0 6px,
+    transparent 6px 12px
+  );
+}
+:is(.ev2, .ev2-bar, .ev2pv-overlay) .ev2pv-addw {
+  position: absolute;
+  z-index: 3;
+  transform: translate(-50%, -50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: var(--ev2-control-sm, 32px);
+  padding: 0 var(--t-space-3, 12px);
+  border: 1px dashed color-mix(in oklab, var(--t-fg) 45%, transparent);
+  border-radius: var(--t-radius, 2px);
+  background: var(--t-surface);
+  color: var(--t-fg);
+  font: inherit;
+  font-size: var(--ev2-fs-label, 13px);
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+:is(.ev2, .ev2-bar, .ev2pv-overlay) .ev2pv-addw:hover {
+  border-style: solid;
+  border-color: var(--ev2pv-line);
+  background: var(--t-surface);
+  color: var(--t-fg);
+}
+.ev2pv-overlay.is-dragging .ev2pv-addw,
+.ev2pv-overlay.is-moving .ev2pv-addw {
+  pointer-events: none;
+}
+
+/* Handles on the selected cell's edges and corners that can move. */
+.ev2pv-handle {
+  --ev2pv-handle: 12px;
+  position: absolute;
+  z-index: 6;
+  width: var(--ev2pv-handle);
+  height: var(--ev2pv-handle);
+  margin: calc(var(--ev2pv-handle) / -2) 0 0 calc(var(--ev2pv-handle) / -2);
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.ev2pv-handle::after {
+  content: "";
+  position: absolute;
+  inset: 2px;
+  background: var(--t-surface);
+  border: 2px solid var(--ev2pv-line);
+  border-radius: 2px;
+}
+.ev2pv-handle--l,
+.ev2pv-handle--r {
+  cursor: col-resize;
+  height: calc(var(--ev2pv-handle) * 2.2);
+  margin-top: calc(var(--ev2pv-handle) * -1.1);
+}
+.ev2pv-handle--t,
+.ev2pv-handle--b {
+  cursor: row-resize;
+  width: calc(var(--ev2pv-handle) * 2.2);
+  margin-left: calc(var(--ev2pv-handle) * -1.1);
+}
+.ev2pv-handle--tl,
+.ev2pv-handle--br {
+  cursor: nwse-resize;
+}
+.ev2pv-handle--tr,
+.ev2pv-handle--bl {
+  cursor: nesw-resize;
+}
+.ev2pv-handle:hover::after,
+.ev2pv-handle.is-active::after {
+  background: var(--ev2pv-line);
+}
+.ev2pv-handle:focus-visible {
+  outline: none;
+}
+.ev2pv-handle:focus-visible::after {
+  background: var(--ev2pv-line);
+  box-shadow: 0 0 0 2px var(--t-surface);
+}
+
+/* The selected cell's size: grid units, then display pixels. */
+.ev2pv-size {
+  position: absolute;
+  z-index: 6;
+  transform: translate(8px, calc(-100% - 8px));
+  padding: 3px 6px;
+  background: var(--t-fg);
+  color: var(--t-surface);
+  font: 700 var(--ev2-fs-tag, 11px) / 1.2 var(--t-font-mono, ui-monospace, monospace);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  border-radius: 2px;
+  pointer-events: none;
+}
+
+/* Duplicate / Remove, on the selected cell's top right corner. */
+.ev2pv-selbar {
+  position: absolute;
+  z-index: 7;
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  transform: translate(calc(-100% - 6px), 6px);
+  background: var(--t-fg);
+  border-radius: 3px;
+}
+:is(.ev2, .ev2-bar, .ev2pv-overlay) .ev2pv-selbar button {
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  color: var(--t-surface);
+  cursor: pointer;
+}
+:is(.ev2, .ev2-bar, .ev2pv-overlay) .ev2pv-selbar button:hover {
+  background: color-mix(in oklab, var(--t-surface) 20%, transparent);
+  color: var(--t-surface);
+}
+.ev2pv-selbar button:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--t-surface);
+}
+.ev2pv-overlay.is-dragging .ev2pv-selbar,
+.ev2pv-overlay.is-moving .ev2pv-selbar,
+.ev2pv-overlay.is-moving .ev2pv-handle,
+.ev2pv-overlay.is-moving .ev2pv-size {
+  display: none;
+}
+.ev2pv-overlay.is-dragging .ev2pv-handle:not(.is-active) {
+  opacity: 0;
+}
+
+/* The + on a line between two cells: shows when the line is hovered. */
+:is(.ev2, .ev2-bar, .ev2pv-overlay) .ev2pv-plus {
+  position: absolute;
+  z-index: 1;
+  /* Dragging from the + moves the line, so the page mustn't pan. */
+  touch-action: none;
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--ev2pv-line);
+  color: #fff;
+  font-size: 12px;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+:is(.ev2, .ev2-bar, .ev2pv-overlay) .ev2pv-plus:hover {
+  background: var(--ev2pv-badge-bg);
+  color: #fff;
+}
+.ev2pv-edge--v .ev2pv-plus {
+  left: 50%;
+  transform: translate(-50%, -50%);
+}
+.ev2pv-edge--h .ev2pv-plus {
+  top: 50%;
+  transform: translate(-50%, -50%);
+}
+.ev2pv-edge--v .ev2pv-plus.is-aside {
+  transform: translate(-50%, calc(-50% + 28px));
+}
+.ev2pv-edge--h .ev2pv-plus.is-aside {
+  transform: translate(calc(-50% + 28px), -50%);
+}
+.ev2pv-edge:hover .ev2pv-plus,
+.ev2pv-plus:focus-visible {
+  opacity: 1;
+}
+.ev2pv-overlay.is-dragging .ev2pv-plus,
+.ev2pv-overlay.is-moving .ev2pv-edge {
+  display: none;
+}
+
+/* Moving a cell: the cell being carried, and where it would land. */
+.ev2pv-cell.is-moving::after {
+  box-shadow: inset 0 0 0 3px var(--ev2pv-line);
+  background: color-mix(in oklab, var(--ev2pv-line) 12%, transparent);
+}
+.ev2pv-overlay.is-moving,
+.ev2pv-overlay.is-moving * {
+  cursor: grabbing !important;
+}
+.ev2pv-drop {
+  position: absolute;
+  z-index: 8;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  background: color-mix(in oklab, var(--ev2pv-line) 22%, transparent);
+  box-shadow: inset 0 0 0 3px var(--ev2pv-line);
+}
+.ev2pv-drop-t {
+  padding: 4px 8px;
+  background: var(--t-fg);
+  color: var(--t-surface);
+  font-size: var(--ev2-fs-label, 13px);
+  font-weight: 600;
+  white-space: nowrap;
+  border-radius: 2px;
+}
+
+/* Add widget, beside the preview's other controls. */
+:is(.ev2, .ev2-bar) .ev2pv-add {
+  height: var(--ev2-control-sm, 32px);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 0 var(--ev2-gap-tight, 8px);
+  padding: 0 var(--t-space-3, 12px);
+  border: 1px solid var(--t-fg);
+  border-radius: var(--t-radius, 2px);
+  background: var(--t-fg);
+  color: var(--t-surface);
+  font: inherit;
+  font-size: var(--ev2-fs-label, 13px);
+  font-weight: 600;
+  cursor: pointer;
+}
+:is(.ev2, .ev2-bar) .ev2pv-add:hover {
+  background: var(--t-fg);
+  border-color: var(--t-fg);
+  color: var(--t-surface);
+  opacity: 0.88;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ev2pv-plus {
+    transition: none;
+  }
+}
+
+/* Touch: no hover, so the + between cells shows faintly to be found, and it
+   is a whole fingertip: a 44 px target around the 22 px dot. */
+@media (pointer: coarse) {
+  :is(.ev2, .ev2-bar, .ev2pv-overlay) .ev2pv-selbar button {
+    width: 44px;
+    height: 44px;
+  }
+  :is(.ev2, .ev2-bar, .ev2pv-overlay) .ev2pv-plus,
+  :is(.ev2, .ev2-bar, .ev2pv-overlay) .ev2pv-plus:hover {
+    width: 44px;
+    height: 44px;
+    background: transparent;
+    opacity: 0.7;
+  }
+  .ev2pv-edge--v .ev2pv-plus.is-aside {
+    transform: translate(-50%, calc(-50% + 40px));
+  }
+  .ev2pv-edge--h .ev2pv-plus.is-aside {
+    transform: translate(calc(-50% + 40px), -50%);
+  }
+  :is(.ev2, .ev2-bar, .ev2pv-overlay) .ev2pv-plus::before {
+    content: "";
+    position: absolute;
+    inset: 11px;
+    border-radius: 50%;
+    background: var(--ev2pv-line);
+    z-index: -1;
+  }
 }

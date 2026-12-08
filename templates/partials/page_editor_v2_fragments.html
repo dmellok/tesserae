@@ -1,0 +1,12 @@
+{#- The parts of the grid editor that follow the cells, for the editor to
+    swap in after a change without reloading (pages.cell_fragments): the
+    Widgets step's rows, summary and icons, and the settings of the cells
+    asked for (``panel_ids``). Each part is a <template> the script picks up
+    by its data attribute. -#}
+{% import "partials/page_editor_v2_cells.html" as cm with context %}
+<template data-ev2-frag="rows">{{ cm.cell_rows() }}</template>
+<template data-ev2-frag="sum">{{ cm.widgets_sum() | trim }}</template>
+<template data-ev2-frag="vis">{{ cm.widgets_vis() }}</template>
+{% for cell in page.cells if cell.id in panel_ids %}
+<template data-ev2-frag="panel" data-cell-id="{{ cell.id }}">{{ cm.cell_panel(cell, page.status_bar_enabled and cell.id == page.status_bar_cell_id) }}</template>
+{% endfor %}

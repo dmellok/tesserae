@@ -68,8 +68,8 @@ def test_single_widget_keeps_an_unavailable_saved_look_editable(
     try:
         page.locator('[data-cell-id="c1"] [data-ev2-row]').click()
         form = page.locator('[data-ev2-cell-form][data-cell-id="c1"]')
+        page.locator('[data-ev2-tab="look"]').click()
         expect(form.locator("[data-ev2-look]")).to_be_visible()
-        form.locator("[data-ev2-look] > summary").click()
         expect(form.locator(f'[name="{field}"]')).to_have_value("removed-choice")
         form.locator('[name="zoom"]').fill("1.25")
         _wait_for(lambda: _cell(app, PAGE_ID, "c1").zoom == 1.25, "zoom saved", page=page)
@@ -102,50 +102,55 @@ def test_single_widget_look_tracks_live_widget_count_and_keeps_zoom(
         page.evaluate("window.editorStillHere = true")
         page.locator('[data-cell-id="c1"] [data-ev2-row]').click()
         form = page.locator('[data-ev2-cell-form][data-cell-id="c1"]')
+        page.locator('[data-ev2-tab="look"]').click()
+        # One widget: its theme, style and font give way to the dashboard's
+        # Look step; Zoom stays.
         expect(form.locator("[data-ev2-look]")).to_be_hidden()
-        form.locator('[data-ev2-adv="extras"] > summary').click()
+        expect(form.locator("[data-ev2-dashboard-look]")).to_be_visible()
         expect(form.locator('[name="zoom"]')).to_be_visible()
         form.locator('[name="zoom"]').fill("1.25")
         _wait_for(lambda: _cell(app, PAGE_ID, "c1").zoom == 1.25, "zoom saved", page=page)
-        expect(form.locator('[data-ev2-adv="extras"] [data-ev2-adv-sum]')).to_have_text("1 changed")
         form.locator("[data-ev2-dashboard-look] a").click()
         expect(page.locator("#ev2-h-look")).to_be_focused()
         expect(page.locator("#ev2-b-look")).to_be_visible()
+        # A second widget: the cell's own look comes back.
         page.locator('[data-ev2-toggle="widgets"]').click()
-        page.locator('[data-cell-id="c2"] [data-ev2-row]').click()
+        page.locator('[data-cell-id="c2"] [data-ev2-choose]').click()
         page.locator("[data-ev2-pk-q]").fill("word")
         page.locator('[data-ev2-pk] [data-widget="clock_word"]').click()
-        page.locator('[data-cell-id="c1"] [data-ev2-row]').click()
+        _select(page, "c1")
+        page.locator('[data-ev2-tab="look"]').click()
         expect(form.locator("[data-ev2-look]")).to_be_visible()
         expect(form.locator("[data-ev2-dashboard-look]")).to_be_hidden()
-        form.locator("[data-ev2-look] > summary").click()
-        expect(form.locator('[data-ev2-look] [name="zoom"]')).to_have_value("1.25")
+        expect(form.locator('[name="zoom"]')).to_have_value("1.25")
         if keep_override:
             form.locator('[name="theme"]').select_option("dark")
             _wait_for(lambda: _cell(app, PAGE_ID, "c1").theme == "dark", "theme saved", page=page)
-        page.locator('[data-cell-id="c2"] [data-ev2-row]').click()
-        page.once("dialog", lambda dialog: dialog.accept())
-        page.locator('[data-cell-id="c2"] [data-ev2-empty]').click()
+        # Back to one widget (no confirm: Undo is the way back).
+        _select(page, "c2")
+        page.locator('[data-ev2-insp] [data-ev2-act="remove"]').click()
         expect(page.locator('.ev2-cl[data-cell-id="c2"]')).to_have_attribute("data-widget", "")
-        page.locator('[data-cell-id="c1"] [data-ev2-row]').click()
+        _select(page, "c1")
+        page.locator('[data-ev2-tab="look"]').click()
         if keep_override:
             expect(form.locator("[data-ev2-look]")).to_be_visible()
             expect(form.locator('[name="theme"]')).to_have_value("dark")
+            page.locator("[data-ev2-insp-close]").click()
             page.locator('[data-ev2-toggle="look"]').click()
             page.locator("[data-ev2-resetov]").click()
             _wait_for(lambda: not _cell(app, PAGE_ID, "c1").theme, "override reset", page=page)
-            page.locator('[data-ev2-toggle="widgets"]').click()
-            page.locator('[data-cell-id="c1"] [data-ev2-row]').click()
+            _select(page, "c1")
+            page.locator('[data-ev2-tab="look"]').click()
         expect(form.locator("[data-ev2-look]")).to_be_hidden()
         expect(form.locator("[data-ev2-dashboard-look]")).to_be_visible()
-        form.locator('[data-ev2-adv="extras"]').evaluate("el => { el.open = true; }")
         expect(form.locator('[name="zoom"]')).to_be_visible()
         expect(form.locator('[name="zoom"]')).to_have_value("1.25")
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-        page.locator('[data-cell-id="c1"] [data-ev2-replace]').click()
+        page.locator("[data-ev2-insp-replace]").click()
         page.locator("[data-ev2-pk-q]").fill("webpage")
         page.locator('[data-ev2-pk] [data-widget="webpage"]').click()
-        expect(page.locator("#ev2-step-look")).to_be_hidden()
+        expect(page.locator("#ev2-step-look")).to_have_js_property("hidden", True)
+        page.locator('[data-ev2-tab="look"]').click()
         expect(form.locator("[data-ev2-look]")).to_be_visible()
         expect(form.locator("[data-ev2-dashboard-look]")).to_be_hidden()
         assert page.evaluate("window.editorStillHere") is True
@@ -184,11 +189,14 @@ def test_look_returns_live_when_a_sensitive_widget_is_added(server, pw, plugin):
         page.evaluate("window.editorStillHere = true")
         if plugin:
             page.locator('[data-cell-id="c1"] [data-ev2-row]').click()
-            page.locator('[data-cell-id="c1"] [data-ev2-replace]').click()
+            page.locator("[data-ev2-insp-replace]").click()
         else:
-            page.locator('[data-cell-id="c1"] [data-ev2-row]').click()
+            page.locator('[data-cell-id="c1"] [data-ev2-choose]').click()
         page.locator("[data-ev2-pk-q]").fill("word")
         page.locator('[data-ev2-pk] [data-widget="clock_word"]').click()
+        # The new widget's settings open beside the preview; back to the steps.
+        page.wait_for_function("() => EV2.direct.selected() === 'c1' && !EV2.direct.busy()")
+        _steps(page)
         expect(page.locator("#ev2-step-look")).to_be_visible()
         assert page.evaluate("window.editorStillHere") is True
         assert page.locator("#ev2-step-schedules .ev2-sn-n").inner_text() == "5"
@@ -198,9 +206,10 @@ def test_look_returns_live_when_a_sensitive_widget_is_added(server, pw, plugin):
         if plugin == "webpage":
             page.locator('[data-ev2-toggle="widgets"]').click()
             page.locator('[data-cell-id="c1"] [data-ev2-row]').click()
-            page.locator('[data-cell-id="c1"] [data-ev2-replace]').click()
+            page.locator("[data-ev2-insp-replace]").click()
             page.locator("[data-ev2-pk-q]").fill("webpage")
             page.locator('[data-ev2-pk] [data-widget="webpage"]').click()
+            _steps(page)
             expect(page.locator("#ev2-step-look")).to_be_hidden()
             assert page.evaluate("window.editorStillHere") is True
             assert page.locator("#ev2-step-schedules .ev2-sn-n").inner_text() == "4"
@@ -300,8 +309,22 @@ def _open(pw: Any, base: str) -> tuple[Any, Any, list[str]]:
     page.goto(f"{base}/pages/{PAGE_ID}", wait_until="domcontentloaded")
     page.wait_for_function(
         "() => window.EV2 && window.EV2Preview && document.querySelector('.ev2pv-edge')"
+        " && EV2.direct && EV2.direct.cells().length"
     )
     return browser, page, errors
+
+
+def _steps(page: Any) -> None:
+    """Close the cell's side panel, if it is open, to get back to the steps."""
+    if page.locator("[data-ev2-insp]").is_visible():
+        page.locator("[data-ev2-insp-close]").click()
+    page.wait_for_function("() => !document.querySelector('#ev2-steps').hidden")
+
+
+def _select(page: Any, cell_id: str) -> None:
+    """Select a cell by clicking it on the preview (its settings open beside)."""
+    page.locator(f'.ev2pv-cell[data-cell-id="{cell_id}"]').click(position={"x": 30, "y": 30})
+    page.wait_for_function("id => EV2.direct.selected() === id", arg=cell_id)
 
 
 def _cell(app: Flask, page_id: str, cell_id: str) -> Cell:
@@ -485,7 +508,7 @@ def test_replace_with_a_pending_edit_keeps_the_new_widgets_defaults(
     base, app = server
     browser, page, errors = _open(pw, base)
     _type_zoom(page, "c1", "1.5")
-    page.locator('.ev2-cl[data-cell-id="c1"] [data-ev2-replace]').click()
+    page.locator("[data-ev2-insp-replace]").click()
     page.locator("[data-ev2-pk-q]").fill("clock_word")  # the list starts on Weather's category
     page.locator('[data-ev2-pk] [data-widget="clock_word"]').click()
     _wait_for(lambda: _cell(app, PAGE_ID, "c1").plugin == "clock_word", "the swap to be saved")
@@ -526,9 +549,7 @@ def test_padding_preset_saves(server: tuple[str, Flask], pw: Any) -> None:
     base, app = server
     browser, page, errors = _open(pw, base)
     page.locator('.ev2-cl[data-cell-id="c1"] [data-ev2-row]').click()
-    page.locator(
-        '.ev2-cl[data-cell-id="c1"] details.ev2-adv:has-text("Refresh, taps") summary'
-    ).click()
+    page.locator('[data-ev2-tab="look"]').click()
     select = page.locator("#ev2-c1-pad")
     select.select_option("8")
     _wait_for(lambda: _cell(app, PAGE_ID, "c1").padding_override == 8, "the 8 px preset to save")
@@ -660,6 +681,7 @@ def test_look_warning_updates_and_reset_keeps_widget_options(
         assert "override" not in page.locator('[data-ev2-sum="look"]').inner_text()
         page.locator('label[for="ev2-c1-opt-dark_mode"]').click()
         assert theme.is_checked()
+        _steps(page)
         page.locator('[data-ev2-toggle="look"]').click()
         assert "uses its own dark mode" in box.inner_text()
         assert "1 widget overrides it" in page.locator('[data-ev2-sum="look"]').inner_text()
@@ -773,7 +795,7 @@ def test_replace_stops_when_the_pending_save_fails(server: tuple[str, Flask], pw
     label = page.locator("#ev2-c1-opt-label")
     label.fill("Trip")
     # Replace blurs the box, which starts the (failing) save, then picks Hourly.
-    page.locator('.ev2-cl[data-cell-id="c1"] [data-ev2-replace]').click()
+    page.locator("[data-ev2-insp-replace]").click()
     page.locator("[data-ev2-pk-q]").fill("weather_hourly")
     page.locator('[data-ev2-pk] [data-widget="weather_hourly"]').click()
     page.wait_for_function(
@@ -959,13 +981,15 @@ def test_phone_layout_has_no_sideways_scroll_and_44px_targets(
     page.wait_for_function("() => window.EV2 && window.EV2Preview")
     page.locator('.ev2-cl[data-cell-id="c1"] [data-ev2-row]').tap()
     page.evaluate(
-        "() => document.querySelectorAll('.ev2-cl.open details:not([hidden])')"
+        "() => document.querySelectorAll('[data-ev2-insp] details:not([hidden])')"
         ".forEach((d) => (d.open = true))"
     )
-    fonts = page.evaluate(_INPUT_FONTS, ".ev2-cl.open")
+    fonts = page.evaluate(_INPUT_FONTS, "[data-ev2-insp]")
     assert fonts["n"] > 3 and not fonts["small"], fonts
-    assert page.evaluate(_SMALL_TARGETS) == [], "open row"
-    page.locator('.ev2-cl[data-cell-id="c1"] [data-ev2-replace]').tap()
+    assert page.evaluate(_SMALL_TARGETS) == [], "side panel"
+    page.locator('[data-ev2-tab="look"]').tap()
+    assert page.evaluate(_SMALL_TARGETS) == [], "side panel, Look"
+    page.locator("[data-ev2-insp-replace]").tap()
     fonts = page.evaluate(_INPUT_FONTS, "[data-ev2-pk]")
     assert fonts["n"] == 1 and not fonts["small"], fonts
     assert not errors
@@ -1046,28 +1070,23 @@ def test_phone_new_dashboard_by_touch(phone_server: tuple[str, Flask], pw: Any) 
     # A layout preset.
     page.locator("[data-ev2-layout='2x2_grid']").tap()
     page.wait_for_function("() => document.querySelectorAll('.ev2-cl[data-n]').length === 4")
-    # Edit on preview: scrolls up to the preview; the preview carries Done drawing.
+    # On the preview: tap a cell to select it, tap the + on a line to split,
+    # and remove the new empty cell again from the side panel.
     page.wait_for_function("() => window.EV2Preview && document.querySelector('.ev2pv-cell')")
-    page.locator("[data-ev2-draw]").scroll_into_view_if_needed()
-    page.locator("[data-ev2-draw]").tap()
-    page.wait_for_function(
-        "() => document.getElementById('ev2-preview').getBoundingClientRect().top < 300"
-    )
-    assert page.locator("[data-ev2pv-done]").is_visible()
-    # Split a cell by touch; edit mode survives the reload.
-    page.locator(".ev2pv-cell").first.tap()
-    page.locator("[data-ev2pv-tool=split-v]").tap()
+    page.locator(".ev2pv-cell").first.scroll_into_view_if_needed()
+    # (an empty cell's middle is its Add widget button)
+    page.locator(".ev2pv-cell").first.tap(position={"x": 12, "y": 12})
+    page.wait_for_function("() => !!EV2.direct.selected()")
+    plus = page.locator("[data-ev2pv-plus]").first
+    box = plus.bounding_box()
+    assert box and box["width"] >= 43.5 and box["height"] >= 43.5
+    plus.tap()
     page.wait_for_function("() => document.querySelectorAll('.ev2-cl[data-n]').length === 5")
-    page.wait_for_function("() => document.querySelector('.ev2pv-overlay.is-edit')")
-    # Remove one again.
-    page.locator(".ev2pv-cell").first.tap()
-    page.once("dialog", lambda d: d.accept())
-    page.locator("[data-ev2pv-tool=remove]").tap()
+    page.wait_for_selector("[data-ev2-pk]:not([hidden])")
+    page.locator("[data-ev2-pk-close]").tap()
+    page.locator('[data-ev2-insp] [data-ev2-act="remove"]').tap()
     page.wait_for_function("() => document.querySelectorAll('.ev2-cl[data-n]').length === 4")
-    page.locator("[data-ev2pv-done]").tap()
-    page.wait_for_function(
-        "() => document.querySelector('[data-ev2-draw]').getAttribute('aria-pressed') === 'false'"
-    )
+    _steps(page)
     # Widgets: an empty row opens the catalog, which fills the phone.
     page.locator("[data-ev2-next=layout]").scroll_into_view_if_needed()
     page.locator("[data-ev2-next=layout]").tap()
@@ -1082,6 +1101,7 @@ def test_phone_new_dashboard_by_touch(phone_server: tuple[str, Flask], pw: Any) 
     page.keyboard.type("word")
     page.locator('[data-ev2-pk] [data-widget="clock_word"]').tap()
     page.wait_for_function("() => document.querySelector('.ev2-cl[data-widget=\"clock_word\"]')")
+    _steps(page)
     # Look and Lineup by touch.
     page.locator("[data-ev2-next=widgets]").scroll_into_view_if_needed()
     page.locator("[data-ev2-next=widgets]").tap()
@@ -1141,12 +1161,13 @@ def test_phone_edit_mode_widgets_info_and_bar(phone_server: tuple[str, Flask], p
     assert page.locator("#ev2-info-pop").is_visible()
     assert page.locator("#ev2-info-pop button").bounding_box()["height"] >= 43.5
     page.mouse.click(20, 500)
-    # A row expands, Replace opens the catalog, Look opens and its slider works.
+    # A row opens the cell's side panel; Change widget opens the catalog.
     page.locator('.ev2-cl[data-cell-id="c1"] [data-ev2-row]').tap()
-    assert page.locator('.ev2-cl[data-cell-id="c1"]').get_attribute("class").find("open") >= 0
-    page.locator('.ev2-cl[data-cell-id="c1"] [data-ev2-replace]').tap()
+    assert page.locator("[data-ev2-insp]").is_visible()
+    page.locator("[data-ev2-insp-replace]").tap()
     assert page.locator("[data-ev2-pk]").is_visible()
     page.locator("[data-ev2-pk-keep]").tap()
+    _steps(page)
     # The bottom bar clears the home indicator and stays below the content it follows.
     bar = page.locator(".ev2-bar").bounding_box()
     assert bar and bar["y"] + bar["height"] <= 852
@@ -1174,17 +1195,37 @@ def test_grey_display_preview_is_greyed_like_the_classic_editor(
     browser.close()
 
 
-def test_phone_swap_widgets_with_the_move_buttons(phone_server: tuple[str, Flask], pw: Any) -> None:
+def test_phone_swap_widgets_by_dragging_a_selected_cell(
+    phone_server: tuple[str, Flask], pw: Any
+) -> None:
+    """On touch a tap selects a cell; dragging the selected cell onto another
+    swaps them (an unselected cell lets the page scroll)."""
     base, app = phone_server
     browser, page, errors = _phone(pw, "iPhone 15", 393, 852)
     page.goto(f"{base}/pages/medit", wait_until="domcontentloaded")
-    page.wait_for_function("() => window.EV2 && window.EV2Preview")
-    page.locator('.ev2-cl[data-cell-id="c1"] [data-ev2-row]').tap()
-    button = page.locator('.ev2-cl[data-cell-id="c1"] [data-ev2-move="down"]')
-    button.scroll_into_view_if_needed()
-    box = button.bounding_box()
-    assert box and box["width"] >= 43.5 and box["height"] >= 43.5
-    button.tap()
+    page.wait_for_function("() => window.EV2 && window.EV2Preview && EV2.direct.cells().length")
+    a = page.locator('.ev2pv-cell[data-cell-id="c1"]')
+    a.scroll_into_view_if_needed()
+    a.tap()
+    page.wait_for_function("() => EV2.direct.selected() === 'c1'")
+    for b in page.locator(".ev2pv-selbar button").all():
+        box = b.bounding_box()
+        assert box and box["width"] >= 43.5 and box["height"] >= 43.5
+    ab = a.bounding_box()
+    bb = page.locator('.ev2pv-cell[data-cell-id="c2"]').bounding_box()
+    assert ab and bb
+    x0, y0 = ab["x"] + ab["width"] / 2, ab["y"] + ab["height"] * 0.6
+    x1, y1 = bb["x"] + bb["width"] / 2, bb["y"] + bb["height"] / 2
+    cdp = page.context.new_cdp_session(page)
+
+    def touch(kind: str, x: float, y: float) -> None:
+        points = [] if kind == "touchEnd" else [{"x": x, "y": y}]
+        cdp.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": points})
+
+    touch("touchStart", x0, y0)
+    for k in range(1, 11):
+        touch("touchMove", x0 + (x1 - x0) * k / 10, y0 + (y1 - y0) * k / 10)
+    touch("touchEnd", x1, y1)
     _wait_for(
         lambda: _cell(app, "medit", "c1").plugin == "clock_word", "the swap to save", page=page
     )
@@ -1193,26 +1234,21 @@ def test_phone_swap_widgets_with_the_move_buttons(phone_server: tuple[str, Flask
     browser.close()
 
 
-def test_done_drawing_reads_on_its_own_background(server: tuple[str, Flask], pw: Any) -> None:
+def test_add_widget_reads_on_its_own_background(server: tuple[str, Flask], pw: Any) -> None:
     # #607: the editor's button reset and the shell's button:hover outranked
-    # the bare class, so Done drawing was black on black, and black on white
-    # under the pointer.
+    # the bare class, so the preview's button (then Done drawing) was black on
+    # black, and black on white under the pointer.
     base, _app = server
     browser, page, errors = _open(pw, base)
     try:
-        page.locator('[data-ev2-toggle="layout"]').click()
-        page.locator("[data-ev2-draw]").click()
-        done = page.locator("[data-ev2pv-done]")
-        done.wait_for(state="visible")
+        add = page.locator("[data-ev2pv-add]")
+        add.wait_for(state="visible")
         js = "el => { const s = getComputedStyle(el); return [s.color, s.backgroundColor]; }"
-        idle = done.evaluate(js)
-        draw = page.locator("[data-ev2-draw]").evaluate(js)
+        idle = add.evaluate(js)
         assert idle[0] != idle[1], idle
-        # The same pair as the pressed Edit on preview beside it.
-        assert idle == draw, (idle, draw)
-        done.hover()
-        hovered = done.evaluate(js)
-        assert hovered == idle, (hovered, idle)
+        add.hover()
+        hovered = add.evaluate(js)
+        assert hovered[0] != hovered[1], hovered
         assert not errors, errors
     finally:
         browser.close()

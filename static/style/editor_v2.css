@@ -1582,17 +1582,6 @@
 .ev2 .ev2-cl-go--pick:hover {
   color: var(--ev2-acc-hover);
 }
-.ev2-cl.open {
-  background: var(--t-surface-soft);
-  box-shadow: inset 0 1px 0 var(--t-border-strong);
-}
-.ev2-cl.open .ev2-cl-go .ph {
-  transform: rotate(90deg);
-}
-.ev2-cl-b {
-  padding: 0 var(--ev2-gap) var(--ev2-gap-section) var(--ev2-indent);
-  animation: ev2-in 0.2s var(--ev2-ease);
-}
 .ev2-cell-form {
   margin: 0;
 }
@@ -2507,9 +2496,6 @@ body:has(#ev2-bar) :is(#job-tray, #agent-follow) {
   .ev2 .ev2-cl-row .ev2-grip {
     display: none;
   }
-  .ev2-cl-b {
-    padding: 0 var(--ev2-indent) var(--ev2-gap);
-  }
   .ev2 .ev2-cl-go {
     min-width: 44px;
     min-height: 44px;
@@ -2527,11 +2513,6 @@ body:has(#ev2-bar) :is(#job-tray, #agent-follow) {
     display: inline-flex;
     align-items: center;
     min-height: 44px;
-  }
-  /* Replace sits in the open row's header: give the 44px button room so
-     it doesn't touch the row's top edge. */
-  .ev2 .ev2-cl.open .ev2-cl-head {
-    padding-block: var(--t-space-2);
   }
   .ev2-lineups-row-actions .ev2-link {
     min-width: 44px;
@@ -2683,5 +2664,212 @@ body:has(#ev2-bar) :is(#job-tray, #agent-follow) {
   .ev2-icon-picker .icon-picker-grid button {
     min-width: 44px;
     min-height: 44px;
+  }
+}
+
+/* ----- the side panel: the selected cell's settings ---------------------- */
+/* It takes the steps' place while a cell is selected (direct.js). */
+.ev2-insp[hidden],
+.ev2-steps[hidden] {
+  display: none;
+}
+.ev2-insp {
+  position: sticky;
+  top: var(--ev2-gap-section);
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - var(--ev2-gap-section) * 2);
+  border: 1px solid var(--t-border-strong);
+  border-radius: var(--ev2-r);
+  background: var(--t-surface);
+}
+.ev2-insp-head {
+  display: flex;
+  align-items: center;
+  gap: var(--ev2-gap-tight);
+  padding: var(--ev2-gap-tight) var(--ev2-gap-tight) var(--ev2-gap-tight) var(--t-space-1);
+  border-bottom: 1px solid var(--ev2-divider);
+}
+.ev2-insp-head > .ev2-iconbtn,
+.ev2-insp-head > .ev2-btn {
+  flex: none;
+}
+.ev2-insp-title {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0 var(--ev2-gap-tight);
+  min-width: 0;
+  margin: 0;
+  font-size: var(--ev2-fs-body, 15px);
+  font-weight: 600;
+}
+.ev2-insp-title .ph {
+  align-self: center;
+  color: var(--t-fg-soft);
+}
+.ev2-insp-title small {
+  color: var(--t-muted);
+  font-size: var(--ev2-fs-help);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.ev2-insp-tabs {
+  display: flex;
+  gap: var(--ev2-gap);
+  padding: 0 var(--ev2-gap);
+  border-bottom: 1px solid var(--ev2-divider);
+}
+.ev2-insp-tabs[hidden],
+.ev2-insp-tabs [hidden] {
+  display: none;
+}
+.ev2 .ev2-insp-tabs button {
+  height: var(--ev2-control-sm);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--t-fg-soft);
+  font: inherit;
+  font-size: var(--ev2-fs-label);
+  cursor: pointer;
+  box-shadow: inset 0 -2px 0 transparent;
+}
+.ev2 .ev2-insp-tabs button:hover {
+  background: none;
+  color: var(--t-fg);
+}
+.ev2 .ev2-insp-tabs button[aria-selected="true"] {
+  color: var(--t-fg);
+  font-weight: 600;
+  box-shadow: inset 0 -2px 0 var(--t-fg);
+}
+.ev2-insp-body,
+.ev2-insp-rules {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 0 var(--ev2-gap) var(--ev2-gap);
+}
+.ev2-insp-body[hidden],
+.ev2-insp-rules[hidden],
+.ev2-cp[hidden],
+.ev2-pane[hidden],
+.ev2-insp-empty[hidden] {
+  display: none;
+}
+.ev2-insp-body .ev2-wsub {
+  margin-top: var(--ev2-gap);
+}
+.ev2-insp-body .ev2-pane > .ev2-help:first-child {
+  margin: var(--ev2-gap) 0 0;
+}
+.ev2-insp-body .ev2-cv-foot {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.ev2-insp-body .ev2-cv-status:not(:empty) {
+  margin-top: var(--ev2-gap);
+}
+.ev2-insp-empty {
+  display: grid;
+  justify-items: start;
+  gap: var(--ev2-gap-tight);
+  padding-top: var(--ev2-gap);
+  color: var(--t-fg-soft);
+  font-size: var(--ev2-fs-label);
+}
+.ev2-insp-empty p {
+  margin: 0;
+}
+.ev2-insp-note {
+  margin: 0;
+  padding: 0 var(--ev2-gap);
+  color: var(--t-fg-soft);
+  font-size: var(--ev2-fs-help);
+}
+.ev2-insp-note:not(:empty) {
+  padding-top: var(--ev2-gap-tight);
+}
+.ev2-insp-note.is-warn {
+  color: var(--t-danger, var(--t-accent));
+  font-weight: 600;
+}
+.ev2-insp-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ev2-gap-tight);
+  padding: var(--ev2-gap-tight) var(--ev2-gap);
+  border-top: 1px solid var(--ev2-divider);
+}
+.ev2-insp-foot [hidden] {
+  display: none;
+}
+:is(.ev2, .ev2-bar) .ev2-btn--danger {
+  color: var(--t-danger, var(--ev2-acc));
+}
+:is(.ev2, .ev2-bar) .ev2-btn--danger:hover:not(:disabled) {
+  border-color: var(--t-danger, var(--ev2-acc));
+}
+
+/* The overview row of the selected cell. */
+.ev2-cl.open {
+  box-shadow: inset 3px 0 0 var(--t-fg);
+}
+
+/* Undo / redo beside Saved. */
+.ev2-hist {
+  display: inline-flex;
+  gap: 2px;
+}
+:is(.ev2) .ev2-hist .ev2-iconbtn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+/* The Layout step's snap row. */
+.ev2-lrow--snap .c {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.ev2-lrow--quiet {
+  border-bottom: 0;
+}
+.ev2-lrow--quiet .t:empty {
+  display: none;
+}
+
+/* The catalog steps aside while a widget is dragged onto the preview. */
+.ev2-pk-pop.is-dragging-out,
+.ev2-pk-scrim.is-dragging-out {
+  opacity: 0.08;
+  pointer-events: none;
+  transition: opacity 0.15s;
+}
+.ev2-pk-row[draggable="true"] {
+  cursor: grab;
+}
+
+@container ev2 (max-width: 820px) {
+  .ev2-insp {
+    position: static;
+    max-height: none;
+  }
+}
+@media (max-width: 640px), (pointer: coarse) {
+  .ev2 .ev2-insp-tabs button {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  .ev2 .ev2-insp-foot .ev2-btn {
+    min-height: 44px;
+  }
+  .ev2 .ev2-hist .ev2-iconbtn {
+    width: 44px;
+    height: 44px;
   }
 }

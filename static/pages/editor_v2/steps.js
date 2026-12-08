@@ -152,7 +152,6 @@
     const was = open;
     if (key && EV2.isNew) setProgress(ALL_KEYS.indexOf(key) + 1);
     open = key;
-    if (was === "layout" && key !== "layout") setDraw(false);
     if (was === "widgets" && key !== "widgets" && EV2.widgets) EV2.widgets.closeAll();
     render();
     if (o.scroll && key) {
@@ -287,73 +286,19 @@
     if (!b) return;
     const slug = b.dataset.ev2Layout;
     if (slug === "custom") return;
-    const slots = Number(b.dataset.slots || 0);
-    const losing = [...root.querySelectorAll(".ev2-cl[data-n]")]
-      .slice(slots)
-      .filter((li) => li.dataset.widget)
-      .map((li) => li.dataset.item || li.dataset.widget);
-    if (
-      losing.length &&
-      !window.confirm(
-        `${b.dataset.name} has ${slots} cell${slots === 1 ? "" : "s"}, so ` +
-          `${losing.length} widget${losing.length === 1 ? "" : "s"} won't fit and will be removed ` +
-          `with their settings:\n\n${losing.join("\n")}\n\nDrag them into the cells you're keeping first if you want them.`
-      )
-    )
-      return;
     root.querySelectorAll("[data-ev2-layout]").forEach((x) => {
       x.classList.toggle("on", x === b);
       x.setAttribute("aria-pressed", x === b ? "true" : "false");
     });
+    // Widgets that don't fit the preset are dropped; Undo brings them back.
     EV2.flush()
       .then(() => EV2.post(cfg.layoutUrl, { layout: slug }))
       .then(() => {
         if (EV2.isNew) setProgress(2);
+        if (EV2.direct) return EV2.direct.reloadCells(`${b.dataset.name} layout`);
         EV2.reload();
       })
       .catch(() => {});
-  });
-
-  // Edit on preview (split / remove happen on the preview, preview.js).
-  const drawBtn = root.querySelector("[data-ev2-draw]");
-  const drawbar = root.querySelector("[data-ev2-drawbar]");
-  let drawing = false;
-  function setDraw(on) {
-    if (!drawBtn || drawing === on) return;
-    drawing = on;
-    // Split and remove reload the page; the reload brings edit mode back.
-    EV2.ui.draw = on;
-    drawBtn.setAttribute("aria-pressed", on ? "true" : "false");
-    drawBtn.classList.toggle("ev2-btn--primary", on);
-    drawBtn.querySelector("span").textContent = on ? "Done drawing" : "Edit on preview";
-    if (drawbar) drawbar.hidden = !on;
-    EV2.emit("ev2:edit-mode", { on });
-    if (on) EV2.emit("ev2:snap", snapState());
-    // Stacked layout: the preview sits above the steps, out of sight from
-    // this switch. Take the user to it.
-    if (on && !restoring && stacked()) {
-      document
-        .getElementById("ev2-preview")
-        ?.scrollIntoView({ block: "start", behavior: "smooth" });
-    }
-  }
-  let restoring = false;
-  // The preview is above the steps when the editor grid has one column
-  // (a container query in editor_v2.css decides).
-  function stacked() {
-    const ed = root.querySelector(".ev2-ed");
-    return Boolean(ed) && getComputedStyle(ed).gridTemplateColumns.trim().split(/\s+/).length < 2;
-  }
-  EV2.on("ev2:edit-done", () => {
-    setDraw(false);
-    drawBtn?.focus({ preventScroll: true });
-  });
-  drawBtn?.addEventListener("click", () => setDraw(!drawing));
-  EV2.onEscape(() => {
-    if (!drawing) return false;
-    setDraw(false);
-    drawBtn.focus();
-    return true;
   });
 
   // Snap to grid: not in the contract's event list; published for the
@@ -382,18 +327,14 @@
     .forEach((i) => i.addEventListener("change", publishSnap));
   EV2.snap = snapState();
 
+  // Stretch the cells to this display. Undo puts them back.
   root.querySelector("[data-ev2-refit]")?.addEventListener("click", () => {
-    const w = cfg.panelW;
-    const h = cfg.panelH;
-    if (
-      !window.confirm(
-        `Stretch every cell to fit the ${w}×${h} panel? Uneven stretching can soften lines that met exactly; you can drag them back on the preview.`
-      )
-    )
-      return;
     EV2.flush()
       .then(() => EV2.post(cfg.refitUrl, {}))
-      .then(() => EV2.reload())
+      .then(() => {
+        if (EV2.direct) return EV2.direct.reloadCells("Stretch to fit");
+        EV2.reload();
+      })
       .catch(() => {});
   });
 
@@ -435,8 +376,9 @@
       .map((li) => li.dataset.cellId)
       .sort();
     const got = cells.map((c) => c.id).sort();
-    // A split or remove changed the set of cells: re-render from the server.
-    if (have.join() !== got.join()) {
+    // A split or remove changed the set of cells. The editor's own state
+    // (direct.js) redraws the rows; without it, re-render from the server.
+    if (have.join() !== got.join() && !EV2.direct) {
       EV2.reload();
       return;
     }
@@ -465,13 +407,6 @@
       if (txt) txt.textContent = `Cell ${li.dataset.n} · ${li.dataset.shape}`;
     });
   });
-
-  // Back from a split / remove reload: edit mode was on, so it still is.
-  if (restored.draw && open === "layout" && drawBtn && !drawBtn.disabled) {
-    restoring = true;
-    setDraw(true);
-    restoring = false;
-  }
 
   EV2.steps = {
     open: openStep,

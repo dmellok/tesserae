@@ -2626,9 +2626,11 @@ def test_dashboard_sidebar_widget_links_open_the_grid_and_canvas_widgets(
         widgets = page.locator(".ds-widgets")
         expect(widgets.locator("li")).to_have_count(2)
         widgets.locator('a[href$="?widget=date2"]').click()
+        # The link selects the cell: its row is marked and its settings open.
         expect(
             page.locator('.ev2-step[data-step="widgets"] [data-cell-id="date2"] [data-ev2-row]')
-        ).to_have_attribute("aria-expanded", "true")
+        ).to_have_attribute("aria-pressed", "true")
+        expect(page.locator("[data-ev2-insp]")).to_be_visible()
         page.goto(base + "/decks/morning/edit")
         page.locator('[data-expand="agenda"]').click()
         expect(widgets.locator("li")).to_have_count(2)

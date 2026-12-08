@@ -20,7 +20,7 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 ### Changed
 
 - The guide an agent reads for control panels says how far each motion goes (a pulse swells 14%), adds blink and drift, and says where roll, the clock card, a bar's radius, a stack in a free box and "is" behave other than they read.
-
+- The dashboard editor is worked on the preview itself: click a cell to select it and set it up in a side panel (Content, Look), drag its edges to resize with snapping to the grid and to its neighbours, drag a cell onto another to swap or place it beside, use the + on a shared edge to split, and drop a widget from the catalogue onto the preview. Removing a widget leaves an empty space, removing an empty space merges it into a neighbour when one lines up, and every change can be undone (Ctrl or Cmd Z) instead of asking first. Duplicate, copy and paste work across dashboards, and nothing reloads the page. New endpoints read the cells and replace them in one checked step.
 - The control panel editor's preview draws with the renderer at tesserae-native ae043d8: a page that slides, and the screen's sheet as it comes and goes, slide as pictures taken once, and the pull that brings the sheet is read from the pointer itself, down in the top sixth of the glass and a tenth of its height down.
 - The names a lit screen's sheet rolls when its mark is tapped have an @ before them, as they are written on GitHub.
 - The control panel editor's preview draws with the renderer at tesserae-native f9b248f, which keeps pages built and writes slides straight onto a lit glass where its host can.

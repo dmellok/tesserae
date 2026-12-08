@@ -1,19 +1,19 @@
 """Dashboard editor v2: every bundled widget's settings panel has one shape.
 
-A dashboard with one cell per bundled widget; each row is opened at desktop
-and phone width and checked:
+A dashboard with one cell per bundled widget; each cell is selected (its
+settings open in the side panel) at desktop and phone width and checked:
 
-- the cell form's children are only the known blocks (description, a
-  choices note, the main options, the collapsible sections, the footer), with
-  no loose text between them (#: "Checking capture status..." once sat
+- the cell form holds the Content pane, the Look pane and the footer, in that
+  order, and the Content pane's children are only the known blocks
+  (description, a choices note, the main options, the collapsible sections),
+  with no loose text between them (#: "Checking capture status..." once sat
   between "More Dashboard settings" and "Look of this cell");
-- status text lives in the footer's status slot, nowhere else;
-- the footer reads: status line, then "Empty this cell" (link, left), then the
-  buttons, Done (primary) last, in DOM order and on screen;
+- status text lives in the footer's status slot, nowhere else, and the side
+  panel's own footer has Remove;
 - "More <widget> settings" counts the fields it shows;
 - the options are compact: each section's switches are one group, short
   fields (numbers, short selects) pair up on the two-column grid wherever
-  they can, nothing overflows the row or clips a label or a short select's
+  they can, nothing overflows the panel or clips a label or a short select's
   text, and on a phone every option control is a 44px target.
 """
 
@@ -57,41 +57,57 @@ pytestmark = [
 PAGE_ID = "every-widget"
 
 # Direct children a cell form may have (hidden inputs and <noscript> aside),
-# in the order they must come.
-ALLOWED_BLOCKS = [
-    "p.ev2-wsub",
-    "p.ev2-note",
-    "div.ev2-opts:not(.ev2-opts--tail)",
-    "details.ev2-adv, p[data-ev2-dashboard-look]",
-    "div.ev2-cv-foot",
-]
+# in the order they must come, and the same for its Content pane.
+ALLOWED_BLOCKS = {
+    "form": [
+        'div[data-ev2-pane="content"]',
+        'div[data-ev2-pane="look"]',
+        "div.ev2-cv-foot",
+    ],
+    "content": [
+        "p.ev2-wsub",
+        "p.ev2-note",
+        "div.ev2-opts:not(.ev2-opts--tail), p.ev2-help",
+        "details.ev2-adv",
+    ],
+}
 
-CHECK_JS = """
+FORMS = "[...document.querySelectorAll('[data-ev2-insp-forms] [data-ev2-cell-form]')].filter((f) => f.querySelector('[data-ev2-plugin]').value)"
+
+CHECK_JS = (
+    """
 (allowed) => {
   const out = [];
-  const forms = [...document.querySelectorAll('.ev2-cl[data-widget] [data-ev2-cell-form]')];
+  const forms = FORMS;
   for (const form of forms) {
     const id = form.dataset.cellId;
     const plugin = form.querySelector('[data-ev2-plugin]').value;
     EV2.widgets.openRow(id);
     const bad = (msg) => out.push(`${plugin}: ${msg}`);
-    const body = form.closest('.ev2-cl-b');
-    if (body.hidden) bad('row did not open');
+    const body = form.closest('[data-ev2-cp]');
+    if (body.hidden || document.querySelector('[data-ev2-insp]').hidden) bad('panel did not open');
+    if (EV2.direct.selected() !== id) bad('cell is not selected');
 
     // 1. Only known blocks, in order, no loose text.
-    let rank = 0;
-    for (const n of form.childNodes) {
-      if (n.nodeType === Node.TEXT_NODE) {
-        if (n.textContent.trim()) bad(`loose text "${n.textContent.trim()}"`);
-        continue;
+    const blocksOf = (el, list) => {
+      let rank = 0;
+      for (const n of el.childNodes) {
+        if (n.nodeType === Node.TEXT_NODE) {
+          if (n.textContent.trim()) bad(`loose text "${n.textContent.trim()}"`);
+          continue;
+        }
+        if (n.nodeType !== Node.ELEMENT_NODE) continue;
+        if (n.matches('input[type=hidden], noscript')) continue;
+        const r = list.findIndex((sel) => n.matches(sel));
+        if (r < 0) bad(`unexpected block <${n.tagName.toLowerCase()} class="${n.className}">`);
+        else if (r < rank) bad(`${list[r]} comes after ${list[rank]}`);
+        else rank = r;
       }
-      if (n.nodeType !== Node.ELEMENT_NODE) continue;
-      if (n.matches('input[type=hidden], noscript')) continue;
-      const r = allowed.findIndex((sel) => n.matches(sel));
-      if (r < 0) bad(`unexpected block <${n.tagName.toLowerCase()} class="${n.className}">`);
-      else if (r < rank) bad(`${allowed[r]} comes after ${allowed[rank]}`);
-      else rank = r;
-    }
+    };
+    blocksOf(form, allowed.form);
+    const pane = form.querySelector(':scope > [data-ev2-pane="content"]');
+    if (!pane) bad('no Content pane');
+    else blocksOf(pane, allowed.content);
     const blocks = [...form.children].filter((el) => !el.matches('input[type=hidden], noscript'));
     if (!blocks.length || !blocks[blocks.length - 1].matches('.ev2-cv-foot'))
       bad('footer is not the last block');
@@ -108,29 +124,10 @@ CHECK_JS = """
       if (el !== slot) bad(`status element outside the footer slot: ${el.outerHTML.slice(0, 80)}`);
     });
 
-    // 3. Footer order: status, link, buttons, Done last; screen agrees.
-    if (foot) {
-      const kids = [...foot.children].filter((el) => !el.matches('.sp'));
-      if (kids[0] !== slot) bad('status slot is not first in the footer');
-      const done = foot.querySelector('[data-ev2-done]');
-      const empty = foot.querySelector('[data-ev2-empty]');
-      if (kids[kids.length - 1] !== done) bad('Done is not last in the footer');
-      if (!empty) bad('no "Empty this cell"');
-      else {
-        const order = kids.indexOf(empty);
-        const firstButton = kids.findIndex((el) => el.matches('button:not(.ev2-link), .ev2-mv'));
-        if (order > firstButton) bad('"Empty this cell" comes after a button');
-        const e = empty.getBoundingClientRect();
-        const d = done.getBoundingClientRect();
-        if (!(e.right <= d.left + 1 || e.bottom <= d.top + 1))
-          bad('"Empty this cell" is not left of (or above) Done on screen');
-      }
-      if (slot && slot.textContent.trim()) {
-        const s = slot.getBoundingClientRect();
-        const d = done.getBoundingClientRect();
-        if (s.bottom > d.top + 1) bad('status line is not above the footer actions');
-      }
-    }
+    // 3. The side panel's own footer (pinned under its scrolling body) has
+    //    Remove.
+    const remove = document.querySelector('[data-ev2-insp] [data-ev2-act="remove"]');
+    if (!remove || !remove.getClientRects().length) bad('no Remove in the side panel');
 
     // 4. "More settings" is never an empty disclosure, and every group's
     //    summary has one form: how many settings are changed, or "defaults".
@@ -147,19 +144,23 @@ CHECK_JS = """
   return {checked: forms.length, problems: out};
 }
 """
+).replace("FORMS", FORMS)
 
 
 # The compact layout, measured with every group open. A "section" is one
 # .ev2-opts grid (the main options, "More", "Look", "Refresh, taps and
 # dithering").
-LAYOUT_JS = """
+LAYOUT_JS = (
+    """
 (phone) => {
   const out = [];
   const visible = (el) => el.getClientRects().length > 0;
   const canvas = document.createElement('canvas').getContext('2d');
-  const forms = [...document.querySelectorAll('.ev2-cl[data-widget] [data-ev2-cell-form]')];
+  const forms = FORMS;
   for (const form of forms) {
     EV2.widgets.openRow(form.dataset.cellId);
+    // Both tabs' panes at once, every group open.
+    form.querySelectorAll('[data-ev2-pane]').forEach((p) => { p.hidden = false; });
     form.querySelectorAll('details.ev2-adv').forEach((d) => { if (!d.hidden) d.open = true; });
     const plugin = form.querySelector('[data-ev2-plugin]').value;
     const bad = (msg) => out.push(`${plugin}: ${msg}`);
@@ -289,6 +290,7 @@ LAYOUT_JS = """
   return {checked: forms.length, problems: out};
 }
 """
+).replace("FORMS", FORMS)
 
 
 @pytest.fixture(scope="module")
@@ -340,7 +342,9 @@ def _open(pw: Any, base: str, width: int) -> tuple[Any, Any, list[str]]:
     errors: list[str] = []
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.goto(f"{base}/pages/{PAGE_ID}", wait_until="domcontentloaded")
-    page.wait_for_function("() => window.EV2 && EV2.widgets && EV2.cellStatus")
+    page.wait_for_function(
+        "() => window.EV2 && EV2.widgets && EV2.cellStatus && EV2.direct && EV2.direct.cells().length"
+    )
     page.evaluate("() => EV2.steps && EV2.steps.open('widgets')")
     return browser, page, errors
 
@@ -381,7 +385,7 @@ def test_a_long_look_override_ends_in_an_ellipsis_with_its_name_in_the_title(
             """() => {
               EV2.widgets.openRow('w00');
               const form = document.querySelector('[data-ev2-cell-form][data-cell-id="w00"]');
-              form.querySelector('details[data-ev2-adv="look"]').open = true;
+              EV2.direct.tab('look');
               const sel = form.querySelector('select[name="theme"]');
               const blank = sel.options[0].text;
               const long = [...sel.options].sort((a, b) => b.text.length - a.text.length)[0];

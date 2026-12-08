@@ -132,7 +132,7 @@ def test_a_long_widget_name_keeps_its_family_tag(pw: Any, server: Any) -> None:
         cell = f"m{MARKET_IDS.index('picture_google_album')}"
         got = page.evaluate(
             """(id) => {
-              const row = document.querySelector(`[data-ev2-cell-form][data-cell-id="${id}"]`).closest('.ev2-cl');
+              const row = document.querySelector(`.ev2-cl[data-cell-id="${id}"]`);
               row.style.width = '240px';
               const b = row.querySelector('.ev2-cl-n b');
               const nm = b.querySelector('.nm'), tag = b.querySelector('.ev2-tag');

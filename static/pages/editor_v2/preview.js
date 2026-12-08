@@ -11,20 +11,25 @@
 //    and draggable lines on top, Live / "As the panel shows it", reload and
 //    open-at-100%.
 //
-// Contract with the steps side (page_editor_v2.html), all CustomEvents on
-// document:
-//   ev2:cell-select    {cellId}            out: a cell was clicked (not in edit mode)
-//   ev2:layout-changed {cells}             out: a resize / split / remove was saved;
-//                                           cells = [{id, x, y, w, h, plugin}]
-//   ev2:cell-focus     {cellId|null}       in:  outline this cell (a row opened/closed)
-//   ev2:edit-mode      {on, snap?}         in:  "Edit on preview" toggle. Optional
-//                                           snap = {cols, rows} turns grid snapping on,
-//                                           snap = null turns it off, omitted = unchanged.
+// Contract with the rest of the editor, all CustomEvents on document:
+//   ev2:cell-select    {cellId}            out: a cell was clicked
+//   ev2:add            {cell, side}        out: the + between two cells
+//   ev2:move           {cell, target, side|null}  out: a cell dropped on another
+//                                           (side null = swap the two)
+//   ev2:drop-widget    {cell, side|null, widget}  out: a catalog row dropped
+//   ev2:layout-changed {cells}             out: a resize was saved without
+//                                           direct.js (the pane on its own)
+//   ev2:selected       {cellId|null}       in:  the selected cell (direct.js)
+//   ev2:cell-focus     {cellId|null}       in:  outline this cell (a row hovered)
 //   ev2:snap           {on, cols, rows}    in:  snap-to-grid changed (steps.js)
-//   ev2:saved          {cells?}            in:  something that changes rendering was
-//                                           saved; the pane reloads and re-reads the
-//                                           layout and displays. Pass cells to skip
-//                                           the re-read of the layout.
+//   ev2:saved          {cells?|form?}      in:  something that changes rendering was
+//                                           saved; the pane reloads. With cells
+//                                           the layout comes with it; without
+//                                           either it re-reads the editor page.
+//   ev2:cells          {cells}             in:  new boxes, no reload
+//   ev2:note           {text, warn}        in:  a message for the status line
+// A resize goes through window.EV2.direct.setLayout (undo history) when the
+// full editor is there, else straight to batch_cells.
 // window.EV2Preview = {reload(), setTab(groupKey), sync()}. groupKey is the
 // group's "WxH-device" key, "WxH" (first matching size), or its index.
 
@@ -513,10 +518,9 @@
     group: 0,
     mode: store.get(MODE_KEY) === "panel" ? "panel" : "live",
     zoom: "1",
-    edit: false,
     snap: null, // {cols, rows}
-    selected: null, // edit mode: the cell the Split / Remove tools act on
-    focused: null, // the cell whose row is open on the left
+    selected: null, // the selected cell (direct.js): handles and toolbar
+    focused: null, // the cell whose row is under the pointer on the left
     drag: null,
     saving: false,
     // A new dashboard that hasn't reached the layout step: a screen-sized
@@ -850,24 +854,19 @@
   }
 
   // ------------------------------------------------------------------ overlay
+  // The tiles over the render: one button per cell, the lines between them
+  // (drag to resize, + to add a cell there), and for the selected cell a
+  // handle on each edge and corner that can move, its size, and a small
+  // toolbar.
   function axisLen(map, axis) {
     return map[axis].s1 - map[axis].s0;
   }
-  // With snap to grid on, splits cut on a grid line too.
-  function splitGrid(axis) {
-    const f = frame();
-    if (!state.snap || !f || !f.map) return null;
-    const ax = f.map[axis];
-    return {
-      r0: ax.s0,
-      step: (ax.s1 - ax.s0) / (axis === "x" ? state.snap.cols : state.snap.rows),
-    };
-  }
+  const direct = () => (window.EV2 && window.EV2.direct) || null;
+  const clickWord = () =>
+    window.matchMedia && window.matchMedia("(hover: none)").matches ? "Tap" : "Click";
 
   function hint() {
     const f = frame();
-    // "Tap" on a touch screen, "Click" with a mouse.
-    const click = window.matchMedia && window.matchMedia("(hover: none)").matches ? "Tap" : "Click";
     let text;
     if (state.placeholder || !data.cells.length) text = "Pick a layout to split the screen.";
     else if (f && f.map && f.map.rotated) {
@@ -875,16 +874,114 @@
         (g) => !G.axisMap(data.cells, g.w, g.h, sbId(), sbOver()).rotated
       );
       text = flat
-        ? `This display is turned the other way. Resize, split and remove on the ${flat.w}×${flat.h} tab.`
-        : `${click} a cell to edit its widget.`;
-    } else if (state.edit)
-      text = `${click} a cell to split or remove it. Drag the line between two cells to resize.`;
-    else text = `${click} a cell to edit its widget. Drag the line between two cells to resize.`;
+        ? `This display is turned the other way. Resize and move cells on the ${flat.w}×${flat.h} tab.`
+        : `${clickWord()} a cell to edit its widget.`;
+    } else if (state.selected)
+      text = "Drag the handles to resize, or drag the cell onto another to move it. Esc lets go.";
+    else
+      text = `${clickWord()} a cell to select it. Drag a cell onto another to move it, or use + between two cells to add one.`;
     hintEl.textContent = text;
   }
 
   function focusKey(el) {
     return el && el.dataset ? el.dataset.fk || null : null;
+  }
+
+  // Grid units and display pixels of a cell, for its size label.
+  function sizeText(c, r, map) {
+    const fmt = (v) => String(Math.round(v * 10) / 10);
+    const px = `${Math.round(r.w)} × ${Math.round(r.h)} px`;
+    if (!state.snap || !map) return px;
+    const cw = axisLen(map, "x") / state.snap.cols;
+    const ch = axisLen(map, "y") / state.snap.rows;
+    return `${fmt(c.w / cw)} × ${fmt(c.h / ch)} · ${px}`;
+  }
+
+  function place(node, r, g) {
+    node.style.left = pct((r.x / g.w) * 100);
+    node.style.top = pct((r.y / g.h) * 100);
+    node.style.width = pct((r.w / g.w) * 100);
+    node.style.height = pct((r.h / g.h) * 100);
+  }
+
+  // The lines on each side of cell ``id`` that can move: {left, right, top, bottom}.
+  function sidesOf(id, edges) {
+    const out = {};
+    edges.forEach((e) => {
+      if (e.dir === "v" && e.a.includes(id)) out.right = e;
+      if (e.dir === "v" && e.b.includes(id)) out.left = e;
+      if (e.dir === "h" && e.a.includes(id)) out.bottom = e;
+      if (e.dir === "h" && e.b.includes(id)) out.top = e;
+    });
+    return out;
+  }
+
+  const SIDE_WORD = { left: "Left", right: "Right", top: "Top", bottom: "Bottom" };
+
+  function handles(c, r, g, edges) {
+    const sides = sidesOf(c.id, edges);
+    const nodes = [];
+    const n = cellNumber(c.id);
+    const add = (key, list, focusable) => {
+      if (list.some((e) => !e)) return;
+      const h = make("div", `ev2pv-handle ev2pv-handle--${key}`);
+      h.dataset.fk = `handle:${key}`;
+      h._edges = list;
+      h.style.left = pct(
+        ((r.x + (key.includes("r") ? r.w : key.includes("l") ? 0 : r.w / 2)) / g.w) * 100
+      );
+      h.style.top = pct(
+        ((r.y + (key.includes("b") ? r.h : key.includes("t") ? 0 : r.h / 2)) / g.h) * 100
+      );
+      if (focusable) {
+        const e = list[0];
+        const ax = e.dir === "v" ? frame().map.x : frame().map.y;
+        h.tabIndex = 0;
+        h.setAttribute("role", "separator");
+        h.setAttribute("aria-orientation", e.dir === "v" ? "vertical" : "horizontal");
+        h.setAttribute(
+          "aria-label",
+          `${SIDE_WORD[{ l: "left", r: "right", t: "top", b: "bottom" }[key]]} edge of cell ${n}. Arrow keys resize, Shift for bigger steps`
+        );
+        h.setAttribute("aria-valuenow", String(Math.round(G.toFitted(ax, e.pos))));
+      } else {
+        h.setAttribute("aria-hidden", "true");
+      }
+      h.title = "Drag to resize";
+      nodes.push(h);
+    };
+    add("l", [sides.left], true);
+    add("r", [sides.right], true);
+    add("t", [sides.top], true);
+    add("b", [sides.bottom], true);
+    add("tl", [sides.left, sides.top], false);
+    add("tr", [sides.right, sides.top], false);
+    add("bl", [sides.left, sides.bottom], false);
+    add("br", [sides.right, sides.bottom], false);
+    return nodes;
+  }
+
+  function selBar(c, r, g) {
+    const bar = make("div", "ev2pv-selbar");
+    bar.setAttribute("role", "toolbar");
+    bar.setAttribute("aria-label", `Cell ${cellNumber(c.id)}`);
+    bar.style.left = pct(((r.x + r.w) / g.w) * 100);
+    bar.style.top = pct((r.y / g.h) * 100);
+    const btn = (act, icon, title) => {
+      const b = make("button");
+      b.type = "button";
+      b.dataset.fk = `act:${act}`;
+      b.dataset.ev2pvAct = act;
+      b.innerHTML = `<i class="ph ph-${icon}" aria-hidden="true"></i>`;
+      b.setAttribute("aria-label", title);
+      b.title = title;
+      return b;
+    };
+    if (c.plugin) bar.append(btn("duplicate", "copy-simple", "Duplicate (⌘D)"));
+    bar.append(
+      btn("remove", "trash", c.plugin ? "Remove widget (Delete)" : "Remove empty space (Delete)")
+    );
+    return bar;
   }
 
   function renderOverlay() {
@@ -899,10 +996,14 @@
     const fitted = G.fitCells(cells, g.w, g.h, sb, sbOver());
     const map = G.axisMap(cells, g.w, g.h, sb, sbOver());
     f.map = map;
+    f.fitted = fitted;
     const editable = !map.rotated;
     if (state.selected && cellIndex(state.selected) < 0) state.selected = null;
+    const edges =
+      editable && cells.length > 1 ? G.edgeGroups(cells, { exclude: sb ? [sb] : [] }) : [];
 
     const nodes = [];
+    let selNodes = [];
     cells.forEach((c, i) => {
       const r = fitted[i];
       const isSb = c.id === sb;
@@ -910,25 +1011,16 @@
       b.type = "button";
       b.dataset.cellId = c.id;
       b.dataset.fk = `cell:${c.id}`;
-      b.style.left = pct((r.x / g.w) * 100);
-      b.style.top = pct((r.y / g.h) * 100);
-      b.style.width = pct((r.w / g.w) * 100);
-      b.style.height = pct((r.h / g.h) * 100);
+      place(b, r, g);
       if (isSb) b.classList.add("is-statusbar");
       if (isSb && sbOver()) b.classList.add("is-overlay");
       if (!c.plugin) b.classList.add("is-empty");
-      const selected = state.edit ? state.selected === c.id : state.focused === c.id;
+      const selected = state.selected === c.id;
       b.classList.toggle("is-selected", selected);
+      b.classList.toggle("is-focused", !selected && state.focused === c.id);
       b.setAttribute("aria-pressed", String(selected));
       const name = isSb ? "Status bar" : cellName(c);
-      b.setAttribute(
-        "aria-label",
-        state.edit && !isSb
-          ? `Cell ${cellNumber(c.id)}, ${name}. Select to split or remove`
-          : isSb
-            ? name
-            : `Cell ${cellNumber(c.id)}, ${name}`
-      );
+      b.setAttribute("aria-label", isSb ? name : `Cell ${cellNumber(c.id)}, ${name}`);
       if (!isSb) {
         const badge = make("span", "ev2pv-badge");
         badge.textContent = String(cellNumber(c.id));
@@ -936,20 +1028,36 @@
         b.append(badge);
       }
       nodes.push(b);
-      if (state.edit && editable && state.selected === c.id && !isSb) nodes.push(tools(c, r, g));
+      if (!c.plugin && !isSb) {
+        const add = make("button", "ev2pv-addw");
+        add.type = "button";
+        add.dataset.fk = `addw:${c.id}`;
+        add.dataset.ev2pvAddw = c.id;
+        add.innerHTML = '<i class="ph ph-plus" aria-hidden="true"></i>';
+        add.append(document.createTextNode("Add widget"));
+        add.style.left = pct(((r.x + r.w / 2) / g.w) * 100);
+        add.style.top = pct(((r.y + r.h / 2) / g.h) * 100);
+        nodes.push(add);
+      }
+      if (selected && !isSb) {
+        const size = make("span", "ev2pv-size");
+        size.dataset.ev2pvSize = "";
+        size.textContent = sizeText(c, r, map);
+        size.style.left = pct((r.x / g.w) * 100);
+        size.style.top = pct(((r.y + r.h) / g.h) * 100);
+        selNodes.push(size);
+        if (editable) selNodes = selNodes.concat(handles(c, r, g, edges), [selBar(c, r, g)]);
+      }
     });
 
-    if (editable && cells.length > 1) {
-      G.edgeGroups(cells, { exclude: sb ? [sb] : [] }).forEach((e) =>
-        nodes.push(edgeNode(e, map, g))
-      );
-    }
+    edges.forEach((e) => nodes.push(edgeNode(e, map, g)));
+    // The selection draws over the lines.
+    nodes.push(...selNodes);
 
     f.overlay.replaceChildren(...nodes);
-    f.overlay.classList.toggle("is-edit", state.edit);
     f.overlay.classList.toggle("is-rotated", !editable);
+    f.overlay.classList.toggle("has-selection", Boolean(state.selected));
     paintGrid(f);
-    placeTools(f);
     hint();
     if (keepFocus) {
       const again = f.overlay.querySelector(`[data-fk="${CSS.escape(keepFocus)}"]`);
@@ -958,8 +1066,8 @@
   }
 
   function paintGrid(f) {
-    const on = state.edit && state.snap && f.map && !f.map.rotated;
-    f.overlay.classList.toggle("has-grid", Boolean(on));
+    const on = Boolean(state.drag && state.snap && f.map && !f.map.rotated);
+    f.overlay.classList.toggle("has-grid", on);
     if (!on) {
       f.overlay.style.removeProperty("--ev2pv-grid-x");
       f.overlay.style.removeProperty("--ev2pv-grid-y");
@@ -1005,6 +1113,50 @@
     return label ? `${px} px · ${label}` : `${px} px`;
   }
 
+  // A + on the line between each pair of cells that face each other: it
+  // splits the bigger of the two and puts the new cell against the line.
+  function plusButtons(e) {
+    const byId = new Map(data.cells.map((c) => [c.id, c]));
+    const out = [];
+    const span = e.s1 - e.s0 || 1;
+    e.a.forEach((aid) => {
+      e.b.forEach((bid) => {
+        const a = byId.get(aid);
+        const b = byId.get(bid);
+        if (!a || !b) return;
+        const [a0, a1] = e.dir === "v" ? [a.y, a.y + a.h] : [a.x, a.x + a.w];
+        const [b0, b1] = e.dir === "v" ? [b.y, b.y + b.h] : [b.x, b.x + b.w];
+        const lo = Math.max(a0, b0);
+        const hi = Math.min(a1, b1);
+        if (hi - lo < 1) return;
+        const host = a.w * a.h >= b.w * b.h ? a : b;
+        const side =
+          host === a ? (e.dir === "v" ? "right" : "bottom") : e.dir === "v" ? "left" : "top";
+        const size = e.dir === "v" ? host.w : host.h;
+        const len = axisLen(frame().map, e.dir === "v" ? "x" : "y");
+        if (size < 2 * G.minSizeFor(len)) return;
+        const p = make("button", "ev2pv-plus");
+        // The selected cell's middle handle sits on this spot: step aside.
+        if (state.selected === aid || state.selected === bid) p.classList.add("is-aside");
+        p.type = "button";
+        p.dataset.fk = `plus:${aid}:${bid}`;
+        p.dataset.ev2pvPlus = host.id;
+        p.dataset.side = side;
+        p.innerHTML = '<i class="ph-bold ph-plus" aria-hidden="true"></i>';
+        p.setAttribute(
+          "aria-label",
+          `Add a cell between cells ${cellNumber(aid)} and ${cellNumber(bid)}`
+        );
+        p.title = "Add a cell here";
+        const mid = (((lo + hi) / 2 - e.s0) / span) * 100;
+        if (e.dir === "v") p.style.top = pct(mid);
+        else p.style.left = pct(mid);
+        out.push(p);
+      });
+    });
+    return out;
+  }
+
   function edgeNode(e, map, g) {
     const node = make("div", `ev2pv-edge ev2pv-edge--${e.dir}`);
     node.dataset.fk = `edge:${e.dir}:${e.a[0]}:${e.b[0]}`;
@@ -1020,126 +1172,53 @@
     placeEdgeNode(node, e, map, g);
     const px = make("span", "ev2pv-px");
     px.textContent = readout(e, e.pos, map);
-    node.append(px);
+    node.append(px, ...plusButtons(e));
     node._edge = e;
+    node._edges = [e];
     return node;
-  }
-
-  function tools(c, r, g) {
-    const sb = sbId();
-    const lenX = axisLen(frame().map, "x");
-    const lenY = axisLen(frame().map, "y");
-    const bar = make("div", "ev2pv-tools-bar");
-    bar.setAttribute("role", "toolbar");
-    bar.setAttribute("aria-label", `Cell ${cellNumber(c.id)}`);
-    bar.style.left = pct(((r.x + r.w / 2) / g.w) * 100);
-    bar.style.top = pct(((r.y + r.h / 2) / g.h) * 100);
-    const btn = (key, icon, text, title, disabled, why) => {
-      const b = make("button");
-      b.type = "button";
-      b.dataset.fk = `tool:${key}`;
-      b.dataset.ev2pvTool = key;
-      b.innerHTML = `<i class="ph ph-${icon}" aria-hidden="true"></i>`;
-      b.append(document.createTextNode(text));
-      b.setAttribute("aria-label", title);
-      b.title = disabled ? why : title;
-      if (disabled) b.setAttribute("aria-disabled", "true");
-      return b;
-    };
-    const canV = G.split(c, "v", G.minSizeFor(lenX), splitGrid("x")) !== null;
-    const canH = G.split(c, "h", G.minSizeFor(lenY), splitGrid("y")) !== null;
-    const canRemove = G.removeMerge(data.cells, c.id, { exclude: sb ? [sb] : [] }) !== null;
-    bar.append(
-      btn(
-        "split-v",
-        "square-split-horizontal",
-        "Split",
-        "Split into left and right",
-        !canV,
-        "Too narrow to split"
-      ),
-      btn(
-        "split-h",
-        "square-split-vertical",
-        "Split",
-        "Split into top and bottom",
-        !canH,
-        "Too short to split"
-      ),
-      btn(
-        "remove",
-        "trash",
-        "Remove",
-        "Remove this cell",
-        !canRemove,
-        "No single neighbour shares a full edge"
-      )
-    );
-    return bar;
-  }
-
-  // Keep the Split / Remove bar inside the canvas (one layout read per render).
-  function placeTools(f) {
-    const bar = f.overlay.querySelector(".ev2pv-tools-bar");
-    if (!bar) return;
-    const W = f.overlay.clientWidth;
-    const H = f.overlay.clientHeight;
-    const bw = bar.offsetWidth;
-    const bh = bar.offsetHeight;
-    const cx = (parseFloat(bar.style.left) / 100) * W;
-    const cy = (parseFloat(bar.style.top) / 100) * H;
-    if (bw + 8 <= W) bar.style.left = `${clamp(cx, bw / 2 + 4, W - bw / 2 - 4)}px`;
-    if (bh + 8 <= H) bar.style.top = `${clamp(cy, bh / 2 + 4, H - bh / 2 - 4)}px`;
   }
 
   function markFocus() {
     const f = frame();
     if (!f) return;
     f.overlay.querySelectorAll(".ev2pv-cell").forEach((b) => {
-      const on = state.edit
-        ? state.selected === b.dataset.cellId
-        : state.focused === b.dataset.cellId;
-      b.classList.toggle("is-selected", on);
-      b.setAttribute("aria-pressed", String(on));
+      const sel = state.selected === b.dataset.cellId;
+      b.classList.toggle("is-selected", sel);
+      b.classList.toggle("is-focused", !sel && state.focused === b.dataset.cellId);
+      b.setAttribute("aria-pressed", String(sel));
     });
   }
 
   // ------------------------------------------------------------------ saving
-  async function saveBatch(payload, previous) {
+  // A new layout goes through the editor's own state (direct.js), which keeps
+  // it in the undo history. The pane on its own falls back to batch_cells.
+  async function saveLayout(working, previous, label) {
+    const d = direct();
     state.saving = true;
     root.classList.add("is-saving");
-    setStatus("Saving the layout…");
     try {
-      // In the full editor every write goes through the shell's one queue, so
-      // a layout change can't interleave with a pending autosave (both
-      // endpoints save the whole page) and flush() waits for it. The partial
-      // on its own falls back to a direct request.
-      const EV2 = window.EV2;
-      let body;
-      if (EV2 && typeof EV2.post === "function") {
-        await EV2.flush(); // a pending autosave that fails stops the layout change too
-        body = await EV2.post(data.urls.batch, payload, { json: true });
-      } else {
-        const res = await fetch(data.urls.batch, {
-          method: "POST",
-          credentials: "same-origin",
-          headers: { "Content-Type": "application/json", "X-Requested-With": "fetch" },
-          body: JSON.stringify(payload),
-        });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        body = await res.json();
-        if (body.ok === false) throw new Error(body.message || "save failed");
+      if (d) {
+        const boxes = working.map((c) => ({ id: c.id, x: c.x, y: c.y, w: c.w, h: c.h }));
+        const ok = await d.setLayout(boxes, label);
+        if (!ok) {
+          data.cells = previous;
+          renderOverlay();
+          reload();
+        }
+        return ok;
       }
-      if (Array.isArray(body.cells)) {
-        data.cells = body.cells.map((c) => ({
-          id: c.id,
-          x: c.x,
-          y: c.y,
-          w: c.w,
-          h: c.h,
-          plugin: c.plugin || null,
-        }));
-      }
+      const moving = working.filter((c, i) => {
+        const p = previous[i];
+        return !p || p.x !== c.x || p.y !== c.y || p.w !== c.w || p.h !== c.h;
+      });
+      const updates = moving.map((c) => ({ id: c.id, x: c.x, y: c.y, w: c.w, h: c.h }));
+      const res = await fetch(data.urls.batch, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json", "X-Requested-With": "fetch" },
+        body: JSON.stringify({ updates }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       renderOverlay();
       reload();
       setStatus("Layout saved.");
@@ -1147,7 +1226,7 @@
       return true;
     } catch (err) {
       console.error("[ev2 preview] layout save failed:", err);
-      if (previous) data.cells = previous;
+      data.cells = previous;
       renderOverlay();
       setStatus("Couldn't save the layout. Try again.", true);
       return false;
@@ -1158,21 +1237,35 @@
   }
 
   // ------------------------------------------------------------------ live resize
-  // One session per drag (pointer) or per burst of arrow keys. Pointer moves
-  // only record the position; one rAF per frame writes styles to the moving
-  // cells, the line and the readout. Layout is read once, at the start.
+  // One session per drag (pointer) or per burst of arrow keys, on a line, a
+  // side handle (one line) or a corner handle (two). Pointer moves only
+  // record the position; one rAF per frame writes styles to the moving cells
+  // and the readouts. Layout is read once, at the start.
   function beginSession(f, node) {
-    const e = node._edge;
     const g = f.g;
     const map = f.map;
-    const axis = e.dir === "v" ? "x" : "y";
-    const ax = map[axis];
     const rect = f.overlay.getBoundingClientRect();
-    const screenPerFitted = e.dir === "v" ? rect.width / g.w : rect.height / g.h;
-    const screenPerStored = (screenPerFitted * (ax.f1 - ax.f0)) / (ax.s1 - ax.s0 || 1);
-    const min = G.minSizeFor(ax.s1 - ax.s0);
-    const [lo, hi] = G.edgeLimits(data.cells, e, min);
-    const moving = new Set([...e.a, ...e.b]);
+    const lines = (node._edges || [node._edge]).map((e) => {
+      const axis = e.dir === "v" ? "x" : "y";
+      const ax = map[axis];
+      const screenPerFitted = e.dir === "v" ? rect.width / g.w : rect.height / g.h;
+      const screenPerStored = (screenPerFitted * (ax.f1 - ax.f0)) / (ax.s1 - ax.s0 || 1);
+      const [lo, hi] = G.edgeLimits(data.cells, e, G.minSizeFor(ax.s1 - ax.s0));
+      return {
+        e,
+        axis,
+        ax,
+        screenPerStored,
+        threshold: 8 / (screenPerStored || 1),
+        lo,
+        hi,
+        start: e.pos,
+        pos: e.pos,
+        label: null,
+      };
+    });
+    const moving = new Set();
+    lines.forEach((l) => [...l.e.a, ...l.e.b].forEach((id) => moving.add(id)));
     const cellNodes = new Map();
     f.overlay.querySelectorAll(".ev2pv-cell").forEach((b) => {
       if (moving.has(b.dataset.cellId)) cellNodes.set(b.dataset.cellId, b);
@@ -1180,68 +1273,92 @@
     return {
       f,
       node,
-      e,
       g,
       map,
-      ax,
       rect,
-      screenPerFitted,
-      threshold: 8 / (screenPerStored || 1),
-      lo,
-      hi,
-      start: e.pos,
-      pos: e.pos,
-      label: null,
+      lines,
+      moving,
       before: data.cells,
       working: data.cells,
       cellNodes,
       pending: null,
       raf: 0,
+      changed: false,
     };
   }
 
-  function sessionSnap(s, stored) {
-    const grid = state.snap ? (s.e.dir === "v" ? state.snap.cols : state.snap.rows) : 0;
-    return G.snapPos(stored, {
-      lo: s.lo,
-      hi: s.hi,
-      r0: s.ax.s0,
-      r1: s.ax.s1,
-      threshold: s.threshold,
+  // Where a line lands: on another cell's edge or middle when it is close
+  // ("lines up"), else on the grid, else on ¼ ⅓ ½ ⅔ ¾.
+  function snapLine(s, l, raw, free) {
+    if (free) return { pos: clamp(Math.round(raw), l.lo, l.hi), label: null };
+    const onLine = new Set([...l.e.a, ...l.e.b]);
+    let best = null;
+    s.before.forEach((c) => {
+      if (onLine.has(c.id) || c.id === sbId()) return;
+      const p0 = l.e.dir === "v" ? c.x : c.y;
+      const len = l.e.dir === "v" ? c.w : c.h;
+      [
+        [p0, "lines up"],
+        [p0 + len, "lines up"],
+        [p0 + len / 2, "middle"],
+      ].forEach(([t, word]) => {
+        const d = Math.abs(raw - t);
+        if (d <= l.threshold && t >= l.lo && t <= l.hi && (!best || d < best.d))
+          best = { t, d, word };
+      });
+    });
+    if (best) return { pos: Math.round(best.t), label: best.word };
+    const grid = state.snap ? (l.e.dir === "v" ? state.snap.cols : state.snap.rows) : 0;
+    return G.snapPos(raw, {
+      lo: l.lo,
+      hi: l.hi,
+      r0: l.ax.s0,
+      r1: l.ax.s1,
+      threshold: l.threshold,
       grid,
     });
   }
 
-  function paintSession(s, pos, label) {
-    if (pos === s.pos && label === s.label) return;
-    s.pos = pos;
-    s.label = label;
-    s.working = G.applyEdge(s.before, s.e, pos);
-    const sb = sbId();
-    const fitted = G.fitCells(s.working, s.g.w, s.g.h, sb, sbOver());
-    const geom = [];
-    s.working.forEach((c, i) => {
-      const n = s.cellNodes.get(c.id);
-      if (!n) return;
-      const r = fitted[i];
-      n.style.left = pct((r.x / s.g.w) * 100);
-      n.style.top = pct((r.y / s.g.h) * 100);
-      n.style.width = pct((r.w / s.g.w) * 100);
-      n.style.height = pct((r.h / s.g.h) * 100);
-      geom.push(r);
+  function paintSession(s, positions) {
+    let same = true;
+    positions.forEach((p, i) => {
+      if (p.pos !== s.lines[i].pos || p.label !== s.lines[i].label) same = false;
     });
-    const fp = (G.toFitted(s.ax, pos) / (s.e.dir === "v" ? s.g.w : s.g.h)) * 100;
-    if (s.e.dir === "v") s.node.style.left = pct(fp);
-    else s.node.style.top = pct(fp);
-    s.node.setAttribute("aria-valuenow", String(Math.round(G.toFitted(s.ax, pos))));
-    const px = s.node.querySelector(".ev2pv-px");
-    if (px) px.textContent = readout(s.e, pos, s.map, label);
+    if (same) return;
+    let working = s.before;
+    positions.forEach((p, i) => {
+      const l = s.lines[i];
+      l.pos = p.pos;
+      l.label = p.label;
+      working = G.applyEdge(working, l.e, p.pos);
+    });
+    s.working = working;
+    s.changed = s.lines.some((l) => l.pos !== l.start);
+    const sb = sbId();
+    const fitted = G.fitCells(working, s.g.w, s.g.h, sb, sbOver());
+    const geomOut = [];
+    working.forEach((c, i) => {
+      const n = s.cellNodes.get(c.id);
+      geomOut.push(fitted[i]);
+      if (n) place(n, fitted[i], s.g);
+    });
+    // The line being dragged follows; a handle's selection is redrawn.
+    if (s.node.classList.contains("ev2pv-edge")) {
+      const l = s.lines[0];
+      const fp = (G.toFitted(l.ax, l.pos) / (l.e.dir === "v" ? s.g.w : s.g.h)) * 100;
+      if (l.e.dir === "v") s.node.style.left = pct(fp);
+      else s.node.style.top = pct(fp);
+      s.node.setAttribute("aria-valuenow", String(Math.round(G.toFitted(l.ax, l.pos))));
+      const px = s.node.querySelector(".ev2pv-px");
+      if (px) px.textContent = readout(l.e, l.pos, s.map, l.label);
+    }
+    paintSelectionDuringDrag(s, fitted);
     // Let the composer reflow the moving cells in place (composer.js
     // applyGeom); the reload after the save settles charts.
     if (state.mode === "live" && s.f.loaded) {
       try {
         s.f.iframe.contentWindow.postMessage(
-          { type: "tesserae-geom", srcW: s.g.w, srcH: s.g.h, cells: geom },
+          { type: "tesserae-geom", srcW: s.g.w, srcH: s.g.h, cells: geomOut },
           location.origin
         );
       } catch {
@@ -1250,32 +1367,58 @@
     }
   }
 
+  // While a line moves: the selected cell's handles and size label follow.
+  function paintSelectionDuringDrag(s, fitted) {
+    const id = state.selected;
+    if (!id) return;
+    const i = s.working.findIndex((c) => c.id === id);
+    if (i < 0) return;
+    const r = fitted[i];
+    const c = s.working[i];
+    const size = s.f.overlay.querySelector("[data-ev2pv-size]");
+    if (size) {
+      const label = s.lines.map((l) => l.label).find(Boolean);
+      size.textContent = sizeText(c, r, s.map) + (label ? ` · ${label}` : "");
+      size.style.left = pct((r.x / s.g.w) * 100);
+      size.style.top = pct(((r.y + r.h) / s.g.h) * 100);
+    }
+    s.f.overlay.querySelectorAll(".ev2pv-handle").forEach((h) => {
+      const key = h.dataset.fk.split(":")[1];
+      h.style.left = pct(
+        ((r.x + (key.includes("r") ? r.w : key.includes("l") ? 0 : r.w / 2)) / s.g.w) * 100
+      );
+      h.style.top = pct(
+        ((r.y + (key.includes("b") ? r.h : key.includes("t") ? 0 : r.h / 2)) / s.g.h) * 100
+      );
+    });
+  }
+
   function endSession(s, commit) {
     state.drag = null;
     root.classList.remove("is-dragging");
     s.f.overlay.classList.remove("is-dragging");
     s.node.classList.remove("is-active");
-    if (!commit || s.pos === s.start) {
+    paintGrid(s.f);
+    if (!commit || !s.changed) {
       data.cells = s.before;
       renderOverlay();
-      if (commit === false && s.pos !== s.start && s.f.loaded) reload(); // undo the live reflow
+      if (commit === false && s.changed && s.f.loaded) reload(); // undo the live reflow
       return;
     }
-    const moving = new Set([...s.e.a, ...s.e.b]);
-    const updates = s.working
-      .filter((c) => moving.has(c.id))
-      .map((c) => ({ id: c.id, x: c.x, y: c.y, w: c.w, h: c.h }));
     data.cells = s.working;
     renderOverlay();
-    saveBatch({ updates }, s.before);
+    saveLayout(s.working, s.before, "Resize");
   }
 
   function onEdgePointerDown(ev, f, node) {
     if (ev.pointerType === "mouse" && ev.button !== 0) return;
     if (state.saving || state.drag) return;
     ev.preventDefault();
+    ev.stopPropagation();
     const s = beginSession(f, node);
     s.pointerId = ev.pointerId;
+    s.x0 = ev.clientX;
+    s.y0 = ev.clientY;
     state.drag = s;
     try {
       node.setPointerCapture(ev.pointerId);
@@ -1285,20 +1428,30 @@
     node.classList.add("is-active");
     f.overlay.classList.add("is-dragging");
     root.classList.add("is-dragging");
-    root.dataset.dragDir = s.e.dir;
+    root.dataset.dragDir = s.lines[0].e.dir;
+    paintGrid(f);
 
-    const at = (e) => (s.e.dir === "v" ? e.clientX - s.rect.left : e.clientY - s.rect.top);
     const frameTick = () => {
       s.raf = 0;
       if (s.pending == null) return;
-      const stored = G.toStored(s.ax, s.pending / s.screenPerFitted);
+      const { x, y, free } = s.pending;
       s.pending = null;
-      const snapped = sessionSnap(s, stored);
-      paintSession(s, snapped.pos, snapped.label);
+      paintSession(
+        s,
+        s.lines.map((l) => {
+          const delta = (l.e.dir === "v" ? x - s.x0 : y - s.y0) / (l.screenPerStored || 1);
+          return snapLine(s, l, l.start + delta, free);
+        })
+      );
     };
+    // Pressed on the + in the line: a press that doesn't move adds a cell,
+    // a drag moves the line like anywhere else on it.
+    const plus = ev.target.closest && ev.target.closest("[data-ev2pv-plus]");
+    let travelled = 0;
     const move = (e) => {
       if (e.pointerId !== s.pointerId) return;
-      s.pending = at(e);
+      travelled = Math.max(travelled, Math.hypot(e.clientX - s.x0, e.clientY - s.y0));
+      s.pending = { x: e.clientX, y: e.clientY, free: e.altKey };
       if (!s.raf) s.raf = requestAnimationFrame(frameTick);
     };
     const finish = (commit) => (e) => {
@@ -1309,6 +1462,11 @@
       document.removeEventListener("keydown", esc, true);
       if (s.raf) cancelAnimationFrame(s.raf);
       s.raf = 0;
+      if (plus && travelled < 4) {
+        endSession(s, false);
+        if (commit) emit("ev2:add", { cell: plus.dataset.ev2pvPlus, side: plus.dataset.side });
+        return;
+      }
       if (commit && s.pending != null) frameTick();
       endSession(s, commit);
     };
@@ -1326,15 +1484,15 @@
     document.addEventListener("keydown", esc, true);
   }
 
-  // Arrow keys on a focused line: move it one step (1% of the axis, or one
-  // grid step), Shift for ten. Saves once the keys stop for a moment.
+  // Arrow keys on a focused line or handle: move it one step (one grid step,
+  // or 1% of the axis with the grid off), Shift for ten. Saves once the keys
+  // stop for a moment.
   let kbd = null;
   function onEdgeKey(ev, f, node) {
-    const vKeys = { ArrowLeft: -1, ArrowRight: 1 };
-    const hKeys = { ArrowUp: -1, ArrowDown: 1 };
-    const e = node._edge;
-    const dirMap = e.dir === "v" ? vKeys : hKeys;
+    const e = (node._edges || [node._edge])[0];
+    const dirMap = e.dir === "v" ? { ArrowLeft: -1, ArrowRight: 1 } : { ArrowUp: -1, ArrowDown: 1 };
     if (ev.key === "Escape" && kbd && kbd.node === node) {
+      ev.stopPropagation();
       clearTimeout(kbd.timer);
       const s = kbd;
       kbd = null;
@@ -1358,14 +1516,15 @@
       node.classList.add("is-active");
     }
     const s = kbd;
-    const len = s.ax.s1 - s.ax.s0;
+    const l = s.lines[0];
+    const len = l.ax.s1 - l.ax.s0;
     const grid = state.snap ? (e.dir === "v" ? state.snap.cols : state.snap.rows) : 0;
     const step = grid ? len / grid : Math.max(1, Math.round(len / 100));
-    let next = s.pos + sign * step * (ev.shiftKey ? 10 : 1);
-    if (grid) next = s.ax.s0 + Math.round((next - s.ax.s0) / step) * step;
-    next = clamp(Math.round(next), s.lo, s.hi);
-    const glyph = G.SNAP_FRACTIONS.findIndex((fr) => Math.abs(s.ax.s0 + fr * len - next) < 1);
-    paintSession(s, next, glyph >= 0 ? ["¼", "⅓", "½", "⅔", "¾"][glyph] : null);
+    let next = l.pos + sign * step * (ev.shiftKey ? 10 : 1);
+    if (grid) next = l.ax.s0 + Math.round((next - l.ax.s0) / step) * step;
+    next = clamp(Math.round(next), l.lo, l.hi);
+    const glyph = G.SNAP_FRACTIONS.findIndex((fr) => Math.abs(l.ax.s0 + fr * len - next) < 1);
+    paintSession(s, [{ pos: next, label: glyph >= 0 ? ["¼", "⅓", "½", "⅔", "¾"][glyph] : null }]);
     clearTimeout(s.timer);
     s.timer = setTimeout(() => {
       if (kbd !== s) return;
@@ -1374,80 +1533,182 @@
     }, 700);
   }
 
-  // ------------------------------------------------------------------ edit tools
-  async function runTool(key, cellId) {
-    if (state.saving) return;
-    const c = data.cells.find((x) => x.id === cellId);
-    if (!c) return;
-    const f = frame();
+  // ------------------------------------------------------------------ move a cell
+  // Drag a cell onto another: onto its middle to swap the two widgets, onto
+  // its outer quarter to put the cell beside it (that cell splits in half).
+  // The same drop zones take a widget dragged out of the catalog.
+  function dropAt(f, clientX, clientY, from) {
+    const rect = f.overlay.getBoundingClientRect();
+    const fx = ((clientX - rect.left) / rect.width) * f.g.w;
+    const fy = ((clientY - rect.top) / rect.height) * f.g.h;
     const sb = sbId();
-    if (key === "split-v" || key === "split-h") {
-      const dir = key === "split-v" ? "v" : "h";
-      const axis = dir === "v" ? "x" : "y";
-      const payload = G.split(c, dir, G.minSizeFor(axisLen(f.map, axis)), splitGrid(axis));
-      if (!payload) return;
-      await saveBatch(payload, data.cells);
+    let hit = -1;
+    data.cells.forEach((c, i) => {
+      if (c.id === sb) return;
+      const r = f.fitted[i];
+      if (fx >= r.x && fx < r.x + r.w && fy >= r.y && fy < r.y + r.h) hit = i;
+    });
+    if (hit < 0) return null;
+    const c = data.cells[hit];
+    if (from && c.id === from) return { cell: c, r: f.fitted[hit], self: true };
+    const r = f.fitted[hit];
+    const rx = (fx - r.x) / r.w;
+    const ry = (fy - r.y) / r.h;
+    const near = [
+      ["left", rx],
+      ["right", 1 - rx],
+      ["top", ry],
+      ["bottom", 1 - ry],
+    ].sort((p, q2) => p[1] - q2[1])[0];
+    let side = near[1] < 0.25 ? near[0] : null;
+    if (side) {
+      const len = axisLen(f.map, side === "left" || side === "right" ? "x" : "y");
+      const size = side === "left" || side === "right" ? c.w : c.h;
+      if (size < 2 * G.minSizeFor(len)) side = null; // too small to split: swap instead
+    }
+    return { cell: c, r, side };
+  }
+
+  const SIDE_DROP = {
+    left: "Put it on the left",
+    right: "Put it on the right",
+    top: "Put it on top",
+    bottom: "Put it below",
+  };
+  function showDrop(f, d, centreWord) {
+    let ind = f.overlay.querySelector(".ev2pv-drop");
+    if (!d || d.self) {
+      if (ind) ind.remove();
       return;
     }
-    if (key === "remove") {
-      const payload = G.removeMerge(data.cells, c.id, { exclude: sb ? [sb] : [] });
-      if (!payload) return;
-      const i = cellNumber(c.id);
-      if (c.plugin && !window.confirm(`Remove cell ${i} and its ${cellName(c)} widget?`)) return;
-      const ok = await saveBatch(payload, data.cells);
-      if (ok) {
-        state.selected = null;
-        renderOverlay();
-        const fallback = f.overlay.querySelector(".ev2pv-cell");
-        if (fallback && !f.overlay.contains(document.activeElement))
-          fallback.focus({ preventScroll: true });
-      }
+    if (!ind) {
+      ind = make("div", "ev2pv-drop");
+      ind.setAttribute("aria-hidden", "true");
+      ind.append(make("span", "ev2pv-drop-t"));
+      f.overlay.append(ind);
     }
+    const r = { ...d.r };
+    if (d.side === "left") r.w /= 2;
+    if (d.side === "right") {
+      r.x += r.w / 2;
+      r.w /= 2;
+    }
+    if (d.side === "top") r.h /= 2;
+    if (d.side === "bottom") {
+      r.y += r.h / 2;
+      r.h /= 2;
+    }
+    place(ind, r, f.g);
+    ind.classList.toggle("is-side", Boolean(d.side));
+    ind.firstChild.textContent = d.side ? SIDE_DROP[d.side] : centreWord;
   }
+
+  function onCellPointerDown(ev, f, cell) {
+    if (ev.pointerType === "mouse" && ev.button !== 0) return;
+    if (state.saving || state.drag || !f.map || f.map.rotated) return;
+    const id = cell.dataset.cellId;
+    if (id === sbId()) return;
+    // On a touch screen a cell has to be selected first, so a swipe still scrolls.
+    if (ev.pointerType === "touch" && state.selected !== id) return;
+    const s = { kind: "move", id, x0: ev.clientX, y0: ev.clientY, started: false, drop: null };
+    const pointerId = ev.pointerId;
+    const move = (e) => {
+      if (e.pointerId !== pointerId) return;
+      if (!s.started) {
+        if (Math.hypot(e.clientX - s.x0, e.clientY - s.y0) < 6) return;
+        s.started = true;
+        state.drag = s;
+        try {
+          f.overlay.setPointerCapture(pointerId);
+        } catch {
+          /* best effort */
+        }
+        cell.classList.add("is-moving");
+        f.overlay.classList.add("is-moving");
+        root.classList.add("is-dragging");
+      }
+      const d = dropAt(f, e.clientX, e.clientY, id);
+      s.drop = d;
+      showDrop(f, d, "Swap");
+    };
+    const done = (commit) => (e) => {
+      if (e && e.pointerId !== undefined && e.pointerId !== pointerId) return;
+      f.overlay.removeEventListener("pointermove", move);
+      f.overlay.removeEventListener("pointerup", up);
+      f.overlay.removeEventListener("pointercancel", cancel);
+      document.removeEventListener("keydown", esc, true);
+      if (!s.started) return;
+      state.drag = null;
+      suppressClick = true;
+      setTimeout(() => (suppressClick = false), 0);
+      cell.classList.remove("is-moving");
+      f.overlay.classList.remove("is-moving");
+      root.classList.remove("is-dragging");
+      showDrop(f, null);
+      const d = s.drop;
+      if (commit && d && !d.self) {
+        emit("ev2:move", { cell: id, target: d.cell.id, side: d.side || null });
+      }
+    };
+    const up = done(true);
+    const cancel = done(false);
+    const esc = (e) => {
+      if (e.key !== "Escape" || !s.started) return;
+      e.preventDefault();
+      e.stopPropagation();
+      cancel({});
+    };
+    f.overlay.addEventListener("pointermove", move);
+    f.overlay.addEventListener("pointerup", up);
+    f.overlay.addEventListener("pointercancel", cancel);
+    document.addEventListener("keydown", esc, true);
+  }
+  let suppressClick = false;
 
   // ------------------------------------------------------------------ overlay events
   function bindOverlay(f) {
     f.overlay.addEventListener("click", (ev) => {
-      const tool = ev.target.closest("[data-ev2pv-tool]");
-      if (tool) {
+      if (suppressClick) return;
+      const d = direct();
+      const act = ev.target.closest("[data-ev2pv-act]");
+      if (act) {
         ev.preventDefault();
-        if (tool.getAttribute("aria-disabled") === "true") return;
-        runTool(tool.dataset.ev2pvTool, state.selected);
+        if (d && state.selected) d.op({ op: act.dataset.ev2pvAct, cell: state.selected });
+        return;
+      }
+      const plus = ev.target.closest("[data-ev2pv-plus]");
+      if (plus) {
+        ev.preventDefault();
+        // A pointer press is handled on pointerup (it may be a drag of the
+        // line); Enter or Space on the focused + arrives here with detail 0.
+        if (ev.detail === 0)
+          emit("ev2:add", { cell: plus.dataset.ev2pvPlus, side: plus.dataset.side });
+        return;
+      }
+      const addw = ev.target.closest("[data-ev2pv-addw]");
+      if (addw) {
+        const id = addw.dataset.ev2pvAddw;
+        emit("ev2:cell-select", { cellId: id });
+        if (window.EV2 && window.EV2.catalog) window.EV2.catalog.open(id);
         return;
       }
       const cell = ev.target.closest(".ev2pv-cell");
       if (!cell || state.drag) return;
-      const id = cell.dataset.cellId;
-      if (state.edit) {
-        if (id === sbId() || (f.map && f.map.rotated)) return;
-        state.selected = state.selected === id ? null : id;
-        renderOverlay();
-        return;
-      }
-      state.focused = id;
-      markFocus();
-      emit("ev2:cell-select", { cellId: id });
+      emit("ev2:cell-select", { cellId: cell.dataset.cellId });
     });
     f.overlay.addEventListener("pointerdown", (ev) => {
-      const node = ev.target.closest(".ev2pv-edge");
-      if (node) onEdgePointerDown(ev, f, node);
-    });
-    f.overlay.addEventListener("keydown", (ev) => {
-      const node = ev.target.closest(".ev2pv-edge");
+      if (ev.target.closest(".ev2pv-selbar, .ev2pv-addw")) return;
+      const node = ev.target.closest(".ev2pv-edge, .ev2pv-handle");
       if (node) {
-        onEdgeKey(ev, f, node);
+        onEdgePointerDown(ev, f, node);
         return;
       }
-      if (ev.key === "Escape" && state.edit && state.selected) {
-        // First Esc drops the selection; the next one reaches the steps
-        // side, which leaves edit mode.
-        ev.stopPropagation();
-        const id = state.selected;
-        state.selected = null;
-        renderOverlay();
-        const back = f.overlay.querySelector(`[data-fk="cell:${CSS.escape(id)}"]`);
-        if (back) back.focus({ preventScroll: true });
-      }
+      const cell = ev.target.closest(".ev2pv-cell");
+      if (cell) onCellPointerDown(ev, f, cell);
+    });
+    f.overlay.addEventListener("keydown", (ev) => {
+      const node = ev.target.closest(".ev2pv-edge, .ev2pv-handle");
+      if (node && !ev.target.closest(".ev2pv-plus")) onEdgeKey(ev, f, node);
     });
     f.overlay.addEventListener("focusout", (ev) => {
       if (kbd && kbd.node === ev.target) {
@@ -1456,6 +1717,30 @@
         kbd = null;
         endSession(s, true);
       }
+    });
+    // A widget dragged out of the catalog.
+    const isWidget = (ev) =>
+      ev.dataTransfer &&
+      [...(ev.dataTransfer.types || [])].includes("application/x-tesserae-widget");
+    f.overlay.addEventListener("dragover", (ev) => {
+      if (!isWidget(ev) || !f.map || f.map.rotated) return;
+      ev.preventDefault();
+      ev.dataTransfer.dropEffect = "copy";
+      const d = dropAt(f, ev.clientX, ev.clientY, null);
+      showDrop(f, d, d && !d.cell.plugin ? "Put it here" : "Replace");
+    });
+    f.overlay.addEventListener("dragleave", (ev) => {
+      if (!f.overlay.contains(ev.relatedTarget)) showDrop(f, null);
+    });
+    f.overlay.addEventListener("drop", (ev) => {
+      if (!isWidget(ev)) return;
+      ev.preventDefault();
+      showDrop(f, null);
+      const widget =
+        ev.dataTransfer.getData("application/x-tesserae-widget") || window.EV2DraggedWidget;
+      const d = dropAt(f, ev.clientX, ev.clientY, null);
+      if (!d || !widget) return;
+      emit("ev2:drop-widget", { cell: d.cell.id, side: d.side || null, widget });
     });
   }
 
@@ -1603,49 +1888,51 @@
     renderOverlay();
   });
 
-  document.addEventListener("ev2:edit-mode", (ev) => {
-    const d = ev.detail || {};
-    const on = Boolean(d.on);
-    if ("snap" in d) state.snap = readSnap(d.snap);
-    else if (on && window.EV2 && window.EV2.snap) state.snap = readSnap(window.EV2.snap);
-    if (!on) state.selected = null;
-    state.edit = on;
-    root.classList.toggle("is-edit", on);
-    doneBtn.hidden = !on;
-    renderOverlay();
+  // The selected cell (direct.js): outline, handles, size, toolbar.
+  document.addEventListener("ev2:selected", (ev) => {
+    const id = ev.detail && ev.detail.cellId ? String(ev.detail.cellId) : null;
+    if (id === state.selected) return;
+    state.selected = id;
+    if (!state.drag) renderOverlay();
   });
-  // Stacked (phone) layout: the Edit on preview switch is far from the
-  // preview, so the preview carries its own way out.
-  const doneBtn = q("[data-ev2pv-done]");
-  doneBtn.hidden = !state.edit;
-  doneBtn.addEventListener("click", () => emit("ev2:edit-done", {}));
 
+  const cellsFrom = (list) =>
+    list.map((c) => ({ id: c.id, x: c.x, y: c.y, w: c.w, h: c.h, plugin: c.plugin || null }));
+
+  // Something that changes the render was saved. With ``cells`` the layout
+  // comes with it; a cell's settings form (``form``) leaves the layout alone;
+  // anything else (a display, the status bar) re-reads the editor page.
   document.addEventListener("ev2:saved", (ev) => {
     const d = ev.detail || {};
-    if (Array.isArray(d.cells) && !state.drag) {
-      data.cells = d.cells.map((c) => ({
-        id: c.id,
-        x: c.x,
-        y: c.y,
-        w: c.w,
-        h: c.h,
-        plugin: c.plugin || null,
-      }));
-      renderOverlay();
+    if (Array.isArray(d.cells)) {
+      if (!state.drag) {
+        data.cells = cellsFrom(d.cells);
+        renderOverlay();
+      }
+      reloadSoon();
+      return;
     }
     reloadSoon();
-    syncSoon();
+    if (!d.form) syncSoon();
+  });
+  // New boxes with nothing new to render yet (the render follows).
+  document.addEventListener("ev2:cells", (ev) => {
+    const d = ev.detail || {};
+    if (!Array.isArray(d.cells) || state.drag) return;
+    data.cells = cellsFrom(d.cells);
+    renderOverlay();
+  });
+  document.addEventListener("ev2:note", (ev) => {
+    const d = ev.detail || {};
+    setStatus(d.text || "", Boolean(d.warn));
+  });
+
+  root.querySelector("[data-ev2pv-add]")?.addEventListener("click", () => {
+    if (window.EV2 && window.EV2.catalog) window.EV2.catalog.open(null);
   });
 
   // ------------------------------------------------------------------ start
   if (window.EV2 && window.EV2.snap) state.snap = readSnap(window.EV2.snap);
-  // Edit mode brought back after a split / remove reload: steps.js turned it
-  // on before this deferred script was listening, so read it here.
-  if (window.EV2 && window.EV2.ui && window.EV2.ui.draw) {
-    state.edit = true;
-    root.classList.add("is-edit");
-    doneBtn.hidden = false;
-  }
   const savedTab = store.get(TAB_KEY);
   const startTab = savedTab ? data.groups.findIndex((g) => g.key === savedTab) : -1;
   state.group = startTab >= 0 ? startTab : 0;

@@ -1,0 +1,377 @@
+{#- Dashboard editor v2: one cell's overview row and its settings.
+
+    Imported with context by page_editor_v2.html (the whole editor) and by
+    partials/page_editor_v2_fragments.html (the rows and settings the editor
+    fetches after a change, so it never reloads). Uses the editor context
+    (_editor_context): page, plugins, widget_picker, fonts, theme_options,
+    cell_option_specs, plugin_cell_options, widget_look_rules. -#}
+{% from "_components.html" import auto_field, info_pop %}
+{% from "_query_preview.html" import query_preview_button %}
+
+{% set _sb_id = page.status_bar_cell_id if page.status_bar_enabled else None %}
+{% set _cells = page.cells | rejectattr('id', 'equalto', _sb_id) | list if _sb_id else page.cells %}
+{% set _wmap = {} %}{% for w in widget_picker.widgets %}{% set _ = _wmap.update({w.id: w}) %}{% endfor %}
+{% set _font_options = [] %}{% for f in fonts %}{% set _ = _font_options.append({'value': f.id, 'label': f.name}) %}{% endfor %}
+{% set _cell_styles = [
+  {'value': 'standard', 'label': 'Standard', 'group': 'Neutral styles'},
+  {'value': 'display', 'label': 'Display', 'group': 'Neutral styles'},
+  {'value': 'editorial', 'label': 'Editorial', 'group': 'Neutral styles'},
+  {'value': 'mono', 'label': 'Mono', 'group': 'Neutral styles'},
+  {'value': 'elegant', 'label': 'Elegant', 'group': 'Neutral styles'},
+  {'value': 'condensed', 'label': 'Condensed', 'group': 'Neutral styles'},
+  {'value': 'bauhaus', 'label': 'Bauhaus forms', 'group': 'Movement styles'},
+  {'value': 'destijl', 'label': 'De Stijl forms', 'group': 'Movement styles'},
+  {'value': 'brutalist', 'label': 'Brutalist forms', 'group': 'Movement styles'},
+] %}
+
+{% macro ico(name, cls='') -%}<i class="ph ph-{{ name }} {{ cls }}" aria-hidden="true"></i>{%- endmacro %}
+
+{#- A <select> with optional optgroups (options: dicts with value/label/group). -#}
+{% macro ev2_select(id, name, options, value, blank=None, attrs='', keep_unknown=False) -%}
+<select class="ev2-select" id="{{ id }}" name="{{ name }}" {{ attrs | safe }}>
+  {% if blank is not none %}<option value="" {% if not value %}selected{% endif %}>{{ blank }}</option>{% endif %}
+  {% if keep_unknown and value and value not in options | map(attribute='value') | list %}
+  <option value="{{ value }}" selected>{{ value }} (unavailable)</option>
+  {% endif %}
+  {% set ns = namespace(group=None) %}
+  {% for o in options %}
+    {% set g = o.group if o.group is defined else None %}
+    {% if g != ns.group %}
+      {% if ns.group %}</optgroup>{% endif %}
+      {% if g %}<optgroup label="{{ g }}">{% endif %}
+      {% set ns.group = g %}
+    {% endif %}
+    <option value="{{ o.value }}" {% if (value or '')|string == o.value|string %}selected{% endif %}>{{ o.label }}</option>
+  {% endfor %}
+  {% if ns.group %}</optgroup>{% endif %}
+</select>
+{%- endmacro %}
+
+{#- One line under a widget row: the first option the user changed from its
+    default, readable. Numbers carry their label ("How many: 3"); nothing
+    changed means no line. -#}
+{% macro cell_summary(cell, plugin) -%}
+{% set ns = namespace(out='') %}
+{% for opt in (cell_option_specs.get(cell.id) or plugin_cell_options.get(plugin.id, [])) if not ns.out and not opt.get('advanced') and opt.name in cell.options %}
+  {% set t = opt.get('type', 'string') %}
+  {% if t not in ('boolean', 'switch', 'textarea', 'variables_textarea', 'entity_overrides', 'location_search', 'color', 'server_colour', 'days') and not opt.get('secret') and not opt.get('mask') %}
+    {% set v = cell.options.get(opt.name) %}
+    {% set d = opt.get('default') %}
+    {% if (v if v is not none else '') | string != (d if d is not none else '') | string %}
+      {% if t == 'select' %}
+        {% for c in opt.get('choices', []) %}
+          {% set cv = c.value if c is mapping else (c[0] if (c is not string and c is iterable) else c) %}
+          {% set cl = c.label if c is mapping else (c[1] if (c is not string and c is iterable) else c) %}
+          {% if cv|string == v|string and not ns.out %}{% set ns.out = cl|string %}{% endif %}
+        {% endfor %}
+      {% elif v is not none and v is not string and v is iterable %}
+        {% set ns.out = v | join(', ') %}
+      {% elif v is number %}
+        {% set ns.out = (opt.get('label') ~ ': ' if opt.get('label') else '') ~ v %}
+      {% elif v not in (none, '') %}
+        {% set ns.out = v|string %}
+      {% endif %}
+    {% endif %}
+  {% endif %}
+{% endfor %}
+{{- ns.out -}}
+{%- endmacro %}
+
+{% macro shape_word(cell) -%}
+{% set r = cell.w / ([cell.h, 1] | max) %}{{ 'wide' if r > 1.6 else ('tall' if r < 0.7 else 'square-ish') }}
+{%- endmacro %}
+
+{#- One widget option. A field whose choices could not be listed says so in
+    a few words; the reason is the note above the options. -#}
+{% macro ev2_opt_field(cell, opt, cell_opts) -%}
+{% if opt.choices_note is defined %}{% set opt = dict(opt, choices=[{'value': '', 'label': 'Nothing to pick yet, see above'}]) %}{% endif %}
+{% set field_id = 'ev2-' ~ cell.id ~ '-opt-' ~ opt.name %}
+{% set fill = opt.get('fill_from') %}
+{% set filled = fill.get('map', {}).get(cell.options.get(fill.get('option'))) if fill else none %}
+{% set value = filled if filled is not none else cell.options.get(opt.name, opt.get('default', '')) %}
+{{ auto_field(field_id, 'opt_' ~ opt.name, opt, value, readonly=filled is not none,
+              visible=option_visible(opt, cell.options, cell_opts)) }}
+{%- endmacro %}
+
+{#- One section's options on the two-column grid (app/option_conditions.py
+    option_layout): every switch in one list where the first one was (two
+    short-labelled ones to a row), short fields (numbers, short selects,
+    short text) side by side, the rest across the row. The grid answers
+    the row's own width (editor_v2.css). -#}
+{% macro ev2_opt_blocks(cell, section, cell_opts) -%}
+{% for b in option_layout(section, cell.options, cell_opts) %}
+  {%- if b.kind == 'switches' %}
+  <div class="ev2-oi ev2-swg" data-ev2-swg>
+    {%- for row in b.rows %}<div class="ev2-swr{{ ' ev2-swr--pair' if row | length > 1 }}">{% for opt in row %}{{ ev2_opt_field(cell, opt, cell_opts) }}{% endfor %}</div>{% endfor -%}
+  </div>
+  {%- else %}
+  <div class="ev2-oi ev2-oi--{{ b.size }}">{{ ev2_opt_field(cell, b.opt, cell_opts) }}</div>
+  {%- endif %}
+{% endfor %}
+{%- endmacro %}
+
+{% macro cell_zoom(cell) -%}
+{% if cell.plugin == 'ha_dashboard' %}
+<div class="ev2-oi" data-ev2-zoom-field>
+  <input type="hidden" name="zoom" value="{{ cell.zoom }}">
+  <p class="ev2-help">Use Dashboard zoom in Content to resize Home Assistant cards.</p>
+</div>
+{% else %}
+<div class="ev2-of ev2-of--rng ev2-oi" data-ev2-zoom-field>
+  <label for="ev2-{{ cell.id }}-zoom">Zoom{{ info_pop('Makes text and icons bigger or smaller without changing the cell.') }}</label>
+  <div class="ev2-rng">
+    <input type="range" id="ev2-{{ cell.id }}-zoom" name="zoom" min="0.25" max="2" step="0.05" value="{{ cell.zoom }}" data-ev2-zoom>
+    <span class="ev2-rng-out" data-ev2-zoom-out>{{ '%.2f' | format(cell.zoom) }}×</span>
+  </div>
+</div>
+{% endif %}
+{%- endmacro %}
+
+{#- A cell's settings: one form, two panes the side panel shows as tabs.
+    Content holds the widget's own options and when it refreshes or what a
+    tap does; Look holds theme, style, font, zoom, padding and dithering.
+    Every field saves through update_cell as before. -#}
+{% macro cell_body(cell, is_bar=False) %}
+{% set plugin = (plugins | selectattr('id', 'equalto', cell.plugin) | list | first) if cell.plugin else None %}
+{% set entry = _wmap.get(cell.plugin) or {} %}
+<form method="post" class="ev2-cell-form" id="ev2-cell-form-{{ cell.id }}"
+      action="{{ url_for('pages.update_cell', page_id=page.id, cell_id=cell.id) }}"
+      data-ev2-cell-form data-cell-id="{{ cell.id }}" data-opt-scope>
+  <input type="hidden" name="plugin" value="{{ cell.plugin or '' }}" data-ev2-plugin>
+  {% if cell.plugin %}
+  <div class="ev2-pane" data-ev2-pane="content">
+  {% if is_bar %}
+  <p class="ev2-wsub">The strip across the top. Height sets how tall it is, Orientation turns it into a column down one side, and Draw over the dashboard gives its room back to the cells; turn it off in Layout.</p>
+  {% elif entry.desc %}
+  <p class="ev2-wsub">{{ entry.desc }}</p>
+  {% elif not plugin %}
+  <p class="ev2-wsub">This widget isn't installed. Pick another one, or remove it.</p>
+  {% endif %}
+  {% if plugin %}
+  {% set cell_opts = cell_option_specs.get(cell.id) or plugin_cell_options.get(plugin.id, []) %}
+  {% set secs = option_sections(cell_opts, cell.options) %}
+  {#- A choices provider that can't list anything (Home Assistant not set up
+      or unreachable) answers with one blank row whose label says why. Say
+      that once, above the options, rather than in every field. -#}
+  {% set choice_notes = cell_opts | selectattr('choices_note', 'defined') | map(attribute='choices_note') | unique | list %}
+  {% for note in choice_notes %}
+  <p class="ev2-note" data-ev2-choices-note>{{ ico('plug', 'ev2-note-ico') }}<span>{{ note }}</span></p>
+  {% endfor %}
+  {#- The main options stack first; a query preview button (a widget that
+      declares ``query_preview``) is their last row. The manifest's
+      ``advanced`` options go inside "More <widget> settings", whose count is
+      what is showing now (components.js keeps it current with show_if). -#}
+  {% set qp = query_preview_button(plugin, cell.w, cell.h) | trim %}
+  {% if secs.basic or qp %}
+  <div class="ev2-opts">
+    {{ ev2_opt_blocks(cell, secs.basic, cell_opts) }}
+    {% if qp %}<div class="ev2-of ev2-of--act">{{ qp | safe }}</div>{% endif %}
+  </div>
+  {% elif not secs.advanced %}
+  <p class="ev2-help muted">This widget has no settings of its own.</p>
+  {% endif %}
+  {% if secs.advanced %}
+  {#- The summary counts the settings changed from their defaults
+      (widgets.js keeps it current from data-ev2-defaults). -#}
+  {% set _defs = {} %}{% set n_chg = namespace(n=0) %}
+  {% for opt in secs.advanced %}
+    {% set _ = _defs.update({'opt_' ~ opt.name: opt.get('default')}) %}
+    {% set v = cell.options.get(opt.name) %}{% set d = opt.get('default') %}
+    {% if opt.name in cell.options and (v if v is not none else '') | string != (d if d is not none else '') | string %}{% set n_chg.n = n_chg.n + 1 %}{% endif %}
+  {% endfor %}
+  <details class="ev2-adv" data-opt-more data-ev2-adv="more" data-ev2-defaults="{{ _defs | tojson | forceescape }}" {% if not secs.more_visible %}hidden{% endif %}>
+    <summary>{{ ico('caret-right', 'ev2-caret') }}<b>More {{ entry.item or plugin.name }} settings</b><span data-ev2-adv-sum>{{ (n_chg.n ~ ' changed') if n_chg.n else 'defaults' }}</span></summary>
+    <div class="ev2-adv-in"><div class="ev2-opts" data-opt-more-list>
+    {{ ev2_opt_blocks(cell, secs.advanced, cell_opts) }}
+    </div></div>
+  </details>
+  {% endif %}
+  {% endif %}
+
+  {% if not is_bar %}
+  {% set extras = [] %}
+  {% if cell.update_on_change %}{% set _ = extras.append('refresh on change') %}{% endif %}
+  {% if cell.update_schedule %}{% set _ = extras.append('daily refresh') %}{% endif %}
+  {% if cell.on_tap or cell.on_swipe or cell.on_slide %}{% set _ = extras.append('touch') %}{% endif %}
+  <details class="ev2-adv" data-ev2-adv="extras">
+    <summary>{{ ico('caret-right', 'ev2-caret') }}<b>Refresh and taps</b><span data-ev2-adv-sum>{{ (extras | length ~ ' changed') if extras else 'defaults' }}</span></summary>
+    <div class="ev2-adv-in"><div class="ev2-opts">
+      {#- The refresh switches are one group, like a widget's own. -#}
+      {% if plugin.on_change_updates %}<input type="hidden" name="update_on_change_present" value="1">{% endif %}
+      {% if plugin.on_schedule_updates %}<input type="hidden" name="update_schedule_present" value="1">{% endif %}
+      {% if plugin.on_change_updates or plugin.on_schedule_updates %}
+      <div class="ev2-oi ev2-swg" data-ev2-swg>
+        {% if plugin.on_change_updates %}
+        <div class="ev2-swr"><div class="ev2-swi">
+          <label for="ev2-{{ cell.id }}-uoc">Refresh when its data changes</label>{{ info_pop('Only on displays already showing this dashboard.') }}
+          <span class="ev2-switch"><input type="checkbox" role="switch" id="ev2-{{ cell.id }}-uoc" name="update_on_change" value="1" {% if cell.update_on_change %}checked{% endif %}><span aria-hidden="true"></span></span>
+        </div></div>
+        {% endif %}
+        {% if plugin.on_schedule_updates %}
+        <div class="ev2-swr"><div class="ev2-swi">
+          <label for="ev2-{{ cell.id }}-daily">Refresh once a day</label>{{ info_pop('After the day changes, or at a time you pick.') }}
+          <span class="ev2-switch"><input type="checkbox" role="switch" id="ev2-{{ cell.id }}-daily" name="update_schedule_enabled" value="1" {% if cell.update_schedule %}checked{% endif %} data-ev2-reveal="ev2-{{ cell.id }}-daily-at"><span aria-hidden="true"></span></span>
+        </div></div>
+        {% endif %}
+      </div>
+      {% endif %}
+      {% if plugin.on_schedule_updates %}
+      {% set schedule_spec = plugin.on_schedule_updates[0] %}
+      {% set schedule_at = cell.update_schedule.at if cell.update_schedule else none %}
+      <div class="ev2-of ev2-daily" id="ev2-{{ cell.id }}-daily-at" {% if not cell.update_schedule %}hidden{% endif %}>
+        <span class="ev2-lbl">When</span>
+        <label class="ev2-radio"><input type="radio" name="update_schedule_timing" value="boundary" {% if not schedule_at %}checked{% endif %}> When the day changes</label>
+        <label class="ev2-radio"><input type="radio" name="update_schedule_timing" value="custom" {% if schedule_at %}checked{% endif %}> At
+          <input class="ev2-input ev2-time" type="time" name="update_schedule_at" aria-label="Refresh time" value="{{ schedule_at or schedule_spec.get('suggested_at', '07:00') }}"></label>
+      </div>
+      {% endif %}
+      <div class="ev2-of">
+        <span class="ev2-lbl"><span id="ev2-{{ cell.id }}-tap-l">When tapped</span>{{ info_pop('For touch panels.') }}</span>
+        <input type="hidden" name="touch_json" data-touch-input
+               value='{{ {"on_tap": cell.on_tap, "on_swipe": cell.on_swipe, "on_slide": cell.on_slide}|tojson }}'>
+        <div data-touch-mount aria-labelledby="ev2-{{ cell.id }}-tap-l"
+             data-touch-value='{{ {"on_tap": cell.on_tap, "on_swipe": cell.on_swipe, "on_slide": cell.on_slide}|tojson }}'
+             data-default-axis="{% if cell.w >= cell.h %}x{% else %}y{% endif %}"
+             data-pages-url="{{ url_for('pages.dashboards_json') }}"
+             data-ha-url="{{ url_for('pages.ha_actions_json') }}"></div>
+      </div>
+    </div></div>
+  </details>
+  {% endif %}
+  </div>
+
+  {% if not is_bar %}
+  {% set pad = cell.padding_override %}
+  {% set pad_choice = '' if pad is none else (pad|string if pad in (0, 8, 16) else 'custom') %}
+  {#- With one widget on the dashboard and no theme, style or font of its
+      own, the cell and the dashboard look are the same thing: point at the
+      dashboard's Look step instead (look.js keeps this current). Saved
+      overrides stay editable. If the Look step is hidden, so is the hint. -#}
+  {% set own = [] %}
+  {% if cell.theme %}{% set _ = own.append('theme') %}{% endif %}
+  {% if cell.style %}{% set _ = own.append('style') %}{% endif %}
+  {% if cell.font %}{% set _ = own.append('font') %}{% endif %}
+  {% set simple_look = _filled | length == 1 and not own and (look_visible | default(true)) %}
+  <div class="ev2-pane" data-ev2-pane="look" hidden>
+    <p class="ev2-help" data-ev2-dashboard-look {% if not simple_look %}hidden{% endif %}>With one widget, its theme, style and font come from the dashboard's <a class="ev2-link" href="#look">Look step</a>.</p>
+    <p class="ev2-help muted" data-ev2-look-help {% if simple_look %}hidden{% endif %}>"Use dashboard" follows the dashboard's <a class="ev2-link" href="#look" data-ev2-dashboard-look-link>Look step</a>. Anything set here is for this widget only.</p>
+    <div class="ev2-opts" data-ev2-look {% if simple_look %}hidden{% endif %}>
+      <div class="ev2-of ev2-oi ev2-oi--short"><label for="ev2-{{ cell.id }}-theme">Theme</label>{{ ev2_select('ev2-' ~ cell.id ~ '-theme', 'theme', theme_options, cell.theme, 'Use dashboard', 'data-ev2-ov="theme"', keep_unknown=True) }}</div>
+      <div class="ev2-of ev2-oi ev2-oi--short"><label for="ev2-{{ cell.id }}-style">Style</label>{{ ev2_select('ev2-' ~ cell.id ~ '-style', 'style', _cell_styles, cell.style, 'Use dashboard', 'data-ev2-ov="style"', keep_unknown=True) }}</div>
+      <div class="ev2-of ev2-oi ev2-oi--short"><label for="ev2-{{ cell.id }}-font">Font</label>{{ ev2_select('ev2-' ~ cell.id ~ '-font', 'font', _font_options, cell.font, 'Use dashboard', 'data-ev2-ov="font"', keep_unknown=True) }}</div>
+    </div>
+    <div class="ev2-opts" data-ev2-look-cell>
+      <div class="ev2-of ev2-oi ev2-oi--short" data-ev2-pad>
+        <label for="ev2-{{ cell.id }}-pad">Padding</label>
+        <select class="ev2-select" id="ev2-{{ cell.id }}-pad" data-ev2-pad-choice>
+          <option value="" {% if pad_choice == '' %}selected{% endif %}>Use dashboard</option>
+          <option value="0" {% if pad_choice == '0' %}selected{% endif %}>0 px</option>
+          <option value="8" {% if pad_choice == '8' %}selected{% endif %}>8 px</option>
+          <option value="16" {% if pad_choice == '16' %}selected{% endif %}>16 px</option>
+          <option value="custom" {% if pad_choice == 'custom' %}selected{% endif %}>Custom…</option>
+        </select>
+        <input type="checkbox" name="padding_override_enabled" value="1" hidden {% if pad is not none %}checked{% endif %} data-ev2-pad-on>
+        <div class="ev2-rng" data-ev2-pad-custom {% if pad_choice != 'custom' %}hidden{% endif %}>
+          <input type="range" min="0" max="80" step="1" value="{{ pad if pad is not none else 0 }}" aria-label="Custom padding" data-ev2-pair="pad-{{ cell.id }}">
+          <span class="ev2-numu"><input class="ev2-input ev2-num" inputmode="numeric" name="padding_override" value="{{ pad if pad is not none else 0 }}" aria-label="Custom padding in px" data-ev2-pair="pad-{{ cell.id }}" data-ev2-pad-value><span>px</span></span>
+        </div>
+      </div>
+      {{ cell_zoom(cell) }}
+      <div class="ev2-of ev2-oi" data-ev2-dither>
+        <span class="ev2-lbl"><span id="ev2-{{ cell.id }}-dith-l">Dithering</span>{{ info_pop('Display setting dithers this cell the way the display\'s Calibration tab says. Flat maps each pixel to the nearest ink with no dithering, which is cleaner for solid blocks and line art. Only on e-ink panels the server converts.') }}</span>
+        <input type="checkbox" name="dither_override_enabled" value="1" hidden {% if cell.dither == 'none' %}checked{% endif %} data-ev2-dither-on>
+        <input type="hidden" name="dither_mode" value="{{ cell.dither or 'none' }}" data-ev2-dither-mode>
+        <div class="ev2-seg ev2-seg--sm" role="group" aria-labelledby="ev2-{{ cell.id }}-dith-l">
+          {#- Two choices, not three: there is no dashboard-level dither, and
+              a saved "auto" renders the same as no override, so both show as
+              the display's own setting (issue #572). -#}
+          <button type="button" data-ev2-dither-set="" aria-pressed="{{ 'false' if cell.dither == 'none' else 'true' }}">Display setting</button>
+          <button type="button" data-ev2-dither-set="none" aria-pressed="{{ 'true' if cell.dither == 'none' else 'false' }}">Flat</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  {% else %}
+  <input type="hidden" name="zoom" value="{{ cell.zoom }}">
+  {% endif %}
+  {#- status.js fills the line with what the widget last said. -#}
+  {% set status_kind = {'ha_dashboard': 'capture'}.get(cell.plugin) %}
+  <div class="ev2-cv-foot">
+    <p class="ev2-cv-status" data-ev2-cell-status role="status" aria-live="polite"{% if status_kind %} data-ev2-status-kind="{{ status_kind }}"{% endif %}>{% if status_kind == 'capture' %}Checking capture status…{% endif %}</p>
+  </div>
+  {% endif %}
+  <noscript><button type="submit">Save</button></noscript>
+</form>
+{% endmacro %}
+
+{#- One cell in the Widgets step's overview. Clicking it selects the cell
+    on the preview and opens its settings in the side panel. -#}
+{% macro cell_row(cell, n) %}
+{% set e = _wmap.get(cell.plugin) or {} %}
+{% set plugin = (plugins | selectattr('id', 'equalto', cell.plugin) | list | first) if cell.plugin else None %}
+<li class="ev2-cl{{ ' empty' if not cell.plugin }}" data-cell-id="{{ cell.id }}" data-n="{{ n }}"
+    data-ev2-look-rules="{{ (widget_look_rules | default({})).get(cell.plugin, {}) | tojson | forceescape }}"
+    data-swap-url="{{ url_for('pages.swap_cells', page_id=page.id, cell_id=cell.id) }}"
+    data-widget="{{ cell.plugin or '' }}" data-item="{{ e.item or (plugin.name if plugin else cell.plugin) or '' }}"
+    data-icon="{{ e.icon or 'ph-squares-four' }}"
+    data-shape="{{ shape_word(cell) }}" data-cat="{{ e.category or '' }}">
+  <div class="ev2-cl-head">
+    <button type="button" class="ev2-cl-row" aria-pressed="false" aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown" data-ev2-row>
+      <span class="ev2-grip" draggable="true" title="Drag onto another row to swap the widgets, or press Alt+Up or Alt+Down on the row" aria-hidden="true">{{ ico('dots-six-vertical', 'ph-bold') }}</span>
+      <span class="ev2-cl-n">
+        {% if cell.plugin %}
+        <b><i class="ph {{ e.icon or 'ph-squares-four' }}" aria-hidden="true"></i><span class="nm">{{ e.item or (plugin.name if plugin else cell.plugin) }}</span>{% if e.family %}<span class="ev2-tag">{{ e.family }}</span>{% endif %}</b>
+        {% set _sum = cell_summary(cell, plugin) | trim if plugin else 'Widget not installed' %}
+        {% if _sum %}<small>{{ _sum }}</small>{% endif %}
+        {% else %}
+        <b><span>Empty</span></b>
+        <small data-ev2-shape-txt>Cell {{ n }} · {{ shape_word(cell) }}</small>
+        {% endif %}
+      </span>
+    </button>
+    {% if cell.plugin %}
+    <button type="button" class="ev2-cl-go" tabindex="-1" aria-hidden="true" data-ev2-go>{{ ico('caret-right') }}</button>
+    {% else %}
+    <button type="button" class="ev2-cl-go ev2-cl-go--pick" data-ev2-choose>{{ ico('plus') }} Add widget</button>
+    {% endif %}
+  </div>
+</li>
+{% endmacro %}
+
+{% macro bar_row(cell) %}
+<li class="ev2-cl" data-cell-id="{{ cell.id }}" data-bar="1" data-item="Status bar" data-icon="ph-bell" data-widget="{{ cell.plugin or '' }}">
+  <div class="ev2-cl-head">
+    <button type="button" class="ev2-cl-row" aria-pressed="false" data-ev2-row>
+      <span class="ev2-grip none" aria-hidden="true"></span>
+      <span class="ev2-cl-n"><b>{{ ico('bell') }}<span class="nm">Status bar</span></b><small>Time, battery, update dots</small></span>
+    </button>
+    <button type="button" class="ev2-cl-go" tabindex="-1" aria-hidden="true" data-ev2-go>{{ ico('caret-right') }}</button>
+  </div>
+</li>
+{% endmacro %}
+
+{#- A cell's settings as the side panel holds them: hidden until the cell
+    is selected. -#}
+{% macro cell_panel(cell, is_bar=False) %}
+<div class="ev2-cp" data-ev2-cp="{{ cell.id }}"{% if is_bar %} data-bar="1"{% endif %} hidden>{{ cell_body(cell, is_bar) }}</div>
+{% endmacro %}
+
+{#- The Widgets step's overview: the status bar first, then every cell. -#}
+{% macro cell_rows() %}
+{% if _sb_id %}{% for c in page.cells if c.id == _sb_id %}{{ bar_row(c) }}{% endfor %}{% endif %}
+{% for cell in _cells %}{{ cell_row(cell, loop.index) }}{% endfor %}
+{% endmacro %}
+
+{#- Every cell's settings, for the side panel. -#}
+{% macro cell_panels() %}
+{% for cell in page.cells %}{{ cell_panel(cell, cell.id == _sb_id) }}{% endfor %}
+{% endmacro %}
+
+{#- The Widgets step's summary and its row of icons. -#}
+{% set _filled = _cells | selectattr('plugin') | list %}
+{% macro widgets_sum() -%}
+{% if _filled | length == _cells | length %}{{ _cells | length }} widget{{ '' if _cells | length == 1 else 's' }}{% else %}{{ _filled | length }} of {{ _cells | length }} filled{% endif %}
+{%- endmacro %}
+{% macro widgets_vis() -%}
+{% for c in _filled[:5] %}{% set e = _wmap.get(c.plugin) or {} %}<span class="ev2-wico" title="{{ e.item or c.plugin }}"><i class="ph {{ e.icon or 'ph-squares-four' }}" aria-hidden="true"></i></span>{% endfor %}{% if _filled | length > 5 %}<span class="ev2-wmore">+{{ _filled | length - 5 }}</span>{% endif %}{% for c in (_cells | rejectattr('plugin') | list)[:3] %}<span class="ev2-wico empty" title="Empty cell"></span>{% endfor %}
+{%- endmacro %}

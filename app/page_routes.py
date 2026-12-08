@@ -32,6 +32,7 @@ import re
 import time
 import uuid
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Any, Final
 from urllib.parse import urlsplit
 
@@ -51,6 +52,7 @@ from flask import (
 from pydantic import ValidationError
 from werkzeug.wrappers import Response
 
+from app import cell_tiling
 from app.composer import _hydrate_page
 from app.layouts import LAYOUTS, LAYOUTS_BY_SLUG, detect_layout, to_panel_pixels
 from app.lineup_cascade import (
@@ -1112,6 +1114,9 @@ def _editor_context(page: Page) -> dict[str, Any]:
         "schedules_for_page": schedules_for_page,
         "schedule_pages": schedule_pages,
         "schedule_devices": schedule_devices,
+        # The side panel's Rules tab, once static/pages/editor_v2/rules.js ships.
+        "ev2_rules_js": bool(current_app.static_folder)
+        and Path(str(current_app.static_folder), "pages", "editor_v2", "rules.js").is_file(),
     }
 
 
@@ -2867,6 +2872,263 @@ def batch_cells(page_id: str) -> Response:
                 for c in remaining
             ],
         }
+    )
+
+
+# -- the editor's own cell set (direct editing on the preview) ---------------
+#
+# The grid editor keeps the page's cells as client state and never reloads:
+# it reads them here, sends whole cell sets back for a resize, an undo or a
+# redo (``set_cells``), and asks for the changes that need the tiling rules
+# (split, move, remove, duplicate, paste) by name (``cell_op``). The rules
+# themselves are app/cell_tiling.py.
+
+
+def _bar_id(page: Page) -> str | None:
+    bar = page.status_bar_cell_id if page.status_bar_enabled else None
+    return bar if bar and any(c.id == bar for c in page.cells) else None
+
+
+def _over_ids(page: Page) -> list[str]:
+    """Cells that lie over the others: a status bar drawn over the dashboard."""
+    bar = _bar_id(page)
+    if bar is None:
+        return []
+    cell = next(c for c in page.cells if c.id == bar)
+    return [bar] if strip_overlay_from_options(cell.options) else []
+
+
+def _cells_body(page: Page, panel: Any, **extra: Any) -> dict[str, Any]:
+    min_w, min_h = cell_tiling.min_side(panel.w, panel.h)
+    return {
+        "ok": True,
+        "panel": {"w": panel.w, "h": panel.h},
+        "status_bar_cell_id": _bar_id(page),
+        "over_ids": _over_ids(page),
+        "min": {"w": min_w, "h": min_h},
+        "cells": [c.model_dump(mode="json") for c in page.cells],
+        **extra,
+    }
+
+
+def _refuse(message: str, status: int = 409) -> Response:
+    """A change the rules don't allow: said in plain words, not an error."""
+    resp = jsonify({"ok": False, "message": message})
+    resp.status_code = status
+    return resp
+
+
+def _check_plugins(cells: list[Cell], before: dict[str, Cell]) -> str | None:
+    known = _plugins()
+    for c in cells:
+        if not c.plugin or known.get(c.plugin) is not None:
+            continue
+        old = before.get(c.id)
+        if old is not None and old.plugin == c.plugin:
+            continue  # a widget that was already there and isn't installed stays
+        return f"The {c.plugin} widget isn't installed here."
+    return None
+
+
+def _save_cells(page: Page, panel: Any, cells: list[Cell]) -> str | None:
+    """Check ``cells`` against the tiling rules and save them. Returns what
+    is wrong, or None once saved."""
+    before = {c.id: c for c in page.cells}
+    over = _over_ids(page)
+    bar = _bar_id(page)
+    if bar is not None:
+        new_bar = next((c for c in cells if c.id == bar), None)
+        old_bar = before[bar]
+        if new_bar is None or cell_tiling.rect(new_bar) != cell_tiling.rect(old_bar):
+            return "The status bar can't be moved or resized here. Change it in Layout."
+    unchanged = {
+        c.id
+        for c in cells
+        if c.id in before and cell_tiling.rect(before[c.id]) == cell_tiling.rect(c)
+    }
+    # An older layout may already leave gaps; a change may not make them bigger.
+    allowed = cell_tiling.uncovered_area(page.cells, panel.w, panel.h, skip=over)
+    problem = cell_tiling.validate(
+        cells, panel.w, panel.h, skip=over, allowed_hole=allowed, unchanged=unchanged
+    ) or _check_plugins(cells, before)
+    if problem:
+        return problem
+    _store().save(page.model_copy(update={"cells": cells}))
+    current_app.config.get("PREVIEW_CACHE", {}).pop(page.id, None)
+    return None
+
+
+@bp.get("/<page_id>/cells.json")
+def cells_json(page_id: str) -> Response:
+    """The page's cells as the editor holds them."""
+    page = _store().get(page_id)
+    if page is None:
+        abort(404)
+    panel = resolve_panel_for_page(page, _devices(), _settings_store())
+    return jsonify(_cells_body(page, panel))
+
+
+_CELL_ID_RE: Final = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
+
+
+@bp.post("/<page_id>/cells/set")
+def set_cells(page_id: str) -> Response:
+    """Replace the whole cell set at once (a resize, undo, redo).
+
+    Body: ``{"cells": [<cell>, ...]}`` in the shape ``cells_json`` returns.
+    Refused unless the cells stay inside the panel, don't overlap, leave no
+    new gap, keep the minimum size and name installed widgets; the status
+    bar must come back where it is."""
+    page = _store().get(page_id)
+    if page is None:
+        abort(404)
+    body = request.get_json(silent=True)
+    raw = body.get("cells") if isinstance(body, dict) else None
+    if not isinstance(raw, list) or not raw:
+        return _refuse("Send the cells as a list.", 400)
+    cells: list[Cell] = []
+    for item in raw:
+        if not isinstance(item, dict) or not _CELL_ID_RE.match(str(item.get("id") or "")):
+            return _refuse("Every cell needs an id.", 400)
+        if not isinstance(item.get("options", {}), dict):
+            return _refuse("A cell's options must be an object.", 400)
+        try:
+            cells.append(Cell.model_validate(item))
+        except ValidationError as exc:
+            return _refuse(f"Invalid cell: {exc.errors()[0]['msg']}", 400)
+    panel = resolve_panel_for_page(page, _devices(), _settings_store())
+    problem = _save_cells(page, panel, cells)
+    if problem:
+        return _refuse(problem)
+    saved = _store().get(page_id) or page
+    return jsonify(_cells_body(saved, panel, message="Saved."))
+
+
+_SIDES: Final = frozenset(cell_tiling.SIDES)
+
+
+def _paste_content(raw: Any) -> dict[str, Any] | str:
+    """The content of a copied cell, checked; or what is wrong with it."""
+    if not isinstance(raw, dict):
+        return "Nothing to paste."
+    plugin = raw.get("plugin")
+    if not isinstance(plugin, str) or not plugin:
+        return "Nothing to paste."
+    if _plugins().get(plugin) is None:
+        return f"The {plugin} widget isn't installed here."
+    fields = {k: v for k, v in raw.items() if k in cell_tiling.CONTENT_FIELDS}
+    if not isinstance(fields.get("options", {}), dict):
+        return "The copied settings are damaged."
+    try:
+        probe = Cell.model_validate({"id": "probe", "x": 0, "y": 0, "w": 1, "h": 1, **fields})
+    except ValidationError:
+        return "The copied settings are damaged."
+    return cell_tiling.content_of(probe)
+
+
+@bp.post("/<page_id>/cells/op")
+def cell_op(page_id: str) -> Response:
+    """One change on the preview, made with the tiling rules.
+
+    Body: ``{"op": ..., "cell": <id>, ...}``:
+
+    * ``split``: ``side`` (left/right/top/bottom); a new empty cell there.
+      With ``plugin`` the new cell gets that widget (a drop from the catalog).
+    * ``move``: ``target``, ``side``; the widget goes beside the target.
+    * ``swap``: ``target``; the two widgets change places.
+    * ``remove``: a widget leaves an empty cell; an empty cell merges.
+    * ``duplicate``: a copy in a new half of the cell.
+    * ``paste``: ``content`` (a copied cell's content) replaces the cell's.
+
+    Answers with the cells (as ``cells_json``), a message, and ``focus``:
+    the cell the change is about (the new one after a split)."""
+    page = _store().get(page_id)
+    if page is None:
+        abort(404)
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        return _refuse("Send the change as JSON.", 400)
+    op = str(body.get("op") or "")
+    cid = str(body.get("cell") or "")
+    target = str(body.get("target") or "")
+    side = str(body.get("side") or "")
+    panel = resolve_panel_for_page(page, _devices(), _settings_store())
+    min_w, min_h = cell_tiling.min_side(panel.w, panel.h)
+    bar = _bar_id(page)
+    skip = [bar] if bar else []
+    cells = list(page.cells)
+    if not any(c.id == cid for c in cells):
+        return _refuse("That cell is gone. Reload the editor.", 404)
+    if bar is not None and cid == bar and op != "remove":
+        return _refuse("The status bar stays where it is. Turn it off in Layout.")
+    focus = cid
+    try:
+        if op == "split":
+            if side not in _SIDES:
+                return _refuse("Pick a side to split.", 400)
+            plugin_id = str(body.get("plugin") or "")
+            content: dict[str, Any] | None = None
+            if plugin_id:
+                plugin = _plugins().get(plugin_id)
+                if plugin is None:
+                    return _refuse(f"The {plugin_id} widget isn't installed here.")
+                content = {"plugin": plugin_id, "options": plugin.cell_option_defaults()}
+            cells, focus = cell_tiling.split(
+                cells, cid, side, min_w=min_w, min_h=min_h, content=content
+            )
+            message = "Widget added." if content else "Cell added."
+        elif op == "move":
+            if side not in _SIDES:
+                return _refuse("Pick a side to drop on.", 400)
+            cells, focus = cell_tiling.move_beside(
+                cells, cid, target, side, min_w=min_w, min_h=min_h, skip=skip
+            )
+            message = "Widget moved."
+        elif op == "swap":
+            if target == bar:
+                return _refuse("The status bar can't be moved.")
+            if not any(c.id == target for c in cells):
+                return _refuse("That cell is gone. Reload the editor.", 404)
+            cells = cell_tiling.swap(cells, cid, target)
+            focus = target
+            message = "Widgets swapped."
+        elif op == "remove":
+            cells, message = cell_tiling.remove(cells, cid, skip=skip)
+            if not any(c.id == cid for c in cells):
+                focus = ""
+        elif op == "duplicate":
+            cells, focus = cell_tiling.duplicate(cells, cid, min_w=min_w, min_h=min_h, skip=skip)
+            message = "Widget duplicated."
+        elif op == "paste":
+            pasted = _paste_content(body.get("content"))
+            if isinstance(pasted, str):
+                return _refuse(pasted)
+            cells = cell_tiling.paste(cells, cid, pasted)
+            message = "Widget pasted."
+        else:
+            return _refuse(f"Unknown change {op!r}.", 400)
+    except cell_tiling.TilingError as exc:
+        return _refuse(str(exc))
+    problem = _save_cells(page, panel, cells)
+    if problem:
+        return _refuse(problem)
+    saved = _store().get(page_id) or page
+    return jsonify(_cells_body(saved, panel, message=message, focus=focus or None))
+
+
+@bp.get("/<page_id>/cells/fragments")
+def cell_fragments(page_id: str) -> Response | str:
+    """The Widgets step's rows, summary and icons, and the settings of the
+    cells named in ``ids`` (comma separated; ``*`` for every cell), as the
+    editor page renders them. The editor swaps them in after a change."""
+    page = _store().get(page_id)
+    if page is None:
+        abort(404)
+    wanted = {i for i in (request.args.get("ids") or "").split(",") if i}
+    if "*" in wanted:
+        wanted = {c.id for c in page.cells}
+    return render_template(
+        "partials/page_editor_v2_fragments.html", **_editor_context(page), panel_ids=wanted
     )
 
 
