@@ -61,6 +61,7 @@ def test_tools_register() -> None:
         "native_scene_guide",
         "get_native_scene",
         "set_native_scene",
+        "patch_native_scene",
         "render_native_preview",
         "say",
     }
