@@ -252,3 +252,54 @@ def test_a_tile_keeps_its_settings_on_a_freed_page_and_a_box_is_given_a_tap(
             "entity_id": "light.porch",
         }
         page.context.browser.close()
+
+
+def test_a_camera_that_plays_is_a_still_until_the_page_is_tried(
+    live: tuple[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Played, each frame is the whole picture in raw pixels: while the page is
+    arranged the editor asks for it once and keeps it, where it used to ask
+    again as each one came. Try it plays it."""
+    from playwright.sync_api import sync_playwright
+
+    from app import native_pictures
+
+    monkeypatch.setattr(native_pictures, "picture_word", lambda _app, _source: "w")
+    monkeypatch.setattr(
+        native_pictures,
+        "picture_bytes",
+        lambda _app, _source, w, h, _inks, _dir: bytes(
+            w * h * 2
+        ),  # a lit glass takes two bytes a pixel
+    )
+    base, client = live
+    with sync_playwright() as p:
+        asked: list[str] = []
+        browser = p.chromium.launch(executable_path=_EXE)
+        page = browser.new_page(viewport={"width": 1400, "height": 900})
+        page.on("request", lambda r: asked.append(r.url) if "/picture" in r.url else None)
+        page.goto(base + "/login")
+        page.fill('input[type="password"]', "abcdefgh")
+        page.keyboard.press("Enter")
+        page.wait_for_load_state("networkidle")
+        page.goto(f"{base}/devices/native/sticky")
+        page.wait_for_function("document.querySelector('[data-ne-overlay]')?.clientWidth > 0")
+        # A camera plays on a lit screen only, so the preview is made one.
+        page.locator("[data-ne-glass]").select_option("0")
+        page.wait_for_timeout(3000)
+        assert 1 <= len(asked) <= 4, len(asked)
+        # Try it is the page as the screen has it: there the camera plays.
+        before = len(asked)
+        page.locator("label:has([data-ne-try])").click()
+        page.wait_for_timeout(2000)
+        assert len(asked) - before >= 6, len(asked) - before
+        # And is a still again once the page is back to being arranged.
+        page.locator("label:has([data-ne-try])").click()
+        page.wait_for_timeout(500)
+        before = len(asked)
+        page.wait_for_timeout(2000)
+        assert len(asked) - before <= 2, len(asked) - before
+        # What is saved still plays: only the editor's own preview is a still.
+        saved = _saved(page, client)
+        assert saved["pages"][0]["root"]["children"][0]["live"] == 15
+        browser.close()
