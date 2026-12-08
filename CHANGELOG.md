@@ -11,10 +11,12 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 - The control panel editor's preview draws with the renderer at tesserae-native ae043d8: a page that slides, and the screen's sheet as it comes and goes, slide as pictures taken once, and the pull that brings the sheet is read from the pointer itself, down in the top sixth of the glass and a tenth of its height down.
 - The names a lit screen's sheet rolls when its mark is tapped have an @ before them, as they are written on GitHub.
 - The control panel editor's preview draws with the renderer at tesserae-native f9b248f, which keeps pages built and writes slides straight onto a lit glass where its host can.
+- The control panel editor's preview draws with the renderer at tesserae-native 6971397: the sheet's credits are headed "Credits" and roll by once.
 
 ### Added
 
 - The names a lit screen's sheet rolls when its mark is tapped end with those who sponsor Tesserae on GitHub, under "Sponsored by". Only sponsors who sponsor in public are named.
+- While Demo is on for a lit screen, it shows a ring where it is touched, by a hand as well as by a played touch, for filming. It goes when Demo is turned off.
 
 ### Added
 

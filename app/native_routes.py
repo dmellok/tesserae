@@ -2218,8 +2218,13 @@ def demo_allow(device_id: str) -> Response:
     device = _instance(device_id)
     on = bool((request.get_json(silent=True) or {}).get("on"))
     native_demo.allow(device.id, on)
+    hub = _hub()
     if not on:
-        _hub().publish(device.id, "touch", {"touches": []})
+        hub.publish(device.id, "touch", {"touches": []})
+    # While the screen is being filmed, a ring shows where it is touched, by a
+    # hand as well as by a played touch. Held here, so a screen that restarts
+    # or connects again is told it.
+    hub.set_local(device.id, "_touch_mark", on)
     current_app.logger.info(
         "native: played touches %s for %s", "allowed" if on else "stopped", device.id
     )
