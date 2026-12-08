@@ -11,7 +11,7 @@ import pytest
 from flask import Flask
 from flask.testing import FlaskClient
 
-from app import native_routes
+from app import native_credits, native_routes
 from app.main import REPO_ROOT, create_app
 
 SCENE: dict[str, Any] = {
@@ -68,6 +68,7 @@ def test_scene_needs_the_device_token(app: Flask) -> None:
         **native_routes.DEFAULT_SCENE,
         "_panel": "main",
         "_name": "ESP32 client (sticky)",
+        "_credits": list(native_credits.CREDITS),
     }
 
 
@@ -81,7 +82,12 @@ def test_editor_saves_a_scene_and_refuses_one_without_pages(app: Flask) -> None:
     assert ok.status_code == 200
     assert ok.get_json()["ok"] is True and ok.get_json()["connected"] is False
     handed = client.get("/api/v1/device/sticky/native/scene", headers=auth).get_json()
-    assert handed == {**SCENE, "_panel": "main", "_name": "ESP32 client (sticky)"}
+    assert handed == {
+        **SCENE,
+        "_panel": "main",
+        "_name": "ESP32 client (sticky)",
+        "_credits": list(native_credits.CREDITS),
+    }
     assert client.get("/devices/native/sticky").status_code == 200
 
 

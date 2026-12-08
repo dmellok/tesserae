@@ -8,7 +8,7 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ### Added
 
-- A lit screen that draws its own page has a sheet of its own, pulled down from the top edge of the glass: the screen's control panels to choose from, how bright the glass is, and its network and firmware. It is in Tesserae's colours, dark over a dark page and light over a light one, and is the same over every panel. The panel chosen there is the one the screen draws from then on, as if it had been shown from the editor, and the level its light is set to is kept and handed back with the scene. `"sheet": false` on a scene leaves it out. Needs firmware with the renderer that has it.
+- A lit screen that draws its own page has a sheet of its own, pulled down from the top edge of the glass: the screen's control panels to choose from, how bright the glass is, and its network and firmware. It is in Tesserae's colours, dark over a dark page and light over a light one, and is the same over every panel. The panel chosen there is the one the screen draws from then on, as if it had been shown from the editor, and the level its light is set to is kept and handed back with the scene. A tap on the mark at its foot rolls the names of those who have had a change taken into Tesserae. `"sheet": false` on a scene leaves it out. Needs firmware with the renderer that has it.
 
 ### Fixed
 

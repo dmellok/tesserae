@@ -69,7 +69,7 @@ from flask import (
 )
 from werkzeug.wrappers import Response
 
-from app import experiments, native_kit, native_pictures
+from app import experiments, native_credits, native_kit, native_pictures
 from app.device_loader import Device, DeviceRegistry
 
 bp_device = Blueprint("native_device", __name__, url_prefix="/api/v1/device")
@@ -1193,6 +1193,7 @@ def device_scene(device: Device, *, seen: bool = False) -> dict[str, Any]:
     listed = panels(device)
     if len(listed) > 1:
         scene["_panels"] = [{"id": p["id"], "name": p["name"]} for p in listed]
+    scene["_credits"] = list(native_credits.CREDITS)
     light = _state(device).get("light")
     if isinstance(light, int) and not isinstance(light, bool) and SHEET_LIGHT_LEAST <= light < 100:
         scene["light"] = light
