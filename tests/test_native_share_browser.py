@@ -163,7 +163,7 @@ def test_a_doorbell_is_added_in_three_choices(live: tuple[str, Flask, Any]) -> N
             page.goto(base + "/devices/native/sticky")
             page.wait_for_function("document.querySelector('[data-ne-device]')?.textContent")
             page.wait_for_load_state("networkidle")  # the things in Home Assistant have come
-            page.get_by_role("tab", name="Screen").click()
+            page.locator("[data-ne-setup-open]").click()
             page.click("[data-ne-doorbell-add]")
             picker = page.locator("[data-ne-ha]")
             for entity in ("binary_sensor.bell", "camera.drive", "lock.front"):

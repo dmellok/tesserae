@@ -155,6 +155,13 @@
             <option value="2">E-paper, black and white</option>
           </select>
         </label>
+        <button type="button" class="tbtn" data-ne-setup-open title="The screen's settings: theme, dimming, its buttons, alerts" aria-label="Screen settings"><i class="ph-bold ph-gear-six"></i></button>
+        {# Simple keeps to tiles and plain choices. Expert adds drawing a page
+           freely, places in pixels, value keys and the scene as JSON. #}
+        <div class="ne-mode" role="group" aria-label="How much the editor shows">
+          <button type="button" data-ne-mode="simple" title="Tiles and plain choices">Simple</button>
+          <button type="button" data-ne-mode="expert" title="Adds drawing a page freely, places in pixels, value keys and the scene as JSON">Expert</button>
+        </div>
         <div class="ed-tright">
           <button type="button" class="pbtn" data-ne-screens title="Which screens this control panel is on"><i class="ph-bold ph-monitor"></i><span class="lbl">Screens</span></button>
           <button type="button" class="pbtn" data-ne-demo title="Press the screen from here, for filming it"><i class="ph-bold ph-film-slate"></i><span class="lbl">Demo</span></button>
@@ -167,14 +174,22 @@
         </div>
       </header>
 
-      <aside id="panels-left" class="ed-col ed-left" aria-label="Add, layers and set-up">
-        <section class="ed-sheet ed-tabsheet ne-tabs" data-ne-tabs data-tab="add">
-          <div class="ed-tablist" role="tablist" aria-label="Left panel">
-            <button type="button" role="tab" class="ed-tab" data-tab="add" aria-selected="true">Add</button>
-            <button type="button" role="tab" class="ed-tab" data-tab="layers" aria-selected="false">Layers</button>
-            <button type="button" role="tab" class="ed-tab" data-tab="setup" aria-selected="false">Screen</button>
+      {# The left sheet is the page's layers, all the time. Adding a part and the
+         screen's own settings are each a step away from it and a step back. #}
+      <aside id="panels-left" class="ed-col ed-left" aria-label="Layers, adding and the screen's settings">
+        <section class="ed-sheet ed-tabsheet ne-tabs" data-ne-tabs data-tab="layers">
+          <div class="ed-pane ne-pane" data-pane="layers">
+            <div class="ne-pane-head">
+              <h2 class="ne-pane-title">Layers</h2>
+              <button type="button" class="pbtn accent" data-ne-add-open title="Add something to this page"><i class="ph-bold ph-plus"></i> Add</button>
+            </div>
+            <div class="pnb scroll" data-ne-treebox></div>
           </div>
           <div class="ed-pane ne-pane" data-pane="add">
+            <div class="ne-pane-head">
+              <button type="button" class="ne-back" data-ne-pane-back><i class="ph-bold ph-arrow-left"></i> Layers</button>
+              <h2 class="ne-pane-title">Add</h2>
+            </div>
             <div class="pnb scroll">
               {# Where most pages start: something the house already has. #}
               <button type="button" class="pbtn accent ne-ha-add" data-ne-ha-add><i class="ph-bold ph-house-line"></i> From Home Assistant</button>
@@ -186,10 +201,11 @@
               <div class="ne-palette-list" data-ne-palette></div>
             </div>
           </div>
-          <div class="ed-pane ne-pane" data-pane="layers">
-            <div class="pnb scroll" data-ne-treebox></div>
-          </div>
           <div class="ed-pane ne-pane" data-pane="setup">
+            <div class="ne-pane-head">
+              <button type="button" class="ne-back" data-ne-pane-back><i class="ph-bold ph-arrow-left"></i> Layers</button>
+              <h2 class="ne-pane-title">Screen</h2>
+            </div>
             <div class="pnb scroll ne-setup">
               <h3>This page's grid</h3>
               {# Not <label>s: a label hands a click on any of its buttons to its first one. #}
@@ -290,7 +306,7 @@
               <div class="ne-stack ne-alerts" data-ne-alerts></div>
               <button type="button" class="pbtn" data-ne-alert-add><i class="ph-bold ph-plus"></i> Add an alert</button>
               <button type="button" class="pbtn" data-ne-doorbell-add title="A camera over the whole screen while a doorbell or a person sensor is on"><i class="ph-bold ph-bell-ringing"></i> Add a doorbell</button>
-              <details class="ne-json">
+              <details class="ne-json" data-expert>
                 <summary>Scene JSON</summary>
                 <textarea data-ne-json spellcheck="false" aria-label="Scene JSON"></textarea>
                 <div class="ne-error" data-ne-error role="status"></div>
