@@ -2295,7 +2295,7 @@ wheels = [
 
 [[package]]
 name = "tesserae"
-version = "0.539.1"
+version = "0.540.0"
 source = { editable = "." }
 dependencies = [
     { name = "aiortc" },
