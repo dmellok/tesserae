@@ -38,6 +38,8 @@ from typing import Any
 
 from flask import Flask
 
+from app import native_convert
+
 # How long a rendered or fetched picture is good for when its source names no
 # time of its own, and the bounds a device may ask within.
 _DEFAULT_EVERY_S = 300
@@ -361,17 +363,24 @@ def _from_statistics(
     return out
 
 
-def _zone_offset(app: Flask, at: float) -> int | None:
-    """Seconds east of UTC at that moment in the zone set under Settings, App,
-    Timezone, for a graph's time labels. None when it is left to the system:
-    a server in a container is often on UTC whatever the house is, and the
-    device then works its zone out from its own clock."""
+def app_zone(app: Flask) -> tzinfo | None:
+    """The zone set under Settings, App, Timezone. None when it is left to
+    the system."""
     resolver = app.config.get("RESOLVE_TIMEZONE")
     try:
         zone = resolver() if callable(resolver) else None
     except Exception:
         return None
-    if not isinstance(zone, tzinfo):
+    return zone if isinstance(zone, tzinfo) else None
+
+
+def _zone_offset(app: Flask, at: float) -> int | None:
+    """Seconds east of UTC at that moment in the zone set under Settings, App,
+    Timezone, for a graph's time labels. None when it is left to the system:
+    a server in a container is often on UTC whatever the house is, and the
+    device then works its zone out from its own clock."""
+    zone = app_zone(app)
+    if zone is None:
         return None
     offset = datetime.fromtimestamp(at, zone).utcoffset()
     return None if offset is None else int(offset.total_seconds())
@@ -500,33 +509,23 @@ def field_of(data: Any, path: str) -> Any:
     """One value out of a widget's data by its path: "current.temp", an index
     "days[0].high", or a pluck through a list, "hourly[].temp", which gives the
     list of that field. The same paths the canvas's data elements take."""
-    here: Any = data
-    for part in [p for p in path.split(".") if p]:
-        name, _, rest = part.partition("[")
-        if name:
-            if not isinstance(here, dict):
-                return None
-            here = here.get(name)
-        if not rest:
-            continue
-        index = rest.rstrip("]")
-        if not isinstance(here, list):
-            return None
-        if index == "":
-            remaining = path.split(part + ".", 1)[1] if (part + ".") in path else ""
-            return [field_of(item, remaining) for item in here] if remaining else here
-        try:
-            here = here[int(index)]
-        except (ValueError, IndexError):
-            return None
-    return here
+    return native_convert.pick(data, path)
 
 
-def widget_value(data: Any, source: dict[str, Any]) -> Any:
-    """A source's value out of a widget's data: its field, and for a list of
-    things, each as the row a list on the glass takes ("rows" says which of
-    its fields are the text, the detail and the icon)."""
+def widget_value(
+    data: Any,
+    source: dict[str, Any],
+    *,
+    zone: tzinfo | None = None,
+    now: float | None = None,
+) -> Any:
+    """A source's value out of a widget's data: its field, then its
+    "convert" (in `zone`, the server's), and for a list of things, each as the
+    row a list on the glass takes ("rows" says which of its fields are the
+    text, the detail and the icon)."""
     value = field_of(data, str(source.get("field") or "")) if source.get("field") else data
+    if "convert" in source:
+        value = native_convert.convert(value, source["convert"], zone=zone, now=now)
     if source.get("count"):  # how many, not which
         return len(value) if isinstance(value, (list, dict)) else 0
     rows = source.get("rows")
@@ -536,12 +535,14 @@ def widget_value(data: Any, source: dict[str, Any]) -> Any:
             if not isinstance(item, dict):
                 out.append({"text": str(item)})
                 continue
-            # A row is one line: a commit's message is its first.
-            row = {
-                name: str(field_of(item, str(path)) or "").split("\n", 1)[0]
-                for name, path in rows.items()
-                if path
-            }
+            row: dict[str, Any] = {}
+            for name, path in rows.items():
+                if isinstance(path, dict):
+                    # {"field": path, "convert": steps}: kept as it is, a number a number.
+                    row[name] = native_convert.field_value(item, path, zone=zone, now=now)
+                elif path:
+                    # A row is one line: a commit's message is its first.
+                    row[name] = str(field_of(item, str(path)) or "").split("\n", 1)[0]
             out.append(row)
         return out
     if isinstance(value, list):

@@ -8,6 +8,7 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ### Added
 
+- A control panel's sources can convert what they read before the screen gets it: a time as "H:mm" in the server's zone, minutes until or since, "in 5 min", a duration, numbers scaled, rounded, held within bounds or turned from one unit to another, text cased, cut short, replaced or looked up, and a list filtered, sorted, cut to a few and given fields of its own (a train's minutes late from its two times). A row of a list can keep a number as a number. A step that is not one, a bad pattern, zone or unit, or a filter with no test is warned of. The guide describes the steps and the text keys "until", "since" and "clock_of", which count on the glass with new firmware.
 - The control panel editor has a "Show when" section for every part: Always, Show when or Hide when, a thing from Home Assistant, and "is on" or one of its states, written as the part's `when`, `unless` and `is`. The preview can be shown as if the rule were met or not, without telling the house, and the layers mark each part that has a rule.
 - The control panel editor counts what on the panel will not draw or work as written, in its top bar. The list picks the part a warning names, the part is marked in the layers and the inspector, and a misspelt key, an icon that is not there or a page that is not there is fixed in a click.
 - The control panel editor's preview can be paused and played: playing, as before, what blinks, drifts, spins or rolls moves; paused, the page holds still. Nothing moves on paper.
@@ -31,6 +32,7 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 - The control panel editor's preview draws with the renderer at tesserae-native 6971397: the sheet's credits are headed "Credits" and roll by once.
 - The control panel editor's preview draws with the renderer at tesserae-native 20aee2b, which has graphs with several series.
 - The control panel editor's preview draws with the renderer at tesserae-native 63d3638: a clock that is only its time, square bar ends, and a pixel-bold C that no longer reads as O.
+- The control panel editor's preview draws with the renderer at tesserae-native ceefc5b: a text can count to or from a time a value holds, or say its clock time.
 
 ### Added
 

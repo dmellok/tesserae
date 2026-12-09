@@ -296,17 +296,22 @@ NODE_KEYS: dict[str, frozenset[str]] = {
         {
             "align",
             "bind",
+            "clock_of",
             "flip",
             "flip_start",
+            "format",
             "muted",
+            "now",
             "precision",
             "prefix",
             "roll",
+            "since",
             "style",
             "suffix",
             "text",
             "time",
             "unit",
+            "until",
         }
     ),
     "timer": frozenset({"action", "action_done", "icon", "key", "label", "presets"}),
@@ -339,6 +344,7 @@ VALUE_KEY_FIELDS: dict[str, tuple[str, ...]] = {
     "light": ("level",),
     "media": ("title", "artist", "art"),
     "print": ("state", "remaining", "layer", "layers", "nozzle", "bed", "title", "art"),
+    "text": ("until", "since", "clock_of"),
     "weather": ("condition", "forecast"),
 }
 

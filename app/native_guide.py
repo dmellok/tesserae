@@ -33,6 +33,21 @@ LAYOUT NODES
 
 PARTS (lay these out yourself inside a card, a row or a col: any layout is a scene change)
   text   text | bind, style (caption label body strong title number hero), muted, align (left center right)
+         A time counted on the glass (firmware with a renderer newer than 63d3638; an older one
+         leaves these keys out). The key holds a time: unix seconds (a number or a string of digits)
+         or ISO 8601. ISO with a zone ("Z", "+11:00") is exact; without one it is the device's local
+         time; a date alone is local midnight. Missing, null or not a time: the node's "text" as is.
+         "until": key   whole minutes, rounded down: "14 min"; from 60 "1 h 20 min", "2 h" on the
+                        hour (no days: "25 h 3 min"); at 0 or past, "Now" ("now": "Due" says another word)
+         "since": key   "3 min ago", "1 h 5 min ago"; under a minute or in the future "just now" ("now")
+                        Both: "unit" stands for " min" ("unit": "m" gives "14m", "1 h 20m"; " ago" stays).
+         "clock_of": key + "format"   the time of day, "H:mm" by default. Tokens HH H h mm a ddd D MMM;
+                        anything else is written as is (no [ ] escapes), but a letter is read as a token even in a word
+                        ("Due" would turn its D into the day): put words in "prefix" or a text of their own.
+         "prefix" goes before the minutes or the time, never before "Now" or "just now". They take
+         "$" paths in an each ("until": "$.estimated"). Each is written again when its value changes and
+         as each minute turns, lit and paper (paper prints only when the text changed). Bind the raw
+         time (ISO with a zone, or epoch), not one a "convert" made into "H:mm".
   icon   icon, size, muted
   key    icon, size, action; with bind + icon_on it shows icon_on while the value is on or "playing"
   bar    bind, min, max, size, color, track; with action (+ step) it can be dragged and sends the number.
@@ -370,6 +385,75 @@ VALUES
         and with "tint" only its shape is kept, in that colour
     {"ha": "light.x", "attribute": "rgb_color", "as": "color"}   the lamp's colour as "#RRGGBB":
         give a tile "accent": "@<that key>" and it takes the colour of its light
+
+CONVERTING A SOURCE'S VALUE
+  Any source (ha, widget, json, history, calendar, todo, forecast) takes "convert": one step or a
+  list of steps, done in order after its "field" and its own changes (percent_of, on_state ...)
+  and before "count" and "rows". A plain string is a time pattern: "H:mm" is {"time": "H:mm"}.
+  Null in is null out, and a step that cannot do what it says to a value (a time that is not one,
+  a word to scale) gives null, so the glass shows the key's "data" default. Steps:
+    TIME (from ISO 8601 text, or epoch seconds or milliseconds)
+    {"time": "ddd H:mm", "tz": "Europe/Paris"?}   the time as text, in the zone set under Settings
+        (or "tz"). Tokens: YYYY YY M MM MMM MMMM D DD ddd dddd H HH h hh m mm s ss a A; [text] as is
+    {"minutes_until": true}  {"minutes_since": true}   whole minutes, rounded down
+    {"relative": true}       "in 5 min", "3 h ago", "in 2 d", "now" (within a minute)
+    DURATION (from seconds)
+    {"duration": "m:ss" | "h:mm:ss" | "h:mm" | "words"}   "words" is "1 h 20 min", "45 s"
+    NUMBERS (on a list of numbers each one; on a history with "detail" its points, min and max)
+    {"scale": 0.5}  {"offset": -2}  {"round": 1}  {"clamp": [0, null]}  {"minutes": true} (seconds
+        to whole minutes, toward nought)
+    {"unit": "lb>kg"}   also kg>lb oz>g g>oz F>C C>F K>C C>K W>kW kW>W Wh>kWh kWh>Wh mi>km km>mi
+        m>ft ft>m cm>in in>cm mm>in in>mm km/h>mph mph>km/h m/s>km/h km/h>m/s hPa>inHg inHg>hPa
+        l>gal gal>l s>min min>s s>h h>s ms>s s>ms; B>KB B>MB B>GB KB>MB MB>GB (1000s), B>KiB B>MiB B>GiB (1024s)
+    TEXT
+    {"case": "upper" | "lower" | "title"}  {"truncate": 12} (at most 12 characters, the last an ...)
+    {"replace": ["from", "to"]}  {"regex": ["pattern", "replacement"]} ("\\\\1" in JSON for the first group)
+    {"map": {"on": "Open", "off": "Shut"}, "else": "{} ?"}   looked up as text; "else" ({} is the
+        value) for the rest; with no "else" the rest is left as it is
+    LISTS (of objects; a path as in "field", "" or "$" for the item itself)
+    {"filter": {"field": "kind", "equals": v | "not": v | "matches": "regex"}}   keeps the items that
+        pass ("equals" compares as text when the types differ: 2 matches "2")
+    {"sort": "start", "desc": false}   nulls last; ISO times sort as times
+    {"limit": 5}
+    {"fields": {"name": spec, ...}}   adds or replaces a field on each item (or on one object). spec:
+        "path", or {"field": "path" | ["path", "else this path"], "convert": steps}, or
+        {"minus": ["a", "b"], "convert": steps}: a less b, in seconds for two times
+  In "rows" an entry may be {"field": "path", "convert": steps}: that one keeps its type (a number
+  stays a number). A plain path is a line of text, as ever.
+  Warnings name a step that is not one, a bad pattern, zone or unit, a filter with no test.
+  WORKED EXAMPLE: the next trains. Each row gives the time it is due by the server's clock and
+  counts down on the glass from the raw time; above them the next train to the City, with how late it runs.
+  A time text in a row ignores "w": in an each's item lay them out in a free box by x and w.
+{
+  "sources": {
+    "trains": {"widget": "public_transport_times", "options": {"stop_id": 1226, "route_type": 0},
+      "field": "departures", "every": 60,
+      "convert": [{"sort": "scheduled"}, {"limit": 5},
+        {"fields": {"due": {"field": "scheduled", "convert": "H:mm"},
+                    "leaves": {"field": ["estimated", "scheduled"]}}}]},
+    "city": {"widget": "public_transport_times", "options": {"stop_id": 1226, "route_type": 0},
+      "field": "departures", "every": 60,
+      "convert": [{"filter": {"field": "direction_name", "equals": "City"}},
+        {"sort": "scheduled"}, {"limit": 1},
+        {"fields": {"leaves": {"field": ["estimated", "scheduled"]},
+                    "late": {"minus": ["estimated", "scheduled"],
+                             "convert": [{"minutes": true}, {"clamp": [0, null]}]}}}]}
+  },
+  "data": {"trains": [], "city": []},
+  "pages": [{"id": "trains", "title": "Trains", "root": {"type": "box", "children": [
+    {"type": "text", "clock_of": "city.0.leaves", "format": "H:mm", "text": "--:--",
+     "font": "display", "font_size": 64, "x": 16, "y": 12, "w": 200, "h": 80},
+    {"type": "text", "text": "To the City", "muted": true, "x": 232, "y": 16, "w": 200, "h": 20},
+    {"type": "text", "until": "city.0.leaves", "text": "", "font_size": 28, "x": 232, "y": 38, "w": 200, "h": 34},
+    {"type": "text", "bind": "city.0.late", "suffix": " min late", "when": "city.0.late",
+     "x": 232, "y": 74, "w": 200, "h": 20},
+    {"type": "each", "bind": "trains", "x": 16, "y": 110, "w": 400, "h": 220, "item": {"type": "box", "h": 40, "children": [
+      {"type": "text", "bind": "$.due", "x": 0, "y": 8, "w": 64, "h": 24},
+      {"type": "text", "bind": "$.direction_name", "x": 76, "y": 8, "w": 200, "h": 24},
+      {"type": "text", "until": "$.leaves", "align": "right", "x": 288, "y": 8, "w": 96, "h": 24}]}}]}}]
+}
+  "leaves" is the raw time (UTC, with its "Z"), so the glass counts it down; "due" is text for
+  reading only. "late" is null when the stop has no live time, and the "when" then hides the tag.
 
 ACTIONS
   A node's action is an id in "actions":
