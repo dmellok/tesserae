@@ -6,6 +6,10 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+### Added
+
+- A lit screen restarted from its sheet's Restart key tells the server how much memory it had just before: free memory and the lowest it fell, and the free memory and largest free block in the chip's own RAM and in PSRAM. Each restart is one ordinary entry in Events, not a failure, the device page shows the last one under Logs, and the log from before the restart is uploaded once when "Collect a device's log after a failed paint" is on. Needs firmware that sends the note; an older board sends nothing and nothing changes.
+
 ## [0.547.0], 2026-12-09
 
 ### Added

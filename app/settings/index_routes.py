@@ -2003,7 +2003,8 @@ def _format_bytes(n: int) -> str:
 def _logs_view(device_id: str, selected: str) -> dict[str, Any] | None:
     """The device page's Logs section (device log upload): collection
     controls, the wakes left, the stored uploads, the OTA logs, the last
-    detected failure, and the upload picked with ``?log=<name>`` for the
+    detected failure, the last restart from the screen with the memory the
+    board noted before it, and the upload picked with ``?log=<name>`` for the
     inline viewer. None when the device never advertised ``logs.schema`` and
     has sent no OTA log either; a client that only sends OTA logs gets the
     section without the collection controls."""
@@ -2048,20 +2049,36 @@ def _logs_view(device_id: str, selected: str) -> dict[str, Any] | None:
                 "text": text,
                 "kind": picked["kind"],
             }
+
+    def _when(report: dict[str, Any]) -> dict[str, Any]:
+        received = report.get("received_at")
+        if not isinstance(received, (int, float)):
+            return {"received_at": None, "relative": ""}
+        return {
+            "received_at": received,
+            "relative": format_relative(max(0.0, now - float(received))),
+        }
+
+    live = device_status().get(device_id) or {}
     failure = None
-    cached = (device_status().get(device_id) or {}).get("diag")
+    cached = live.get("diag")
     diag = cached if isinstance(cached, dict) else store.last_diag(device_id)
     if isinstance(diag, dict):
-        received = diag.get("received_at")
-        failure = {
-            "text": device_logs.describe_diag(diag),
-            "received_at": received if isinstance(received, (int, float)) else None,
-            "relative": (
-                format_relative(max(0.0, now - float(received)))
-                if isinstance(received, (int, float))
-                else ""
-            ),
-        }
+        failure = {"text": device_logs.describe_diag(diag), **_when(diag)}
+    # The last restart from the screen, with the memory the board noted just
+    # before it. An ordinary event, shown plainly rather than as a warning.
+    restart = None
+    cached = live.get("restart")
+    note = cached if isinstance(cached, dict) else store.last_restart(device_id)
+    if isinstance(note, dict):
+        asked = note.get("asked")
+        if asked == "sheet":
+            title = "Last restart from the screen"
+        elif isinstance(asked, str) and asked:
+            title = f"Last restart, asked by {asked}"
+        else:
+            title = "Last restart"
+        restart = {"title": title, "memory": device_logs.restart_memory(note), **_when(note)}
     return {
         "capable": capable,
         "remaining": store.remaining(device_id),
@@ -2069,6 +2086,7 @@ def _logs_view(device_id: str, selected: str) -> dict[str, Any] | None:
         "ota_uploads": ota_uploads,
         "viewing": viewing,
         "failure": failure,
+        "restart": restart,
         "collect_endpoint": url_for("auth.devices_logs_collect", instance_id=device_id),
         "auto_on_error": bool(
             (settings_store().get_section("app") or {}).get("device_logs_auto_on_error", True)

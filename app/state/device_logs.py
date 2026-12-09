@@ -4,8 +4,9 @@ Two things live here, both under ``data/core/``:
 
 * ``device_log_collect.json``: per device, the number of wakes the operator
   asked logs to be collected for (decremented once per status response that
-  asks for an upload) and the last ``diag`` failure report seen, whose ``id``
-  dedups a report the firmware re-sends until one status POST returns 2xx.
+  asks for an upload), the last ``diag`` failure report seen and the last
+  ``restart`` note, whose ``id`` dedups a report the firmware re-sends until
+  one status POST returns 2xx.
   Deliberately NOT in settings ``devices.<id>``: that section is served
   verbatim as the device's ``config`` and persisted to NVS by the firmware.
 * ``device_logs/<device_id>/<UTC timestamp>.log``: the uploaded batches,
@@ -144,22 +145,40 @@ class DeviceLogStore:
             self._put(data, device_id, entry)
             return True
 
-    def note_diag(self, device_id: str, diag: dict[str, Any], received_at: float) -> bool:
-        """Remember a ``diag`` report. True when its ``id`` differs from the
-        last one seen for this device (a new failure), False for a re-send."""
+    def _note_last(
+        self, device_id: str, slot: str, report: dict[str, Any], received_at: float
+    ) -> bool:
+        """Keep ``report`` in ``slot`` unless it repeats the ``id`` already
+        there. True when it was new, False for a re-send."""
         with self._lock:
             data = self._load()
             entry = self._entry(data, device_id)
-            last = entry.get("last_diag")
-            if isinstance(last, dict) and last.get("id") == diag.get("id"):
+            last = entry.get(slot)
+            if isinstance(last, dict) and last.get("id") == report.get("id"):
                 return False
-            entry["last_diag"] = {**diag, "received_at": received_at}
+            entry[slot] = {**report, "received_at": received_at}
             self._put(data, device_id, entry)
             return True
 
-    def last_diag(self, device_id: str) -> dict[str, Any] | None:
-        last = self._entry(self._load(), device_id).get("last_diag")
+    def _last(self, device_id: str, slot: str) -> dict[str, Any] | None:
+        last = self._entry(self._load(), device_id).get(slot)
         return last if isinstance(last, dict) else None
+
+    def note_diag(self, device_id: str, diag: dict[str, Any], received_at: float) -> bool:
+        """Remember a ``diag`` report. True when its ``id`` differs from the
+        last one seen for this device (a new failure), False for a re-send."""
+        return self._note_last(device_id, "last_diag", diag, received_at)
+
+    def last_diag(self, device_id: str) -> dict[str, Any] | None:
+        return self._last(device_id, "last_diag")
+
+    def note_restart(self, device_id: str, note: dict[str, Any], received_at: float) -> bool:
+        """Remember a ``restart`` note. True when its ``id`` differs from the
+        last one seen for this device (a new restart), False for a re-send."""
+        return self._note_last(device_id, "last_restart", note, received_at)
+
+    def last_restart(self, device_id: str) -> dict[str, Any] | None:
+        return self._last(device_id, "last_restart")
 
     # -- uploads -----------------------------------------------------------
 

@@ -344,7 +344,7 @@ def record_status_heartbeat(
     status_cache: dict[str, dict[str, Any]],
     event_log: EventLog,
     event_target: str,
-) -> dict[str, Any] | None:
+) -> bool:
     """Single source of truth for "a device heartbeat just arrived":
 
     * Parse the body via the device kind's ``parse_status`` hook.
@@ -367,14 +367,15 @@ def record_status_heartbeat(
     can't accidentally skip telemetry/battery/event-log updates the
     way the initial v0.52 REST handler did.
 
-    Returns the ``diag`` failure report this beat carried when it was new
-    (not a re-send of one already seen), else None; the REST status handler
-    answers a new one with a log upload request."""
+    Returns True when this beat carried a new ``diag`` failure report or a
+    new ``restart`` note (not a re-send of one already seen); the REST status
+    handler answers either with a log upload request."""
     parsed = device.parse_status(payload)
-    # A diag report is a one-off event with its own dedup and cache slot
-    # (below), not a reading: merged into the heartbeat it would stick to
-    # every later beat and read as a current failure.
+    # A diag report and a restart note are one-off events with their own
+    # dedup and cache slot (below), not readings: merged into the heartbeat
+    # they would stick to every later beat and read as current.
     parsed.pop("diag", None)
+    parsed.pop("restart", None)
     received_at = time.time()
     prev_entry = status_cache.get(device.id, {})
     prev = prev_entry.get("parsed", {})
@@ -501,6 +502,35 @@ def record_status_heartbeat(
         entry["diag"] = new_diag
     elif diag_prev is not None:
         entry["diag"] = diag_prev
+    # Restart note: a lit screen restarted from its sheet noted its memory
+    # just before and sends the note after, re-sent like diag until a beat
+    # returns 2xx. Same id dedup, but an ordinary "ok" row: a restart someone
+    # asked for is not a failure. The latest stays on the cache for the
+    # device page's "last restart" line.
+    new_restart: dict[str, Any] | None = None
+    restart_prev = prev_entry.get("restart")
+    restart = device_logs.parse_restart(payload)
+    if restart is not None:
+        log_store = app.config.get("DEVICE_LOGS")
+        if log_store is not None:
+            is_new = log_store.note_restart(device.id, restart, received_at)
+        else:
+            is_new = not (
+                isinstance(restart_prev, dict) and restart_prev.get("id") == restart["id"]
+            )
+        if is_new:
+            new_restart = {**restart, "received_at": received_at}
+            event_log.record(
+                type="device",
+                source=device.id,
+                target=event_target,
+                status="ok",
+                extra={"restart": restart, "msg": device_logs.describe_restart(restart)},
+            )
+    if new_restart is not None:
+        entry["restart"] = new_restart
+    elif restart_prev is not None:
+        entry["restart"] = restart_prev
     status_cache[device.id] = entry
     # Persist the merged heartbeat so a restart seeds the cache with the
     # last known readings (the store skips steady beats itself). A parse
@@ -625,7 +655,7 @@ def record_status_heartbeat(
             ha.note_device_heartbeat(device.id, merged)
         except Exception:
             logger.exception("HA discovery: heartbeat notify failed for %s", device.id)
-    return new_diag
+    return new_diag is not None or new_restart is not None
 
 
 def _subscribe_device_status(

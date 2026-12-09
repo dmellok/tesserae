@@ -259,12 +259,12 @@ APP_FIELDS: list[dict[str, Any]] = [
         "default": True,
         "group": "network",
         "help": (
-            "When a panel reports a failed paint or an abnormal reset on its next "
-            "check-in, ask it to upload its log on that same wake, so the device "
-            "page shows what happened without a USB cable. Only firmware that "
-            "supports log upload is asked, once per failure. The log holds "
-            "timings, the Wi-Fi network name, signal and IP address, never "
-            "passwords or tokens."
+            "When a panel reports a failed paint, an abnormal reset or a restart "
+            "from its screen on its next check-in, ask it to upload its log on "
+            "that same wake, so the device page shows what happened without a USB "
+            "cable. Only firmware that supports log upload is asked, once per "
+            "report. The log holds timings, the Wi-Fi network name, signal and IP "
+            "address, never passwords or tokens."
         ),
     },
     {
