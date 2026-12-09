@@ -891,6 +891,37 @@ def _collection_image_loader(album: Any, *, detached: bool = False) -> Any:
     return load_detached
 
 
+def _collection_source_stamp_loader(album: Any, *, detached: bool = False) -> Any:
+    """A ``filename -> name:size:mtime_ns`` loader for the album's source
+    folder, used to detect files replaced under the same name (#684). It stats
+    only -- never reads image bytes -- so a manifest check stays cheap.
+    ``detached`` runs the lookup inside this app's context, like the warmer's
+    image loader."""
+    gallery = _gallery_module()
+    app_obj = current_app._get_current_object()  # type: ignore[attr-defined]
+
+    def stamp(filename: str) -> str | None:
+        if gallery is None:
+            return None
+        path = gallery.resolve_image_path(album.source_folder, filename)
+        if path is None:
+            return None
+        try:
+            st = Path(path).stat()
+        except OSError:
+            return None
+        return f"{filename}:{st.st_size}:{st.st_mtime_ns}"
+
+    if not detached:
+        return stamp
+
+    def stamp_detached(filename: str) -> str | None:
+        with app_obj.app_context():
+            return stamp(filename)
+
+    return stamp_detached
+
+
 def _collection_warmer() -> Any:
     """This app's background album warmer (one per app, made on first use)."""
     from app.collection_sync import AlbumWarmer
@@ -2245,6 +2276,7 @@ def get_collection_manifest(device_id: str) -> Response:
         frames=frames,
         image_loader=_collection_image_loader(album, detached=True),
         budget_s=float(budget),
+        source_stamp_loader=_collection_source_stamp_loader(album, detached=True),
     )
     if pending is not None:
         # Not ready, and the version rule forbids answering with what is: the
