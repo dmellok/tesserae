@@ -69,7 +69,7 @@ from flask import (
 )
 from werkzeug.wrappers import Response
 
-from app import experiments, native_credits, native_kit, native_pictures
+from app import experiments, native_convert, native_credits, native_kit, native_pictures
 from app.device_loader import Device, DeviceRegistry
 
 bp_device = Blueprint("native_device", __name__, url_prefix="/api/v1/device")
@@ -1303,7 +1303,25 @@ def _going_on(source: dict[str, Any], value: Any) -> bool | None:
 
 def _source_value(app: Flask, mod: Any | None, source: dict[str, Any]) -> tuple[bool, Any]:
     """One source's value now: (known, value). Not known means "leave the
-    device with what it shows"."""
+    device with what it shows".
+
+    What is fetched is cached as it came, and a source's "convert" is done
+    after the cache, so two keys that read one widget two ways share a fetch.
+    A widget's or an address's convert is done inside ``widget_value``,
+    before its "count" and "rows"; every other kind's here, last."""
+    known, value = _read_source(app, mod, source)
+    if (
+        known
+        and "convert" in source
+        and not any(kind in source for kind in ("picture", "widget", "json"))
+    ):
+        value = native_convert.convert(value, source["convert"], zone=native_pictures.app_zone(app))
+    return known, value
+
+
+def _read_source(app: Flask, mod: Any | None, source: dict[str, Any]) -> tuple[bool, Any]:
+    """A source's value as read, before its "convert" (but a widget's and an
+    address's with it: see ``_source_value``)."""
     hub = _hub(app)
     if "picture" in source:
         word = native_pictures.picture_word(app, source)
@@ -1319,7 +1337,7 @@ def _source_value(app: Flask, mod: Any | None, source: dict[str, Any]) -> tuple[
         )
         if state == "error":
             return False, None
-        return True, native_pictures.widget_value(data, source)
+        return True, native_pictures.widget_value(data, source, zone=native_pictures.app_zone(app))
     if "json" in source:
         # A public web API's answer: one fetch feeds every key that reads the address.
         url = str(source.get("json") or "")
@@ -1338,7 +1356,9 @@ def _source_value(app: Flask, mod: Any | None, source: dict[str, Any]) -> tuple[
         except Exception:
             app.logger.info("native: %s did not answer", url.split("?")[0], exc_info=True)
             return False, None
-        return True, native_pictures.widget_value(answer, source)
+        return True, native_pictures.widget_value(
+            answer, source, zone=native_pictures.app_zone(app)
+        )
     if "palette" in source:
         # The colours of an cover_entity's picture, worked out once a picture: the
         # word that names the picture names its palette too.

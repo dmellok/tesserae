@@ -634,6 +634,36 @@ def test_a_detailed_history_is_cached_apart_from_the_list(
     assert len(calls) == 3
 
 
+def test_a_convert_on_history_and_ha_comes_after_the_cache_and_the_source_s_own(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app import native_pictures
+
+    calls: list[str] = []
+
+    def value(_app: Flask, entity: str, source: dict[str, Any]) -> Any:
+        calls.append(entity)
+        return [68, 86]
+
+    monkeypatch.setattr(native_pictures, "history_value", value)
+    plain = {"history": "sensor.f", "hours": 24, "points": 48}
+    assert native_routes._source_value(app, object(), plain) == (True, [68, 86])
+    celsius = {**plain, "convert": {"unit": "F>C"}}
+    assert native_routes._source_value(app, object(), celsius) == (True, [20, 30])
+    assert calls == ["sensor.f"]  # the reading is shared, the convert is not cached
+
+    class Ha:
+        def get_state(self, entity: str) -> dict[str, Any]:
+            return {"state": "on", "attributes": {"brightness": 128}}
+
+    lamp = {"ha": "light.x", "attribute": "brightness", "percent_of": 255}
+    assert native_routes._source_value(app, Ha(), lamp) == (True, 50)
+    halved = {**lamp, "convert": [{"scale": 0.5}, {"round": 0}]}
+    assert native_routes._source_value(app, Ha(), halved) == (True, 25)
+    door = {"ha": "light.x", "on_state": "on", "convert": {"map": {"true": "Lit"}}}
+    assert native_routes._source_value(app, Ha(), door) == (True, "Lit")
+
+
 def test_a_palette_from_a_picture_reads_on_itself() -> None:
     import io
 
@@ -735,6 +765,65 @@ def test_a_widget_feeds_a_scene_its_data(app: Flask, monkeypatch: pytest.MonkeyP
     )
     assert got.get_json()["values"] == {"out": 18.4, "out2": 18.4}
     assert calls == ["weather"]  # one fetch feeds every key that reads the widget
+
+
+def test_a_widget_source_with_a_convert_resolves(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from zoneinfo import ZoneInfo
+
+    from app import native_pictures
+
+    client = app.test_client()
+    _register(app, client)
+    calls = []
+    departures = [
+        {"scheduled": "2099-12-09T00:34:00Z", "estimated": None, "direction_name": "Mernda"},
+        {
+            "scheduled": "2099-12-09T00:24:00Z",
+            "estimated": "2099-12-09T00:25:00Z",
+            "direction_name": "City",
+        },
+    ]
+
+    def probe(app_: Flask, key: str, options: Any) -> tuple[Any, str, str | None]:
+        calls.append(key)
+        return {"departures": departures, "stop_id": 1226}, "live", None
+
+    monkeypatch.setattr(native_pictures, "widget_probe", probe)
+    monkeypatch.setitem(app.config, "RESOLVE_TIMEZONE", lambda: ZoneInfo("Australia/Melbourne"))
+    widget = {"widget": "public_transport_times", "options": {"stop_id": 1226, "route_type": 0}}
+    got = client.post(
+        "/devices/native/sticky/preview.json",
+        json={
+            "sources": {
+                "times": {**widget, "field": "departures[].scheduled", "convert": "H:mm"},
+                "city": {
+                    **widget,
+                    "field": "departures",
+                    "convert": [
+                        {"filter": {"field": "direction_name", "equals": "City"}},
+                        {
+                            "fields": {
+                                "late": {
+                                    "minus": ["estimated", "scheduled"],
+                                    "convert": {"minutes": True},
+                                }
+                            }
+                        },
+                    ],
+                    "rows": {"text": "direction_name", "late": {"field": "late"}},
+                },
+                "how_many": {**widget, "field": "departures", "count": True},
+            }
+        },
+    )
+    values = got.get_json()["values"]
+    assert values["times"] == ["11:34", "11:24"]
+    assert values["city"] == [{"text": "City", "late": 1}]
+    assert values["how_many"] == 2
+    # The fetch is cached as it came: three converts of one widget, one fetch.
+    assert calls == ["public_transport_times"]
 
 
 def test_a_picture_can_be_named_by_an_address_in_a_widget_s_data(

@@ -21,9 +21,12 @@ from __future__ import annotations
 import contextlib
 import difflib
 import json
+import re
 from pathlib import Path
 from typing import Any
 
+from app.native_convert import field_problems
+from app.native_convert import problems as convert_problems
 from app.native_scene_keys import (
     ACTION_FIELDS,
     ANY_NODE_KEYS,
@@ -52,6 +55,9 @@ _HINTS: dict[tuple[str, str], str] = {
     ("bar", "radius"): '; a bar\'s ends are always round ("ends": "square" on a newer renderer)',
     ("image", "radius"): "; to round a picture, put it in a box with radius and clip: true",
 }
+
+# The tokens of a text's "format" (clock_of), longest first, as the renderer reads them.
+_CLOCK_TOKENS = re.compile(r"HH|H|h|mm|a|ddd|D|MMM")
 
 # Past this many the list is cut short: the first are the ones to fix.
 MAX_WARNINGS = 200
@@ -249,6 +255,18 @@ class _Lint:
             if isinstance(colour, str) and colour.startswith("@") and not colour.startswith("@$"):
                 self.value(where, key, colour[1:])
 
+        # A clock_of's format: a letter outside the tokens is read as one.
+        fmt = node.get("format")
+        if kind == "text" and isinstance(fmt, str):
+            stray = sorted(set(re.findall(r"[A-Za-z]", _CLOCK_TOKENS.sub("", fmt))))
+            if stray:
+                self.warn(
+                    where,
+                    f'format "{fmt}" has letters that are no token ({", ".join(stray)}): in a word '
+                    "the letters that are tokens are read as the time (the D of a word is the day); "
+                    'put words in "prefix" or a text of their own',
+                )
+
         # How it moves.
         motion = node.get("motion")
         word = (
@@ -367,6 +385,22 @@ class _Lint:
             self.icon(where, "icon", alert.get("icon"))
             if isinstance(alert.get("node"), dict):
                 self.node(alert["node"], f"{where} > node{_tag(alert['node'])}")
+
+        sources = s.get("sources")
+        if isinstance(sources, dict):
+            for name, source in sources.items():
+                if not isinstance(source, dict):
+                    continue
+                where = f"sources.{name}"
+                if "convert" in source:
+                    for at, problem in convert_problems(source["convert"]):
+                        self.warn(f"{where} > convert{at}", problem)
+                rows = source.get("rows")
+                if isinstance(rows, dict):
+                    for row, spec in rows.items():
+                        if isinstance(spec, dict):
+                            for at, problem in field_problems(spec):
+                                self.warn(f"{where} > rows.{row}{at}", problem)
 
         keys = s.get("keys")
         if isinstance(keys, dict):
