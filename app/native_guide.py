@@ -19,6 +19,8 @@ DOCUMENT
   A page: {"id", "title"?, "root": node, "detail": true?, "background": "<picture key>"?}
   Sizes are design pixels: one is a glass pixel on a glass 480 on its short side.
   A paper glass draws in four greys or black and white and ignores theme and palette.
+  "light", "touch" and "touch_ring" are the server's: what a hand set on the screen's own sheet
+  (pulled down from the top edge of a lit glass). Leave them out of a scene you write.
 
 BATTERY
   A sleeping screen wakes every 15 minutes to read new values (every minute if the scene has a

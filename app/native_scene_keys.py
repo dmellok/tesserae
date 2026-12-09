@@ -373,6 +373,8 @@ DOCUMENT_KEYS: frozenset[str] = frozenset(
         "scale",
         "data",
         "light",
+        "touch",
+        "touch_ring",
         "sheet",
         "pad",
         "background",
