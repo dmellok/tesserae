@@ -2014,6 +2014,71 @@ def test_a_screen_s_own_sheet_changes_its_panel_and_its_light(app: Flask) -> Non
     assert "light" not in scene()
 
 
+def test_the_sheet_s_touch_settings_are_kept_and_handed_back(app: Flask) -> None:
+    client = app.test_client()
+    token = _register(app, client)
+    app.config["NATIVE_HUB"].note_firmware("sticky", True, True)
+    client.put("/devices/native/sticky/scene.json", json=SCENE)
+
+    def scene() -> dict[str, Any]:
+        return client.get("/api/v1/device/sticky/native/scene", headers=token).get_json()
+
+    def act(action: str, value: Any) -> int:
+        return client.post(
+            "/api/v1/device/sticky/native/action",
+            headers=token,
+            json={"id": action, "value": value},
+        ).status_code
+
+    # Nothing chosen: Normal, and no ring, which the scene says by saying nothing.
+    assert "touch" not in scene() and "touch_ring" not in scene()
+    # How firm a touch is taken, as chosen on the glass.
+    assert act("_touch", "firm") == 200
+    assert scene()["touch"] == "firm"
+    assert act("_touch", "light") == 200
+    assert scene()["touch"] == "light"
+    assert act("_touch", "hard") == 422
+    assert act("_touch", 2) == 422
+    assert act("_touch", None) == 422
+    assert scene()["touch"] == "light"
+    assert act("_touch", "normal") == 200
+    assert "touch" not in scene()
+    # The ring where the glass is touched, the person's own.
+    assert act("_touch_ring", True) == 200
+    assert scene()["touch_ring"] is True
+    assert act("_touch_ring", "yes") == 422
+    assert act("_touch_ring", 1) == 422
+    assert scene()["touch_ring"] is True
+    assert act("_touch_ring", False) == 200
+    assert "touch_ring" not in scene()
+
+
+def test_what_a_hand_chose_on_the_sheet_wins_over_the_scene(app: Flask) -> None:
+    client = app.test_client()
+    token = _register(app, client)
+    app.config["NATIVE_HUB"].note_firmware("sticky", True, True)
+    client.put(
+        "/devices/native/sticky/scene.json",
+        json={**SCENE, "touch": "firm", "touch_ring": True},
+    )
+
+    def scene() -> dict[str, Any]:
+        return client.get("/api/v1/device/sticky/native/scene", headers=token).get_json()
+
+    def act(action: str, value: Any) -> int:
+        return client.post(
+            "/api/v1/device/sticky/native/action",
+            headers=token,
+            json={"id": action, "value": value},
+        ).status_code
+
+    # Until a hand chooses, the scene's own words stand.
+    assert scene()["touch"] == "firm" and scene()["touch_ring"] is True
+    assert act("_touch", "normal") == 200
+    assert act("_touch_ring", False) == 200
+    assert "touch" not in scene() and "touch_ring" not in scene()
+
+
 def test_the_sheet_s_credits_are_names_with_an_at_before_them() -> None:
     shown = native_credits.shown()
     makers = shown[: len(native_credits.CREDITS)]

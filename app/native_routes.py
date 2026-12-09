@@ -1074,11 +1074,15 @@ def start_timetable(app: Flask) -> None:
 SENT_PICTURE = "_sent"
 SENT_ON = "_sent_on"
 SENT_CLOSE = "_sent.close"
-# What a lit screen's own sheet sends: the panel chosen there, and the level
-# its light was set to (a share of what the scene's "rest" allows).
+# What a lit screen's own sheet sends: the panel chosen there, the level its
+# light was set to (a share of what the scene's "rest" allows), how firm a
+# touch is taken, and whether the ring where the glass is touched shows.
 SHEET_PANEL = "_panel"
 SHEET_LIGHT = "_light"
 SHEET_LIGHT_LEAST = 10
+SHEET_TOUCH = "_touch"
+SHEET_TOUCHES = ("light", "normal", "firm")
+SHEET_TOUCH_RING = "_touch_ring"
 SENT_FOR_S = 60
 _SENT_CLOSES = ("tap", "double", "none")
 # After its time on the glass, a little longer before the scene goes back, so
@@ -1194,9 +1198,23 @@ def device_scene(device: Device, *, seen: bool = False) -> dict[str, Any]:
     if len(listed) > 1:
         scene["_panels"] = [{"id": p["id"], "name": p["name"]} for p in listed]
     scene["_credits"] = native_credits.shown()
-    light = _state(device).get("light")
+    kept = _state(device)
+    light = kept.get("light")
     if isinstance(light, int) and not isinstance(light, bool) and SHEET_LIGHT_LEAST <= light < 100:
         scene["light"] = light
+    # And how firm a touch is taken there, and whether the ring where the glass
+    # is touched shows. What a hand chose wins over what the scene says; Normal
+    # and off are the renderer's own, said by leaving the key out.
+    touch = kept.get("touch")
+    if touch in ("light", "firm"):
+        scene["touch"] = touch
+    elif touch == "normal":
+        scene.pop("touch", None)
+    ring = kept.get("touch_ring")
+    if ring is True:
+        scene["touch_ring"] = True
+    elif ring is False:
+        scene.pop("touch_ring", None)
     # And how the glass hangs, for a lit screen that is turned: its firmware
     # lays the page out for that and turns the picture and the touches.
     if device_turn(device):
@@ -1593,6 +1611,20 @@ def run_action(app: Flask, device: Device, action_id: str, value: Any) -> str | 
             return "the light wants a number"
         doc = _state(device)
         doc["light"] = max(SHEET_LIGHT_LEAST, min(100, round(value)))
+        _write_state(device, doc)
+        return None
+    if action_id == SHEET_TOUCH:
+        if value not in SHEET_TOUCHES:
+            return "the touch wants light, normal or firm"
+        doc = _state(device)
+        doc["touch"] = value
+        _write_state(device, doc)
+        return None
+    if action_id == SHEET_TOUCH_RING:
+        if not isinstance(value, bool):
+            return "showing touches wants true or false"
+        doc = _state(device)
+        doc["touch_ring"] = value
         _write_state(device, doc)
         return None
     spec = (load_scene(device).get("actions") or {}).get(action_id)
