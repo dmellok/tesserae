@@ -6,6 +6,8 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+## [0.547.0], 2026-12-09
+
 ### Added
 
 - On a wide lit screen the pull-down sheet balances its two columns, the panel keys and the screen's details on the left, the light and touch on the right, so it covers less of the page; with up to two rows' worth of panels the keys wrap into a grid instead of a row that scrolls. A drag across the keys no longer chooses one. Renderer at tesserae-native c617a35.
