@@ -6,6 +6,10 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+### Added
+
+- The GTFS / GTFS-RT widget has a **Show times as** choice: Minutes to go, as before, or Clock time (#701). A countdown is only true for the minute the panel was drawn, so on a panel that refreshes every quarter hour "4 min" stays up long after the train has gone; the clock time stays true. With Clock time, each row shows when the vehicle comes (the realtime time where the feed gives one, with its delay beside it), the small sizes show it large with "arrives" or "departs", and a walk time turns it into the time to leave by. The urgency colours stay with the countdown.
+
 ### Fixed
 
 - The control panel editor's preview rolls a title whose words come from a value at its reading pace, with the renderer the screens' firmware will carry, tesserae-native 5df3815. Each such title went round in the time worked out for the words before it, so the first one after the preview started went round in 2 seconds.
