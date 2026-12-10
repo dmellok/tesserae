@@ -10,6 +10,10 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 - The control panel editor's preview rolls a title whose words come from a value at its reading pace, with the renderer the screens' firmware will carry, tesserae-native 5df3815. Each such title went round in the time worked out for the words before it, so the first one after the preview started went round in 2 seconds.
 
+### Added
+
+- Calendar events carry their status and description to the calendar widgets. An event marked `STATUS:CANCELLED` in its feed used to reach a widget looking like any other; it now arrives as cancelled, so a widget can strike it through, and a widget can match its description as well as its title (calendar-schedule#17).
+
 ## [0.551.0], 2026-12-10
 
 ### Fixed
