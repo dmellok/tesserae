@@ -10,6 +10,10 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 - A lit screen restarted from its sheet's Restart key tells the server how much memory it had just before: free memory and the lowest it fell, and the free memory and largest free block in the chip's own RAM and in PSRAM. Each restart is one ordinary entry in Events, not a failure, the device page shows the last one under Logs, and the log from before the restart is uploaded once when "Collect a device's log after a failed paint" is on. Needs firmware that sends the note; an older board sends nothing and nothing changes.
 
+### Changed
+
+- A video camera on a lit control panel is handed on at up to 30 pictures a second, where it was 15, to go with the renderer's own limit moving from 15 to 30 (`"live": 30` on an `image`). A camera at 30 a second now has every picture kept; a faster one has every second one kept. It is only as fast as the board asks: a board that cannot show 30 asks for fewer, as before. The server decodes and scales twice as many pictures for a camera at 30 while a screen shows it.
+
 ## [0.547.0], 2026-12-09
 
 ### Added
