@@ -9,6 +9,7 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 ### Fixed
 
 - The control panel editor's preview rolls a title whose words come from a value at its reading pace, with the renderer the screens' firmware will carry, tesserae-native 5df3815. Each such title went round in the time worked out for the words before it, so the first one after the preview started went round in 2 seconds.
+- A Visionect sign whose display type Tesserae did not know, such as the Joan 6, is drawn at the size it reports about itself, where it was drawn at the 32 inch sign's size and refused the picture. Tesserae moves to pyvisionect 0.2.0, which also lists the Joan 6 at 1024x758 and the 6 inch types 8 and 9 at the vendor's 1024x758 where they were 1200x825; a sign of those types already paired is drawn at the new size from its next connection (#683).
 
 ## [0.551.0], 2026-12-10
 

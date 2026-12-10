@@ -1943,15 +1943,15 @@ wheels = [
 
 [[package]]
 name = "pyvisionect"
-version = "0.1.1"
+version = "0.2.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "cramjam" },
     { name = "xxhash" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/55/0a/60a4d0bb2abbbfc59c774f1759554f06eefe427e5f055d6b64e2e7c2a59d/pyvisionect-0.1.1.tar.gz", hash = "sha256:d7844db0223ecf0fff7b17f4f302a550ed864a73155cff331e7c49e7c6b7a7fa", size = 1666739, upload-time = "2026-10-06T06:31:16.246Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/29/7e/551202714c0d5238f957dd626530d71ca84237bd423d7bc27259731fe3db/pyvisionect-0.2.0.tar.gz", hash = "sha256:bdfba7960f80d6b87eaf59723d14923cd5aab1743aa6b4eb7f0f8e371e8a9d3b", size = 1671310, upload-time = "2026-12-03T21:48:32.066Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/33/96/565939f413fdb5fd25a26fd00c5dd255d6bbacb87d1a689a353267fd14e1/pyvisionect-0.1.1-py3-none-any.whl", hash = "sha256:bec017b15edfadf69b7877e3c42efa9b087d43cd92ed43bf27d88b4baa8a522a", size = 279261, upload-time = "2026-10-06T06:31:14.692Z" },
+    { url = "https://files.pythonhosted.org/packages/9d/f1/3dffd04feea5a89dc0d4958f80bda5eaabe2b5fb372db5e72961dd4f9e9b/pyvisionect-0.2.0-py3-none-any.whl", hash = "sha256:19407b971cb784ef4872d637b589bf91f8563f0c3e7c21b22fae2842af580e44", size = 281178, upload-time = "2026-12-03T21:48:30.476Z" },
 ]
 
 [package.optional-dependencies]
@@ -2360,7 +2360,7 @@ requires-dist = [
     { name = "pytest-cov", marker = "extra == 'dev'", specifier = ">=4.1" },
     { name = "pytest-timeout", marker = "extra == 'dev'", specifier = ">=2.3" },
     { name = "pytest-xdist", marker = "extra == 'dev'", specifier = ">=3.5" },
-    { name = "pyvisionect", extras = ["imaging"], specifier = ">=0.1.1,<0.2" },
+    { name = "pyvisionect", extras = ["imaging"], specifier = ">=0.2.0,<0.3" },
     { name = "recurring-ical-events", specifier = ">=2.1,<4" },
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.15,<0.16" },
     { name = "segno", specifier = ">=1.6,<2" },
