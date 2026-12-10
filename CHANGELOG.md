@@ -8,7 +8,7 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ### Fixed
 
-- The control panel editor's preview draws with the renderer the screens' firmware now carries, tesserae-native 14e0ffa: an opacity past 100 percent is drawn as 100, as the screens draw it, where the preview drew it at about half.
+- The control panel editor's preview draws with the renderer the screens' firmware now carries, tesserae-native 3636c11: an opacity past 100 percent is drawn as 100, as the screens draw it, where the preview drew it at about half; a rolling title goes round at a reading pace; and text keeps its size however many times the preview is drawn again with new sizes, where after many edits a new size came out a few pixels high.
 
 ### Added
 
