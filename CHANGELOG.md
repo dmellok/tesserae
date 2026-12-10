@@ -9,6 +9,7 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 ### Fixed
 
 - The control panel editor's preview rolls a title whose words come from a value at its reading pace, with the renderer the screens' firmware will carry, tesserae-native 5df3815. Each such title went round in the time worked out for the words before it, so the first one after the preview started went round in 2 seconds.
+- The Docker image, and with it the Home Assistant App, upgrades Ubuntu's time zone data on every build, as it does the CA bundle. The image's data was the Playwright base's, tzdb 2026a, so the server's own times for a zone changed since, such as America/Edmonton in 2026c, were an hour off. Dashboards drawn by the renderer's Chromium still use its own older zone data until the image moves to a newer Playwright (#705).
 
 ## [0.551.0], 2026-12-10
 
