@@ -18,6 +18,8 @@
   "min_to_leave": "min bis Abfahrt",
   "leave_now": "Abfahrt jetzt",
   "arriving": "einfahrend",
+  "departs": "Abfahrt",
+  "leave_by": "los um",
   "cancelled": "Entfällt",
   "to": "nach",
   "nothing_approaching": "Nichts in Sicht"

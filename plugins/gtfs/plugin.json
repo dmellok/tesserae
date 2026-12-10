@@ -1,7 +1,7 @@
 {
   "tesserae_compat": "1.x",
   "name": "GTFS / GTFS-RT",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "kind": "widget",
   "locales": ["en", "cs", "de", "es", "fr", "it", "lt", "nb", "nl", "pl", "pt", "sk", "sv", "zh-CN", "zh-TW"],
   "description": "Approaching vehicles at a stop (or two), from any GTFS feed. Presets for the NYC Subway and BART, live times and delays from GTFS-RT TripUpdates, service alerts, vehicle positions, and an optional split-by-direction board.",
@@ -340,6 +340,24 @@
           "label": "Departure time"
         }
       ]
+    },
+    {
+      "name": "time_display",
+      "type": "select",
+      "label": "Show times as",
+      "default": "countdown",
+      "help": "Minutes to go counts down to each vehicle, which is only true for the minute the panel was drawn. Clock time shows when it comes, which stays true on a panel that refreshes every quarter hour.",
+      "choices": [
+        {
+          "value": "countdown",
+          "label": "Minutes to go"
+        },
+        {
+          "value": "clock",
+          "label": "Clock time"
+        }
+      ],
+      "advanced": true
     },
     {
       "name": "show_track",

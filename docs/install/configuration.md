@@ -45,7 +45,7 @@ tesserae [--dev] [--host HOST] [--port PORT] [--log-level LEVEL] [--reset-passwo
 | Variable | Default | What it does |
 | --- | --- | --- |
 | `TESSERAE_DATA_ROOT` | `<repo>/data` | Data directory: settings, pages, schedules, event log, render cache, backups. The Docker image keeps the default and expects a volume at `/app/data`. |
-| `TESSERAE_SECRET_KEY` | derived | 64 hex characters (32 bytes) that encrypt stored secrets. Without it, Tesserae derives a key from its saved session secret. Restarts preserve that key. Restoring without `settings.json` or recreating without the data volume loses it: stored secrets read back empty; other settings stay intact. See [Pin the secret key](docker.md#pin-the-secret-key-before-you-store-any-credentials). |
+| `TESSERAE_SECRET_KEY` | derived | 64 hex characters (32 bytes) that encrypt stored secrets. Without it, Tesserae derives a key from its saved session secret. Restarts preserve that key. Restoring without `settings.json` or recreating without the data volume loses it: stored secrets read back empty; other settings stay intact. Setting it later moves the secrets already stored to it on the next start. See [Pin the secret key](docker.md#pin-the-secret-key-before-you-store-any-credentials). |
 | `OPENAI_API_KEY`, `GEMINI_API_KEY` (or `GOOGLE_API_KEY`), `FAL_KEY` (or `FAL_API_KEY`) | unset | Fallback API keys for image generation, used only when no key for that provider is saved in Settings. |
 
 ### Logging and behaviour
