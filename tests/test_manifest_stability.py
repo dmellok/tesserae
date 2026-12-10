@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import io
 import json
+import logging
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -489,3 +490,50 @@ def test_sub_tolerance_jitter_holds_digest_and_stages_nothing(dash_app) -> None:
         assert pm.push("dash", device_ids={"e1003"}, source="test").status == "sent"
     assert pm.latest_render_for("e1003")["digest"] == before
     assert pm.frame_patches_for("e1003", before) is None
+
+
+def _sidecar_warnings(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
+    return [
+        r
+        for r in caplog.records
+        if r.levelno >= logging.WARNING and "manifest sidecar missing" in r.getMessage()
+    ]
+
+
+def test_a_page_with_nothing_to_tap_fetches_quietly(dash_app, caplog) -> None:
+    """#685: a dashboard with no tap areas and no live text has an empty
+    sidecar every time, so its repeat fetches re-anchor the cached empty
+    manifest. That is not a lost sidecar and must not warn."""
+    app, client, token = dash_app
+    pm = app.config["PUSH_MANAGER"]
+    with patch("app.push.capture_composed", return_value=(_png(0), EMPTY_EXTRACTION)):
+        assert pm.push("dash", device_ids={"e1003"}, source="test").status == "sent"
+    with caplog.at_level(logging.DEBUG):
+        frame = _get_frame(client, token)
+        for _ in range(3):
+            doc = client.get(
+                f"/api/v1/device/e1003/frame/manifest?digest={frame['render_id']}",
+                headers=_auth(token),
+            ).get_json()
+            assert doc["regions"] == [] and doc["text"] == []
+    assert not _sidecar_warnings(caplog)
+
+
+def test_a_lost_sidecar_for_an_interactive_page_still_warns(dash_app, caplog) -> None:
+    """The warning stays where it means something: the sidecar of a page
+    with tap areas came back empty and the cached manifest stood in."""
+    app, client, token = dash_app
+    _push(app, shade=0)
+    frame = _get_frame(client, token)
+    pm = app.config["PUSH_MANAGER"]
+    with (
+        patch.object(pm, "touch_regions_for", return_value=[]),
+        patch.object(pm, "overlay_slots_for", return_value=[]),
+        caplog.at_level(logging.WARNING),
+    ):
+        doc = client.get(
+            f"/api/v1/device/e1003/frame/manifest?digest={frame['render_id']}",
+            headers=_auth(token),
+        ).get_json()
+    assert doc["regions"]
+    assert _sidecar_warnings(caplog)
