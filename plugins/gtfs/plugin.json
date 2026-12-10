@@ -356,7 +356,8 @@
           "value": "clock",
           "label": "Clock time"
         }
-      ]
+      ],
+      "advanced": true
     },
     {
       "name": "show_track",
