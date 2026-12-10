@@ -1,5 +1,6 @@
 """Device log upload and failure reporting (notes/device-log-upload-plan.md,
 "Protocol v1"): the sticky ``logs`` capability, ``diag`` dedup + Events rows,
+the ``restart`` note a lit screen sends after a restart from its sheet,
 ``logs.upload`` on the /status response, text/plain batch storage + pruning,
 and the device page's Logs section."""
 
@@ -12,6 +13,7 @@ from typing import Any
 import pytest
 from flask import Flask
 
+from app import device_logs
 from app.main import REPO_ROOT, create_app
 from app.state.device_logs import KEEP_BYTES, KEEP_UPLOADS, MAX_UPLOAD_BYTES, DeviceLogStore
 
@@ -86,6 +88,28 @@ def _diag_rows(app: Flask) -> list[Any]:
     return [r for r in rows if r.source == DEV and (r.extra or {}).get("diag")]
 
 
+def _restart_rows(app: Flask) -> list[Any]:
+    rows = app.config["EVENT_LOG"].list(type="device", limit=200)
+    return [r for r in rows if r.source == DEV and (r.extra or {}).get("restart")]
+
+
+RESTART = {
+    "id": 1234567,
+    "asked": "sheet",
+    "at": 1765318000,
+    "free": 6123456,
+    "least": 1048576,
+    "internal_free": 61234,
+    "internal_largest": 30720,
+    "psram_free": 6000000,
+    "psram_largest": 1900000,
+}
+RESTART_TEXT = (
+    "Restarted from the screen: 5.8 MB free (least 1.0 MB); the chip's own 60 KB "
+    "free, largest block 30 KB; PSRAM 5.7 MB free, largest block 1.8 MB"
+)
+
+
 # -- capability --------------------------------------------------------------
 
 
@@ -140,6 +164,117 @@ def test_diag_without_an_id_is_ignored(app: Flask) -> None:
     assert "logs" not in resp
 
 
+# -- restart note ------------------------------------------------------------
+
+
+def test_parse_restart_keeps_good_fields() -> None:
+    assert device_logs.parse_restart({"restart": RESTART}) == RESTART
+    # Bytes and str bodies parse the same; a board without PSRAM leaves those out.
+    body = {"restart": {"id": 0, "free": 300000, "least": 120000}}
+    assert device_logs.parse_restart(json.dumps(body).encode()) == body["restart"]
+    assert device_logs.parse_restart(json.dumps(body)) == body["restart"]
+
+
+def test_parse_restart_drops_bad_fields() -> None:
+    note = device_logs.parse_restart(
+        {
+            "restart": {
+                "id": 7,
+                "asked": "  " + "s" * 100 + "  ",
+                "at": -5,
+                "free": -1,
+                "least": 0x1_0000_0000,
+                "internal_free": 1.5,
+                "internal_largest": "30720",
+                "psram_free": True,
+                "psram_largest": None,
+            }
+        }
+    )
+    assert note == {"id": 7, "asked": "s" * 64}
+    assert device_logs.parse_restart({"restart": {"id": 8, "asked": "  ", "free": 0}}) == {
+        "id": 8,
+        "free": 0,
+    }
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {},
+        {"restart": "sheet"},
+        {"restart": {"asked": "sheet", "free": 6123456}},
+        {"restart": {"id": -1}},
+        {"restart": {"id": 0x1_0000_0000}},
+        {"restart": {"id": "12"}},
+        {"restart": {"id": True}},
+        b"not json",
+    ],
+)
+def test_parse_restart_without_a_good_id_is_none(body: Any) -> None:
+    assert device_logs.parse_restart(body) is None
+
+
+def test_describe_restart() -> None:
+    assert device_logs.describe_restart(RESTART) == RESTART_TEXT
+    # Parts that aren't there are left out.
+    no_psram = {"id": 1, "asked": "sheet", "free": 300000, "internal_largest": 30720}
+    assert device_logs.describe_restart(no_psram) == (
+        "Restarted from the screen: 293 KB free; the chip's own largest block 30 KB"
+    )
+    assert device_logs.describe_restart({"id": 1, "least": 512}) == (
+        "Restarted: least free 512 bytes"
+    )
+    assert device_logs.describe_restart({"id": 1, "asked": "server"}) == (
+        "Restarted (asked by server)"
+    )
+
+
+def test_restart_note_writes_one_ordinary_row_per_restart(app: Flask) -> None:
+    client, token = _paired(app)
+    _status(client, token, {**CAP, "restart": RESTART})
+    _status(client, token, {**CAP, "restart": RESTART})  # re-sent until a 2xx lands
+
+    rows = _restart_rows(app)
+    assert len(rows) == 1
+    # A restart someone asked for is not a failure.
+    assert rows[0].status == "ok"
+    assert rows[0].error is None
+    assert rows[0].extra["msg"] == RESTART_TEXT
+    assert rows[0].extra["restart"] == RESTART
+    assert _diag_rows(app) == []
+
+    entry = app.config["DEVICE_STATUS"][DEV]
+    assert entry["restart"]["id"] == RESTART["id"]
+    assert isinstance(entry["restart"]["received_at"], float)
+    # Kept out of the merged heartbeat, so it can't stick to later beats.
+    assert "restart" not in entry["parsed"]
+
+    _status(client, token, {**CAP, "restart": {"id": 99, "asked": "sheet", "free": 4096}})
+    rows = _restart_rows(app)
+    assert len(rows) == 2
+    assert rows[0].extra["msg"] == "Restarted from the screen: 4 KB free"
+    assert app.config["DEVICE_STATUS"][DEV]["restart"]["id"] == 99
+
+    # The latest survives a beat without a note, and a server restart
+    # (persisted last note): a re-send after it is still not new.
+    _status(client, token, CAP)
+    assert app.config["DEVICE_STATUS"][DEV]["restart"]["id"] == 99
+    assert _store(app).last_restart(DEV)["id"] == 99
+    app.config["DEVICE_STATUS"].pop(DEV)
+    _status(client, token, {**CAP, "restart": {"id": 99, "asked": "sheet", "free": 4096}})
+    assert len(_restart_rows(app)) == 2
+
+
+def test_restart_note_and_diag_dedup_apart(app: Flask) -> None:
+    client, token = _paired(app)
+    _status(client, token, {**CAP, "diag": {"id": 5, "reset": "panic"}, "restart": {"id": 5}})
+    assert len(_diag_rows(app)) == 1
+    assert len(_restart_rows(app)) == 1
+    assert _store(app).last_diag(DEV)["id"] == 5
+    assert _store(app).last_restart(DEV)["id"] == 5
+
+
 # -- logs.upload on /status --------------------------------------------------
 
 
@@ -167,6 +302,14 @@ def test_upload_requested_once_for_a_new_diag(app: Flask) -> None:
     assert "logs" not in _status(client, token, {**CAP, "diag": diag})
 
 
+def test_upload_requested_once_for_a_new_restart_note(app: Flask) -> None:
+    client, token = _paired(app)
+    resp = _status(client, token, {**CAP, "restart": RESTART})
+    assert resp["logs"] == {"upload": True}
+    assert "logs" not in resp["config"]
+    assert "logs" not in _status(client, token, {**CAP, "restart": RESTART})
+
+
 def test_no_auto_upload_when_the_setting_is_off(app: Flask) -> None:
     client, token = _paired(app)
     app.config["SETTINGS_STORE"].patch_section("app", {"device_logs_auto_on_error": False})
@@ -174,6 +317,8 @@ def test_no_auto_upload_when_the_setting_is_off(app: Flask) -> None:
     assert "logs" not in resp
     # Still reported in Events; only the upload request is switched off.
     assert len(_diag_rows(app)) == 1
+    assert "logs" not in _status(client, token, {**CAP, "restart": RESTART})
+    assert len(_restart_rows(app)) == 1
 
 
 def test_no_upload_request_without_the_capability(app: Flask) -> None:
@@ -280,6 +425,34 @@ def test_device_page_shows_logs_only_when_advertised(app: Flask) -> None:
     assert 'id="logs"' in trouble
     assert "No logs uploaded yet" in body
     assert "paint failed: refresh_timeout" in body
+
+
+def test_device_page_shows_the_last_restart_plainly(app: Flask) -> None:
+    client, token = _paired(app)
+    _status(client, token, CAP)
+    body = client.get(f"/settings/devices/{DEV}").get_data(as_text=True)
+    assert 'id="last-restart"' not in body
+
+    _status(client, token, {**CAP, "restart": RESTART})
+    body = client.get(f"/settings/devices/{DEV}").get_data(as_text=True)
+    band = body[body.index('id="last-restart"') - 40 :]
+    band = band[: band.index("</div>\n          </div>")]
+    assert "Last restart from the screen" in band
+    assert (
+        "Memory just before: 5.8 MB free (least 1.0 MB); the chip&#39;s own 60 KB free, "
+        "largest block 30 KB; PSRAM 5.7 MB free, largest block 1.8 MB." in band
+    )
+    assert "Reported " in band
+    # An ordinary event: no warning band, no warning icon.
+    assert 'class="dx-band" id="last-restart"' in band
+    assert "is-warn" not in band
+    assert "ph-warning" not in band
+    assert "Last detected failure" not in body
+
+    # After a server restart the page still shows it, from the persisted note.
+    app.config["DEVICE_STATUS"][DEV].pop("restart")
+    body = client.get(f"/settings/devices/{DEV}").get_data(as_text=True)
+    assert "Last restart from the screen" in body
 
 
 def test_device_page_lists_and_views_uploads_escaped(app: Flask) -> None:
