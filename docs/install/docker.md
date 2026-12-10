@@ -75,8 +75,10 @@ services:
       - ./data:/app/data
 ```
 
-Until you set a key, Tesserae's startup warning includes a configuration line you can paste.
-If you add the key later, re-enter earlier secrets once. New secrets use the pinned key.
+Until you set a key, and while no secret is stored yet, Tesserae's startup warning includes a configuration line you can paste.
+Once secrets are stored it prints no key; make one with the command above.
+If you add the key later, the first start with it set moves the secrets already stored to it, and the log says how many.
+Keep it set from then on: without it, those secrets no longer open.
 
 Keep the key separate from data backups. It can decrypt their credentials.
 Never put it in a public repo with your compose file.
