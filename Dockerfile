@@ -14,10 +14,10 @@
 # hosted appliance that needs to render real web pages.
 
 # Pin the Playwright minor that matches our pyproject constraint
-# (playwright>=1.60,<1.61). Bumping the image tag and the constraint
+# (playwright>=1.65,<1.66). Bumping the image tag and the constraint
 # together keeps Chromium and the Playwright Python client in lockstep,
-# the bundled chromium revision (e.g. ``chromium_headless_shell-1223``
-# for 1.60) is what the matching Python wheel goes looking for at
+# the bundled chromium revision (e.g. ``chromium_headless_shell-1255``
+# for 1.65) is what the matching Python wheel goes looking for at
 # launch. A mismatch boots the container fine but errors at first
 # render with "Executable doesn't exist at /ms-playwright/...".
 
@@ -26,11 +26,11 @@
 # invoke Python under QEMU. BuildKit keys the following cross-stage COPY by the
 # generated file content, so a version-only pyproject change still reuses the
 # expensive dependency layer.
-FROM --platform=$BUILDPLATFORM mcr.microsoft.com/playwright/python:v1.60.0-noble AS dependency-manifest
+FROM --platform=$BUILDPLATFORM mcr.microsoft.com/playwright/python:v1.65.3-noble AS dependency-manifest
 COPY pyproject.toml /tmp/pyproject.toml
 RUN python -c "import pathlib, tomllib; project = tomllib.loads(pathlib.Path('/tmp/pyproject.toml').read_text()); pathlib.Path('/tmp/requirements.txt').write_text('\n'.join(project['project']['dependencies']) + '\n')"
 
-FROM mcr.microsoft.com/playwright/python:v1.60.0-noble
+FROM mcr.microsoft.com/playwright/python:v1.65.3-noble
 
 # Where Playwright looks for installed browsers. The base image puts
 # Chromium here; setting it explicitly so any later `playwright install`
