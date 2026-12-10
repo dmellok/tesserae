@@ -328,7 +328,7 @@ WHOLE CARDS (fixed layout, each takes label and icon)
            6971397) "style": "text", a plain time label that takes align, muted, hours, flip,
            flip_start, font, font_size and color.
   image    bind, frame, every, live                bind names a picture key; "every": seconds asks again (a camera's still);
-           "live": true (or frames a second, 5 by default, 15 at most) is a camera as it is on a lit
+           "live": true (or frames a second, 5 by default, 30 at most) is a camera as it is on a lit
            screen: the next picture is asked for as soon as the last has come. Paper takes one a minute.
            "quality": "medium" | "low" on a live one sends a smaller, lighter picture: more pictures a
            second, each a little softer (a screen that can scale brings it back up to size).
