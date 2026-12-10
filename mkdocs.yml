@@ -106,6 +106,7 @@ nav:
   - Physical buttons: install/buttons.md
   - Rooms: install/rooms.md
   - Touch interactions: install/touch.md
+  - Control panels (experimental): install/control-panels.md
   - Dashboards:
       - Custom CSS: dashboards/custom-css.md
       - Export and import: dashboards/export-import.md
