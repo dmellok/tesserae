@@ -1394,6 +1394,9 @@ def create_app(
     from app import gemini_images, kie_images, openai_images
 
     openai_images.bind_store(app.config.get("SETTINGS_STORE"))
+    from app import renderer as _renderer
+
+    _renderer.bind_settings(app.config.get("SETTINGS_STORE"))
     gemini_images.bind_store(app.config.get("SETTINGS_STORE"))
     kie_images.bind_store(
         app.config.get("SETTINGS_STORE"), Path(app.config["DATA_ROOT"]) / "artwork" / "kie_tasks"

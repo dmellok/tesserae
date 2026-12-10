@@ -464,6 +464,20 @@ APP_FIELDS: list[dict[str, Any]] = [
         ),
     },
     {
+        "name": "crisp_text",
+        "type": "switch",
+        "label": "Crisp text (no anti-aliasing)",
+        "default": False,
+        "group": "display",
+        "help": (
+            "Draws text without the grey pixels round each letter, so on a black-and-white "
+            "or six-colour panel the strokes come out solid instead of frayed. It applies "
+            "to every dashboard this server draws, so a greyscale panel loses its smooth "
+            "text too. Takes effect from the next render. Linux and Docker only: Chromium "
+            "on macOS and Windows does not take it."
+        ),
+    },
+    {
         "name": "marketplace_index_url",
         "type": "string",
         "label": "Marketplace catalog URL",

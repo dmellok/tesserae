@@ -30,6 +30,7 @@ import logging
 import os
 import queue
 import struct
+import tempfile
 import threading
 import time
 import zlib
@@ -38,6 +39,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Final, Literal, TypeVar, cast
 from urllib.parse import urljoin, urlsplit, urlunsplit
+from xml.sax.saxutils import escape as xml_escape
 
 from playwright.sync_api import Browser, Playwright, sync_playwright
 from playwright.sync_api import Error as PlaywrightError
@@ -137,7 +139,72 @@ _CHROMIUM_SIDECAR: Final[Path] = (
 CHROMIUM_ARGS: tuple[str, ...] = ("--disable-dev-shm-usage",)
 
 
-def _chromium_launch_kwargs() -> dict[str, Any]:
+# -- crisp text (#682) -------------------------------------------------------
+#
+# Chromium on Linux takes text anti-aliasing from fontconfig, not from the
+# page (``-webkit-font-smoothing`` only does anything on macOS). On a panel
+# with no greys, the grey edge pixels round each glyph are quantised to ink
+# or paper, which frays straight strokes. With the server-wide "Crisp text"
+# switch on, Chromium is started with a fontconfig of its own: the system's
+# configuration, then glyphs drawn without anti-aliasing.
+
+#: The settings store, bound at app start, so the pool's worker thread (which
+#: has no Flask app context) can read the switch before each render.
+_BOUND_SETTINGS: Any = None
+
+_CRISP_FONTCONFIG: Final[str] = """<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "fonts.dtd">
+<fontconfig>
+  <include ignore_missing="yes">{base}</include>
+  <match target="font">
+    <edit name="antialias" mode="assign"><bool>false</bool></edit>
+    <edit name="rgba" mode="assign"><const>none</const></edit>
+    <edit name="hinting" mode="assign"><bool>true</bool></edit>
+    <edit name="hintstyle" mode="assign"><const>hintfull</const></edit>
+  </match>
+</fontconfig>
+"""
+
+
+def bind_settings(store: Any) -> None:
+    """Remember the settings store for :func:`crisp_text`."""
+    global _BOUND_SETTINGS
+    _BOUND_SETTINGS = store
+
+
+def crisp_text() -> bool:
+    """Whether the server-wide "Crisp text (no anti-aliasing)" switch is on."""
+    store = _BOUND_SETTINGS
+    if store is None:
+        return False
+    try:
+        value = store.get_section("app").get("crisp_text", False)
+    except Exception:
+        return False
+    if isinstance(value, str):
+        return value.strip().lower() in ("1", "true", "yes", "on")
+    return bool(value)
+
+
+def _crisp_fontconfig_file() -> Path:
+    """The fontconfig file Chromium is pointed at when text is crisp. It
+    includes the configuration Chromium would otherwise read, so the fonts and
+    the rest of the system's rules are unchanged."""
+    base = os.environ.get("FONTCONFIG_FILE", "").strip() or "/etc/fonts/fonts.conf"
+    text = _CRISP_FONTCONFIG.format(base=xml_escape(base))
+    path = Path(tempfile.gettempdir()) / "tesserae-crisp-fonts.conf"
+    try:
+        if path.read_text(encoding="utf-8") == text:
+            return path
+    except OSError:
+        pass
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    tmp.write_text(text, encoding="utf-8")
+    tmp.replace(path)
+    return path
+
+
+def _chromium_launch_kwargs(crisp: bool | None = None) -> dict[str, Any]:
     """Resolve the Chromium binary in order: ``TESSERAE_CHROMIUM_PATH`` env
     var → ``data/core/.chromium`` sidecar (written by install.sh when
     Playwright has no prebuilt for the host's OS+arch) → empty (Playwright
@@ -147,7 +214,11 @@ def _chromium_launch_kwargs() -> dict[str, Any]:
     ``/dev/shm`` to ``/tmp``. Docker gives a container a 64 MB ``/dev/shm``
     unless ``shm_size`` is set, and Chromium under that limit crashes or
     hangs mid-render on larger dashboards, which surfaces as a server that
-    stops repainting with nothing in the log. Harmless outside Docker."""
+    stops repainting with nothing in the log. Harmless outside Docker.
+
+    With crisp text (``crisp``, else the switch as stored), Chromium gets the
+    process environment plus ``FONTCONFIG_FILE`` naming the crisp fontconfig.
+    Only Chromium on Linux reads it."""
     path = os.environ.get("TESSERAE_CHROMIUM_PATH", "").strip()
     if not path:
         try:
@@ -157,6 +228,13 @@ def _chromium_launch_kwargs() -> dict[str, Any]:
     kwargs: dict[str, Any] = {"args": list(CHROMIUM_ARGS)}
     if path:
         kwargs["executable_path"] = path
+    if crisp_text() if crisp is None else crisp:
+        try:
+            fontconfig = _crisp_fontconfig_file()
+        except OSError:
+            logger.warning("crisp text: could not write the fontconfig file", exc_info=True)
+        else:
+            kwargs["env"] = {**os.environ, "FONTCONFIG_FILE": str(fontconfig)}
     return kwargs
 
 
@@ -1624,6 +1702,9 @@ class BrowserPool:
     def _run(self, worker: _PoolWorker) -> None:
         pw: Playwright | None = None
         browser: Browser | None = None
+        # The crisp-text switch the running browser was started with: a
+        # change takes a new browser, since fontconfig is read at launch.
+        launched_crisp = False
         try:
             pw = sync_playwright().start()
             while True:
@@ -1642,11 +1723,13 @@ class BrowserPool:
                 worker.busy_since = time.monotonic()
                 worker.busy_budget_s = budget_s
                 try:
-                    if browser is None or not browser.is_connected():
+                    crisp = crisp_text()
+                    if browser is None or not browser.is_connected() or crisp != launched_crisp:
                         if browser is not None:
                             with contextlib.suppress(Exception):
                                 browser.close()
-                        browser = pw.chromium.launch(**_chromium_launch_kwargs())
+                        browser = pw.chromium.launch(**_chromium_launch_kwargs(crisp))
+                        launched_crisp = crisp
                     if isinstance(request, FetchRequest):
                         fut.set_result(_fetch_one(browser, request))
                     elif isinstance(request, InspectRequest):
