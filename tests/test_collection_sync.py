@@ -28,17 +28,26 @@ class FakeRenderSource:
         return dict(info) if info is not None else None
 
     def warm_album_frame(
-        self, frame_id: str, device_id: str, image_bytes: bytes, *, fit: str
+        self,
+        frame_id: str,
+        device_id: str,
+        image_bytes: bytes,
+        *,
+        fit: str,
+        source_stamp: str | None = None,
     ) -> bool:
         self.warmed.append((device_id, frame_id))
         digest = hashlib.sha256(image_bytes).hexdigest()[:16]
         filename = f"{digest}.bin"
         (self.renders_dir / filename).write_bytes(image_bytes)
-        self.renders[(device_id, frame_id)] = {
+        info: dict[str, Any] = {
             "digest": digest,
             "ext": "bin",
             "filename": filename,
         }
+        if source_stamp is not None:
+            info["source_stamp"] = source_stamp
+        self.renders[(device_id, frame_id)] = info
         return True
 
 
@@ -553,4 +562,133 @@ def test_the_warm_pass_says_how_many_frames_it_rendered_and_how_long(tmp_path, c
         _warm(src, frames, collection_sync.AlbumWarmer(), 5.0)
     assert "collection warm: album=holidays device=frame01 rendered=2 failed=0 of 2 in " in (
         caplog.text
+    )
+
+
+# -- source-file stamp / stale warmed frames (#684) ---------------------
+
+
+def test_replaced_file_with_same_name_is_rewarmed(tmp_path: Path) -> None:
+    """The bug (#684): the frame id comes from the filename, so replacing
+    ``01.jpg`` with new bytes left the old warmed render cached forever. A
+    changed source stamp must re-render under the SAME stable frame id."""
+    src = FakeRenderSource(tmp_path)
+    album = _album()
+    frames = collection_sync.ordered_frames(album, ["01.jpg"])
+    frame_id = frames[0][0]
+    stamps = {"01.jpg": "01.jpg:100:1000"}
+
+    def stamp_loader(filename: str) -> str | None:
+        return stamps.get(filename)
+
+    def loader(filename: str) -> bytes:
+        return b"OLD_BYTES" if stamps["01.jpg"].endswith("1000") else b"NEW_BYTES"
+
+    warmer = collection_sync.AlbumWarmer()
+    pending, cold = collection_sync.warm_for_manifest(
+        warmer,
+        album,
+        "frame01",
+        push_mgr=src,
+        frames=frames,
+        image_loader=loader,
+        budget_s=5.0,
+        source_stamp_loader=stamp_loader,
+    )
+    assert (pending, cold) == (None, 1)
+    first_digest = src.album_render_for("frame01", frame_id)["digest"]
+    assert src.warmed == [("frame01", frame_id)]
+
+    # Same name, new contents + new stamp on disk.
+    stamps["01.jpg"] = "01.jpg:222:2000"
+    pending, cold = collection_sync.warm_for_manifest(
+        warmer,
+        album,
+        "frame01",
+        push_mgr=src,
+        frames=frames,
+        image_loader=loader,
+        budget_s=5.0,
+        source_stamp_loader=stamp_loader,
+    )
+    assert (pending, cold) == (None, 1)  # seen as cold again
+    assert src.warmed == [("frame01", frame_id), ("frame01", frame_id)]
+    info = src.album_render_for("frame01", frame_id)
+    assert info["source_stamp"] == "01.jpg:222:2000"
+    assert info["digest"] != first_digest  # new bytes actually rendered
+
+
+def test_unchanged_stamp_does_not_re_warm(tmp_path: Path) -> None:
+    """A hit with a matching stamp is still a hit: the common case must not
+    pay for a re-render on every manifest request."""
+    src = FakeRenderSource(tmp_path)
+    album = _album()
+    frames = collection_sync.ordered_frames(album, ["01.jpg"])
+
+    def stamp_loader(_f: str) -> str:
+        return "01.jpg:100:1000"
+
+    warmer = collection_sync.AlbumWarmer()
+    kwargs = dict(
+        push_mgr=src,
+        frames=frames,
+        image_loader=lambda _f: b"AAAA",
+        budget_s=5.0,
+        source_stamp_loader=stamp_loader,
+    )
+    collection_sync.warm_for_manifest(warmer, album, "frame01", **kwargs)
+    src.warmed.clear()
+    pending, cold = collection_sync.warm_for_manifest(warmer, album, "frame01", **kwargs)
+    assert (pending, cold) == (None, 0)
+    assert src.warmed == []
+
+
+def test_no_stamp_loader_keeps_legacy_hit_behaviour(tmp_path: Path) -> None:
+    """Without a stamp loader, any warmed render is current (the behaviour
+    before #684), so callers that cannot stat source files are unaffected."""
+    src = FakeRenderSource(tmp_path)
+    album = _album()
+    frames = collection_sync.ordered_frames(album, ["01.jpg"])
+    warmer = collection_sync.AlbumWarmer()
+    kwargs = dict(
+        push_mgr=src,
+        frames=frames,
+        image_loader=lambda _f: b"AAAA",
+        budget_s=5.0,
+    )
+    collection_sync.warm_for_manifest(warmer, album, "frame01", **kwargs)
+    src.warmed.clear()
+    pending, cold = collection_sync.warm_for_manifest(warmer, album, "frame01", **kwargs)
+    assert (pending, cold) == (None, 0)
+    assert src.warmed == []
+
+
+def test_render_is_current_unit(tmp_path: Path) -> None:
+    """Directly pin the helper's contract: missing render, no loader, stat
+    failure, matching stamp, changed stamp, and a legacy render with no
+    recorded stamp (which must become stale once a signal is available)."""
+    src = FakeRenderSource(tmp_path)
+    fid = "photo:abc"
+    # No render at all.
+    assert collection_sync._render_is_current(src, "frame01", fid, "a.jpg", None) is False
+    # Warm without a stamp.
+    src.warm_album_frame(fid, "frame01", b"AAAA", fit="fill")
+    # No loader -> current, whatever.
+    assert collection_sync._render_is_current(src, "frame01", fid, "a.jpg", None) is True
+    # Loader that cannot stat -> current (transient failure tolerated).
+    assert collection_sync._render_is_current(src, "frame01", fid, "a.jpg", lambda _f: None) is True
+    # Legacy render with no stored stamp -> stale once a signal exists.
+    assert (
+        collection_sync._render_is_current(src, "frame01", fid, "a.jpg", lambda _f: "a.jpg:1:1")
+        is False
+    )
+    # Re-warm with a stamp.
+    src.warm_album_frame(fid, "frame01", b"AAAA", fit="fill", source_stamp="a.jpg:1:1")
+    assert (
+        collection_sync._render_is_current(src, "frame01", fid, "a.jpg", lambda _f: "a.jpg:1:1")
+        is True
+    )
+    assert (
+        collection_sync._render_is_current(src, "frame01", fid, "a.jpg", lambda _f: "a.jpg:2:2")
+        is False
     )

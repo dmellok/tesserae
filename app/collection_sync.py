@@ -66,8 +66,49 @@ class _AlbumRenderSource(Protocol):
     def album_render_for(self, device_id: str, frame_id: str) -> dict[str, Any] | None: ...
 
     def warm_album_frame(
-        self, frame_id: str, device_id: str, image_bytes: bytes, *, fit: str
+        self,
+        frame_id: str,
+        device_id: str,
+        image_bytes: bytes,
+        *,
+        fit: str,
+        source_stamp: str | None = None,
     ) -> bool: ...
+
+
+# A cheap content signal for an album image, ``name:size:mtime_ns``, or None
+# when no loader is wired. None means "no signal available" and keeps the
+# historical behaviour (any warmed render is current).
+SourceStampLoader = Callable[[str], str | None]
+
+
+def _render_is_current(
+    push_mgr: _AlbumRenderSource,
+    device_id: str,
+    frame_id: str,
+    filename: str,
+    source_stamp_loader: SourceStampLoader | None,
+) -> bool:
+    """Whether a warmed render still matches its source file (#684).
+
+    The frame id is derived from the filename alone (:func:`frame_id_for`) so
+    it stays stable across re-renders and order edits. That also means
+    replacing ``01.jpg`` on disk leaves the id -- and therefore the warmed
+    render -- in place forever: the device keeps playing the old pixels until
+    an album save or a restart clears the cache. When a stamp loader is
+    available, compare the stamp recorded at warm time with the source file's
+    current one; a missing stamp on an old render marks it stale so it is
+    warmed once more and gains one.
+    """
+    info = push_mgr.album_render_for(device_id, frame_id)
+    if info is None:
+        return False
+    if source_stamp_loader is None:
+        return True
+    stamp = source_stamp_loader(filename)
+    if stamp is None:
+        return True  # Source unstat-able: don't invalidate on a transient read error.
+    return str(info.get("source_stamp") or "") == stamp
 
 
 def advertised_frame_cache(payload: bytes | str | dict[str, Any]) -> dict[str, int] | None:
@@ -251,6 +292,7 @@ class AlbumWarmer:
         push_mgr: _AlbumRenderSource,
         image_loader: Callable[[str], bytes | None],
         fit: str,
+        source_stamp_loader: SourceStampLoader | None = None,
     ) -> WarmJob:
         """The pass rendering for ``device_id``: the one already running, or a
         new one over ``frames`` (``(frame_id, filename)`` pairs)."""
@@ -262,7 +304,7 @@ class AlbumWarmer:
             self._jobs[device_id] = job
         threading.Thread(
             target=self._run,
-            args=(job, push_mgr, image_loader, fit),
+            args=(job, push_mgr, image_loader, fit, source_stamp_loader),
             name=f"album-warm-{device_id}",
             daemon=True,
         ).start()
@@ -274,19 +316,32 @@ class AlbumWarmer:
         push_mgr: _AlbumRenderSource,
         image_loader: Callable[[str], bytes | None],
         fit: str,
+        source_stamp_loader: SourceStampLoader | None = None,
     ) -> None:
         try:
             for frame_id, filename in job.frames:
                 began = time.monotonic()
                 ok = False
                 try:
-                    if push_mgr.album_render_for(job.device_id, frame_id) is not None:
+                    if _render_is_current(
+                        push_mgr, job.device_id, frame_id, filename, source_stamp_loader
+                    ):
                         ok = True
                     else:
                         image_bytes = image_loader(filename)
-                        ok = image_bytes is not None and push_mgr.warm_album_frame(
-                            frame_id, job.device_id, image_bytes, fit=fit
-                        )
+                        stamp = source_stamp_loader(filename) if source_stamp_loader else None
+                        if stamp is None:
+                            ok = image_bytes is not None and push_mgr.warm_album_frame(
+                                frame_id, job.device_id, image_bytes, fit=fit
+                            )
+                        else:
+                            ok = image_bytes is not None and push_mgr.warm_album_frame(
+                                frame_id,
+                                job.device_id,
+                                image_bytes,
+                                fit=fit,
+                                source_stamp=stamp,
+                            )
                 except Exception:
                     logger.exception(
                         "collection warm: frame raised album=%s frame=%s device=%s",
@@ -328,6 +383,7 @@ def warm_for_manifest(
     frames: list[tuple[str, str]],
     image_loader: Callable[[str], bytes | None],
     budget_s: float,
+    source_stamp_loader: SourceStampLoader | None = None,
 ) -> tuple[WarmJob | None, int]:
     """Render the album's missing frames for a manifest request, waiting at
     most ``budget_s``. Returns ``(pending, started_cold)``: ``pending`` is the
@@ -342,14 +398,24 @@ def warm_for_manifest(
     tried: set[str] = set()
     started_cold: int | None = None
     while True:
-        missing = [f for f in frames if push_mgr.album_render_for(device_id, f[0]) is None]
+        missing = [
+            f
+            for f in frames
+            if not _render_is_current(push_mgr, device_id, f[0], f[1], source_stamp_loader)
+        ]
         if started_cold is None:
             started_cold = len(missing)
         todo = [f for f in missing if f[0] not in tried]
         if not todo:
             return None, started_cold
         job = warmer.ensure(
-            device_id, album.id, todo, push_mgr=push_mgr, image_loader=image_loader, fit=album.fit
+            device_id,
+            album.id,
+            todo,
+            push_mgr=push_mgr,
+            image_loader=image_loader,
+            fit=album.fit,
+            source_stamp_loader=source_stamp_loader,
         )
         if not job.wait(deadline - time.monotonic()):
             return job, started_cold
