@@ -464,6 +464,20 @@ APP_FIELDS: list[dict[str, Any]] = [
         ),
     },
     {
+        "name": "calendar_ics_prefilter",
+        "type": "switch",
+        "label": "Pre-filter large calendar feeds",
+        "default": False,
+        "group": "display",
+        "help": (
+            "Recommended for low-memory hosts (1–2 GB NAS, Raspberry Pi) with "
+            "large multi-year iCal (.ics) feeds. Skips historical one-off events "
+            "and expired recurring series before parsing, cutting memory use and "
+            "parse time. Turn back off if an unusual calendar feed appears to be "
+            "missing an event. Can also be overridden with TESSERAE_ICS_PREFILTER=1 or 0."
+        ),
+    },
+    {
         "name": "marketplace_index_url",
         "type": "string",
         "label": "Marketplace catalog URL",

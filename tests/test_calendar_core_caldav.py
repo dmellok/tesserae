@@ -1073,3 +1073,180 @@ def test_discover_collections_keeps_original_error_when_walk_fails(
     result = cc.discover_collections("https://caldav.icloud.com/", None)
     assert result["collections"] == []
     assert result["error"] == "Server returned HTTP 400."
+
+
+# -- _expand_events_cached deduplication + locking -----------------------
+
+
+def test_expand_events_cached_reuses_unchanged_blob_across_mtime_bump(
+    cc: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Refreshing the 15-minute .ics cache with identical content updates mtime
+    on disk; _expand_events_cached reuses the content-digest cache instead of
+    re-parsing the whole calendar."""
+    from datetime import UTC, datetime, timedelta
+
+    cc._drop_expansion_cache("digest_feed")
+    now = datetime.now(UTC)
+    start = now + timedelta(days=1)
+    end = now + timedelta(days=7)
+    s = (now + timedelta(days=2)).strftime("%Y%m%dT120000Z").encode("ascii")
+    e = (now + timedelta(days=2)).strftime("%Y%m%dT130000Z").encode("ascii")
+    blob = (
+        b"BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:d1@test\r\n"
+        b"SUMMARY:Digest Event\r\nDTSTART:" + s + b"\r\nDTEND:" + e + b"\r\nEND:VEVENT\r\n"
+        b"END:VCALENDAR\r\n"
+    )
+    calls = 0
+    orig = cc._expand_events_full
+
+    def counting_expand(b: bytes, st: datetime, en: datetime) -> list[dict[str, Any]]:
+        nonlocal calls
+        calls += 1
+        return orig(b, st, en)
+
+    monkeypatch.setattr(cc, "_expand_events_full", counting_expand)
+    try:
+        out1 = cc._expand_events_cached("digest_feed", 100.0, blob, start, end)
+        out2 = cc._expand_events_cached("digest_feed", 200.0, blob, start, end)
+    finally:
+        cc._drop_expansion_cache("digest_feed")
+
+    assert calls == 1
+    assert [ev["summary"] for ev in out1] == ["Digest Event"]
+    assert out1 == out2
+
+
+def test_expand_events_cached_serializes_concurrent_expansion(
+    cc: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two threads hitting a cold cache for the same feed serialize behind its
+    lock so the calendar is expanded only once."""
+    import threading
+    from datetime import UTC, datetime, timedelta
+
+    cc._drop_expansion_cache("conc_feed")
+    now = datetime.now(UTC)
+    start = now + timedelta(days=1)
+    end = now + timedelta(days=7)
+    entered = threading.Event()
+    release = threading.Event()
+    calls = 0
+
+    def slow_expand(b: bytes, st: datetime, en: datetime) -> list[dict[str, Any]]:
+        nonlocal calls
+        calls += 1
+        entered.set()
+        release.wait(timeout=5.0)
+        return [
+            {
+                "summary": "Concurrent Event",
+                "location": "",
+                "start": (now + timedelta(days=2)).isoformat(),
+                "end": (now + timedelta(days=2, hours=1)).isoformat(),
+                "all_day": False,
+                "event_colour": "",
+            }
+        ]
+
+    monkeypatch.setattr(cc, "_expand_events_full", slow_expand)
+    results: list[list[dict[str, Any]]] = []
+    errors: list[BaseException] = []
+
+    def worker() -> None:
+        try:
+            results.append(cc._expand_events_cached("conc_feed", 42.0, b"x", start, end))
+        except BaseException as exc:  # pragma: no cover - defensive
+            errors.append(exc)
+
+    try:
+        t1 = threading.Thread(target=worker)
+        t2 = threading.Thread(target=worker)
+        t1.start()
+        assert entered.wait(timeout=5.0)
+        t2.start()
+        # Give t2 a moment to block on _expansion_lock before releasing t1.
+        threading.Event().wait(0.05)
+        release.set()
+        t1.join(timeout=5.0)
+        t2.join(timeout=5.0)
+    finally:
+        release.set()
+        cc._drop_expansion_cache("conc_feed")
+
+    assert not errors
+    assert calls == 1
+    assert len(results) == 2
+    assert results[0] == results[1]
+    assert [ev["summary"] for ev in results[0]] == ["Concurrent Event"]
+
+
+def test_calendar_ics_prefilter_setting_and_env_toggle(
+    cc: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``calendar_ics_prefilter`` defaults off, can be turned on in App
+    settings (invalidating the warm cache immediately) or overridden with
+    ``TESSERAE_ICS_PREFILTER``."""
+    from datetime import UTC, datetime, timedelta
+
+    from flask import Flask
+
+    from app.settings.field_defs import APP_FIELDS
+    from app.state.settings_store import SettingsStore
+
+    field = next(f for f in APP_FIELDS if f["name"] == "calendar_ics_prefilter")
+    assert field["type"] == "switch"
+    assert field["default"] is False
+    assert field["group"] == "display"
+
+    store = SettingsStore(tmp_path / "settings.json")
+    app = Flask("test-ics-prefilter")
+    app.config["SETTINGS_STORE"] = store
+
+    prefilter_calls = 0
+
+    def spy_prefilter(blob: bytes, start: datetime, *, min_bytes: int | None = None) -> bytes:
+        nonlocal prefilter_calls
+        prefilter_calls += 1
+        return blob
+
+    monkeypatch.setattr(cc, "prefilter_ics", spy_prefilter)
+    monkeypatch.delenv("TESSERAE_ICS_PREFILTER", raising=False)
+
+    now = datetime.now(UTC)
+    start = now + timedelta(days=1)
+    end = now + timedelta(days=7)
+    s = (now + timedelta(days=2)).strftime("%Y%m%dT120000Z").encode("ascii")
+    e = (now + timedelta(days=2)).strftime("%Y%m%dT130000Z").encode("ascii")
+    blob = (
+        b"BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:t1@test\r\n"
+        b"SUMMARY:Toggle Event\r\nDTSTART:" + s + b"\r\nDTEND:" + e + b"\r\nEND:VEVENT\r\n"
+        b"END:VCALENDAR\r\n"
+    )
+
+    cc._drop_expansion_cache("toggle_feed")
+    try:
+        with app.app_context():
+            # Default OFF: prefilter_ics is skipped on first expansion.
+            out_off = cc._expand_events_cached("toggle_feed", 10.0, blob, start, end)
+            assert prefilter_calls == 0
+            assert [ev["summary"] for ev in out_off] == ["Toggle Event"]
+
+            # Flipping setting ON invalidates the cached expansion immediately
+            # even with the same mtime, and runs prefilter_ics.
+            store.update_section("app", {"calendar_ics_prefilter": True})
+            out_on = cc._expand_events_cached("toggle_feed", 10.0, blob, start, end)
+            assert prefilter_calls == 1
+            assert out_on == out_off
+
+            # Env var override wins over the saved setting.
+            monkeypatch.setenv("TESSERAE_ICS_PREFILTER", "0")
+            cc._expand_events_cached("toggle_feed", 10.0, blob, start, end)
+            assert prefilter_calls == 1
+
+            store.update_section("app", {"calendar_ics_prefilter": False})
+            monkeypatch.setenv("TESSERAE_ICS_PREFILTER", "1")
+            cc._expand_events_cached("toggle_feed", 10.0, blob, start, end)
+            assert prefilter_calls == 2
+    finally:
+        cc._drop_expansion_cache("toggle_feed")
