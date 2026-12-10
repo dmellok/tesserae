@@ -18,6 +18,8 @@
   "min_to_leave": "分钟后出发",
   "leave_now": "现在出发",
   "arriving": "即将到站",
+  "departs": "发车",
+  "leave_by": "出发时间",
   "cancelled": "已取消",
   "to": "开往",
   "nothing_approaching": "暂无车辆"
