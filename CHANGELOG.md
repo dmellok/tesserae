@@ -18,6 +18,7 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 ### Added
 
 - The GTFS / GTFS-RT widget has a **Show times as** choice: Minutes to go, as before, or Clock time (#701). A countdown is only true for the minute the panel was drawn, so on a panel that refreshes every quarter hour "4 min" stays up long after the train has gone; the clock time stays true. With Clock time, each row shows when the vehicle comes (the realtime time where the feed gives one, with its delay beside it), the small sizes show it large with "arrives" or "departs", and a walk time turns it into the time to leave by. The urgency colours stay with the countdown.
+- Calendar events carry their status and description to the calendar widgets. An event marked `STATUS:CANCELLED` in its feed used to reach a widget looking like any other; it now arrives as cancelled, so a widget can strike it through, and a widget can match its description as well as its title (calendar-schedule#17).
 
 ## [0.551.0], 2026-12-10
 

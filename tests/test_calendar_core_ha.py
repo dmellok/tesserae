@@ -74,6 +74,7 @@ def test_normalise_ha_event_maps_fields(cc: Any) -> None:
         {
             "summary": " Standup ",
             "location": "Office",
+            "description": " Agenda in the doc ",
             "start": {"dateTime": "2026-08-29T09:00:00+00:00"},
             "end": {"dateTime": "2026-08-29T09:15:00+00:00"},
         }
@@ -84,6 +85,8 @@ def test_normalise_ha_event_maps_fields(cc: Any) -> None:
         "start": "2026-08-29T09:00:00+00:00",
         "end": "2026-08-29T09:15:00+00:00",
         "all_day": False,
+        "status": "",
+        "description": "Agenda in the doc",
     }
 
 

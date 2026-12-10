@@ -66,6 +66,13 @@ DEFAULT_COLOUR = "#0d8c7e"
 #: (a flag is two, a skin-toned or ZWJ sequence more), so this is generous
 #: for one glyph while still refusing a sentence typed into the field.
 SYMBOL_MAX_CHARS = 8
+#: Longest event description kept. Widgets match it (a cancelled-event
+#: pattern) and seldom draw it; a feed that pastes whole agendas into it
+#: should not grow the warm cache by megabytes.
+DESCRIPTION_MAX_CHARS = 2000
+#: RFC 5545 VEVENT ``STATUS`` values, as events carry them. Anything else,
+#: and an event without one, is ``""``.
+EVENT_STATUSES = ("tentative", "confirmed", "cancelled")
 
 # Per-feed HTTP auth modes. "none" is the default (public Google / iCloud
 # share URLs); "basic" and "digest" cover a CalDAV server that gates its
@@ -462,6 +469,12 @@ def _expand_events_full(blob: bytes, start: datetime, end: datetime) -> list[dic
                     "start": s_iso,
                     "end": e_iso,
                     "all_day": all_day,
+                    # STATUS:CANCELLED reaches a widget like any other event
+                    # unless it is carried; the description is what a
+                    # widget's cancelled-event pattern matches besides the
+                    # title (calendar-schedule#17).
+                    "status": _event_status(ev.get("STATUS")),
+                    "description": _event_description(ev.get("DESCRIPTION")),
                     # The event's own colour, when the producer set one
                     # (#222). Carried on every event and honoured only when
                     # the feed opts in, so turning the option on and off does
@@ -600,6 +613,9 @@ def _normalise_ha_event(raw: dict[str, Any]) -> dict[str, Any] | None:
         "start": s_iso,
         "end": e_iso,
         "all_day": all_day,
+        # Home Assistant's calendar API has no event status.
+        "status": "",
+        "description": _event_description(raw.get("description")),
     }
 
 
@@ -670,7 +686,12 @@ def load_events(
     """Public API for the calendar_* widgets, returns events from the
     requested feeds inside [start, end), tagged with the feed's
     name, colour and symbol. Pass ``None`` for ``feed_ids`` to include
-    every enabled feed."""
+    every enabled feed.
+
+    Each event also carries ``status`` (``"tentative"``, ``"confirmed"``,
+    ``"cancelled"`` or ``""``) and ``description`` (at most
+    ``DESCRIPTION_MAX_CHARS``). A cancelled event is returned, not dropped:
+    whether to show it, and how, is the widget's choice."""
     dd = data_dir if data_dir is not None else _data_dir()
     feeds = _load_feeds(dd).get("feeds") or []
     wanted = {x.lower() for x in feed_ids} if feed_ids else None
@@ -1029,6 +1050,16 @@ _CSS3_COLOURS: dict[str, str] = {
     "yellow": "#ffff00",
     "yellowgreen": "#9acd32",
 }
+
+
+def _event_status(raw: Any) -> str:
+    """An event's ``STATUS`` lowercased, or ``""`` when absent or unknown."""
+    status = str(raw or "").strip().lower()
+    return status if status in EVENT_STATUSES else ""
+
+
+def _event_description(raw: Any) -> str:
+    return str(raw or "").strip()[:DESCRIPTION_MAX_CHARS]
 
 
 def _event_colour(comp: Any) -> str:
