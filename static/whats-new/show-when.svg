@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300" width="480" height="300" role="img" aria-label="A rule, show when the garage door is open, puts a tile on a control panel only while it holds">
+  <title>A rule, show when the garage door is open, puts a tile on a control panel only while it holds</title>
+  <rect width="480" height="300" fill="#f1ece1"/>
+  <rect x="28" y="88" width="168" height="124" fill="#fffdf8" stroke="#111111" stroke-width="3"/>
+  <text x="42" y="114" font-family="Helvetica, Arial, sans-serif" font-size="10" font-weight="700" fill="#55524b" text-anchor="start" letter-spacing="1">SHOW WHEN</text>
+  <rect x="42" y="124" width="140" height="28" fill="#111111"/>
+  <text x="52" y="143" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="800" fill="#fffdf8" text-anchor="start">Garage door</text>
+  <rect x="42" y="160" width="140" height="28" fill="#f5d400"/>
+  <text x="52" y="179" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="800" fill="#111111" text-anchor="start">is open</text>
+  <path d="M212 150h36M236 138l12 12-12 12" fill="none" stroke="#111111" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="268" y="60" width="184" height="180" fill="#111111"/>
+  <rect x="280" y="72" width="76" height="76" fill="#fffdf8"/>
+  <rect x="364" y="72" width="76" height="76" fill="#fffdf8"/>
+  <rect x="280" y="156" width="160" height="72" fill="#c0392b"/>
+  <text x="292" y="186" font-family="Helvetica, Arial, sans-serif" font-size="16" font-weight="800" fill="#fffdf8" text-anchor="start">Garage</text>
+  <text x="292" y="208" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#fffdf8" text-anchor="start">open</text>
+  <path d="M412 172h18v40h-18z" fill="none" stroke="#fffdf8" stroke-width="3"/>
+</svg>
