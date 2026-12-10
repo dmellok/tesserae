@@ -6,6 +6,10 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+### Fixed
+
+- The control panel editor's preview rolls a title whose words come from a value at its reading pace, with the renderer the screens' firmware will carry, tesserae-native 5df3815. Each such title went round in the time worked out for the words before it, so the first one after the preview started went round in 2 seconds.
+
 ## [0.551.0], 2026-12-10
 
 ### Fixed
