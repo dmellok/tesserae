@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300" width="480" height="300" role="img" aria-label="The screen's pull-down sheet with a Touch card, Light, Normal or Firm, and a ring where the glass is touched">
+  <title>The screen's pull-down sheet with a Touch card, Light, Normal or Firm, and a ring where the glass is touched</title>
+  <rect width="480" height="300" fill="#f1ece1"/>
+  <rect x="60" y="34" width="360" height="232" fill="#111111"/>
+  <rect x="72" y="46" width="336" height="208" fill="#cfc8b8"/>
+  <rect x="72" y="46" width="336" height="150" fill="#55524b"/>
+  <text x="90" y="76" font-family="Helvetica, Arial, sans-serif" font-size="14" font-weight="800" fill="#fffdf8" text-anchor="start">Touch</text>
+  <rect x="90" y="90" width="94" height="36" fill="#fffdf8"/>
+  <rect x="192" y="90" width="94" height="36" fill="#f5d400"/>
+  <rect x="294" y="90" width="94" height="36" fill="#fffdf8"/>
+  <text x="137" y="114" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="800" fill="#111111" text-anchor="middle">Light</text>
+  <text x="239" y="114" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="800" fill="#111111" text-anchor="middle">Normal</text>
+  <text x="341" y="114" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="800" fill="#111111" text-anchor="middle">Firm</text>
+  <text x="90" y="166" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#fffdf8" text-anchor="start">Show touches</text>
+  <rect x="336" y="150" width="52" height="26" rx="13" fill="#f5d400"/><circle cx="375" cy="163" r="10" fill="#111111"/>
+  <rect x="210" y="186" width="60" height="6" rx="3" fill="#fffdf8"/>
+  <circle cx="320" cy="226" r="14" fill="#fffdf8" fill-opacity="0.55" stroke="#111111" stroke-width="3"/>
+  <circle cx="320" cy="226" r="22" fill="none" stroke="#111111" stroke-width="2" stroke-dasharray="4 5"/>
+</svg>

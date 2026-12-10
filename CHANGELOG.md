@@ -13,6 +13,8 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 ### Added
 
 - A lit screen restarted from its sheet's Restart key tells the server how much memory it had just before: free memory and the lowest it fell, and the free memory and largest free block in the chip's own RAM and in PSRAM. Each restart is one ordinary entry in Events, not a failure, the device page shows the last one under Logs, and the log from before the restart is uploaded once when "Collect a device's log after a failed paint" is on. Needs firmware that sends the note; an older board sends nothing and nothing changes.
+- The What's new dialog shows this release and 0.547.0: the D1001 taking firmware updates over the air, the sheet's Restart key, cameras at 30 a second, an alert that stays away once dismissed, steadier glass, and from 0.547.0 graphs, Show when, converted sources, the editor's warnings, arranging by hand and the sheet's Touch card. An install that never closed the dialog for 0.547.0 sees both.
+- The reTerminal D1001's hardware page says it is in the browser flasher (experimental) from firmware 1.72.0 and takes firmware updates over the air from then on; a board flashed by hand before 1.72.0 needs one USB flash of it first.
 
 ### Changed
 

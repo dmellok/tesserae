@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300" width="480" height="300" role="img" aria-label="A raw time from the house is turned into in 5 min before it reaches the screen, which counts it down by itself">
+  <title>A raw time from the house is turned into in 5 min before it reaches the screen, which counts it down by itself</title>
+  <rect width="480" height="300" fill="#f1ece1"/>
+  <rect x="28" y="104" width="168" height="92" fill="#fffdf8" stroke="#111111" stroke-width="3"/>
+  <text x="42" y="128" font-family="Helvetica, Arial, sans-serif" font-size="10" font-weight="700" fill="#55524b" text-anchor="start" letter-spacing="1">FROM THE HOUSE</text>
+  <text x="42" y="158" font-family="Menlo, Consolas, monospace" font-size="12" font-weight="700" fill="#111111">2026-12-10T</text>
+  <text x="42" y="176" font-family="Menlo, Consolas, monospace" font-size="12" font-weight="700" fill="#111111">08:14:00+11:00</text>
+  <path d="M212 150h36M236 138l12 12-12 12" fill="none" stroke="#111111" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="268" y="72" width="184" height="156" fill="#111111"/>
+  <rect x="280" y="84" width="160" height="132" fill="#f5d400"/>
+  <text x="292" y="112" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#111111" text-anchor="start">Next train</text>
+  <text x="292" y="160" font-family="Helvetica, Arial, sans-serif" font-size="32" font-weight="800" fill="#111111" text-anchor="start">in 5 min</text>
+  <circle cx="420" cy="196" r="12" fill="none" stroke="#111111" stroke-width="3"/><path d="M420 189v7h6" fill="none" stroke="#111111" stroke-width="3" stroke-linecap="round"/>
+</svg>
