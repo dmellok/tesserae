@@ -753,11 +753,22 @@ class _Sign:
 
 
 def sign_panel(status: Any) -> Any:
-    """pyvisionect panel geometry for a sign's status (its DisplayType)."""
+    """pyvisionect panel geometry for a sign's status.
+
+    A DisplayType pyvisionect has a row for gets that row. Any other is sized
+    from what the sign reports about itself (DisplayWidth, DisplayHeight and
+    NumberOfSupportedDisplays), as the vendor's server sizes it, so a sign
+    without a row is not drawn at the 32 inch default (#683). Without the
+    report it is the default, as before."""
     from pyvisionect.devices.panels import panel_for
 
     display_type = getattr(status, "display_type", None)
-    return panel_for(display_type if display_type is not None else -1)
+    return panel_for(
+        display_type if display_type is not None else -1,
+        width=getattr(status, "display_width", None),
+        height=getattr(status, "display_height", None),
+        num_displays=getattr(status, "number_of_supported_displays", None),
+    )
 
 
 class VisionectService:

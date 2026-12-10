@@ -499,6 +499,21 @@ def test_catalog_skus_count_as_visionect() -> None:
     )
 
 
+def test_a_sign_of_an_unlisted_type_is_sized_from_its_report() -> None:
+    """#683: pyvisionect has no row for every DisplayType (the Joan 6 was one
+    until 0.2.0). For those it sizes the panel from what the sign reports, as
+    the vendor's server does, when it is handed the report."""
+    unlisted = 0x12345678
+    tags = [t for t in STATUS_TAGS if t[0] != 8]
+    reported = StatusPacket(
+        records=[*tags, (7, 1), (8, unlisted), (38, 1024), (39, 758)], sentinel=0
+    )
+    assert visionect.canvas_size(visionect.sign_panel(reported)) == (1024, 758)
+    # No report: the 32 inch default, as before.
+    bare = StatusPacket(records=[*tags, (8, unlisted)], sentinel=0)
+    assert visionect.sign_panel(bare).is_default
+
+
 def test_conform_panel_adopts_the_signs_buffer(tmp_path: Path) -> None:
     default = {
         "w": 1440,

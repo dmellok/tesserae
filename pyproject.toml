@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tesserae"
-version = "0.557.0"
+version = "0.558.0"
 description = "E-ink dashboard companion. Compose tile-based dashboards, render headless, push frames over MQTT."
 requires-python = ">=3.11"
 license = { text = "AGPL-3.0-or-later" }
@@ -71,7 +71,7 @@ dependencies = [
     # Tesserae can drive the signs with no Visionect Software Suite. MIT;
     # the imaging extra reuses the numpy + Pillow above and adds only the
     # cramjam (LZ4) and xxhash wheels.
-    "pyvisionect[imaging]>=0.1.1,<0.2",
+    "pyvisionect[imaging]>=0.2.0,<0.3",
     # Video decoding for a live camera on a native control panel
     # (app/native_live.py): reads the camera's HLS stream from Home
     # Assistant. The wheel carries FFmpeg's libraries (LGPL build), so
