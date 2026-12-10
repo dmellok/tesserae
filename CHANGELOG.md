@@ -6,6 +6,10 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+### Fixed
+
+- The control panel editor's preview draws with the renderer the screens' firmware now carries, tesserae-native 3636c11: an opacity past 100 percent is drawn as 100, as the screens draw it, where the preview drew it at about half; a rolling title goes round at a reading pace; and text keeps its size however many times the preview is drawn again with new sizes, where after many edits a new size came out a few pixels high.
+
 ### Added
 
 - A lit screen restarted from its sheet's Restart key tells the server how much memory it had just before: free memory and the lowest it fell, and the free memory and largest free block in the chip's own RAM and in PSRAM. Each restart is one ordinary entry in Events, not a failure, the device page shows the last one under Logs, and the log from before the restart is uploaded once when "Collect a device's log after a failed paint" is on. Needs firmware that sends the note; an older board sends nothing and nothing changes.
