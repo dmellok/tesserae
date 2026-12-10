@@ -18,6 +18,8 @@
   "min_to_leave": "分鐘後出發",
   "leave_now": "現在出發",
   "arriving": "即將到站",
+  "departs": "發車",
+  "leave_by": "出發時間",
   "cancelled": "取消",
   "to": "往",
   "nothing_approaching": "暫無班次"

@@ -2457,7 +2457,12 @@ def _build_manifest_for(device: Device, wanted: str) -> dict[str, Any] | None:
         # means lost: re-anchor rather than downgrade the device.
         recovered = _reanchored()
         if recovered is not None:
-            current_app.logger.warning(
+            # A page with no tap areas and no live text has an empty sidecar
+            # on every fetch, and its cached manifest is the same empty one a
+            # rebuild would give. Only a populated manifest was lost (#685).
+            lost = bool(recovered.get("regions") or recovered.get("text"))
+            current_app.logger.log(
+                logging.WARNING if lost else logging.DEBUG,
                 "rest: manifest sidecar missing for comp=%s; re-anchored cached "
                 "manifest for device=%s",
                 comp_digest,

@@ -121,16 +121,21 @@ COPY static/     /app/static/
 # REPO_ROOT = /app so the loaders find their content.
 RUN pip install -e /app --no-deps
 
-# Refresh the CA bundle. The pinned Playwright tag is never rebuilt, so
-# its ``ca-certificates`` is frozen at the tag's build date and misses
-# root distrusts, e.g. emSign ECC Root CA - G3 and Comodo AAA Services
-# after the October 2026 eMudhra key compromise. Tesserae's outbound
-# HTTPS goes through urllib, which trusts this bundle. This sits after
+# Refresh the CA bundle and the time zone data. The pinned Playwright tag
+# is never rebuilt, so both are frozen at the tag's build date.
+# ``ca-certificates`` then misses root distrusts, e.g. emSign ECC Root
+# CA - G3 and Comodo AAA Services after the October 2026 eMudhra key
+# compromise; Tesserae's outbound HTTPS goes through urllib, which
+# trusts this bundle. ``tzdata`` then misses zone changes, e.g.
+# America/Edmonton in tzdb 2026c (#705); Python's zoneinfo reads these
+# files before the tzdata wheel, so the scheduler, quiet hours and the
+# server's clocks follow them. (The renderer's Chromium carries its own
+# zone data, which only a newer Playwright tag brings.) This sits after
 # the source copy on purpose: the build cache reuses every layer above
 # it, so placed there it would refresh once and then go stale again.
 # Here it reruns on every build as one small extra layer to pull.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends --only-upgrade ca-certificates \
+    && apt-get install -y --no-install-recommends --only-upgrade ca-certificates tzdata \
     && rm -rf /var/lib/apt/lists/*
 
 # Persistent state, settings.json, pages, schedules, events DB, render

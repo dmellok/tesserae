@@ -70,6 +70,24 @@ function fmtMinutes(m, t) {
   return m <= 0 ? t("now", "now") : String(m);
 }
 
+// "Show times as: Clock time" (#701). A countdown is only true for the
+// minute it was drawn, and a panel that refreshes every 15 minutes shows
+// "4 min" long after the train has gone. The clock time stays true. The
+// urgency colours go with the countdown: they say "hurry" about a minute
+// that has passed, so the clock time is drawn in the neutral slot.
+function clockTime(a) {
+  return String(a?.time || "");
+}
+
+// The time to leave, from an "HH:MM" arrival and the walk in minutes.
+// Wraps past midnight; anything unreadable comes back as it was given.
+function leaveTime(hhmm, walk) {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(String(hhmm || ""));
+  if (!m) return String(hhmm || "");
+  const total = (((Number(m[1]) * 60 + Number(m[2]) - walk) % 1440) + 1440) % 1440;
+  return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
+}
+
 // Route chip. route_color / route_text_color are part of the data (the
 // agency's own line colour), so they land as inline hex; feeds that omit
 // them get the neutral sunken chip.
@@ -294,6 +312,8 @@ const STYLE = `
     letter-spacing: var(--ls-tight);
     font-variant-numeric: tabular-nums;
   }
+  /* "14:05" is five characters where a countdown is one or two. */
+  .gt-hero-min.is-clock { font-size: clamp(1.8em, 20cqmin, 5.5em); }
   .gt-hero-unit {
     font-size: var(--fs-label);
     font-weight: var(--fw-bold);
@@ -437,7 +457,8 @@ function heroBlock(arrivals, size, walk = 0, opts = {}) {
   // With a walk time set, the number you actually need is when to leave, not
   // when the train arrives. The arrival time stays visible underneath.
   const shown = walk > 0 ? Math.max(0, Number(next.minutes) - walk) : Number(next.minutes);
-  const slot = urgency(shown);
+  const clock = Boolean(opts.clock);
+  const colour = clock ? "var(--text-primary)" : `var(--accent-${urgency(shown)})`;
   const icon = MODE_PH[next.mode] || "ph-bus";
   const line = size === "xs"
     ? ""
@@ -466,20 +487,26 @@ function heroBlock(arrivals, size, walk = 0, opts = {}) {
         .slice(0, 2);
       return rest.length
         ? `<div class="gt-then">${t("then", "then")} ${rest
-            .map((a) => escapeHtml(a.canceled ? "✕" : fmtMinutes(a.minutes, t)))
-            .join(" · ")} ${t("min", "min")}</div>`
+            .map((a) => escapeHtml(a.canceled ? "✕" : clock ? clockTime(a) : fmtMinutes(a.minutes, t)))
+            .join(" · ")}${clock ? "" : ` ${t("min", "min")}`}</div>`
         : "";
     })();
   return `
     <div class="gt-hero">
       <div class="gt-hero-top">
-        <i class="ph-bold ${icon} gt-hero-icon" style="color:var(--accent-${slot})"></i>
+        <i class="ph-bold ${icon} gt-hero-icon" style="color:${colour}"></i>
         <div>
-          <div class="gt-hero-min" style="color:var(--accent-${slot})">${escapeHtml(fmtMinutes(shown, t))}</div>
+          <div class="gt-hero-min${clock ? " is-clock" : ""}" style="color:${colour}">${escapeHtml(
+            clock ? (walk > 0 ? leaveTime(next.time, walk) : clockTime(next)) : fmtMinutes(shown, t),
+          )}</div>
           <div class="gt-hero-unit">${
-            walk > 0
-              ? (shown > 0 ? t("min_to_leave", "min to leave") : t("leave_now", "leave now"))
-              : (shown > 0 ? t("min", "min") : t("arriving", "arriving"))
+            clock
+              ? (walk > 0
+                ? t("leave_by", "leave by")
+                : opts.departure ? t("departs", "departs") : t("arrives", "arrives"))
+              : walk > 0
+                ? (shown > 0 ? t("min_to_leave", "min to leave") : t("leave_now", "leave now"))
+                : (shown > 0 ? t("min", "min") : t("arriving", "arriving"))
           }</div>
         </div>
       </div>
@@ -541,6 +568,20 @@ function rowsBlock(arrivals, opts) {
           </div>
         </div>`;
     }
+    // With the clock time in the pill, the lead would only say it twice.
+    if (opts.clock) {
+      return `
+      <div class="list-row gt-row">
+        ${routeBadge(a)}
+        <div class="gt-lead">
+          <span class="gt-sign">${escapeHtml(a.headsign || a.route || "")}</span>
+          <span class="gt-when">${liveDot(a, t)} ${originChip(a, opts.showOrigin)} ${delayChip(a, t, opts.showOrigin)} ${stopsChip(a, opts.showStops, opts.distanceUnits, t)} ${trackChip(a, opts.showTrack, t)}</span>
+        </div>
+        <div class="gt-min" style="background:var(--surface-sunken);color:var(--text-primary)">
+          <span class="v">${escapeHtml(clockTime(a))}</span>
+        </div>
+      </div>`;
+    }
     return `
       <div class="list-row gt-row">
         ${routeBadge(a)}
@@ -601,6 +642,8 @@ export default function render(shadow, ctx) {
     showTrack: Boolean(cellOpts.show_track),
     showStops: Boolean(cellOpts.show_stops_away),
     distanceUnits: cellOpts.distance_units === "imperial" ? "imperial" : "metric",
+    clock: cellOpts.time_display === "clock",
+    departure: cellOpts.time_basis === "departure",
     // Two stops on the board makes "which stop" load-bearing; one makes it
     // noise, so it turns itself on from the data rather than an option.
     showOrigin: new Set(all.map((a) => a.stop_name).filter(Boolean)).size > 1,

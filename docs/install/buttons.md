@@ -150,7 +150,7 @@ The default, **Until the lineup's next step**, sets no hold.
 The choice is switched off when none of the ticked displays is in a lineup, because nothing would replace the picture there anyway.
 
 While the hold lasts the lineup skips the display, and the display's **Next update** names the end of the hold.
-When the time is up the display goes back to its lineup's current dashboard.
+When the time is up the display goes back to its lineup's current dashboard, or, for a lineup that keeps one dashboard fresh on a timer, takes it at the lineup's next refresh.
 **Play** on the lineup ends the hold early, and so does sending something else without a hold.
 
 For a display that sleeps, the time is counted from when it collects the picture, not from when you pressed Push.
