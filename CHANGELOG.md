@@ -8,6 +8,7 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ### Fixed
 
+- A hold on something sent (`hold_minutes` on a webhook push, Hold for on the Send page) keeps a lineup that refreshes one dashboard on a timer ("Keep one dashboard fresh", or a daily one) off the display as well, not only a lineup that cycles (#663). Such a refresh replaced the picture at its next slot though the push had been told it was held. The display takes the lineup again at its first refresh after the hold. The Send page now offers Hold for on those displays too. A button's hold is unchanged.
 - The control panel editor's preview rolls a title whose words come from a value at its reading pace, with the renderer the screens' firmware will carry, tesserae-native 5df3815. Each such title went round in the time worked out for the words before it, so the first one after the preview started went round in 2 seconds.
 
 ## [0.551.0], 2026-12-10

@@ -85,7 +85,7 @@ A display that sleeps and had not collected the frame yet is the exception: its 
 The server stops waiting after seven days, or as soon as something else replaces the frame before the display has taken it.
 This needs a display whose fetches the server can see (a REST client, a Visionect sign, a Meural). For any other display the hold is counted from the push.
 
-A hold does not stop a daily or interval schedule from firing on the display, the same as a button's hold.
+A hold also keeps a lineup that refreshes one dashboard on a timer ("Keep one dashboard fresh", or a daily one) off the display. It is not caught up afterwards: the display takes that lineup again at its first refresh after the hold. A button's hold does not stop those lineups.
 
 `POST /api/v1/push` takes `hold_minutes` in its JSON or form body in the same way.
 
