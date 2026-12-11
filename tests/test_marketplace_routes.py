@@ -103,6 +103,12 @@ def test_install_marks_restart_pending_but_does_not_restart(app: Flask) -> None:
     mkt.install.assert_called_once()
     updater.restart.assert_not_called()
     assert app.config.get("MARKETPLACE_RESTART_PENDING") is True
+    # The message names the button, not where it is: the sidebar in the
+    # new design, the top bar in the classic one, the notices on a phone.
+    with client.session_transaction() as sess:
+        flashed = " ".join(str(m) for _, m in sess.get("_flashes", []))
+    assert '"Restart required"' in flashed
+    assert "top bar" not in flashed
 
 
 def test_browse_shows_install_counts(app: Flask, monkeypatch: object) -> None:

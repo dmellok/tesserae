@@ -352,6 +352,10 @@
 .topbar-discovered-count {
   font-variant-numeric: tabular-nums;
 }
+/* The reason line only shows in Paper's sidebar, where there's room. */
+.topbar-discovered-sub {
+  display: none;
+}
 .topbar-discovered--topbar ~ .topbar-batteries--topbar,
 .topbar-discovered--topbar ~ .theme-toggle--topbar,
 .topbar-discovered--topbar ~ .topbar-optin {

@@ -453,7 +453,10 @@
        title="{{ nav_discovered|length }} new device{{ 's' if nav_discovered|length != 1 else '' }} heard, not registered yet"
        aria-label="{{ nav_discovered|length }} new device{{ 's' if nav_discovered|length != 1 else '' }} heard, not registered yet">
       <i class="ph-bold ph-broadcast" aria-hidden="true"></i>
-      <span class="topbar-discovered-label">New device{{ 's' if nav_discovered|length != 1 else '' }}</span>
+      <span class="topbar-discovered-text">
+        <span class="topbar-discovered-label">New device{{ 's' if nav_discovered|length != 1 else '' }}</span>
+        <span class="topbar-discovered-sub">Heard, not registered yet</span>
+      </span>
       <span class="tg-count topbar-discovered-count">{{ nav_discovered|length }}</span>
     </a>
     {% endif %}
