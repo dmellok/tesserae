@@ -12,6 +12,7 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ### Fixed
 
+- In the dashboard editor, a code block's data source can be set to "API URL (no widget)" again. The picker went straight back to "Choose widget..." and the address box never showed, so a raw API address could only be given by an agent or by hand in the page's file.
 - After a widget install, update or removal, the message says to click "Restart required" without saying it is in the top bar. In the new design the button is in the sidebar, or in the notices at the top of the page on a phone; only the classic design has it in the top bar. The catalog's introduction and the widget guide say the same.
 - In the new design, the sidebar no longer shows a second "new devices" entry with the list of device ids, which ran past the sidebar's edge and showed as stray text when the sidebar was folded. That list is for the phone menu. The "New devices" notice at the sidebar's foot is now a full-width row like "Restart required", with its count at the right.
 - The control panel editor's preview carries the renderer the screens' firmware will carry, tesserae-native b47a10b. Its change is for a lit board, where a live camera in a box with rounded corners now goes straight to the glass; the preview draws such a camera as it did.

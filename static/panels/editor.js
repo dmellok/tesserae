@@ -3312,6 +3312,11 @@
     propRowBtns(mount, e);
   }
 
+  // Code sources switched to "API URL" in this session. Such a source has no
+  // address yet, and the saved document cannot tell that apart from a source
+  // with nothing chosen, so the choice is held here until an address is typed.
+  var urlPicked = new WeakSet();
+
   function renderCodeProps(mount, e) {
     if (!e.sources) e.sources = [];
     mount.appendChild(el("div", "psec", '<i class="ph-bold ph-database"></i>Data sources'));
@@ -3369,18 +3374,20 @@
       top.appendChild(rm);
       box.appendChild(top);
       // source select: a widget/service key, or a raw API URL
-      var isUrl = !!s.url;
+      var isUrl = !!s.url || (!s.key && urlPicked.has(s));
       var wsel = el("select", "psel");
       wsel.innerHTML = wOpts;
       wsel.value = isUrl ? URL_SRC : s.key || "";
       wsel.addEventListener("change", function () {
         pushHistory();
         if (wsel.value === URL_SRC) {
+          urlPicked.add(s);
           s.key = "";
           s.options = {};
           if (s.url == null) s.url = "";
           if (!s.name) s.name = "data";
         } else {
+          urlPicked.delete(s);
           s.key = wsel.value;
           s.options = {};
           s.url = "";
