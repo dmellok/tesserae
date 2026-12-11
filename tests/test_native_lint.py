@@ -254,3 +254,32 @@ def test_any_node_keys_are_never_per_type_warnings() -> None:
         node = {"type": kind, **{k: None for k in ANY_NODE_KEYS if k != "type"}}
         warned = [w for w in scene_warnings(_scene(node), ICONS) if "unknown key" in w]
         assert warned == [], kind
+
+
+def test_a_bar_with_a_thumb_is_not_warned_about() -> None:
+    from app.native_lint import scene_warnings
+
+    scene = {
+        "scene": 0,
+        "data": {"level": 30},
+        "pages": [
+            {
+                "id": "a",
+                "root": {
+                    "type": "box",
+                    "children": [
+                        {
+                            "type": "bar",
+                            "bind": "level",
+                            "x": 0,
+                            "y": 0,
+                            "w": 200,
+                            "h": 10,
+                            "thumb": {"w": 12, "h": 12, "fill": "#FFFFFF", "radius": 2},
+                        }
+                    ],
+                },
+            }
+        ],
+    }
+    assert scene_warnings(scene) == []

@@ -80,6 +80,7 @@ NODE_KEYS: dict[str, frozenset[str]] = {
             "size",
             "step",
             "track",
+            "thumb",
         }
     ),
     "box": frozenset(
