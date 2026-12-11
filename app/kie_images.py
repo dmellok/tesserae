@@ -38,7 +38,7 @@ FIELDS = [
     {"name": "kie_api_key", "secret": True},
     {"name": "image_service", "type": "string", "default": "auto"},
 ]
-SERVICES = ("auto", "fal", "gemini", "openai", "kie")
+SERVICES = ("auto", "fal", "gemini", "openai", "server", "kie")
 _BOUND_STORE: Any = None
 _TASK_ROOT: Path | None = None
 
