@@ -8,6 +8,7 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ### Fixed
 
+- The control panel editor's preview draws with the renderer the screens' firmware will carry, tesserae-native 9772f56. A page is scaled to the glass by its exact share, not by a percent rounded to a whole one, so on an 800 pixel glass such as the reTerminal D1001's it no longer reaches a few pixels past the edge. A picture that takes another's place on a lit glass fades in over the one it replaces, where it faded in over nothing and blinked. A finger read along a graph draws the graph again only where the reading was and where it comes to.
 - The control panel editor's preview draws with the renderer the screens' firmware will carry, tesserae-native d4f5240. A picture shown in two places of two sizes shows whole in each: a cover in a tile and on the page it opens used to show the middle of the larger one in the tile.
 - The control panel editor's preview rolls a title whose words come from a value at its reading pace, with the renderer the screens' firmware will carry, tesserae-native 5df3815. Each such title went round in the time worked out for the words before it, so the first one after the preview started went round in 2 seconds.
 - The Docker image, and with it the Home Assistant App, upgrades Ubuntu's time zone data on every build, as it does the CA bundle. The image's data was the Playwright base's, tzdb 2026a, so the server's own times for a zone changed since, such as America/Edmonton in 2026c, were an hour off.
