@@ -756,7 +756,7 @@ def _fetch_address(url: str) -> bytes | None:
 def _render(app: Flask, path: str, w: int, h: int) -> bytes:
     """Screenshot one of this server's own compose pages at exactly w x h."""
     from app.push import resolve_render_timezone_id
-    from app.renderer import RenderRequest, render_to_png, to_loopback_url
+    from app.renderer import RenderRequest, active_browser_pool, render_to_png, to_loopback_url
 
     base = app.config["BASE_URL_FN"]().rstrip("/")
     request = RenderRequest(
@@ -765,7 +765,7 @@ def _render(app: Flask, path: str, w: int, h: int) -> bytes:
         viewport_h=h,
         timezone_id=resolve_render_timezone_id(app.config["SETTINGS_STORE"]),
     )
-    return bytes(render_to_png(request, pool=app.config.get("BROWSER_POOL")))
+    return bytes(render_to_png(request, pool=active_browser_pool(app)))
 
 
 def _source_png(app: Flask, of: dict[str, Any], w: int, h: int) -> bytes | None:

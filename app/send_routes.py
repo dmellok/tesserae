@@ -767,8 +767,10 @@ def send_note() -> Response:
     hold = _form_hold("note")
     if isinstance(hold, Response):
         return hold
+    from app.renderer import active_browser_pool
+
     registry = _devices()
-    pool = current_app.config.get("BROWSER_POOL")
+    pool = active_browser_pool(current_app)
     events = _events()
     push = _push()
 

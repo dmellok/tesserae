@@ -68,6 +68,7 @@ def _draft_thumb(page: Page, dims: tuple[int, int], device_id: str = "") -> str:
     while it is queued to render."""
     from app import preview_cache
     from app.composer import PREVIEW_MAX_DIM, _preview_timezone_id, page_preview_token
+    from app.renderer import active_browser_pool
 
     token = page_preview_token(page, dims)
     who = f"-d{hashlib.sha256(device_id.encode()).hexdigest()[:10]}" if device_id else ""
@@ -83,7 +84,7 @@ def _draft_thumb(page: Page, dims: tuple[int, int], device_id: str = "") -> str:
         height=dims[1],
         cache_path=source,
         thumb_max=PREVIEW_MAX_DIM,
-        pool=current_app.config.get("BROWSER_POOL"),
+        pool=active_browser_pool(current_app),
         timezone_id=_preview_timezone_id(),
         query=f"&device_id={urllib.parse.quote(device_id)}" if device_id else "",
     )

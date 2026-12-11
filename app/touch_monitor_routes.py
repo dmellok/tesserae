@@ -124,7 +124,13 @@ def regions(device_id: str) -> Response:
     if store is None or store.get(page_id) is None:
         abort(404)
 
-    from app.renderer import InspectRequest, RenderRequest, inspect_composed, to_loopback_url
+    from app.renderer import (
+        InspectRequest,
+        RenderRequest,
+        active_browser_pool,
+        inspect_composed,
+        to_loopback_url,
+    )
     from app.touch_regions import EXTRACT_REGIONS_JS, normalize_regions
 
     # Compose at the device panel dims (w/h override) so extracted region
@@ -137,7 +143,7 @@ def regions(device_id: str) -> Response:
                 render=RenderRequest(url=url, viewport_w=w, viewport_h=h),
                 script=EXTRACT_REGIONS_JS,
             ),
-            pool=current_app.config.get("BROWSER_POOL"),
+            pool=active_browser_pool(current_app),
         )
     except Exception as err:
         return jsonify(

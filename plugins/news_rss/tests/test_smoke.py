@@ -350,3 +350,28 @@ def test_the_feed_fetch_is_capped_and_guarded() -> None:
         srv._fetch_via_urllib("https://example.com/rss")
     assert seen["max_bytes"] == srv.FEED_MAX_BYTES
     assert "allow_local" not in seen  # the guard's default is public-only
+
+
+@pytest.mark.parametrize("setting_val", [False, "false"])
+def test_pool_fetch_skipped_when_keep_browser_warm_is_off(
+    tmp_path: Path, setting_val: object
+) -> None:
+    from flask import Flask
+
+    from app.state.settings_store import SettingsStore
+
+    pool = MagicMock()
+    store = SettingsStore(tmp_path / "settings.json")
+    store.update_section("app", {"keep_browser_warm": setting_val})
+
+    app = Flask(__name__)
+    app.config["BROWSER_POOL"] = pool
+    app.config["SETTINGS_STORE"] = store
+
+    with app.app_context():
+        assert srv._fetch_via_pool("https://example.com/rss") is None
+        with patch.object(srv, "_fetch_via_urllib", side_effect=_http_403):
+            result = srv._fetch_feed("https://example.com/rss", allow_pool=True)
+
+    pool.fetch_text.assert_not_called()
+    assert isinstance(result, str) and "403" in result
