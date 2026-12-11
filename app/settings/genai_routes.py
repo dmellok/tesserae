@@ -10,7 +10,16 @@ from typing import Any
 from flask import current_app, flash, redirect, render_template, request, url_for
 from werkzeug.wrappers import Response
 
-from app import artwork, commons, fal, gemini_images, genai, kie_images, openai_images
+from app import (
+    artwork,
+    commons,
+    fal,
+    gemini_images,
+    genai,
+    image_server,
+    kie_images,
+    openai_images,
+)
 from app.state.settings_store import SECRET_MASK
 
 from ._shared import bp, plugins, settings_store
@@ -136,6 +145,10 @@ def genai_index() -> str:
         checked_gemini=request.args.get("checked_gemini", ""),
         check_gemini_ok=request.args.get("ok_gemini") == "1",
         checked_kie=request.args.get("checked_kie", ""),
+        env_server=bool(os.environ.get("TESSERAE_IMAGE_SERVER_URL", "").strip())
+        and not form["server_url"],
+        checked_server=request.args.get("checked_server", ""),
+        check_server_ok=request.args.get("ok_server") == "1",
         daily=daily,
         monthly=monthly,
         summary=summary,
@@ -185,6 +198,28 @@ def genai_check_openai() -> Response:
         genai.save(settings_store(), {"openai_api_key": posted})
         note += " Saved."
     return redirect(url_for("auth.genai_index", checked_openai=note, ok_openai="1" if ok else "0"))
+
+
+@bp.post("/settings/genai/check-server")
+def genai_check_server() -> Response:
+    """Save the image server's address, size and key as typed, then ask it
+    for its models, which paints nothing."""
+    genai.save(
+        settings_store(),
+        {
+            k: request.form[k]
+            for k in (
+                "server_url",
+                "server_size",
+                "server_api_key",
+                "server_model",
+                "server_timeout",
+            )
+            if k in request.form
+        },
+    )
+    ok, note = image_server.check()
+    return redirect(url_for("auth.genai_index", checked_server=note, ok_server="1" if ok else "0"))
 
 
 @bp.post("/settings/genai/check-gemini")
