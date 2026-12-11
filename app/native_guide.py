@@ -69,7 +69,9 @@ PARTS (lay these out yourself inside a card, a row or a col: any layout is a sce
 FREE DRAWING (a fully custom interface: a cassette player, a hi-fi, a console; nothing built in shows)
   Set "pad": 0 on the document and make the page's root a box.
   box    children, pad, clip, layout ("free" default | "row" | "col"), and a look:
-         fill, fill_to + grad ("v"|"h"), fill_opa, border + border_width, radius (number | "full"),
+         fill, fill_to + grad ("v"|"h"), fill_opa, fill_to_opa (with fill_to and a "v"|"h" grad: the
+         opacity goes from fill_opa to this along the way; one box shades a picture, never a stack of
+         faint boxes), border + border_width, radius (number | "full"),
          color (text and icons inside), shadow (a colour) + shadow_x, shadow_y, shadow_blur, shadow_opa.
          A circle is a box with radius "full". With "action" (and optional "value") it is a key;
          with an action and no fill it is an invisible place to tap over a picture.
