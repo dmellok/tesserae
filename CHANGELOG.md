@@ -90,6 +90,7 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ### Added
 
+- Hardware kind `lilygo_t5s3_epd47` for the LILYGO T5 4.7" E-Paper S3, PCB "Screen-4.7-S3 V2.4" (the EPD47 family's S3 board), a 4.7" 960x540 16-level greyscale panel on an ESP32-S3. The same glass and 259200-byte esp32_gray_bin frame as the PaperS3 and the T5 S3 Pro, used landscape, but its panel control and supplies sit behind a 74HCT4094 rather than a TPS65185, so it runs its own firmware: the `lilygo-t5s3-epd47` build in tesserae-device-firmware. Not yet confirmed on real hardware. Not auto-selected from a relay self-report, since on the wire it matches the PaperS3.
 - A lit screen that draws its own page has a sheet of its own, pulled down from the top edge of the glass: the screen's control panels to choose from, how bright the glass is, and its network and firmware. It is in Tesserae's colours, dark over a dark page and light over a light one, and is the same over every panel. The panel chosen there is the one the screen draws from then on, as if it had been shown from the editor, and the level its light is set to is kept and handed back with the scene. A tap on the mark at its foot rolls the names of those who have had a change taken into Tesserae. `"sheet": false` on a scene leaves it out. Needs firmware with the renderer that has it.
 
 ### Fixed
