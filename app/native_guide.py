@@ -55,6 +55,11 @@ PARTS (lay these out yourself inside a card, a row or a col: any layout is a sce
   bar    bind, min, max, size, color, track; with action (+ step) it can be dragged and sends the number.
          Its ends are always round (square in the os7 look): "radius" does nothing on a bar.
          "ends": "square" squares them on a renderer newer than 6971397.
+         "thumb": {"w": 12, "h": 12, + a box's look: fill, fill_to, grad, border, border_width,
+         radius, shadow} draws a thumb where the value is (renderer newer than b47a10b; an older
+         one draws the bar without it). w and h are its size as it lies on the glass, and it may
+         be wider than the bar. The fill ends under its middle; give the bar a "color" equal to
+         its "track" for a thumb on a plain groove.
          In a free box, given more height than width, it stands up and fills from the foot: a fader.
          With "of" it goes on by itself, for how far a record has played: bind is the seconds it stood at
          when read, "of" a key holding the whole, "since" a key holding when it was read and "running" a

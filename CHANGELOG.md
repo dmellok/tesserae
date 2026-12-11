@@ -6,6 +6,10 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+### Added
+
+- A bar on a control panel can have a thumb: `"thumb": {"w": 12, "h": 12, ...}` with a box's look, lying or standing as a fader. The fill ends under the thumb and a finger takes it by its middle. The editor's preview draws it (renderer at tesserae-native 120a684); a screen draws it once its firmware carries that renderer, and an older one draws the bar without the thumb.
+
 ### Fixed
 
 - The control panel editor's preview carries the renderer the screens' firmware will carry, tesserae-native b47a10b. Its change is for a lit board, where a live camera in a box with rounded corners now goes straight to the glass; the preview draws such a camera as it did.
