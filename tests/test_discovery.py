@@ -20,7 +20,7 @@ import pytest
 from flask import Flask
 
 from app.discovery import DiscoveryCache, device_id_from_status_topic, record_trmnl_discovery
-from app.main import create_app
+from app.main import REPO_ROOT, create_app
 
 
 @pytest.fixture
@@ -379,6 +379,10 @@ def test_topbar_chip_lists_unregistered_devices(app: Flask) -> None:
     assert "/settings/devices?discovered=1" in body
     # The drawer entry names the device for the phone layout.
     assert "esp32_attic" in body
+    # ...and the new design keeps that entry out of its desktop sidebar,
+    # where the list of ids does not fit.
+    paper_css = (REPO_ROOT / "static" / "style" / "paper.css").read_text()
+    assert ".topnav > a.topbar-discovered--drawer" in paper_css
 
     cache.record("pi_hall", b'{"kind":"pi_bin_client"}')
     body = client.get("/settings/server").get_data(as_text=True)
