@@ -39,6 +39,7 @@ VENDOR_ORDER: list[tuple[str, str]] = [
     ("paperlesspaper", "paperlesspaper"),
     ("pimoroni", "Pimoroni"),
     ("remarkable", "reMarkable"),
+    ("samsung", "Samsung"),
     ("trmnl", "TRMNL"),
     ("waveshare", "Waveshare"),
     ("xteink", "Xteink"),
@@ -84,6 +85,7 @@ VENDOR_URL: dict[str, str] = {
     "paperlesspaper": "https://paperlesspaper.de/en",
     "pimoroni": "https://shop.pimoroni.com/",
     "remarkable": "https://remarkable.com/",
+    "samsung": "https://www.samsung.com/uk/business/smart-signage/e-paper/",
     "trmnl": "https://usetrmnl.com/",
     "waveshare": "https://www.waveshare.com/",
     "xteink": "https://www.xteink.com/",
@@ -159,6 +161,15 @@ VENDOR_INTRO: dict[str, str] = {
         "It uses the v1 REST device API to draw server-dithered frames through the tablet's display system. "
         "It deep-sleeps between polls and wakes on an RTC alarm.\n\n"
         "reMarkable 2 is confirmed on hardware. reMarkable 1 and Paper Pro builds are not yet confirmed."
+    ),
+    "samsung": (
+        "Samsung's 32 inch Spectra 6 e-paper signage panel runs the "
+        "[tesserae.em32dx](https://github.com/partridgeworks/tesserae.em32dx) "
+        "client, a signed Tizen app installed through the panel's Custom content source. "
+        "Signing needs a free Samsung account and a Partner-level certificate for the panel; "
+        "see [the hardware page](hardware/samsung-em32dx.md).\n\n"
+        "It uses the v1 REST device API, sets the panel's own wake-up alarm and sleeps with Wi-Fi off between wakes, "
+        "so it lasts weeks on its battery. Confirmed on hardware on the EM32DX."
     ),
     "amazon": (
         "Jailbreak the Kindle before installing KOReader. The "

@@ -186,6 +186,16 @@ reMarkable 2 is confirmed on hardware. reMarkable 1 and Paper Pro builds are not
 | [reMarkable 1](https://remarkable.com) | 1404×1872 portrait | `gray_16` | `esp32_client` <br> `esp32_gray_bin` | `remarkable_1` |
 | [reMarkable 2](https://remarkable.com/products/remarkable-2) | 1404×1872 portrait | `gray_16` | `esp32_client` <br> `esp32_gray_bin` | `remarkable_2` |
 
+### [Samsung](https://www.samsung.com/uk/business/smart-signage/e-paper/)
+
+Samsung's 32 inch Spectra 6 e-paper signage panel runs the [tesserae.em32dx](https://github.com/partridgeworks/tesserae.em32dx) client, a signed Tizen app installed through the panel's Custom content source. Signing needs a free Samsung account and a Partner-level certificate for the panel; see [the hardware page](hardware/samsung-em32dx.md).
+
+It uses the v1 REST device API, sets the panel's own wake-up alarm and sleeps with Wi-Fi off between wakes, so it lasts weeks on its battery. Confirmed on hardware on the EM32DX.
+
+| SKU | Panel | Gamut | Protocol / Renderer | Kind id |
+|---|---|---|---|---|
+| [Samsung EM32DX (32" Color E-Paper)](https://www.samsung.com/uk/business/smart-signage/e-paper/) | 1440×2560 portrait | `spectra_6` | `esp32_client` <br> `circuitpython_png` | `samsung_em32dx` |
+
 ### [TRMNL](https://usetrmnl.com/)
 
 | SKU | Panel | Gamut | Protocol / Renderer | Kind id |
