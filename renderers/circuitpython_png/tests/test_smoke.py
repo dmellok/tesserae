@@ -226,3 +226,12 @@ def test_circuitpython_png_payload_shape(circuitpython_png) -> None:
         "abc123", "http://192.168.1.10:8000", settings=circuitpython_png.settings_defaults()
     )
     assert payload == {"url": "http://192.168.1.10:8000/renders/abc123.png"}
+
+
+def test_circuitpython_png_declares_saturation_for_the_calibration_tab(circuitpython_png) -> None:
+    """``saturation`` is a device setting, so it shows on the device's
+    Calibration tab, and it defaults to 1.0 so existing panels don't move."""
+    fields = {f["name"]: f for f in circuitpython_png.manifest["settings"]}
+    assert fields["saturation"]["device_setting"] is True
+    assert fields["saturation"]["default"] == 1.0
+    assert circuitpython_png.settings_defaults()["saturation"] == 1.0

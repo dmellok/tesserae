@@ -41,9 +41,9 @@ first frame and reuses it can rely on the next frame fitting; a
 tri-colour page with no red on it must not arrive as a 2-colour file.
 
 Same per-device settings as ``circuitpython_png``: a dither-mode select
-and a pre-dither contrast slider. It shares that renderer's palette
-handling too, nominal palette per gamut, with the profile's edge knobs
-applied (discussion #227).
+and pre-dither contrast and saturation sliders. It shares that renderer's
+palette handling too, nominal palette per gamut, with the profile's edge
+knobs (discussion #227) and tone applied.
 """
 
 from __future__ import annotations

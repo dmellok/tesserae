@@ -889,6 +889,117 @@ def test_circuitpython_guard_keeps_the_palette_attached() -> None:
     assert flat == [channel for entry in palette for channel in entry]
 
 
+# -- CircuitPython tone: exposure / S-curve / saturation / contrast --------
+
+
+def _cp_muted_source() -> bytes:
+    """Muted colour patches plus a grey ramp: the dashboard-ish content a
+    saturation boost exists for. Dull enough that a nominal Spectra 6
+    dither spends most of it on black and white."""
+    arr = np.zeros((48, 64, 3), dtype=np.uint8)
+    muted = [(150, 110, 110), (110, 140, 110), (110, 115, 150), (150, 145, 100)]
+    for i, colour in enumerate(muted):
+        arr[:, i * 16 : (i + 1) * 16] = colour
+    arr[36:, :] = np.linspace(40, 220, 64, dtype=np.uint8)[None, :, None]
+    buf = io.BytesIO()
+    Image.fromarray(arr).save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def _cp_tone_out(png: bytes, gamut: str | None, **settings: object) -> Image.Image:
+    return quantizer.circuitpython_indexed_image(
+        png, width=64, height=48, gamut=gamut, settings=dict(settings)
+    )
+
+
+def _chroma(img: Image.Image) -> float:
+    arr = np.asarray(img.convert("RGB"), dtype=np.float32)
+    return float((arr.max(axis=2) - arr.min(axis=2)).mean())
+
+
+@pytest.mark.parametrize("gamut", ["spectra_6", "mono", "gray_4", "rgb24"])
+def test_circuitpython_tone_defaults_are_byte_identical(gamut: str) -> None:
+    """Saturation 1.0, contrast 1.0 and a neutral profile tone are no-ops,
+    so every existing CircuitPython panel keeps the exact file it had."""
+    png = _cp_muted_source()
+    baseline = _cp_tone_out(png, gamut).tobytes()
+    neutral = _cp_tone_out(
+        png,
+        gamut,
+        saturation=1.0,
+        contrast=1.0,
+        _profile_tone={"exposure": 0, "s_curve": 0, "lab_compress_min": 0, "lab_compress_max": 100},
+    ).tobytes()
+    assert neutral == baseline
+
+
+def test_circuitpython_saturation_moves_pixels_onto_the_inks() -> None:
+    png = _cp_muted_source()
+    neutral = _cp_tone_out(png, "spectra_6").tobytes()
+    boosted = _cp_tone_out(png, "spectra_6", saturation=1.8).tobytes()
+
+    def inked(indices: bytes) -> int:
+        return sum(1 for i in indices if i not in (0, 1))
+
+    assert inked(boosted) > inked(neutral)
+
+
+def test_circuitpython_saturation_reaches_the_rgb24_passthrough() -> None:
+    png = _cp_muted_source()
+    neutral = _cp_tone_out(png, "rgb24")
+    assert _cp_tone_out(png, "rgb24", saturation=1.0).tobytes() == neutral.tobytes()
+    assert _chroma(_cp_tone_out(png, "rgb24", saturation=1.5)) > _chroma(neutral)
+    assert _chroma(_cp_tone_out(png, "rgb24", saturation=0.5)) < _chroma(neutral)
+
+
+def test_circuitpython_profile_tone_reaches_the_pipeline() -> None:
+    png = _cp_muted_source()
+    neutral = _cp_tone_out(png, "rgb24")
+    brighter = _cp_tone_out(png, "rgb24", _profile_tone={"exposure": 40})
+    assert np.asarray(brighter.convert("L")).mean() > np.asarray(neutral.convert("L")).mean()
+    assert _cp_tone_out(png, "rgb24", _profile_tone={"s_curve": 50}).tobytes() != neutral.tobytes()
+
+
+def test_circuitpython_profile_tone_survives_a_non_dict_payload() -> None:
+    png = _cp_muted_source()
+    assert (
+        _cp_tone_out(png, "spectra_6", _profile_tone="nonsense").tobytes()
+        == _cp_tone_out(png, "spectra_6").tobytes()
+    )
+
+
+@pytest.mark.parametrize("gamut", ["rgb24", "spectra_6"])
+def test_circuitpython_contrast_keeps_colour(gamut: str) -> None:
+    """Contrast used to convert to luminance first on every gamut, so a
+    colour panel with contrast away from 1.0 was dithered from a greyscale
+    image. It now runs on RGB, as ``pack_to_panel_bin`` does."""
+    png = _cp_muted_source()
+    out = _cp_tone_out(png, gamut, contrast=1.3)
+    if gamut == "rgb24":
+        assert _chroma(out) > 0
+    else:
+        # A greyscale source still dithers to a little colour speckle, so
+        # compare with the neutral render: the colour patches must survive.
+        def inked(indices: bytes) -> int:
+            return sum(1 for i in indices if i not in (0, 1))
+
+        assert inked(out.tobytes()) > inked(_cp_tone_out(png, gamut).tobytes()) // 2
+
+
+@pytest.mark.parametrize("gamut", ["mono", "gray_4"])
+def test_circuitpython_contrast_on_achromatic_gamuts_keeps_the_luminance_path(gamut: str) -> None:
+    """Mono and greyscale panels keep the exact output they had."""
+    png = _cp_muted_source()
+    src = Image.open(io.BytesIO(png))
+    from PIL import ImageEnhance
+
+    old_style = ImageEnhance.Contrast(src.convert("L")).enhance(1.3).convert("RGB")
+    buf = io.BytesIO()
+    old_style.save(buf, format="PNG")
+    expected = _cp_tone_out(buf.getvalue(), gamut).tobytes()
+    assert _cp_tone_out(png, gamut, contrast=1.3).tobytes() == expected
+
+
 @pytest.mark.parametrize("dither", ["jarvis", "stucki", "atkinson"])
 def test_error_diffusion_clamps_accumulated_error(dither: str) -> None:
     """A flat region the palette cannot reach must not act as an error

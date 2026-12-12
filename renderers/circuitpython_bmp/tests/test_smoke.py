@@ -161,3 +161,9 @@ def test_circuitpython_bmp_payload_points_at_bmp(circuitpython_bmp) -> None:
         "deadbeef", "http://host:8080", settings=circuitpython_bmp.settings_defaults()
     )
     assert payload["url"] == "http://host:8080/renders/deadbeef.bmp"
+
+
+def test_circuitpython_bmp_declares_saturation_for_the_calibration_tab(circuitpython_bmp) -> None:
+    fields = {f["name"]: f for f in circuitpython_bmp.manifest["settings"]}
+    assert fields["saturation"]["device_setting"] is True
+    assert fields["saturation"]["default"] == 1.0
