@@ -30,11 +30,17 @@ Unknown or custom gamuts fall back to Spectra 6 nominal so a panel
 that just hasn't declared its gamut yet still produces a sensible
 indexed image rather than 8-bit RGB.
 
-Same per-device settings shape as ``trmnl_png``: a small select for
-the dither mode and a slider for pre-dither contrast. Calibrated
-palettes are still deferred: the wire palette stays the gamut's nominal
-one so the format is deterministic per gamut, and switching it would
-repaint every existing client's panel.
+Per-device settings: a select for the dither mode and sliders for
+pre-dither contrast and saturation. Calibrated palettes are still
+deferred: the wire palette stays the gamut's nominal one so the format
+is deterministic per gamut, and switching it would repaint every
+existing client's panel.
+
+The palette profile's tone IS applied: exposure and S-curve, then the
+saturation and contrast settings, in the same order as the ``.bin``
+renderers. Contrast works on the colour image, except on mono and
+greyscale gamuts, which keep the luminance-only path they always had.
+Every step is a no-op at its default.
 
 The palette profile's edge handling IS applied (discussion #227):
 smoothing, line-art preservation and the native-colour guard all reach
