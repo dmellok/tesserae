@@ -1572,6 +1572,9 @@ yellow, red, blue, green.
 * Tabular numerics align cleanly: `font-variant-numeric: tabular-nums`.
 * Anti-aliased type works on Spectra 6 but won't survive heavy
     saturation tweaks. Stick to weight ≥ 500 for anything small.
+    A server whose panels are all 1-bit or six-colour can turn on
+    **Crisp text (no anti-aliasing)** in Settings, which draws every
+    letter without grey edges (Linux and Docker only).
 * No `transition`, `animation` or `:hover` effects.
     E6 ghosts mid-refresh and the renderer screenshots
     `animations="disabled"` anyway.

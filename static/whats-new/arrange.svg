@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300" width="480" height="300" role="img" aria-label="A part dragged on a control panel snaps into line with its neighbour, with a guide line and its place and size beside it">
+  <title>A part dragged on a control panel snaps into line with its neighbour, with a guide line and its place and size beside it</title>
+  <rect width="480" height="300" fill="#f1ece1"/>
+  <rect x="40" y="40" width="400" height="220" fill="#fffdf8" stroke="#111111" stroke-width="3"/>
+  <rect x="72" y="72" width="140" height="80" fill="#111111"/>
+  <rect x="248" y="72" width="140" height="80" fill="#f5d400" stroke="#111111" stroke-width="3"/>
+  <rect x="72" y="176" width="140" height="60" fill="#cfc8b8"/>
+  <path d="M56 72h372M56 152h372" stroke="#c0392b" stroke-width="2" stroke-dasharray="5 5"/>
+  <path d="M212 112h36" stroke="#c0392b" stroke-width="2"/><path d="M212 104v16M248 104v16" stroke="#c0392b" stroke-width="2"/>
+  <rect x="248" y="168" width="128" height="22" fill="#c0392b"/>
+  <text x="256" y="183" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="800" fill="#fffdf8" text-anchor="start">248, 72 · 140 × 80</text>
+  <path d="M330 112l20 44 6-18 18-6z" fill="#fffdf8" stroke="#111111" stroke-width="3" stroke-linejoin="round"/>
+</svg>

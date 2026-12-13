@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300" width="480" height="300" role="img" aria-label="A graph on a touch screen with two series, a grid and a key, and a finger reading out one point">
+  <title>A graph on a touch screen with two series, a grid and a key, and a finger reading out one point</title>
+  <rect width="480" height="300" fill="#f1ece1"/>
+  <rect x="40" y="44" width="400" height="212" fill="#111111"/>
+  <rect x="54" y="58" width="372" height="184" fill="#fffdf8"/>
+  <path d="M78 92h330" stroke="#cfc8b8" stroke-width="1.5"/>
+  <path d="M78 132h330" stroke="#cfc8b8" stroke-width="1.5"/>
+  <path d="M78 172h330" stroke="#cfc8b8" stroke-width="1.5"/>
+  <path d="M78 212h330" stroke="#cfc8b8" stroke-width="1.5"/>
+  <path d="M78 92v120" stroke="#55524b" stroke-width="2"/>
+  <path d="M78 190 L120 170 L160 176 L200 140 L240 150 L280 118 L320 126 L360 100 L404 108 L404 212 L78 212 Z" fill="#f5d400" fill-opacity="0.45"/>
+  <path d="M78 190 L120 170 L160 176 L200 140 L240 150 L280 118 L320 126 L360 100 L404 108" fill="none" stroke="#111111" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M78 160 H120 V150 H160 V170 H200 V158 H240 V182 H280 V168 H320 V176 H360 V160 H404" fill="none" stroke="#c0392b" stroke-width="3"/>
+  <path d="M280 84v128" stroke="#111111" stroke-width="2" stroke-dasharray="4 4"/>
+  <circle cx="280" cy="118" r="6" fill="#111111"/><circle cx="280" cy="168" r="6" fill="#c0392b"/>
+  <rect x="290" y="66" width="92" height="40" fill="#111111"/>
+  <text x="298" y="82" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="700" fill="#fffdf8" text-anchor="start">14:00</text>
+  <text x="298" y="98" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="700" fill="#f5d400" text-anchor="start">21.4°  ·  48%</text>
+  <rect x="88" y="222" width="10" height="10" fill="#111111"/>
+  <text x="104" y="231" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="700" fill="#55524b" text-anchor="start">Outside</text>
+  <rect x="176" y="222" width="10" height="10" fill="#c0392b"/>
+  <text x="192" y="231" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="700" fill="#55524b" text-anchor="start">Humidity</text>
+  <circle cx="280" cy="232" r="14" fill="#fffdf8" fill-opacity="0.55" stroke="#111111" stroke-width="3"/>
+</svg>

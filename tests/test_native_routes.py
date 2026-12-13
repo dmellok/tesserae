@@ -1818,8 +1818,9 @@ def test_a_video_camera_is_watched_over_webrtc(app: Flask, monkeypatch: pytest.M
 
 
 def test_a_fast_video_camera_has_every_second_picture_kept() -> None:
-    """A camera at 30 pictures a second is thinned to 15, not to 10: which
-    pictures are kept goes by their own stamps, with a little to spare."""
+    """A camera at 60 pictures a second is thinned to 30, not to 20, and one
+    at 30 keeps them all: which pictures are kept goes by their own stamps,
+    with a little to spare."""
     from app import native_live
 
     def kept_of(fps: float, seconds: int = 2) -> int:
@@ -1832,8 +1833,10 @@ def test_a_fast_video_camera_has_every_second_picture_kept() -> None:
                 count += 1
         return count
 
-    assert kept_of(30) == 30
-    assert kept_of(25) == 25
+    assert kept_of(60) == 60
+    assert kept_of(50) == 50
+    assert kept_of(30) == 60
+    assert kept_of(25) == 50
     assert kept_of(15) == 30
     assert kept_of(10) == 20
     # A stream that starts its stamps again is not held up by the old one.

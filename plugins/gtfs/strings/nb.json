@@ -18,6 +18,8 @@
   "min_to_leave": "min til avreise",
   "leave_now": "gå nå",
   "arriving": "kommer nå",
+  "departs": "går",
+  "leave_by": "gå kl.",
   "cancelled": "Innstilt",
   "to": "til",
   "nothing_approaching": "Ingen på vei"

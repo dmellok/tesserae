@@ -55,6 +55,11 @@ PARTS (lay these out yourself inside a card, a row or a col: any layout is a sce
   bar    bind, min, max, size, color, track; with action (+ step) it can be dragged and sends the number.
          Its ends are always round (square in the os7 look): "radius" does nothing on a bar.
          "ends": "square" squares them on a renderer newer than 6971397.
+         "thumb": {"w": 12, "h": 12, + a box's look: fill, fill_to, grad, border, border_width,
+         radius, shadow} draws a thumb where the value is (renderer newer than b47a10b; an older
+         one draws the bar without it). w and h are its size as it lies on the glass, and it may
+         be wider than the bar. The fill ends under its middle; give the bar a "color" equal to
+         its "track" for a thumb on a plain groove.
          In a free box, given more height than width, it stands up and fills from the foot: a fader.
          With "of" it goes on by itself, for how far a record has played: bind is the seconds it stood at
          when read, "of" a key holding the whole, "since" a key holding when it was read and "running" a
@@ -69,7 +74,9 @@ PARTS (lay these out yourself inside a card, a row or a col: any layout is a sce
 FREE DRAWING (a fully custom interface: a cassette player, a hi-fi, a console; nothing built in shows)
   Set "pad": 0 on the document and make the page's root a box.
   box    children, pad, clip, layout ("free" default | "row" | "col"), and a look:
-         fill, fill_to + grad ("v"|"h"), fill_opa, border + border_width, radius (number | "full"),
+         fill, fill_to + grad ("v"|"h"), fill_opa, fill_to_opa (with fill_to and a "v"|"h" grad: the
+         opacity goes from fill_opa to this along the way; one box shades a picture, never a stack of
+         faint boxes), border + border_width, radius (number | "full"),
          color (text and icons inside), shadow (a colour) + shadow_x, shadow_y, shadow_blur, shadow_opa.
          A circle is a box with radius "full". With "action" (and optional "value") it is a key;
          with an action and no fill it is an invisible place to tap over a picture.
@@ -328,7 +335,7 @@ WHOLE CARDS (fixed layout, each takes label and icon)
            6971397) "style": "text", a plain time label that takes align, muted, hours, flip,
            flip_start, font, font_size and color.
   image    bind, frame, every, live                bind names a picture key; "every": seconds asks again (a camera's still);
-           "live": true (or frames a second, 5 by default, 15 at most) is a camera as it is on a lit
+           "live": true (or frames a second, 5 by default, 30 at most) is a camera as it is on a lit
            screen: the next picture is asked for as soon as the last has come. Paper takes one a minute.
            "quality": "medium" | "low" on a live one sends a smaller, lighter picture: more pictures a
            second, each a little softer (a screen that can scale brings it back up to size).

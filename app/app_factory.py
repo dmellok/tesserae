@@ -676,9 +676,38 @@ def create_app(
 
     # The HA App has no environment block to put the key in, so it gets the
     # note at info rather than a warning it cannot act on.
-    secret_box = SecretBox.resolve(app.secret_key, warn=not app.config.get("HA_INGRESS_MODE"))
+    secret_box = SecretBox.resolve(
+        app.secret_key,
+        warn=not app.config.get("HA_INGRESS_MODE"),
+        secrets_stored=settings.has_wrapped_secrets(),
+    )
     settings.set_secret_box(secret_box)
     app.config["SECRET_BOX"] = secret_box
+    if secret_box.pinned:
+        # Secrets saved before TESSERAE_SECRET_KEY was set are wrapped with
+        # the key derived from the session secret, which the pinned key
+        # can't open. Move them to the pinned key, once (#717).
+        try:
+            derived = SecretBox.from_session_secret(app.secret_key)
+        except ValueError:
+            derived = None
+        if derived is not None:
+            moved, unreadable = settings.adopt_secrets(derived)
+            if moved:
+                logger.warning(
+                    "moved %d stored secret(s) to TESSERAE_SECRET_KEY from the key "
+                    "derived from the session secret. Keep the variable set from now "
+                    "on: without it they no longer open.",
+                    moved,
+                )
+            if unreadable:
+                logger.warning(
+                    "%d stored secret(s) open with neither TESSERAE_SECRET_KEY nor the "
+                    "key derived from the session secret, so they read as empty: %s. "
+                    "Re-enter them on their Settings pages.",
+                    len(unreadable),
+                    ", ".join(unreadable),
+                )
 
     def _rediscover_plugins() -> plugin_loader.PluginRegistry:
         """Rebuild the plugin registry from the same sources used at startup.
@@ -1365,6 +1394,9 @@ def create_app(
     from app import gemini_images, kie_images, openai_images
 
     openai_images.bind_store(app.config.get("SETTINGS_STORE"))
+    from app import renderer as _renderer
+
+    _renderer.bind_settings(app.config.get("SETTINGS_STORE"))
     gemini_images.bind_store(app.config.get("SETTINGS_STORE"))
     kie_images.bind_store(
         app.config.get("SETTINGS_STORE"), Path(app.config["DATA_ROOT"]) / "artwork" / "kie_tasks"

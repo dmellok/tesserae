@@ -34,6 +34,13 @@ Key resolution.
      is logged at info on first use so the operator can choose to
      promote to an env-pinned key later.
 
+Moving to a pinned key (#717). Secrets saved before the variable was set are
+wrapped with the derived key. On a start with the variable set, the app
+factory opens any stored secret the pinned key can't with the derived key
+and wraps it again under the pinned key, once
+(``SettingsStore.adopt_secrets``). Setting the variable on an install that
+already has secrets is then safe; unsetting it afterwards is not.
+
 Backwards compatibility. ``unwrap`` accepts a plaintext input (no
 ``enc:`` prefix) and returns it unchanged. Existing on-disk values
 keep working until the next save, which wraps them. Migration is
@@ -88,10 +95,12 @@ class SecretBox:
     rules described in the module docstring.
     """
 
-    def __init__(self, key: bytes) -> None:
+    def __init__(self, key: bytes, *, pinned: bool = False) -> None:
         if len(key) != KEY_BYTES:
             raise ValueError(f"SecretBox key must be {KEY_BYTES} bytes, got {len(key)}")
         self._aead = AESGCM(key)
+        #: True when the key came from ``TESSERAE_SECRET_KEY``.
+        self.pinned = pinned
 
     # -- factories ----------------------------------------------------------
 
@@ -120,7 +129,7 @@ class SecretBox:
                 KEY_BYTES,
             )
             return None
-        return cls(key)
+        return cls(key, pinned=True)
 
     @classmethod
     def from_session_secret(cls, session_secret: bytes) -> SecretBox:
@@ -147,7 +156,9 @@ class SecretBox:
         return cls(kdf.derive(session_secret))
 
     @classmethod
-    def resolve(cls, session_secret: bytes, *, warn: bool = True) -> SecretBox:
+    def resolve(
+        cls, session_secret: bytes, *, warn: bool = True, secrets_stored: bool = False
+    ) -> SecretBox:
         """Apply the documented precedence: env first, session-secret
         derivation second.
 
@@ -164,25 +175,45 @@ class SecretBox:
         rather than a trip to the docs to find out how to generate one.
         ``warn=False`` drops it to info for installs that cannot set the
         variable themselves (the HA App has no environment to edit).
+
+        ``secrets_stored`` says secrets are already saved under the derived
+        key. Then the warning prints no key (#717): the line changed on every
+        start, and a key copied from a log that is later shared is a key
+        given away. It says how to make one instead, and that the stored
+        secrets move to it on the first start with it set.
         """
         from_env = cls.from_env()
         if from_env is not None:
             logger.info("SecretBox using %s", ENV_KEY)
             return from_env
-        logger.log(
-            logging.WARNING if warn else logging.INFO,
+        level = logging.WARNING if warn else logging.INFO
+        lost = (
             "%s is not set, so secrets are encrypted with a key derived from the "
             "session secret. That key is lost whenever the session secret is "
             "regenerated (a data folder restored without settings.json, or a "
             "container recreated without its data volume), and stored secrets "
             "then read back empty while the rest of the settings stay intact. "
-            "Pin one now by setting this environment variable (for Docker, in "
-            "the compose environment block):\n"
-            "    %s=%s",
-            ENV_KEY,
-            ENV_KEY,
-            suggested_env_key(),
         )
+        if secrets_stored:
+            logger.log(
+                level,
+                lost + "Pin a key now by setting %s (for Docker, in the compose "
+                "environment block) to 64 hex characters of your own, for example "
+                "the output of `openssl rand -hex 32`. On the first start with it "
+                "set, the secrets already stored move to it; keep it set from then on.",
+                ENV_KEY,
+                ENV_KEY,
+            )
+        else:
+            logger.log(
+                level,
+                lost + "Pin one now by setting this environment variable (for Docker, "
+                "in the compose environment block):\n"
+                "    %s=%s",
+                ENV_KEY,
+                ENV_KEY,
+                suggested_env_key(),
+            )
         return cls.from_session_secret(session_secret)
 
     # -- wrap / unwrap -----------------------------------------------------

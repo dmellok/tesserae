@@ -77,6 +77,176 @@ class Entry:
 # Newest release first; within a release, in the order they are shown.
 ENTRIES: tuple[Entry, ...] = (
     Entry(
+        version="0.551.0",
+        key="d1001-ota",
+        tag="Experimental",
+        title="The reTerminal D1001 updates itself",
+        body=(
+            "Seeed's 8 inch reTerminal D1001 is in the browser flasher, and from "
+            "firmware 1.72.0 it takes updates over the air like the other screens. "
+            "A D1001 that was flashed by hand needs one USB flash of 1.72.0 first."
+        ),
+        where="Settings, Firmware; or a screen's Automatic updates switch.",
+        image="d1001-ota.svg",
+        alt="An 8 inch touch screen takes a firmware update over Wi-Fi, a bar filling as it downloads.",
+    ),
+    Entry(
+        version="0.551.0",
+        key="sheet-restart",
+        tag="Experimental",
+        title="Restart a screen from its sheet",
+        body=(
+            "Pull down the sheet on a lit touch screen and there is a Restart key "
+            "beside its name. The first tap asks, the second starts the screen "
+            "afresh. The screen then tells the server how much memory it had just "
+            "before, as one entry in Events and under Logs on its page. Needs "
+            "firmware 1.72.0."
+        ),
+        where="The pull-down sheet on the screen.",
+        image="sheet-restart.svg",
+        alt="At the head of the screen's pull-down sheet, a Restart key turned red asks for a second tap.",
+    ),
+    Entry(
+        version="0.551.0",
+        key="live-30",
+        tag="Experimental",
+        title="Cameras at up to 30 a second",
+        body=(
+            "A camera on a control panel can play at up to 30 pictures a second, "
+            'where 15 was the most: give the picture "live": 30 in Scene JSON. '
+            "Each screen takes what it can show, about 30 on the D1001 with nothing "
+            "over the camera. A camera now rests while the screen is dark or "
+            "resting. Needs firmware 1.72.0."
+        ),
+        where="A picture in Scene JSON, in a control panel's editor.",
+        image="live-30.svg",
+        alt="A camera on a control panel plays at up to 30 pictures a second, a strip of frames behind it twice as close as before.",
+    ),
+    Entry(
+        version="0.551.0",
+        key="alert-away",
+        tag="Experimental",
+        title="An alert put away stays away",
+        body=(
+            "A banner such as Print finished no longer comes back each time the "
+            "panel is sent again, or when the screen changes to another panel with "
+            "the same alert. It shows again the next time its value goes off and "
+            "on. Needs firmware 1.72.0."
+        ),
+        where="Alerts on a control panel.",
+        image="alert-away.svg",
+        alt="A banner tapped away on a touch screen stays away when the panel is sent again.",
+    ),
+    Entry(
+        version="0.551.0",
+        key="steadier-glass",
+        tag="Experimental",
+        title="Steadier on the glass",
+        body=(
+            "A long title rolls round at a reading pace, text keeps its size "
+            "however many panels a screen goes through, and a swipe that starts on "
+            "a light's tile no longer switches it. On the D1001 a page slides "
+            "smoothly. The editor's preview draws as the screens do. Needs firmware "
+            "1.72.0."
+        ),
+        where="Any control panel on a lit touch screen.",
+        image="steadier.svg",
+        alt="A touch screen whose long title rolls round slowly and whose lines keep their sizes after many panels.",
+    ),
+    Entry(
+        version="0.547.0",
+        key="graphs",
+        tag="Experimental",
+        title="Graphs with several lines",
+        body=(
+            "A graph on a control panel can draw several things from Home Assistant "
+            "at once, each in its own colour as a line, a filled area, steps or "
+            "bars, with scales, a grid and a key. A finger on the glass reads out "
+            "each point. Pick the series and a time range from 6 hours to 30 days. "
+            "Needs firmware 1.72.0."
+        ),
+        where="A graph's settings in a control panel's editor.",
+        image="graphs.svg",
+        alt="A graph on a touch screen with two series, a grid and a key, and a finger reading out one point.",
+    ),
+    Entry(
+        version="0.547.0",
+        key="show-when",
+        tag="Experimental",
+        title="Show a part only when it matters",
+        body=(
+            "Every part of a control panel has a Show when section: always, only "
+            "while something in Home Assistant is on or in a given state, or hidden "
+            "then. The preview can show the page either way without touching the "
+            "house, and the layers mark each part that has a rule."
+        ),
+        where="Show when, in a part's settings in the editor.",
+        image="show-when.svg",
+        alt="A rule, show when the garage door is open, puts a tile on a control panel only while it holds.",
+    ),
+    Entry(
+        version="0.547.0",
+        key="convert",
+        tag="Agent",
+        title="Values shaped before they reach the screen",
+        body=(
+            "A control panel's sources can turn what they read into what the screen "
+            "should say: a time as H:mm, minutes until a train, a number rounded or "
+            "in another unit, text cut short, a list sorted and cut to a few. A "
+            "text can count down to a time by itself between updates, with firmware "
+            "1.72.0."
+        ),
+        where="Ask an agent, or the steps of a source in Scene JSON.",
+        image="convert.svg",
+        alt="A raw time from the house is turned into in 5 min before it reaches the screen, which counts it down by itself.",
+    ),
+    Entry(
+        version="0.547.0",
+        key="editor-warnings",
+        tag="Experimental",
+        title="The editor says what will not work",
+        body=(
+            "The control panel editor counts what will not draw or work as written: "
+            "a misspelt key, an icon or a page that is not there. Pick a warning to "
+            "go to its part, and many are fixed in a click. The preview can also be "
+            "paused, so nothing moves while you work."
+        ),
+        where="The count in the control panel editor's top bar.",
+        image="editor-warnings.svg",
+        alt="The control panel editor counts two problems in its top bar and marks the part one of them names.",
+    ),
+    Entry(
+        version="0.547.0",
+        key="arrange",
+        tag="Experimental",
+        title="Arrange a panel by hand",
+        body=(
+            "A part dragged or sized snaps to the page's edges and middle, to the "
+            "parts beside it and to even gaps, with guides to show it. Pick several "
+            "with Shift or a box drawn round them, then line them up, space them "
+            "evenly or match their sizes. On a grid page, drop a tile on another to "
+            "swap them."
+        ),
+        where="A control panel's page, in the editor.",
+        image="arrange.svg",
+        alt="A part dragged on a control panel snaps into line with its neighbour, with a guide line and its place and size beside it.",
+    ),
+    Entry(
+        version="0.547.0",
+        key="sheet-touch",
+        tag="Experimental",
+        title="How firm a touch is, on the screen",
+        body=(
+            "The pull-down sheet on a lit touch screen has a Touch card: Light, "
+            "Normal or Firm, and Show touches for a ring where the glass is "
+            "touched. Both last over a restart. On a wide screen the sheet is laid "
+            "out in two columns. Needs firmware 1.72.0."
+        ),
+        where="The pull-down sheet on the screen.",
+        image="sheet-touch.svg",
+        alt="The screen's pull-down sheet with a Touch card, Light, Normal or Firm, and a ring where the glass is touched.",
+    ),
+    Entry(
         version="0.532.0",
         key="picture-open",
         tag="Experimental",

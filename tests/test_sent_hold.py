@@ -17,6 +17,7 @@ from typing import Any
 
 import pytest
 
+from app.lineup_authoring import build_lineup
 from app.push import PushResult
 from app.scheduler import Scheduler
 from app.send_hold import HOLD_MAX_MINUTES, HoldError, parse_hold_minutes
@@ -307,6 +308,60 @@ def test_lineup_device_ids_names_the_displays_a_hold_means_something_for(tmp_pat
     rig.decks.upsert(_cycle(["frame", "hall"]))
     rig.decks.upsert(_cycle(["attic"], id="off", name="Off", enabled=False))
     assert rig.sched.lineup_device_ids() == {"frame", "hall"}
+
+
+def _fresh(devices: list[str]) -> Deck:
+    """An interval lineup, the wizard's "Keep one dashboard fresh" every 30
+    minutes, built the way the wizard builds it."""
+    return build_lineup(
+        intent="interval",
+        lineup_id="fresh",
+        name="Fresh",
+        page_ids=["dash"],
+        device_ids=devices,
+        interval_minutes=30,
+    )
+
+
+def test_a_sent_hold_keeps_a_keep_fresh_lineup_off_the_display(tmp_path: Path) -> None:
+    rig = _rig(tmp_path)
+    rig.decks.upsert(_fresh(["frame", "hall"]))
+    rig.sched._tick_once(at(0, 0))
+    rig.push.calls.clear()
+
+    rig.sched.hold_sent("frame", 45, now=at(0, 5))
+    rig.sched._tick_once(at(0, 30))
+    assert rig.push.to() == [("dash", frozenset({"hall"}))]
+    rig.push.calls.clear()
+
+    # The hold ended at 00:50; the next refresh reaches the frame again.
+    rig.sched._tick_once(at(1, 0))
+    assert rig.push.to() == [("dash", frozenset({"frame", "hall"}))]
+
+
+def test_a_keep_fresh_lineup_held_on_every_display_waits_for_its_next_slot(
+    tmp_path: Path,
+) -> None:
+    rig = _rig(tmp_path)
+    rig.decks.upsert(_fresh(["frame"]))
+    rig.sched._tick_once(at(0, 0))
+    rig.push.calls.clear()
+
+    rig.sched.hold_sent("frame", 240, now=at(0, 5))
+    for minute in (10, 30, 31, 59):
+        rig.sched._tick_once(at(0, minute))
+    assert rig.push.calls == []
+
+    # The hold ended at 04:05; the slot after it refreshes the display.
+    rig.sched._tick_once(at(4, 30))
+    assert rig.push.to() == [("dash", frozenset({"frame"}))]
+
+
+def test_lineup_device_ids_counts_a_keep_fresh_lineup(tmp_path: Path) -> None:
+    rig = _rig(tmp_path)
+    rig.decks.upsert(_fresh(["kitchen"]))
+    rig.decks.upsert(_cycle(["frame"]))
+    assert rig.sched.lineup_device_ids() == {"kitchen", "frame"}
 
 
 # ---------- home returns and refreshes ----------

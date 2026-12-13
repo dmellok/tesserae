@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300" width="480" height="300" role="img" aria-label="An 8 inch touch screen takes a firmware update over Wi-Fi, a bar filling as it downloads">
+  <title>An 8 inch touch screen takes a firmware update over Wi-Fi, a bar filling as it downloads</title>
+  <rect width="480" height="300" fill="#f1ece1"/>
+  <rect x="28" y="100" width="120" height="100" fill="#fffdf8" stroke="#111111" stroke-width="3"/>
+  <text x="88" y="136" font-family="Helvetica, Arial, sans-serif" font-size="20" font-weight="800" fill="#111111" text-anchor="middle">1.72.0</text>
+  <text x="88" y="160" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="700" fill="#55524b" text-anchor="middle">signed</text>
+  <path d="M72 176l12 10 22-24" fill="none" stroke="#27ae60" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M164 150h48M196 138l12 12-12 12" fill="none" stroke="#111111" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M178 126a20 20 0 0 1 28 0M184 133a11 11 0 0 1 16 0" fill="none" stroke="#111111" stroke-width="3" stroke-linecap="round"/>
+  <rect x="228" y="60" width="232" height="152" rx="6" fill="#111111"/>
+  <rect x="240" y="72" width="208" height="128" fill="#55524b"/>
+  <text x="256" y="112" font-family="Helvetica, Arial, sans-serif" font-size="18" font-weight="800" fill="#fffdf8" text-anchor="start">Updating</text>
+  <text x="256" y="134" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="700" fill="#cfc8b8" text-anchor="start">1.71.2 to 1.72.0</text>
+  <rect x="256" y="160" width="176" height="14" fill="#cfc8b8"/><rect x="256" y="160" width="118" height="14" fill="#f5d400"/>
+</svg>

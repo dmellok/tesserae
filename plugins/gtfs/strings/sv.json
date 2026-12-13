@@ -18,6 +18,8 @@
   "min_to_leave": "min till avfärd",
   "leave_now": "gå nu",
   "arriving": "anländer",
+  "departs": "avgång",
+  "leave_by": "gå kl.",
   "cancelled": "Inställd",
   "to": "mot",
   "nothing_approaching": "Inget på väg"
