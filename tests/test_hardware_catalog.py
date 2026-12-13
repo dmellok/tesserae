@@ -723,3 +723,29 @@ def test_waveshare_touch_lcd_4_is_a_lit_colour_glass(
     assert wide.kind_of is None and wide.manifest.get("touch") is True
     assert kind_protocol(wide) == kind_protocol(registry.devices["esp32_client"])
     assert native_routes._glass(wide) == (1280, 800, 0)
+
+
+def test_guition_v1_is_a_manual_colour_touch_panel(
+    tmp_path: Path, device_schema_path: Path, hardware_schema_path: Path
+) -> None:
+    """Matching dimensions alone cannot identify the original Guition LCD."""
+    from app import native_routes
+    from app.device_service import kind_protocol
+
+    registry = device_loader.discover(
+        REPO_ROOT / "devices",
+        schema_path=device_schema_path,
+        data_root=tmp_path,
+        hardware_dir=REPO_ROOT / "hardware",
+        hardware_schema_path=hardware_schema_path,
+    )
+    assert registry.errors == []
+    board = registry.devices["guition_jc8012p4a1_v1"]
+    assert board.kind_of is None
+    assert kind_protocol(board) == kind_protocol(registry.devices["esp32_client"])
+    assert board.manifest["_catalog_entry"]["auto_select"] is False
+    assert board.manifest.get("touch") is True
+    assert board.panel is not None
+    assert board.panel["orientation"] == "landscape"
+    assert board.panel["gamut"] == "rgb16"
+    assert native_routes._glass(board) == (1280, 800, 0)
