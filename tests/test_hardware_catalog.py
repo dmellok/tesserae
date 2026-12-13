@@ -230,7 +230,6 @@ def test_lilygo_t5s3_pro_is_its_own_kind_sharing_the_papers3_wire_contract(
     assert t5.manifest.get("touch") is not True
 
 
-
 def test_lilygo_t5s3_epd47_is_its_own_kind_sharing_the_papers3_wire_contract(
     tmp_path: Path, device_schema_path: Path, hardware_schema_path: Path
 ) -> None:
@@ -265,6 +264,7 @@ def test_lilygo_t5s3_epd47_is_its_own_kind_sharing_the_papers3_wire_contract(
 
     assert board.manifest["_catalog_entry"]["auto_select"] is False
     assert board.manifest.get("touch") is not True
+
 
 def test_kobo_colour_readers_take_the_kaleido_png_renderer_first(
     tmp_path: Path, hardware_schema_path: Path, device_schema_path: Path
