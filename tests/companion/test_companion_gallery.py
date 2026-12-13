@@ -233,6 +233,31 @@ def test_a_format_the_contract_lacks_is_served_as_a_png_rendition(
         assert original.format == fmt
 
 
+def test_a_heic_file_in_a_folder_is_served_as_a_jpeg_copy(app: Flask, auth: dict[str, str]) -> None:
+    """An upload in HEIC is stored as JPEG, but a linked folder can hold the
+    file itself (#754). It is listed, and served as a JPEG made from it."""
+    import io
+
+    from PIL import Image
+
+    _seed_image(app, "family", "IMG_0001.heic", fmt="HEIF", size=(70, 50))
+    folder_id = companion_gallery.folder_id("family")
+    client = app.test_client()
+    body = client.get(f"/api/app/v1/gallery/folders/{folder_id}", headers=auth).get_json()
+    _validate(body, "GalleryFolderResponse")
+    assert body["folder"]["image_count"] == 1
+    listed = body["images"][0]
+    assert listed["name"] == "IMG_0001.jpg"
+    assert listed["content_type"] == "image/jpeg"
+    assert (listed["width"], listed["height"]) == (70, 50)
+
+    image_id = companion_gallery.image_id("family", "IMG_0001.heic")
+    served = client.get(f"/api/app/v1/gallery/images/{image_id}/content", headers=auth)
+    assert served.status_code == 200 and served.mimetype == "image/jpeg"
+    with Image.open(io.BytesIO(served.data)) as img:
+        assert img.format == "JPEG" and img.size == (70, 50)
+
+
 def test_a_rendition_is_cached_rather_than_rebuilt(app: Flask, auth: dict[str, str]) -> None:
     _seed_image(app, "family", "dithered.bmp", fmt="BMP")
     image_id = companion_gallery.image_id("family", "dithered.bmp")
