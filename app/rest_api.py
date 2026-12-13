@@ -1107,10 +1107,26 @@ def _status_config(device: Device) -> dict[str, Any]:
         # The interval set on the device is how often it asks for a dashboard.
         # Drawing a scene, it wakes as often as the scene needs and no more.
         config["sleep_interval_s"] = native_routes.wake_every_s(native_routes.load_scene(device))
-    if config.get("touch_enabled") is True:
+        # A screen drawing a scene takes its sleep from this field alone, not
+        # from next_poll_s, so the stretch to the end of a quiet window it was
+        # asked to sleep through has to be made here as well.
+        try:
+            through = device_poll.quiet_sleep_through_s(device)
+        except Exception:
+            current_app.logger.exception(
+                "rest /status: quiet-hours sleep-through failed for device=%s", device.id
+            )
+            through = None
+        if through is not None and through > config["sleep_interval_s"]:
+            config["sleep_interval_s"] = through
+    # A screen drawing a scene wakes to a tap whatever touch_enabled says, so
+    # it is asked as well, and told with a key of its own.
+    if config.get("touch_enabled") is True or native:
         try:
             if device_poll.quiet_touch_off(device):
-                config["touch_enabled"] = False
+                if config.get("touch_enabled") is True:
+                    config["touch_enabled"] = False
+                config["touch_quiet"] = True
         except Exception:
             current_app.logger.exception(
                 "rest /status: quiet-hours touch check failed for device=%s", device.id
