@@ -2853,6 +2853,7 @@ def _item_render(page: Any, display_id: str, item: Any) -> _ItemRender | None:
 def _submit_item_render(page: Any, render: _ItemRender) -> None:
     from app import preview_cache
     from app.composer import _preview_timezone_id
+    from app.renderer import active_browser_pool
 
     preview_cache.submit(
         key=render.cache_key,
@@ -2861,7 +2862,7 @@ def _submit_item_render(page: Any, render: _ItemRender) -> None:
         width=render.width,
         height=render.height,
         cache_path=render.path,
-        pool=current_app.config.get("BROWSER_POOL"),
+        pool=active_browser_pool(current_app),
         timezone_id=_preview_timezone_id(),
         query=render.query,
     )
@@ -3049,7 +3050,9 @@ def push_step(deck_id: str) -> Response:
             return fail(_EditError("That picture is no longer stored. Draw another.", 409, deck_id))
         name = page.name if drawn else f"{page.name} ({chosen.label})"
         item_base_url = request.host_url.rstrip("/")
-        item_pool = current_app.config.get("BROWSER_POOL")
+        from app.renderer import active_browser_pool
+
+        item_pool = active_browser_pool(current_app)
         from app.composer import _preview_timezone_id
 
         item_tz = _preview_timezone_id()

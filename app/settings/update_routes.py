@@ -189,10 +189,11 @@ def _apply_broker_change() -> None:
         rebuild()
     pool = current_app.config.get("BROWSER_POOL")
     if pool is not None:
+        from app.renderer import BrowserPool, keep_browser_warm
         from app.state.settings_store import SettingsStore
 
         store: SettingsStore = current_app.config["SETTINGS_STORE"]
-        keep_warm = bool(store.get_section("app").get("keep_browser_warm", True))
+        keep_warm = keep_browser_warm(store)
         if not keep_warm:
             try:
                 pool.stop()
@@ -200,6 +201,8 @@ def _apply_broker_change() -> None:
                 current_app.logger.exception("browser pool stop failed")
             # Replace with a fresh instance so a later re-enable can
             # lazy-start cleanly, the stopped one is one-shot.
-            from app.renderer import BrowserPool
+            from app.app_factory import _stop_at_exit
 
-            current_app.config["BROWSER_POOL"] = BrowserPool()
+            fresh = BrowserPool()
+            current_app.config["BROWSER_POOL"] = fresh
+            _stop_at_exit(fresh.stop)

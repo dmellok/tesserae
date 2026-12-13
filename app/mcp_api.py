@@ -1038,7 +1038,7 @@ def widget_render(key: str) -> Response:
 
     from app.composer import SIZE_DIMENSIONS, clamp_screenshot_dim
     from app.panels_schema import fragments_of
-    from app.renderer import RenderRequest, render_to_png, to_loopback_url
+    from app.renderer import RenderRequest, active_browser_pool, render_to_png, to_loopback_url
 
     plugin = _pr._registry().get(key)
     if plugin is None:
@@ -1088,7 +1088,7 @@ def widget_render(key: str) -> Response:
     try:
         png = render_to_png(
             RenderRequest(url=url, viewport_w=w, viewport_h=h),
-            pool=current_app.config.get("BROWSER_POOL"),
+            pool=active_browser_pool(current_app),
         )
     except Exception as err:
         return _err(503, f"render unavailable: {type(err).__name__}: {err}")
@@ -1987,7 +1987,7 @@ def _render_png(page_id: str, layout: CanvasLayout, *, fresh: bool = False) -> b
     """Screenshot the shared ``/compose/<id>`` target at the canvas dims, the same
     path a device push and the editor preview use. ``fresh`` re-fetches widget
     data (skips the last-good fallback + widget caches via ``ctx["fresh"]``)."""
-    from app.renderer import RenderRequest, render_to_png, to_loopback_url
+    from app.renderer import RenderRequest, active_browser_pool, render_to_png, to_loopback_url
 
     path = url_for("composer.compose", page_id=page_id)
     if fresh:
@@ -1995,7 +1995,7 @@ def _render_png(page_id: str, layout: CanvasLayout, *, fresh: bool = False) -> b
     url = to_loopback_url(request.host_url.rstrip("/") + path)
     return render_to_png(
         RenderRequest(url=url, viewport_w=layout.w, viewport_h=layout.h),
-        pool=current_app.config.get("BROWSER_POOL"),
+        pool=active_browser_pool(current_app),
     )
 
 
@@ -2306,12 +2306,14 @@ def build_render_report(
         + (", diag: (" + _DIAG_JS + ")()" if debug else "")
         + " })"
     )
+    from app.renderer import active_browser_pool
+
     ir = InspectRequest(
         render=RenderRequest(url=url, viewport_w=page.canvas.w, viewport_h=page.canvas.h),
         script=combined,
         diagnostics=debug,
     )
-    report = inspect_composed(ir, pool=current_app.config.get("BROWSER_POOL"))
+    report = inspect_composed(ir, pool=active_browser_pool(current_app))
     renderer_diag: dict[str, Any] = {}
     if debug and isinstance(report, dict) and "diagnostics" in report:
         renderer_diag = report.get("diagnostics") or {}
@@ -2625,7 +2627,13 @@ def measure_text() -> Response:
     if not items:
         return _err(400, "provide {text, ...} or {items:[{text, ...}]}")
     items = items[:200]
-    from app.renderer import InspectRequest, RenderRequest, inspect_composed, to_loopback_url
+    from app.renderer import (
+        InspectRequest,
+        RenderRequest,
+        active_browser_pool,
+        inspect_composed,
+        to_loopback_url,
+    )
 
     path = url_for("composer.compose_measure")
     url = to_loopback_url(request.host_url.rstrip("/") + path)
@@ -2634,7 +2642,7 @@ def measure_text() -> Response:
         render=RenderRequest(url=url, viewport_w=400, viewport_h=200), script=script
     )
     try:
-        measured = inspect_composed(ir, pool=current_app.config.get("BROWSER_POOL"))
+        measured = inspect_composed(ir, pool=active_browser_pool(current_app))
     except Exception as err:
         return _err(502, f"measure failed: {type(err).__name__}: {err}")
     return jsonify({"items": measured if isinstance(measured, list) else []})

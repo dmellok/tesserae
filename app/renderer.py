@@ -45,6 +45,8 @@ from playwright.sync_api import Browser, Playwright, sync_playwright
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
+from app.state.settings_store import is_truthy
+
 logger = logging.getLogger(__name__)
 
 
@@ -181,9 +183,7 @@ def crisp_text() -> bool:
         value = store.get_section("app").get("crisp_text", False)
     except Exception:
         return False
-    if isinstance(value, str):
-        return value.strip().lower() in ("1", "true", "yes", "on")
-    return bool(value)
+    return is_truthy(value)
 
 
 def _crisp_fontconfig_file() -> Path:
@@ -1769,3 +1769,26 @@ class BrowserPool:
                     pw.stop()
                 except Exception:
                     logger.debug("playwright stop on shutdown failed", exc_info=True)
+
+
+def keep_browser_warm(settings: Any) -> bool:
+    """Return True when ``settings.app.keep_browser_warm`` is enabled (default True)."""
+    if settings is None:
+        return True
+    return is_truthy(settings.get_section("app").get("keep_browser_warm", True))
+
+
+def active_browser_pool(app: Any) -> BrowserPool | None:
+    """Return the warm :class:`BrowserPool` when configured and enabled by
+    ``settings.app.keep_browser_warm``, else ``None`` (cold per-render launch).
+
+    ``app.config["BROWSER_POOL"]`` stays populated whenever Chromium
+    rendering is available (capability checks such as companion previews
+    check its presence), while every render / capture / inspect call site
+    routes through this helper so turning ``keep_browser_warm`` off keeps
+    Playwright and Chromium at zero idle RAM across the entire app.
+    """
+    pool: BrowserPool | None = app.config.get("BROWSER_POOL")
+    if pool is None:
+        return None
+    return pool if keep_browser_warm(app.config.get("SETTINGS_STORE")) else None

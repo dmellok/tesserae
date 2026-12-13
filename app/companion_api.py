@@ -2630,6 +2630,8 @@ def dashboard_preview(dashboard_id: str) -> Any:
     )
 
     if not cache_path.exists():
+        from app.renderer import active_browser_pool
+
         preview_cache.submit(
             key=f"{dashboard_id}__{token}",
             base_url=request.host_url.rstrip("/"),
@@ -2638,7 +2640,7 @@ def dashboard_preview(dashboard_id: str) -> Any:
             height=height,
             cache_path=cache_path,
             thumb_max=PREVIEW_MAX_DIM,
-            pool=current_app.config.get("BROWSER_POOL"),
+            pool=active_browser_pool(current_app),
             timezone_id=_preview_timezone_id(),
         )
         resp = current_app.response_class(status=202)

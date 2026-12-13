@@ -1,0 +1,28 @@
+{
+  "tesserae_compat": "1.x",
+  "id": "samsung_em32dx",
+  "name": "Samsung EM32DX (32\" Color E-Paper)",
+  "vendor": "Samsung",
+  "url": "https://www.samsung.com/uk/business/smart-signage/e-paper/",
+  "icon": "frame-corners",
+  "description": "Samsung's 31.5\" E Ink Spectra 6 signage panel (EMDX series, Tizen 8.0), 2560x1440 native, hung portrait as 1440x2560, on its own 4600 mAh battery. Runs the tesserae.em32dx Tizen custom app (https://github.com/partridgeworks/tesserae.em32dx), which speaks the v1 REST device API, paints the frame 1:1, sets the panel's own wake-up alarm and fully sleeps with Wi-Fi off until the next wake.",
+  "protocol": "esp32_client",
+  "renderers": [
+    "circuitpython_png"
+  ],
+  "panel": {
+    "w": 1440,
+    "h": 2560,
+    "orientation": "portrait",
+    "name": "31.5\" E Ink Spectra 6 (2560x1440)",
+    "gamut": "spectra_6",
+    "native_w": 2560,
+    "native_h": 1440
+  },
+  "auto_select": false,
+  "buttons": false,
+  "touch": false,
+  "refresh_floor_s": 300,
+  "image_format": "png",
+  "notes_md": "Client app, install guide and field notes: [partridgeworks/tesserae.em32dx](https://github.com/partridgeworks/tesserae.em32dx). The app needs a Samsung TV certificate at Partner level for the panel's DUID, which Samsung issues to a free Samsung account through Tizen Studio's Certificate Manager. It installs through the panel's Custom content source. Confirmed on an EM32DX on firmware S-RSEDWWC-1061.0. Set the panel's own orientation to Landscape; the app registers with rotation 270, so Tesserae turns the portrait page onto the native buffer. Each wake is a cold boot of about 3 to 4 minutes and costs about 1 % of the battery, so set the sleep interval long (up to 24 h) and let lineup pushes pull wakes earlier; two updates a day lasts an estimated 4 to 7 weeks. A press of the power button wakes it for an ad-hoc update."
+}

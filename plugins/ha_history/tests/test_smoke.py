@@ -3,6 +3,7 @@ trend, for single + multiple entities, get_states + history monkeypatched."""
 
 from __future__ import annotations
 
+import pytest
 from flask import Flask
 from flask.testing import FlaskClient
 
@@ -282,3 +283,42 @@ def test_live_state_matching_or_older_than_history_is_not_duplicated(
     assert same["values"] == [10.0, 11.0, 12.0]
     assert older["values"] == [10.0, 11.0, 12.0]
     assert older["min"] == "10"
+
+
+@pytest.mark.parametrize("dead_state", ["unavailable", "unknown"])
+def test_dead_sensor_without_history_leaves_the_others_live(
+    app: Flask, monkeypatch, dead_state: str
+) -> None:
+    """A dead sensor (flat battery, nothing numeric in the window) used to
+    raise UnboundLocalError and take the whole widget down with it."""
+    hist, core = _mods(app)
+    dead = {
+        "entity_id": "sensor.dead",
+        "state": dead_state,
+        "attributes": {"friendly_name": "Salon"},
+    }
+    series = {"sensor.dead": [{"state": dead_state}], "sensor.temp": [{"state": "20"}] * 2}
+    with app.app_context():
+        monkeypatch.setattr(core, "get_states", lambda: [dead, *_STATES])
+        monkeypatch.setattr(core, "history", lambda eid, hours=24: series[eid])
+        out = hist.fetch({"entities": ["sensor.dead", "sensor.temp"]}, {}, ctx={})
+    assert "error" not in out
+    gone, live = out["items"]
+    assert gone["name"] == "Salon"
+    assert gone["current"] == "-"
+    assert gone["values"] == [] and gone["sparse"] is True
+    assert live["current"] == "21.4"
+
+
+def test_dead_sensor_with_history_shows_its_last_reading(app: Flask, monkeypatch) -> None:
+    hist, core = _mods(app)
+    dead = {"entity_id": "sensor.temp", "state": "unavailable", "attributes": {}}
+    with app.app_context():
+        monkeypatch.setattr(core, "get_states", lambda: [dead])
+        monkeypatch.setattr(
+            core, "history", lambda eid, hours=24: [{"state": "19"}, {"state": "18.5"}]
+        )
+        out = hist.fetch({"entities": "sensor.temp"}, {}, ctx={})
+    it = out["items"][0]
+    assert it["current"] == "18.5"
+    assert it["values"] == [19.0, 18.5]

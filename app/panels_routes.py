@@ -1010,7 +1010,13 @@ def touch_regions(canvas_id: str) -> Response:
     page = _get_canvas(canvas_id)
     if page is None or page.canvas is None:
         abort(404)
-    from app.renderer import InspectRequest, RenderRequest, inspect_composed, to_loopback_url
+    from app.renderer import (
+        InspectRequest,
+        RenderRequest,
+        active_browser_pool,
+        inspect_composed,
+        to_loopback_url,
+    )
     from app.touch_regions import EXTRACT_REGIONS_JS, normalize_regions
 
     path = url_for("composer.compose", page_id=canvas_id)
@@ -1021,7 +1027,7 @@ def touch_regions(canvas_id: str) -> Response:
                 render=RenderRequest(url=url, viewport_w=page.canvas.w, viewport_h=page.canvas.h),
                 script=EXTRACT_REGIONS_JS,
             ),
-            pool=current_app.config.get("BROWSER_POOL"),
+            pool=active_browser_pool(current_app),
         )
     except Exception as err:
         return _error(502, f"extraction failed: {type(err).__name__}: {err}")

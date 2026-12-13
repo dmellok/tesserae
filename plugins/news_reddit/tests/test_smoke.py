@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from unittest.mock import patch
+from pathlib import Path
+from unittest.mock import MagicMock, patch
 
 import pytest
 from flask.testing import FlaskClient
@@ -46,3 +47,34 @@ def test_widget_renders(client: FlaskClient, size: str) -> None:
     # Title + author from the fake feed land in the cell's embedded data.
     assert "First post about Rust" in body
     assert "alice" in body
+
+
+@pytest.mark.parametrize("setting_val", [False, "false"])
+def test_pool_fetch_skipped_when_keep_browser_warm_is_off(
+    tmp_path: Path, setting_val: object
+) -> None:
+    import importlib.util
+
+    from flask import Flask
+
+    from app.state.settings_store import SettingsStore
+
+    spec = importlib.util.spec_from_file_location(
+        "news_reddit_server", Path(__file__).resolve().parent.parent / "server.py"
+    )
+    assert spec is not None and spec.loader is not None
+    srv = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(srv)
+
+    pool = MagicMock()
+    store = SettingsStore(tmp_path / "settings.json")
+    store.update_section("app", {"keep_browser_warm": setting_val})
+
+    app = Flask(__name__)
+    app.config["BROWSER_POOL"] = pool
+    app.config["SETTINGS_STORE"] = store
+
+    with app.app_context():
+        assert srv._fetch_via_pool("https://www.reddit.com/r/programming/.rss") is None
+
+    pool.fetch_text.assert_not_called()
