@@ -2973,7 +2973,9 @@ def test_status_reports_touch_off_inside_a_quiet_window_that_asks(app: Flask) ->
     _set_device_config(app, "poll_panel", touch_enabled=True)
     _quiet_touch_off(app, touch_off=True)
 
-    assert _status_config(client, token)["touch_enabled"] is False
+    config = _status_config(client, token)
+    assert config["touch_enabled"] is False
+    assert config["touch_quiet"] is True
     stored = app.config["SETTINGS_STORE"].get_section("devices")["poll_panel"]
     assert stored["touch_enabled"] is True
 
@@ -2993,7 +2995,9 @@ def test_status_keeps_touch_on_outside_the_quiet_window(app: Flask) -> None:
     _set_device_config(app, "poll_panel", touch_enabled=True)
     _quiet_touch_off(app, touch_off=True, inside=False)
 
-    assert _status_config(client, token)["touch_enabled"] is True
+    config = _status_config(client, token)
+    assert config["touch_enabled"] is True
+    assert "touch_quiet" not in config
 
 
 def test_status_leaves_touch_alone_on_an_always_on_panel(app: Flask) -> None:

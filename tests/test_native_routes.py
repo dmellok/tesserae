@@ -52,6 +52,69 @@ def _register(app: Flask, client: FlaskClient) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 
 
+def _quiet_now(app: Flask, *, sleep: bool, touch_off: bool, inside: bool = True) -> None:
+    """A quiet window for every device: one it is inside now (began an hour
+    ago, ends in two), or one that opens in two hours."""
+    from datetime import UTC, datetime, timedelta
+
+    now = datetime.now(UTC).replace(second=0, microsecond=0)
+    start = now - timedelta(hours=1) if inside else now + timedelta(hours=2)
+    end = now + timedelta(hours=2) if inside else now + timedelta(hours=3)
+    app.config["SETTINGS_STORE"].patch_section(
+        "app",
+        {
+            "timezone": "UTC",
+            "quiet_hours_enabled": True,
+            "quiet_hours_start": start.strftime("%H:%M"),
+            "quiet_hours_end": end.strftime("%H:%M"),
+            "quiet_hours_sleep": sleep,
+            "quiet_hours_touch_off": touch_off,
+        },
+    )
+
+
+def _native_heartbeat_config(app: Flask) -> dict[str, Any]:
+    client = app.test_client()
+    auth = _register(app, client)
+    assert (
+        client.post("/devices/native/sticky/enabled.json", json={"enabled": True}).status_code
+        == 200
+    )
+    resp = client.post("/api/v1/device/sticky/status", headers=auth, json={})
+    assert resp.status_code == 200
+    config = resp.get_json()["config"]
+    assert isinstance(config, dict)
+    return config
+
+
+def test_a_scene_sleeps_through_quiet_hours_and_is_told_touch_is_off(app: Flask) -> None:
+    """A screen drawing a scene takes its sleep from the config block, which
+    carried the scene's own pace and nothing of quiet hours, and it wakes to a
+    tap whatever touch_enabled says: it checked in and answered a finger all
+    night (firmware #157)."""
+    _quiet_now(app, sleep=True, touch_off=True)
+    config = _native_heartbeat_config(app)
+    scene_pace = native_routes.wake_every_s(native_routes.DEFAULT_SCENE)
+    # To the end of the window, two hours off, and not the scene's pace.
+    assert config["sleep_interval_s"] > scene_pace
+    assert 2 * 3600 - 120 <= config["sleep_interval_s"] <= 2 * 3600 + 120
+    assert config["touch_quiet"] is True
+
+
+def test_a_scene_keeps_its_pace_and_its_touch_when_quiet_hours_do_not_ask(app: Flask) -> None:
+    _quiet_now(app, sleep=False, touch_off=False)
+    config = _native_heartbeat_config(app)
+    assert config["sleep_interval_s"] == native_routes.wake_every_s(native_routes.DEFAULT_SCENE)
+    assert "touch_quiet" not in config
+
+
+def test_a_scene_keeps_its_pace_outside_the_quiet_window(app: Flask) -> None:
+    _quiet_now(app, sleep=True, touch_off=True, inside=False)
+    config = _native_heartbeat_config(app)
+    assert config["sleep_interval_s"] == native_routes.wake_every_s(native_routes.DEFAULT_SCENE)
+    assert "touch_quiet" not in config
+
+
 def _parse(chunk: str) -> tuple[str, Any]:
     name, _, rest = chunk.partition("\n")
     return name[7:], json.loads(rest.partition("data: ")[2].strip())
