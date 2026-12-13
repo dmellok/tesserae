@@ -1,0 +1,27 @@
+{
+  "tesserae_compat": "1.x",
+  "id": "guition_jc8012p4a1_v1",
+  "name": "Guition JC8012P4A1 V1",
+  "vendor": "Guition",
+  "icon": "device-tablet",
+  "description": "Experimental 10.1-inch colour touchscreen for native control panels. For the original JC8012P4A1 LCD on an ESP32-P4 revision 1.3, with the tesserae-device-firmware build `guition-jc8012p4a1-v1`. That build is made from source and flashed over USB: it is not in a firmware release or the browser flasher.",
+  "protocol": "esp32_client",
+  "renderers": [
+    "circuitpython_png"
+  ],
+  "panel": {
+    "w": 1280,
+    "h": 800,
+    "orientation": "landscape",
+    "name": "10.1-inch colour LCD (1280×800)",
+    "gamut": "rgb16",
+    "native_w": 1280,
+    "native_h": 800
+  },
+  "refresh_floor_s": 60,
+  "image_format": "png",
+  "touch": true,
+  "buttons": false,
+  "auto_select": false,
+  "notes_md": "Select this profile manually. Check both the LCD and the chip revision before flashing. The V2 and V3 panels use different display settings. The chip revision alone cannot identify the LCD.\n\nTested on one original panel with an ESP32-C6 running ESP-Hosted 3.1.0. Back up the installed firmware and check its partition layout before a USB installation. Automatic updates are disabled for this target.\n\nEnable Native screens under Settings → System → Experiments and assign a control panel. To show a dashboard, add it as a picture inside the panel."
+}
