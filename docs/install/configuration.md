@@ -55,6 +55,7 @@ tesserae [--dev] [--host HOST] [--port PORT] [--log-level LEVEL] [--reset-passwo
 | `TESSERAE_LOG_LEVEL` | `info` | Root log level. `--log-level` wins; the HA App's own Log level option wins there. |
 | `TESSERAE_IN_DOCKER` | unset | Set to `1` by the Docker image. Hides the in-app self-update card and shows a `docker compose pull` hint instead. |
 | `TESSERAE_CHROMIUM_PATH` | bundled | Path to a Chromium executable for the renderer, when the Playwright-bundled one can't be used. |
+| `TESSERAE_ICS_PREFILTER` | on | Set to `0` to turn off the calendar pre-filter. A subscribed `.ics` feed of 64 KiB or more has the events that ended before the window, and the recurring series that ran out, left out before it is parsed, which saves memory on a small server. What is left expands to the same events. Turn it off only to rule it out when an event is missing, and please report it. |
 | `TESSERAE_EXPERIMENT_<NAME>` | unset | Sets and locks an optional feature in Settings → System → Features. On: `1`/`true`; off: `0`/`false`. Names: `COMPOSER` (canvas editor), `MCP` (agent API), `TEMPLATES` (template marketplace). All default to on. Example: `TESSERAE_EXPERIMENT_MCP=0`. |
 | `TESSERAE_API_BASE` | `https://api.tesserae.ink` | Base URL for online features (template marketplace, community catalog). Only useful for development or a self-hosted API. |
 | `TESSERAE_FIRMWARE_API` | `https://api.tesserae.ink` | Base URL the firmware-update check queries. Development override. |
@@ -81,6 +82,16 @@ Device tokens and pairing codes are hidden on this page. Console output is uncha
 The `tesserae-screenshots` developer tool reads `TESSERAE_URL` and
 `TESSERAE_MCP_TOKEN` to find a running server; those configure the
 tool, not the server.
+
+## Low-memory hosts
+
+On a small server (a 1 to 2 GB NAS, a Raspberry Pi, a tight VM):
+
+- **Turn off the warm browser.** Under **Settings → Display & performance**, turn off **Keep the renderer browser warm**, so Chromium and the Playwright driver are not kept running between renders.
+- **Lower the thread count.** `TESSERAE_THREADS=8` is enough for one person's panels.
+- **Outside Docker, set `MALLOC_ARENA_MAX=2`** in the service's environment, to limit glibc's per-thread heaps. The Docker image already sets it.
+
+Large calendar feeds are pre-filtered before they are parsed without any setting (`TESSERAE_ICS_PREFILTER` above).
 
 ## settings.json
 

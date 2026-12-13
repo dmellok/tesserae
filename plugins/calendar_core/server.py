@@ -53,6 +53,7 @@ from flask import (
 )
 from werkzeug.wrappers import Response
 
+from app import ics_filter
 from app.plugin_http import decode_content_encoding
 from app.tz_resolve import app_timezone
 
@@ -427,6 +428,12 @@ def _disambiguate_duplicate_uids(cal: Any) -> None:
 def _expand_events_full(blob: bytes, start: datetime, end: datetime) -> list[dict[str, Any]]:
     """Uncached expansion (the previous ``_expand_events`` body). Used
     for the initial warm-cache fill and for windows outside it."""
+    if ics_filter.enabled():
+        # A long-lived feed is mostly events that ended years ago. Leaving
+        # them out before the parse is what keeps a small server's memory
+        # down; what is left expands to the same events in the window.
+        with contextlib.suppress(Exception):
+            blob = ics_filter.prefilter_ics(blob, start)
     try:
         cal = icalendar.Calendar.from_ical(blob)
     except Exception:

@@ -13,6 +13,7 @@ import io
 import json
 import urllib.error
 import urllib.request
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -1124,3 +1125,49 @@ def test_discover_collections_keeps_original_error_when_walk_fails(
     result = cc.discover_collections("https://caldav.icloud.com/", None)
     assert result["collections"] == []
     assert result["error"] == "Server returned HTTP 400."
+
+
+# -- large feeds are pre-filtered before the parse (#697) -----------------
+
+
+def _feed_with_history(years: int = 6) -> bytes:
+    """A feed over the filter's size threshold: one event a day for years,
+    and one inside the window."""
+    events = []
+    day = datetime(2026 - years, 1, 1, tzinfo=UTC)
+    while day < datetime(2026, 6, 1, tzinfo=UTC):
+        stamp = day.strftime("%Y%m%d")
+        events.append(
+            f"BEGIN:VEVENT\nUID:h{stamp}@test\nDTSTART:{stamp}T090000Z\n"
+            f"DTEND:{stamp}T100000Z\nSUMMARY:History {stamp}\nEND:VEVENT\n"
+        )
+        day += timedelta(days=1)
+    events.append(
+        "BEGIN:VEVENT\nUID:now@test\nDTSTART:20260905T090000Z\n"
+        "DTEND:20260905T100000Z\nSUMMARY:In the window\nEND:VEVENT\n"
+    )
+    return ("BEGIN:VCALENDAR\nVERSION:2.0\n" + "".join(events) + "END:VCALENDAR\n").encode()
+
+
+def test_a_large_feed_is_trimmed_before_the_parse_and_expands_the_same(
+    cc: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import icalendar
+
+    blob = _feed_with_history()
+    start, end = datetime(2026, 9, 1, tzinfo=UTC), datetime(2026, 9, 30, tzinfo=UTC)
+    parsed: list[int] = []
+    real = icalendar.Calendar.from_ical
+    monkeypatch.setattr(
+        icalendar.Calendar, "from_ical", lambda b, *a, **k: (parsed.append(len(b)), real(b))[1]
+    )
+
+    monkeypatch.delenv("TESSERAE_ICS_PREFILTER", raising=False)
+    trimmed = cc._expand_events_full(blob, start, end)
+    monkeypatch.setenv("TESSERAE_ICS_PREFILTER", "0")
+    whole = cc._expand_events_full(blob, start, end)
+
+    assert [e["summary"] for e in trimmed] == ["In the window"]
+    assert trimmed == whole
+    assert parsed[1] == len(blob), "off: the parser is given the whole feed"
+    assert parsed[0] < len(blob) // 20, "on: it is given a fraction of it"
