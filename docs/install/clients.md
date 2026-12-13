@@ -18,6 +18,7 @@ After installing, [set up the device](devices.md).
 | `tesserae-device-pico-bin` | REST (MQTT optional) | `pico_bin` | Pimoroni Pico-driven Inky Impression (4-bpp Spectra 6) |
 | [`tesserae-device-inkyframe`](https://github.com/dmellok/tesserae-device-inkyframe) | REST | `inky_frame_73` | Pimoroni Inky Frame 7.3" (Spectra 6 on a Pico 2 W, or the earlier 7-colour ACeP); setup from a phone, signed over-the-air updates |
 | [`tesserae-device-badger`](https://github.com/dmellok/tesserae-device-badger) | REST | `badger_<mac>` | Pimoroni Badger 2350 (264×176, 4 greys) and Badger 2040 W (296×128, mono), as an app in the badge's own launcher |
+| [`tesserae.em32dx`](https://github.com/partridgeworks/tesserae.em32dx) | REST | `em32dx_<mac>` | Samsung EM32DX 32" Spectra 6 e-paper sign, as a signed Tizen app that sets the panel's own wake-up alarm and sleeps between wakes |
 | [`tesserae-koreader`](https://github.com/dmellok/tesserae-koreader) | REST | `koreader_client` | Jailbroken Kindles, Kobo, and other e-readers running KOReader; 16-level greyscale, or colour on a Kaleido 3 reader (Kobo Libra Colour, Clara Colour), sleeps between refreshes |
 | [TRMNL stock firmware](https://github.com/usetrmnl/trmnl-firmware) or [KOReader plugin](https://github.com/koreader/koreader) | HTTP-pull (BYOS) | `trmnl` | TRMNL devices + KOReader-on-Kindle |
 
@@ -184,6 +185,19 @@ The A/B/C/up/down buttons each send their own key.
 The config file controls the activity light, wake time after a refresh, refresh speed, and what each button sends.
 
 Tested on the 2350 with Badgeware 1.27.0. The 2040 W is not yet tested on hardware.
+
+## tesserae.em32dx (Samsung EM32DX)
+
+[:material-github: partridgeworks/tesserae.em32dx](https://github.com/partridgeworks/tesserae.em32dx)
+· pairs with `circuitpython_png` · default id `em32dx_<last six hex digits of the MAC>`
+
+A Tizen web app that runs on the panel itself, by [@partridgeworks](https://github.com/partridgeworks).
+At each wake it pulls the frame over REST and paints it 1:1.
+It then sets the panel's own wake-up alarm and sleeps with Wi-Fi off.
+
+Installing it needs a free Samsung account, Tizen Studio, and a Partner-level Samsung certificate issued for your panel.
+The repo README walks through each step.
+See [Samsung EM32DX](../hardware/samsung-em32dx.md) for the Tesserae side.
 
 ## TRMNL / KOReader (HTTP-pull)
 

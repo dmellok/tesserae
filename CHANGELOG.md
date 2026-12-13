@@ -8,6 +8,7 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ### Added
 
+- The Samsung EM32DX, Samsung's 32 inch Spectra 6 e-paper sign, is in the hardware catalog as `samsung_em32dx`. It runs the community [tesserae.em32dx](https://github.com/partridgeworks/tesserae.em32dx) client: a signed Tizen app that pulls frames over the REST device API, sets the panel's own wake-up alarm and sleeps with Wi-Fi off between wakes. It is confirmed on firmware S-RSEDWWC-1061.0, at about 1 % of the battery per wake. A new hardware page covers it, and it is listed with the clients and on the compatibility page.
 - A bar on a control panel can have a thumb: `"thumb": {"w": 12, "h": 12, ...}` with a box's look, lying or standing as a fader. The fill ends under the thumb and a finger takes it by its middle. The editor's preview draws it (renderer at tesserae-native 120a684); a screen draws it once its firmware carries that renderer, and an older one draws the bar without the thumb.
 
 ### Fixed

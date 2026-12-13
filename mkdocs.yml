@@ -133,6 +133,7 @@ nav:
       - Seeed reTerminal E-Series: hardware/seeed.md
       - PicPak 4.2" BWRY (community firmware): hardware/picpak.md
       - ZecTrix NOTE4C Devkit (community firmware): hardware/note4c.md
+      - Samsung EM32DX (community client): hardware/samsung-em32dx.md
   - Screens & compatibility: compatibility.md
   - Widgets:
       - Bundled widgets: widgets/gallery.md
