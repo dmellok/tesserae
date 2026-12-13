@@ -131,6 +131,7 @@ Runs the [Tesserae-native firmware](https://github.com/dmellok/tesserae-device-f
 
 | SKU | Panel | Gamut | Protocol / Renderer | Kind id |
 |---|---|---|---|---|
+| [LILYGO T5 4.7" E-Paper S3 (V2.4)](https://lilygo.cc/products/t5-4-7-inch-e-paper-v2-3) | 960×540 | `gray_16` | `esp32_client` <br> `esp32_gray_bin` | `lilygo_t5s3_epd47` |
 | [LILYGO T5 E-Paper S3 Pro / Pro Lite](https://lilygo.cc/products/t5-e-paper-s3-pro) | 960×540 | `gray_16` | `esp32_client` <br> `esp32_gray_bin` | `lilygo_t5s3_pro` |
 
 ### [Fraimic](https://fraimic.com/)
