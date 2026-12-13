@@ -665,6 +665,12 @@ The status `config` block includes settings declared by the hardware kind:
 A client that does not know `touch_wake` ignores it; a server that
 does not send it leaves the client's mode alone.
 
+- `touch_quiet`: `true`, sent only inside a quiet window that asks for
+  touch to be off. `touch_enabled` is `false` on the same reply when the
+  setting is on. A client that arms its touch wake whatever
+  `touch_enabled` says (a screen drawing a native scene) leaves it
+  unarmed for this sleep. The key is absent at any other time.
+
 Continuously powered clients that poll `/frame` on a timer can send
 the stroke out-of-band instead via `POST /api/v1/device/<id>/tap`
 with body `{"x0": …, "y0": …, "x1"?: …, "y1"?: …, "duration_ms"?: …,
