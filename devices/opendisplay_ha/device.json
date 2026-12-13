@@ -38,6 +38,18 @@
       ],
       "help": "Who reduces the picture to the tag's colours. Home Assistant dithers a full-colour picture its own way. Tesserae reduces it to the Colour palette set under Panel, the same way previews are drawn, and Home Assistant sends it unchanged, so the tag shows what the preview showed. Check the palette matches the tag before choosing Tesserae."
     },
+    "dither": {
+      "type": "select",
+      "label": "Dither",
+      "default": "floyd-steinberg",
+      "choices": [
+        {"value": "floyd-steinberg", "label": "Floyd-Steinberg"},
+        {"value": "atkinson", "label": "Atkinson"},
+        {"value": "bayer-8x8", "label": "Ordered (Bayer 8x8)"},
+        {"value": "none", "label": "None (nearest colour)"}
+      ],
+      "help": "How the picture is reduced to the tag's colours when Colour conversion is Tesserae. Dithering mixes dots of the tag's inks to stand for the shades in between, which suits photographs and softens the edges of text. None gives each pixel its nearest ink, so text and line art stay crisp and shades fall to flat areas. It has no effect while Home Assistant converts the colour."
+    },
     "refresh_mode": {
       "type": "select",
       "label": "Refresh",

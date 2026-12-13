@@ -70,7 +70,7 @@ import time
 import urllib.error
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, cast, get_args
 
 from flask import Flask
 
@@ -78,7 +78,7 @@ from app import background_loops, ha_telemetry, opendisplay_tags
 from app.device_loader import Device, DeviceRegistry
 from app.ha_options import is_ha_addon
 from app.panel import device_panel
-from app.quantizer import apply_underscan, quantize_for_gamut_to_png, rotate_png
+from app.quantizer import DitherMode, apply_underscan, quantize_for_gamut_to_png, rotate_png
 
 logger = logging.getLogger(__name__)
 
@@ -100,6 +100,7 @@ TELEMETRY_INTERVAL_S = 900
 RETRY_DELAYS_S: tuple[int, ...] = (60, 300, 900, 1800)
 # Gamuts with no ink palette to reduce to: the frame stays full colour.
 _UNQUANTISED_GAMUTS = frozenset({"rgb24", "rgb16", "kaleido3"})
+_DEFAULT_DITHER: DitherMode = "floyd-steinberg"
 
 
 def _ha_core_module(app: Flask) -> Any:
@@ -351,9 +352,14 @@ class OpenDisplayHaPublisher:
         rotate = self._parse_rotate(cfg.get("rotate"))
         quarters, underscan = (0, 0) if rotate else self._tag_mapping(device, cfg)
         gamut = self._conversion_gamut(device, cfg)
+        dither = self._dither(cfg)
         # The same composition is a different frame once the mount or the
-        # colour handling changes, so both are part of "already sent".
+        # colour handling changes, so both are part of "already sent". The
+        # default dither is left out of the key, so adding the setting did
+        # not resend every tag's frame once.
         sent_key = f"{digest}:{quarters}:{underscan}:{rotate}:{gamut or 'ha'}"
+        if gamut and dither != _DEFAULT_DITHER:
+            sent_key += f":{dither}"
         with self._lock:
             if self._last_sent.get(device.id) == sent_key:
                 return
@@ -375,7 +381,7 @@ class OpenDisplayHaPublisher:
         if underscan:
             frame = apply_underscan(frame, underscan=underscan)
         if gamut:
-            frame = quantize_for_gamut_to_png(frame, gamut=gamut)
+            frame = quantize_for_gamut_to_png(frame, gamut=gamut, dither=dither)
         media_id, problem = self._stage_frame(device.id, frame)
         if media_id is None:
             self._record_failure(device.id, sent_key, problem)
@@ -415,6 +421,13 @@ class OpenDisplayHaPublisher:
         if panel.flip:
             quarters = (quarters + 2) % 4
         return quarters, max(0, int(panel.underscan))
+
+    @staticmethod
+    def _dither(cfg: dict[str, Any]) -> DitherMode:
+        """How the frame is reduced when Tesserae converts the colour: the
+        tag's Dither setting, Floyd-Steinberg unless it names another."""
+        asked = str(cfg.get("dither") or "").strip().lower()
+        return cast(DitherMode, asked) if asked in get_args(DitherMode) else _DEFAULT_DITHER
 
     @staticmethod
     def _conversion_gamut(device: Device, cfg: dict[str, Any]) -> str | None:
