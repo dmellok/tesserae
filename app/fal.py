@@ -18,7 +18,12 @@ price. Nano Banana can likewise go straight to Google
 (:mod:`app.gemini_images`): with a Gemini key set, ``nano_banana``,
 ``nano_banana_pro`` and ``nano_banana_t2i`` calls are sent there. With no
 fal.ai key at all, every edit or text-to-picture call falls back to Nano
-Banana on Google when there is a Gemini key, else GPT Image on OpenAI.
+Banana on Google when there is a Gemini key, else GPT Image on OpenAI,
+else a self-hosted image server.
+
+With "Self-hosted" chosen as the image service, every edit and
+text-to-picture call goes to that server (:mod:`app.image_server`), which is
+sent only its own key and charged nothing.
 """
 
 from __future__ import annotations
@@ -127,6 +132,24 @@ MODELS: dict[str, dict[str, Any]] = {
         "refs": 0,
         "direct": "openai",
     },
+    # Any model sent to a self-hosted image server (:mod:`app.image_server`)
+    # when "Self-hosted" is the image service. It costs nothing.
+    "own_server": {
+        "endpoint": "server:images/edits",
+        "label": "Self-hosted image server",
+        "cents": 0,
+        "kind": "edit",
+        "refs": 16,
+        "direct": "server",
+    },
+    "own_server_t2i": {
+        "endpoint": "server:images/generations",
+        "label": "Self-hosted image server",
+        "cents": 0,
+        "kind": "t2i",
+        "refs": 0,
+        "direct": "server",
+    },
     # Nano Banana sent straight to Google the same way. Prices: one 1K
     # picture plus the reference pictures' input tokens, rounded up
     # (October 2026).
@@ -206,11 +229,13 @@ _SAME_ON = {
         "nano_banana_t2i": "nano_banana_gemini_t2i",
     },
     "openai": {"gpt_image": "gpt_image_openai", "gpt_image_t2i": "gpt_image_openai_t2i"},
+    "server": {},
 }
 # What any other edit or text-to-picture call goes to with no fal.ai key.
 _FALLBACK = {
     "gemini": {"edit": "nano_banana_gemini", "t2i": "nano_banana_gemini_t2i"},
     "openai": {"edit": "gpt_image_openai", "t2i": "gpt_image_openai_t2i"},
+    "server": {"edit": "own_server", "t2i": "own_server_t2i"},
 }
 
 
@@ -271,19 +296,25 @@ def painting_key(settings: dict[str, Any] | None = None) -> str:
     service, kie_key = kie_images.configuration()
     if service == "kie":
         return (resolve_key(settings) or DIRECT_ONLY) if kie_key else ""
-    if service in ("gemini", "openai"):
-        from app import gemini_images, openai_images
+    if service in ("gemini", "openai", "server"):
+        from app import gemini_images, image_server, openai_images
 
-        module = gemini_images if service == "gemini" else openai_images
+        module = {"gemini": gemini_images, "openai": openai_images, "server": image_server}[service]
         return (resolve_key(settings) or DIRECT_ONLY) if module.resolve_key() else ""
     key = resolve_key(settings)
     if service == "fal":
         return key
     if key:
         return key
-    from app import gemini_images, openai_images
+    from app import gemini_images, image_server, openai_images
 
-    return DIRECT_ONLY if (gemini_images.resolve_key() or openai_images.resolve_key()) else ""
+    return (
+        DIRECT_ONLY
+        if (
+            gemini_images.resolve_key() or openai_images.resolve_key() or image_server.resolve_key()
+        )
+        else ""
+    )
 
 
 def request_body(
@@ -447,6 +478,7 @@ class FalClient:
         image_service: str | None = None,
         kie_key: str | None = None,
         task_dir: Path | None = None,
+        server_key: str | None = None,
     ) -> None:
         from app import kie_images
 
@@ -466,8 +498,13 @@ class FalClient:
             from app import gemini_images
 
             gemini_key = gemini_images.resolve_key()
+        if server_key is None:
+            from app import image_server
+
+            server_key = image_server.resolve_key()
         self.openai_key = openai_key
         self.gemini_key = gemini_key
+        self.server_key = server_key
         self._charge = charge
         self._stop = stop
         self._timeout = timeout
@@ -554,7 +591,7 @@ class FalClient:
                 "no fal.ai key"
                 + (
                     f" ({label_of(model)} is only on fal.ai)"
-                    if self.openai_key or self.gemini_key
+                    if self.openai_key or self.gemini_key or self.server_key
                     else ""
                 )
             )
@@ -593,7 +630,11 @@ class FalClient:
         raise FalError(last if retries == 0 else f"{last} (after {retries + 1} tries)")
 
     def _direct_key(self, provider: str) -> str:
-        return {"openai": self.openai_key, "gemini": self.gemini_key}.get(provider) or ""
+        return {
+            "openai": self.openai_key,
+            "gemini": self.gemini_key,
+            "server": self.server_key,
+        }.get(provider) or ""
 
     def direct_model(self, model: str) -> str | None:
         """The direct model a call for ``model`` goes to, or None for fal.ai:
@@ -605,7 +646,7 @@ class FalClient:
         spec = MODELS[model]
         if self.image_service == "fal":
             return None
-        if self.image_service in ("gemini", "openai") and spec["kind"] != "mask":
+        if self.image_service in ("gemini", "openai", "server") and spec["kind"] != "mask":
             return _SAME_ON[self.image_service].get(model) or _FALLBACK[self.image_service].get(
                 spec["kind"]
             )
@@ -629,24 +670,28 @@ class FalClient:
         retries: int,
         quality: str = "medium",
     ) -> bytes:
-        from app import gemini_images, openai_images
+        from app import gemini_images, image_server, openai_images
 
         spec = MODELS[model]
         provider = str(spec["direct"])
         key = self._direct_key(provider)
         if not key:
-            raise FalError(f"no {provider} key")
+            raise FalError(
+                "no image server address" if provider == "server" else f"no {provider} key"
+            )
         refs = list(refs)[: int(spec["refs"])] if spec["refs"] else []
         cents = cents_of(model, quality if provider == "openai" else "medium")
         last = "no answer"
         for _attempt in range(retries + 1):
             if self.stopped:
                 raise FalError("stopped")
-            if self._charge is not None:
+            if self._charge is not None and cents:
                 self._charge(cents, model)
             self.spent_cents += cents
             try:
-                if provider == "gemini":
+                if provider == "server":
+                    raw = image_server.generate(key, prompt, refs=refs, aspect=aspect)
+                elif provider == "gemini":
                     raw = gemini_images.generate(
                         key,
                         prompt,
@@ -658,7 +703,11 @@ class FalClient:
                     raw = openai_images.generate(
                         key, prompt, refs=refs, aspect=aspect, quality=quality
                     )
-            except (openai_images.OpenAIError, gemini_images.GeminiError) as err:
+            except (
+                openai_images.OpenAIError,
+                gemini_images.GeminiError,
+                image_server.ImageServerError,
+            ) as err:
                 last = str(err)
                 if err.auth:
                     raise FalError(last) from err

@@ -4,7 +4,10 @@ one spending ceiling over all of them, and the ledger of what was spent.
 An OpenAI key, for GPT Image straight from OpenAI, is stored as
 ``app.openai.api_key`` (:mod:`app.openai_images`), and a Gemini key, for
 Nano Banana straight from Google, as ``app.gemini.api_key``
-(:mod:`app.gemini_images`).
+(:mod:`app.gemini_images`). A self-hosted image server, for any painting
+when "Self-hosted" is the image service, is stored as ``app.image_server``:
+its address, the size it paints at and an optional key of its own
+(:mod:`app.image_server`).
 
 The fal.ai key is stored as ``app.fal.api_key`` (where :func:`app.fal.resolve_key`
 already looks after a widget's own key). The ceilings are US dollars a day
@@ -64,8 +67,10 @@ def for_admin(store: Any) -> dict[str, Any]:
     """The same with the key masked, for the form."""
     vals = store.get_for_runtime("app", "fal", FIELDS)
     masked = store.get_for_admin("app", "fal", FIELDS)
-    from app import gemini_images, kie_images, openai_images
+    from app import gemini_images, image_server, kie_images, openai_images
 
+    s_vals = store.get_for_runtime("app", "image_server", image_server.FIELDS)
+    s_masked = store.get_for_admin("app", "image_server", image_server.FIELDS)
     o_vals = store.get_for_runtime("app", "openai", openai_images.FIELDS)
     o_masked = store.get_for_admin("app", "openai", openai_images.FIELDS)
     g_vals = store.get_for_runtime("app", "gemini", gemini_images.FIELDS)
@@ -80,6 +85,12 @@ def for_admin(store: Any) -> dict[str, Any]:
         "has_key": bool(str(vals.get("api_key") or "").strip()),
         "openai_api_key": str(o_masked.get("api_key") or ""),
         "has_openai_key": bool(str(o_vals.get("api_key") or "").strip()),
+        "server_url": str(s_vals.get("url") or "").strip(),
+        "server_size": _edge(s_vals.get("size")),
+        "server_api_key": str(s_masked.get("api_key") or ""),
+        "has_server_key": bool(str(s_vals.get("api_key") or "").strip()),
+        "server_model": str(s_vals.get("model") or "").strip(),
+        "server_timeout": _whole(s_vals.get("timeout"), 3600),
         "gemini_api_key": str(g_masked.get("api_key") or ""),
         "has_gemini_key": bool(str(g_vals.get("api_key") or "").strip()),
         "daily_usd": _usd(vals.get("daily_usd")),
@@ -119,6 +130,23 @@ def save(store: Any, form: dict[str, Any]) -> None:
             {"api_key": str(form.get("openai_api_key") or "").strip()},
             openai_images.FIELDS,
         )
+    server_values: dict[str, Any] = {}
+    if "server_url" in form:
+        from app.image_server import clean_url
+
+        server_values["url"] = clean_url(str(form.get("server_url") or ""))
+    if "server_size" in form:
+        server_values["size"] = _edge(form.get("server_size"))
+    if "server_api_key" in form:
+        server_values["api_key"] = str(form.get("server_api_key") or "").strip()
+    if "server_model" in form:
+        server_values["model"] = " ".join(str(form.get("server_model") or "").split())[:200]
+    if "server_timeout" in form:
+        server_values["timeout"] = _whole(form.get("server_timeout"), 3600)
+    if server_values:
+        from app import image_server
+
+        store.update_for_namespace("app", "image_server", server_values, image_server.FIELDS)
     if "gemini_api_key" in form:
         from app import gemini_images
 
@@ -134,6 +162,24 @@ def ceilings(store: Any) -> tuple[int, int]:
     """(daily, monthly) in US cents; UNLIMITED for 0."""
     s = settings(store)
     return _cents(s["daily_usd"]), _cents(s["monthly_usd"])
+
+
+def _whole(raw: Any, most: int) -> int:
+    """A whole number of seconds from 0 (the default) to ``most``."""
+    try:
+        got = int(float(str(raw or 0)))
+    except ValueError:
+        return 0
+    return max(0, min(got, most))
+
+
+def _edge(raw: Any) -> int:
+    """A longer edge in pixels for the image server: 0 (its default) to 2048."""
+    try:
+        px = int(float(str(raw or 0)))
+    except ValueError:
+        return 0
+    return max(0, min(px, 2048))
 
 
 def _usd(raw: Any) -> float:
