@@ -10,7 +10,8 @@ import icalendar
 import pytest
 import recurring_ical_events
 
-from app.ics_filter import PREFILTER_MIN_BYTES, ics_prefilter_env_override, prefilter_ics
+from app import ics_filter
+from app.ics_filter import PREFILTER_MIN_BYTES, prefilter_ics
 
 
 def _expand_raw(blob: bytes, start: datetime, end: datetime) -> list[tuple[str, str, str]]:
@@ -281,17 +282,149 @@ def test_prefilter_ics_cuts_peak_memory_on_large_history() -> None:
     assert peak_filtered < peak_unfiltered / 5
 
 
-def test_ics_prefilter_env_override(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_filter_is_on_unless_the_environment_turns_it_off(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     monkeypatch.delenv("TESSERAE_ICS_PREFILTER", raising=False)
-    assert ics_prefilter_env_override() is None
+    assert ics_filter.enabled() is True
 
     for val in ("0", "false", "no", "off", " FALSE "):
         monkeypatch.setenv("TESSERAE_ICS_PREFILTER", val)
-        assert ics_prefilter_env_override() is False
+        assert ics_filter.enabled() is False
 
-    for val in ("1", "true", "yes", "on", " True "):
+    for val in ("1", "true", "yes", "on", "maybe", ""):
         monkeypatch.setenv("TESSERAE_ICS_PREFILTER", val)
-        assert ics_prefilter_env_override() is True
+        assert ics_filter.enabled() is True
 
-    monkeypatch.setenv("TESSERAE_ICS_PREFILTER", "maybe")
-    assert ics_prefilter_env_override() is None
+
+_START = datetime(2026, 9, 1, tzinfo=UTC)
+_END = datetime(2026, 10, 1, tzinfo=UTC)
+
+
+def _cal(*events: str) -> bytes:
+    body = "".join(f"BEGIN:VEVENT\n{e.strip()}\nEND:VEVENT\n" for e in events)
+    return f"BEGIN:VCALENDAR\nVERSION:2.0\nPRODID:-//test//EN\n{body}END:VCALENDAR\n".encode()
+
+
+def _same_events(ics: bytes) -> bytes:
+    """The filtered feed, having checked it expands to exactly what the whole
+    feed does inside the window."""
+    trimmed = prefilter_ics(ics, _START, min_bytes=0)
+    assert _expand_raw(trimmed, _START, _END) == _expand_raw(ics, _START, _END)
+    return trimmed
+
+
+def test_a_rule_ended_by_count_is_never_judged() -> None:
+    """COUNT says how many, not until when: working out the last one is the
+    parser's job, so the series is kept however old its start."""
+    ics = _cal(
+        """
+UID:count@test
+DTSTART:20200107T090000Z
+DTEND:20200107T100000Z
+RRULE:FREQ=WEEKLY;COUNT=400
+SUMMARY:Counted Weekly
+""",
+        """
+UID:count-done@test
+DTSTART:20200107T090000Z
+DTEND:20200107T100000Z
+RRULE:FREQ=WEEKLY;COUNT=3
+SUMMARY:Counted And Over
+""",
+    )
+    trimmed = _same_events(ics)
+    assert b"Counted Weekly" in trimmed
+    assert b"Counted And Over" in trimmed
+    assert any(e[0] == "Counted Weekly" for e in _expand_raw(trimmed, _START, _END))
+
+
+def test_lines_folded_with_a_tab_are_read_whole() -> None:
+    ics = _cal(
+        "UID:tab-old@test\nDTSTART:2020\n\t0105T100000Z\nDTEND:20200105T110000Z\nSUMMARY:Tab Old",
+        "UID:tab-new@test\nDTSTART:2026\n\t0910T100000Z\nDTEND:20260910T110000Z\nSUMMARY:Tab New",
+        "UID:tab-rule@test\nDTSTART:20200105T100000Z\nDTEND:20200105T110000Z\n"
+        "RRULE:FREQ=DAILY;UN\n\tTIL=20200110T000000Z\nSUMMARY:Tab Rule Over",
+    )
+    trimmed = _same_events(ics)
+    assert b"Tab Old" not in trimmed
+    assert b"Tab New" in trimmed
+    assert b"Tab Rule Over" not in trimmed
+
+
+def test_a_quoted_time_zone_with_a_colon_in_it_is_read() -> None:
+    """Outlook writes ``TZID="(UTC+01:00) Amsterdam, Berlin"``. Stopping at
+    the colon inside the quotes found no date, so a long recurring event's
+    span could not be measured and it could be dropped while still running."""
+    tz = 'TZID="(UTC+01:00) Amsterdam, Berlin"'
+    ics = _cal(
+        f"UID:q-old@test\nDTSTART;{tz}:20200105T100000\nDTEND;{tz}:20200105T110000\nSUMMARY:Quoted Old",
+        f"UID:q-new@test\nDTSTART;{tz}:20260910T100000\nDTEND;{tz}:20260910T110000\nSUMMARY:Quoted New",
+        f"UID:q-long@test\nDTSTART;{tz}:20260725T000000\nDTEND;{tz}:20260923T000000\n"
+        "RRULE:FREQ=YEARLY;UNTIL=20260726T000000Z\nSUMMARY:Quoted Long Running",
+    )
+    trimmed = prefilter_ics(ics, _START, min_bytes=0)
+    assert b"Quoted Old" not in trimmed
+    assert b"Quoted New" in trimmed
+    assert b"Quoted Long Running" in trimmed
+
+
+def test_an_event_with_a_date_it_cannot_read_is_kept() -> None:
+    ics = _cal(
+        "UID:odd@test\nDTSTART;X-ODD=a:b:2020-01-05\nDTEND:20200105T110000Z\nSUMMARY:Odd Start",
+        "UID:odd-rule@test\nDTSTART:not-a-date\nDTEND:20200105T110000Z\n"
+        "RRULE:FREQ=DAILY;UNTIL=20200110T000000Z\nSUMMARY:Odd Rule",
+    )
+    trimmed = prefilter_ics(ics, _START, min_bytes=0)
+    assert b"Odd Start" in trimmed
+    assert b"Odd Rule" in trimmed
+
+
+def test_a_moved_occurrence_stays_with_its_expired_series() -> None:
+    """A series that ended long ago had one occurrence moved into the window,
+    and that occurrence was then excluded (EXDATE). The series is what hides
+    it. Dropping the expired series on its own left the moved occurrence
+    showing; the two now stay or go together."""
+    ics = _cal(
+        """
+UID:moved@test
+DTSTART:20200107T090000Z
+DTEND:20200107T100000Z
+RRULE:FREQ=WEEKLY;UNTIL=20200301T000000Z
+EXDATE:20200114T090000Z
+SUMMARY:Old Weekly
+""",
+        """
+UID:moved@test
+RECURRENCE-ID:20200114T090000Z
+DTSTART:20260910T090000Z
+DTEND:20260910T100000Z
+SUMMARY:Old Weekly (moved)
+""",
+        """
+UID:gone@test
+DTSTART:20200107T090000Z
+DTEND:20200107T100000Z
+RRULE:FREQ=WEEKLY;UNTIL=20200301T000000Z
+SUMMARY:Gone Weekly
+""",
+        """
+UID:gone@test
+RECURRENCE-ID:20200114T090000Z
+DTSTART:20200115T090000Z
+DTEND:20200115T100000Z
+SUMMARY:Gone Weekly (moved)
+""",
+    )
+    trimmed = _same_events(ics)
+    assert b"SUMMARY:Old Weekly\n" in trimmed, "the series stays with its moved occurrence"
+    assert b"Old Weekly (moved)" in trimmed
+    assert b"Gone Weekly" not in trimmed, "a series wholly in the past still goes"
+
+
+def test_a_series_part_with_no_uid_is_kept() -> None:
+    ics = _cal(
+        "RECURRENCE-ID:20200114T090000Z\nDTSTART:20200115T090000Z\n"
+        "DTEND:20200115T100000Z\nSUMMARY:Nameless Override"
+    )
+    assert b"Nameless Override" in prefilter_ics(ics, _START, min_bytes=0)

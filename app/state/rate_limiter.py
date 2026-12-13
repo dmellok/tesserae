@@ -84,6 +84,31 @@ class RateLimiter:
                 remaining=self._max - len(recent),
             )
 
+    def check(self, client_id: str) -> RateLimitResult:
+        """Whether ``client_id`` is under the cap, without counting an
+        attempt. Paired with :meth:`record_failure` for a budget that only
+        a real miss should spend."""
+        now = time.time()
+        with self._lock:
+            recent = self._failures[client_id]
+            self._sweep(recent, now)
+            if not recent:
+                # Don't leave an empty bucket behind for every key asked about.
+                del self._failures[client_id]
+                return RateLimitResult(allowed=True, retry_after_s=0, remaining=self._max)
+            if len(recent) >= self._max:
+                retry_after = max(1, int((recent[0] + self._window_s) - now))
+                return RateLimitResult(allowed=False, retry_after_s=retry_after, remaining=0)
+            return RateLimitResult(allowed=True, retry_after_s=0, remaining=self._max - len(recent))
+
+    def record_failure(self, client_id: str) -> None:
+        """Count one failed attempt against ``client_id``."""
+        now = time.time()
+        with self._lock:
+            recent = self._failures[client_id]
+            self._sweep(recent, now)
+            recent.append(now)
+
     def record_success(self, client_id: str) -> None:
         """A successful attempt releases this client's accumulated
         failures. Without this, a user who successfully pairs five

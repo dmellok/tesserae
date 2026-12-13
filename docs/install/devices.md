@@ -155,6 +155,11 @@ Abnormal resets include:
 - Watchdog resets, when the device stops responding.
 
 The failure appears in Settings › Events and as the last detected failure under Logs.
+
+A lit screen restarted with the **Restart** key in its pull-down sheet notes how much memory it had just before.
+After the restart it sends that note and one log upload, the log from before the restart.
+The note appears in Settings › Events as an ordinary entry, not a failure, and as the last restart from the screen under Logs.
+
 To stop automatic uploads, turn off **Collect a device's log after a failed paint** in **Settings → Server**.
 The Events entry still appears.
 

@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300" width="480" height="300" role="img" aria-label="A small camera tile on a touch screen, tapped, becomes the whole screen">
+  <title>A small camera tile on a touch screen, tapped, becomes the whole screen</title>
+  <rect width="480" height="300" fill="#f1ece1"/>
+  <rect x="34" y="62" width="176" height="176" fill="#111111"/>
+  <rect x="46" y="74" width="72" height="72" fill="#c0392b"/>
+  <path d="M56 136l20-26 14 16 10-10 14 20z" fill="#111111"/>
+  <rect x="126" y="74" width="72" height="72" fill="#f5d400"/>
+  <rect x="46" y="154" width="152" height="72" fill="#fffdf8"/>
+  <circle cx="82" cy="110" r="15" fill="#fffdf8" fill-opacity="0.6" stroke="#111111" stroke-width="3"/>
+  <path d="M222 150h36M246 138l12 12-12 12" fill="none" stroke="#111111" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="270" y="62" width="176" height="176" fill="#111111"/>
+  <rect x="280" y="72" width="156" height="156" fill="#c0392b"/>
+  <path d="M290 216l48-64 34 40 22-24 42 48z" fill="#111111"/>
+  <circle cx="400" cy="104" r="14" fill="#f5d400"/>
+</svg>

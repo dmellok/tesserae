@@ -44,6 +44,7 @@ from app.lineup_binding import (
     guard_change,
     refusal,
 )
+from app.lineup_reach import always_passes
 from app.lineups_view import (
     Clash,
     DashboardInfo,
@@ -1332,23 +1333,7 @@ def _lineup_input(
         start = end = None
     scheduler = current_app.config.get("SCHEDULER") if with_urls else None
     evaluator = getattr(scheduler, "_condition_evaluator", None)
-    steps = tuple(
-        StepInput(
-            dashboard_id=p.page_id,
-            # As long as the clock grid makes it: a rotation's dashboard
-            # shorter than the minimum hold stays up for the hold (#632).
-            dwell_minutes=_paced_page_minutes(deck, p),
-            conditional=bool(p.conditions),
-            cond_label=(chip := _condition_chip(p.conditions, evaluator))[0],
-            cond_title=chip[1],
-            cond_ok=(
-                bool(evaluator.all_pass(list(p.conditions)))
-                if p.conditions and evaluator is not None
-                else None
-            ),
-        )
-        for p in deck.pages
-    )
+    steps = tuple(_step_input(deck, p, kind, evaluator) for p in deck.pages)
     urls = LineupUrls()
     if with_urls:
         from app.state.legacy_projections import is_cycle_view_deck, is_timed_view_deck
@@ -1397,6 +1382,80 @@ def _lineup_input(
         waits_title=gate[2],
         priority_mode=kind == "cycle" and deck.advance_mode == "priority" and len(steps) > 1,
     )
+
+
+def _step_input(deck: Deck, p: DeckPage, kind: str, evaluator: Any) -> StepInput:
+    """One dashboard of a lineup for the view-model: its conditions in words,
+    whether they pass now (and the first that does not), and whether they pass
+    whenever the lineup runs (what a priority lineup's order needs)."""
+    results = (
+        evaluator.evaluate(list(p.conditions)) if p.conditions and evaluator is not None else None
+    )
+    failing = next((r.condition for r in results or [] if not r.passed), None)
+    window: tuple[int, int] | None = None
+    if failing is not None and failing.source_kind == "time_window":
+        from app.tz_resolve import app_timezone
+
+        with contextlib.suppress(AttributeError, TypeError, ValueError):
+            v = failing.value or {}
+            day = datetime.now(app_timezone()).weekday()
+            if not (v.get("days_of_week") and day not in v["days_of_week"]):
+                window = (_hm(v.get("start_local", "00:00")), _hm(v.get("end_local", "23:59")))
+    return StepInput(
+        dashboard_id=p.page_id,
+        # As long as the clock grid makes it: a rotation's dashboard
+        # shorter than the minimum hold stays up for the hold (#632).
+        dwell_minutes=_paced_page_minutes(deck, p),
+        conditional=bool(p.conditions),
+        cond_label=(chip := _condition_chip(p.conditions, evaluator))[0],
+        cond_title=chip[1],
+        cond_ok=all(r.passed for r in results) if results is not None else None,
+        always=kind == "cycle"
+        and always_passes(
+            p.conditions, deck.advance_anchor, deck.advance_end_at, deck.advance_days_of_week
+        ),
+        cond_fail=_condition_unmet(failing, evaluator) if failing is not None else "",
+        cond_fail_window=window,
+    )
+
+
+def _hm(hhmm: Any) -> int:
+    h, m = str(hhmm).split(":")
+    return int(h) * 60 + int(m)
+
+
+def _condition_unmet(cond: Any, evaluator: Any) -> str:
+    """A failing condition as what is so instead: "Printer status is not
+    running", "not on Tuesday", "not after sunset"."""
+    op = cond.operator
+    value = cond.value
+    if cond.source_kind == "ha_entity":
+        name = _entity_names([cond], evaluator).get(cond.source_id) or _entity_name(cond.source_id)
+        if op == "in":
+            vals = [str(v) for v in (value or [])]
+            listed = ", ".join(vals[:-1]) + f" or {vals[-1]}" if len(vals) > 1 else "".join(vals)
+            return f"{name} is not {listed}"
+        if op == "present_within_seconds":
+            return f"{name} has not changed recently"
+        verb = {
+            "==": "is not",
+            "!=": "is",
+            ">": "is not above",
+            "<": "is not below",
+            ">=": "is below",
+            "<=": "is above",
+        }.get(op, f"is not {op}")
+        return f"{name} {verb} {value}"
+    if cond.source_kind == "time_window":
+        return "not today"
+    if cond.source_kind == "sun":
+        return {
+            "before_sunrise": "not before sunrise",
+            "after_sunset": "not after sunset",
+            "is_day": "not daytime",
+            "is_night": "not night",
+        }.get(op, "the sun condition does not pass")
+    return "its conditions do not pass"
 
 
 def _entity_name(entity_id: str) -> str:

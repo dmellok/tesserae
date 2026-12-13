@@ -2,8 +2,8 @@
 //
 // Any Tesserae tab watches /agent/activity.json for MCP activity (see
 // app/agent_activity.py) and, when the agent starts building a canvas
-// dashboard, raises a toast naming it, narrating each step as it lands, and
-// offering to jump to the editor. Auto-follow is on by default and can be
+// dashboard or a control panel, raises a toast naming it, narrating each step
+// as it lands, and offering to jump to its editor. Auto-follow is on by default and can be
 // switched off from the toast; the choice sticks in localStorage.
 //
 // Deliberately a poll, not an SSE stream: every open tab would otherwise pin a
@@ -54,6 +54,10 @@
   var run = null;
   var pageId = null;
   var pageName = "";
+  // Where what the agent is building can be opened: a canvas dashboard's
+  // editor, or a control panel's (the server sends that address whole).
+  var openUrl = "";
+  var panelOf = null; // {device, panel} when it is a control panel
   var steps = 0;
   var tape = []; // the last few steps, newest last
   var startedAt = 0;
@@ -96,6 +100,16 @@
   }
   function onEditorFor(id) {
     return EDITOR_URL && window.location.pathname === EDITOR_URL.replace("__ID__", id);
+  }
+  // Already looking at it: the canvas editor for that dashboard, or the
+  // control panel editor for that screen and panel (which says which it has
+  // open on its own root, since a panel can be opened without naming it).
+  function onTarget() {
+    if (panelOf) {
+      var ne = document.querySelector("[data-ne]");
+      return !!ne && ne.dataset.deviceId === panelOf.device && ne.dataset.panelId === panelOf.panel;
+    }
+    return !!pageId && onEditorFor(pageId);
   }
   function editorHref(id) {
     return EDITOR_URL.replace("__ID__", id);
@@ -201,7 +215,7 @@
   }
 
   function render() {
-    var canOpen = !!EDITOR_URL && !!pageId;
+    var canOpen = !!openUrl && !onTarget();
     var quiet = Date.now() - lastStepAt;
     var thinking = quiet >= THINK_MS;
     // Thinking takes the live line's place rather than adding a fourth: the
@@ -298,9 +312,9 @@
 
   // ---- navigation -----------------------------------------------------
   function go() {
-    if (!EDITOR_URL || !pageId) return;
+    if (!openUrl) return;
     navigated = true;
-    window.location.href = editorHref(pageId);
+    window.location.href = openUrl;
   }
   function cancelCountdown() {
     countdown = 0;
@@ -310,8 +324,8 @@
   // can never drift apart.
   function startCountdown() {
     if (countdown > 0 || navigated) return;
-    if (!following() || !EDITOR_URL || !pageId) return;
-    if (userTyped || onEditorFor(pageId)) return;
+    if (!following() || !openUrl) return;
+    if (userTyped || onTarget()) return;
     // A modal / drawer open on this page means the operator is mid-task.
     if (document.querySelector("dialog[open], .drawer.open")) return;
     countdown = COUNTDOWN_S;
@@ -354,6 +368,8 @@
             startedAt = Date.now();
             pageId = null;
             pageName = "";
+            openUrl = "";
+            panelOf = null;
             navigated = false;
             cancelCountdown();
           }
@@ -375,7 +391,20 @@
             if (s.page_id) {
               pageId = s.page_id;
               pageName = s.page_name || pageName;
+              openUrl = EDITOR_URL ? editorHref(pageId) : "";
+              panelOf = null;
+            } else if (s.open_url) {
+              // A control panel. Moving to another one in the same run (the
+              // agent made a new panel) is somewhere new to follow it to.
+              if (openUrl !== s.open_url) navigated = false;
+              pageId = null;
+              pageName = s.page_name || pageName;
+              openUrl = s.open_url;
+              panelOf = { device: s.device_id, panel: s.panel };
             }
+            // For a page that shows what the agent is building (the control
+            // panel editor): it takes the change now, not at its next look.
+            document.dispatchEvent(new CustomEvent("tesserae:agent-step", { detail: s }));
           });
           show();
           render();

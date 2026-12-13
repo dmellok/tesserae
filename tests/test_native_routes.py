@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 from typing import Any
 
@@ -10,7 +11,7 @@ import pytest
 from flask import Flask
 from flask.testing import FlaskClient
 
-from app import native_routes
+from app import native_credits, native_routes
 from app.main import REPO_ROOT, create_app
 
 SCENE: dict[str, Any] = {
@@ -62,7 +63,13 @@ def test_scene_needs_the_device_token(app: Flask) -> None:
     assert client.get("/api/v1/device/sticky/native/scene").status_code == 401
     resp = client.get("/api/v1/device/sticky/native/scene", headers=auth)
     assert resp.status_code == 200
-    assert resp.get_json() == native_routes.DEFAULT_SCENE
+    # The scene, and which of the screen's panels it is.
+    assert resp.get_json() == {
+        **native_routes.DEFAULT_SCENE,
+        "_panel": "main",
+        "_name": "ESP32 client (sticky)",
+        "_credits": native_credits.shown(),
+    }
 
 
 def test_editor_saves_a_scene_and_refuses_one_without_pages(app: Flask) -> None:
@@ -74,7 +81,13 @@ def test_editor_saves_a_scene_and_refuses_one_without_pages(app: Flask) -> None:
     ok = client.put("/devices/native/sticky/scene.json", json=SCENE)
     assert ok.status_code == 200
     assert ok.get_json()["ok"] is True and ok.get_json()["connected"] is False
-    assert client.get("/api/v1/device/sticky/native/scene", headers=auth).get_json() == SCENE
+    handed = client.get("/api/v1/device/sticky/native/scene", headers=auth).get_json()
+    assert handed == {
+        **SCENE,
+        "_panel": "main",
+        "_name": "ESP32 client (sticky)",
+        "_credits": native_credits.shown(),
+    }
     assert client.get("/devices/native/sticky").status_code == 200
 
 
@@ -275,6 +288,68 @@ def test_preview_reads_the_sources_it_is_given(app: Flask) -> None:
     assert bad.status_code == 400
 
 
+def test_a_lit_screen_can_be_turned(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+    """How a lit screen hangs is the screen's own setting: the scene it is
+    handed says it, and the glass the editor and the pictures go by stands up
+    for a quarter turn. Paper is not turned."""
+    client = app.test_client()
+    auth = _register(app, client)
+    client.put("/devices/native/sticky/scene.json", json=SCENE)
+    device = app.config["DEVICE_REGISTRY"].get("sticky")
+    # The test's screen is paper: it cannot be turned here.
+    assert client.post("/devices/native/sticky/turn", json={"turn": 90}).status_code == 400
+    assert native_routes.device_turn(device) == 0
+
+    lit = native_routes._glass
+    monkeypatch.setattr(
+        native_routes,
+        "_glass",
+        lambda d: (
+            lambda w, h, _k: (
+                (h, w, 0) if native_routes._state(d).get("turn") in (90, 270) else (w, h, 0)
+            )
+        )(*lit(d)),
+    )
+    assert client.post("/devices/native/sticky/turn", json={"turn": 45}).status_code == 400
+    got = client.post("/devices/native/sticky/turn", json={"turn": 90}).get_json()
+    assert got == {"ok": True, "turn": 90, "w": 480, "h": 800}
+    handed = client.get("/api/v1/device/sticky/native/scene", headers=auth).get_json()
+    assert handed["_turn"] == 90
+    page = client.get("/devices/native/sticky").get_data(as_text=True)
+    assert 'data-glass-w="480"' in page and 'value="90" selected' in page
+    # Back as it is made: nothing is said of it.
+    assert client.post("/devices/native/sticky/turn", json={"turn": 0}).get_json()["w"] == 800
+    assert "_turn" not in client.get("/api/v1/device/sticky/native/scene", headers=auth).get_json()
+
+
+def test_an_agent_building_a_control_panel_can_be_followed(app: Flask) -> None:
+    """Each MCP call about a control panel says which one, with the address
+    of its editor, so the follow toast can go there and an open editor knows
+    the save was its own panel's. A call that names no panel means the one
+    the screen draws; one that makes a new panel is told its id."""
+    client = app.test_client()
+    _register(app, client)
+    app.config["SETTINGS_STORE"].patch_section("experiments", {"mcp": True})
+    client.put("/api/mcp/native/sticky/scene", json={"scene": SCENE})
+    made = client.put("/api/mcp/native/sticky/scene", json={"scene": SCENE, "new_panel": "Hall"})
+    new_id = made.get_json()["panel"]
+    client.get("/api/mcp/native/nobody/scene")
+    steps = client.get("/agent/activity.json").get_json()["steps"]
+    first, second, lost = steps[-3], steps[-2], steps[-1]
+    assert first["label"] == "Write control panel" and first["device_id"] == "sticky"
+    assert first["panel"] == "main"
+    assert first["open_url"] == "/devices/native/sticky?panel=main"
+    assert first["page_name"].startswith("Control panel on ")
+    assert second["panel"] == new_id and second["open_url"].endswith("?panel=" + new_id)
+    assert second["page_name"].startswith("Hall on ")
+    # A screen that is not there is narrated and leads nowhere.
+    assert lost["status"] == "error" and lost["device_id"] is None and "open_url" not in lost
+    # The editor carries the toast, and says which panel it has open.
+    page = client.get("/devices/native/sticky?panel=" + new_id).get_data(as_text=True)
+    assert 'id="agent-follow"' in page
+    assert f'data-device-id="sticky" data-panel-id="{new_id}"' in page
+
+
 def test_an_agent_reads_and_writes_a_scene(app: Flask) -> None:
     client = app.test_client()
     _register(app, client)
@@ -374,6 +449,219 @@ def test_history_is_evenly_spaced_and_holds_the_last_reading(
     points = native_pictures.history_points(Flask(__name__), "sensor.t", hours=24, points=5)
     assert points == [10.0, 10.0, 20.0, 20.0, 30.5]
     assert native_routes.scene_entities({"sources": {"h": {"history": "sensor.t"}}}) == {"sensor.t"}
+    # Without "detail" a source still gives that very list, for older firmware.
+    source = {"history": "sensor.t", "hours": 24, "points": 5}
+    assert native_pictures.history_value(Flask(__name__), "sensor.t", source) == points
+
+
+def _ago(hours: float) -> str:
+    from datetime import UTC, datetime, timedelta
+
+    return (datetime.now(UTC) - timedelta(hours=hours)).isoformat()
+
+
+class _HistoryCore:
+    """Home Assistant's history and statistics, as a graph source reads them."""
+
+    def __init__(self, rows: list[dict[str, Any]], stats: Any = None) -> None:
+        self.rows, self.stats = rows, stats
+        self.asked: list[tuple[str, int]] = []
+
+    def history(self, entity_id: str, hours: int = 24) -> list[dict[str, Any]]:
+        self.asked.append(("history", hours))
+        return self.rows
+
+    def statistics(self, entity_id: str, hours: int = 24) -> list[dict[str, Any]]:
+        self.asked.append(("statistics", hours))
+        if isinstance(self.stats, Exception):
+            raise self.stats
+        return list(self.stats or [])
+
+
+def test_a_detailed_history_has_its_times_buckets_and_gaps(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app import native_pictures
+
+    core = _HistoryCore(
+        [
+            {"state": "10", "last_changed": _ago(30)},
+            {"state": "14", "last_changed": _ago(20)},
+            {"state": "12", "last_changed": _ago(19)},
+            {"state": "unavailable", "last_changed": _ago(15)},
+            {"state": "heat", "last_changed": _ago(13)},  # a word, passed over
+            {"state": "20", "last_changed": _ago(8)},
+            {"state": "25", "last_changed": _ago(5)},
+            {"state": "22", "last_changed": _ago(3)},
+        ]
+    )
+    monkeypatch.setattr(native_pictures, "_ha", lambda app: core)
+    before = time.time()
+    got = native_pictures.history_value(
+        Flask(__name__), "sensor.t", {"history": "sensor.t", "points": 5, "detail": True}
+    )
+    assert set(got) == {"from", "to", "points", "min", "max"}
+    assert abs(got["to"] - before) < 5 and got["to"] - got["from"] == pytest.approx(
+        24 * 3600, abs=1
+    )
+    # Each point is the last reading at or before its moment; null where the
+    # entity was unavailable; min and max are what the stretch since the
+    # moment before held, or the point where nothing was read in it.
+    assert got["points"] == [10.0, 12.0, None, 20.0, 22.0]
+    assert got["min"] == [10.0, 12.0, None, 20.0, 22.0]
+    assert got["max"] == [10.0, 14.0, None, 20.0, 25.0]
+    # A day is read from the raw states, never from the statistics.
+    assert core.asked == [("history", 24)]
+
+
+def test_on_and_off_states_graph_as_steps(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app import native_pictures
+
+    core = _HistoryCore(
+        [
+            {"state": "off", "last_changed": _ago(30)},
+            {"state": "on", "last_changed": _ago(10)},
+            {"state": "off", "last_changed": _ago(4)},
+            {"state": "on", "last_changed": _ago(3)},
+            {"state": "off", "last_changed": _ago(1)},
+        ]
+    )
+    monkeypatch.setattr(native_pictures, "_ha", lambda app: core)
+    got = native_pictures.history_detail(Flask(__name__), "binary_sensor.door", 24, 5)
+    assert got["points"] == [0.0, 0.0, 0.0, 1.0, 0.0]
+    assert got["max"][-1] == 1.0 and got["min"][-1] == 0.0
+    words = {
+        "on": 1.0,
+        "off": 0.0,
+        "open": 1.0,
+        "closed": 0.0,
+        "home": 1.0,
+        "not_home": 0.0,
+        "true": 1.0,
+        "false": 0.0,
+        "detected": 1.0,
+        "clear": 0.0,
+        "locked": 1.0,
+        "unlocked": 0.0,
+    }
+    for word, number in words.items():
+        assert native_pictures._reading(word) == (True, number)
+    assert native_pictures._reading("unknown") == (True, None)
+    assert native_pictures._reading("heat") == (False, None)
+
+
+def test_a_long_history_is_read_from_the_statistics(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app import native_pictures
+
+    now = time.time()
+    hours = [
+        {"start": now - 72 * 3600 + k * 3600 - 1, "mean": k, "min": k - 1, "max": k + 1}
+        for k in range(72)
+    ]
+    core = _HistoryCore([], hours)
+    monkeypatch.setattr(native_pictures, "_ha", lambda app: core)
+    got = native_pictures.history_detail(Flask(__name__), "sensor.t", 72, 4)
+    assert core.asked == [("statistics", 72)]
+    # The mean of the hours each stretch touches, their lowest and highest.
+    assert got["points"][0] == 0.0 and got["min"][0] == -1.0 and got["max"][0] == 1.0
+    assert got["points"][1] == 12.0 and got["min"][1] == -1.0 and got["max"][1] == 25.0
+    assert got["points"][3] == 59.5 and got["min"][3] == 47.0 and got["max"][3] == 72.0
+    # Milliseconds, as newer Home Assistant says them, read the same.
+    core.stats = [{**h, "start": h["start"] * 1000} for h in hours]
+    assert native_pictures.history_detail(Flask(__name__), "sensor.t", 72, 4) == got
+
+
+def test_a_long_history_without_statistics_reads_the_raw_states(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app import native_pictures
+
+    rows = [{"state": "5", "last_changed": _ago(100)}, {"state": "7", "last_changed": _ago(10)}]
+    for stats in ([], RuntimeError("no recorder")):
+        core = _HistoryCore(rows, stats)
+        monkeypatch.setattr(native_pictures, "_ha", lambda app, c=core: c)
+        got = native_pictures.history_detail(Flask(__name__), "binary_sensor.t", 24 * 7, 3)
+        assert core.asked == [("statistics", 168), ("history", 168)]
+        assert got["points"] == [5.0, 5.0, 7.0]
+    # A gap in the statistics is a gap, the hour not yet summed up is not.
+    now = time.time()
+    core = _HistoryCore([], [{"start": now - 72 * 3600 - 1, "mean": 3.0}])
+    monkeypatch.setattr(native_pictures, "_ha", lambda app: core)
+    got = native_pictures.history_detail(Flask(__name__), "sensor.t", 72, 4)
+    assert got["points"] == [3.0, 3.0, None, None]
+    core.stats = [{"start": now - 2.5 * 3600, "mean": 3.0}]
+    got = native_pictures.history_detail(Flask(__name__), "sensor.t", 72, 400)
+    assert got["points"][0] is None and got["points"][-1] == 3.0
+    assert got["points"].count(None) > 350
+
+
+def test_a_history_source_is_held_within_bounds() -> None:
+    from app import native_pictures
+
+    window = native_pictures.history_window
+    # The detailed form: an hour to ninety days, two to four hundred points.
+    assert window({"hours": 99999, "points": 1, "detail": True}) == (24 * 90, 2, True)
+    assert window({"hours": -3, "points": 9999, "detail": True}) == (1, 400, True)
+    # The list keeps the bounds it always had.
+    assert window({"hours": 99999, "points": 9999}) == (24 * 14, 200, False)
+    # Nothing, nought or nonsense is the default; only true asks for detail.
+    assert window({"hours": "abc", "points": 0, "detail": "yes"}) == (24, 48, False)
+    assert window({}) == (24, 48, False)
+
+
+def test_a_detailed_history_is_cached_apart_from_the_list(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app import native_pictures
+
+    calls: list[dict[str, Any]] = []
+
+    def value(_app: Flask, entity: str, source: dict[str, Any]) -> Any:
+        calls.append(source)
+        return {"points": [1, 2]} if source.get("detail") else [1, 2]
+
+    monkeypatch.setattr(native_pictures, "history_value", value)
+    plain = {"history": "sensor.t", "hours": 24, "points": 48}
+    detail = {**plain, "detail": True}
+    assert native_routes._source_value(app, object(), plain) == (True, [1, 2])
+    assert native_routes._source_value(app, object(), detail) == (True, {"points": [1, 2]})
+    # Asked again inside the time it is good for, neither is read again; a
+    # number written as text names the same reading.
+    assert native_routes._source_value(app, object(), dict(detail)) == (True, {"points": [1, 2]})
+    assert native_routes._source_value(app, object(), {**plain, "points": "48"})[0]
+    assert len(calls) == 2
+    assert native_routes._source_value(app, object(), {**detail, "hours": 72})[0]
+    assert len(calls) == 3
+
+
+def test_a_convert_on_history_and_ha_comes_after_the_cache_and_the_source_s_own(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app import native_pictures
+
+    calls: list[str] = []
+
+    def value(_app: Flask, entity: str, source: dict[str, Any]) -> Any:
+        calls.append(entity)
+        return [68, 86]
+
+    monkeypatch.setattr(native_pictures, "history_value", value)
+    plain = {"history": "sensor.f", "hours": 24, "points": 48}
+    assert native_routes._source_value(app, object(), plain) == (True, [68, 86])
+    celsius = {**plain, "convert": {"unit": "F>C"}}
+    assert native_routes._source_value(app, object(), celsius) == (True, [20, 30])
+    assert calls == ["sensor.f"]  # the reading is shared, the convert is not cached
+
+    class Ha:
+        def get_state(self, entity: str) -> dict[str, Any]:
+            return {"state": "on", "attributes": {"brightness": 128}}
+
+    lamp = {"ha": "light.x", "attribute": "brightness", "percent_of": 255}
+    assert native_routes._source_value(app, Ha(), lamp) == (True, 50)
+    halved = {**lamp, "convert": [{"scale": 0.5}, {"round": 0}]}
+    assert native_routes._source_value(app, Ha(), halved) == (True, 25)
+    door = {"ha": "light.x", "on_state": "on", "convert": {"map": {"true": "Lit"}}}
+    assert native_routes._source_value(app, Ha(), door) == (True, "Lit")
 
 
 def test_a_palette_from_a_picture_reads_on_itself() -> None:
@@ -477,6 +765,65 @@ def test_a_widget_feeds_a_scene_its_data(app: Flask, monkeypatch: pytest.MonkeyP
     )
     assert got.get_json()["values"] == {"out": 18.4, "out2": 18.4}
     assert calls == ["weather"]  # one fetch feeds every key that reads the widget
+
+
+def test_a_widget_source_with_a_convert_resolves(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from zoneinfo import ZoneInfo
+
+    from app import native_pictures
+
+    client = app.test_client()
+    _register(app, client)
+    calls = []
+    departures = [
+        {"scheduled": "2099-12-09T00:34:00Z", "estimated": None, "direction_name": "Mernda"},
+        {
+            "scheduled": "2099-12-09T00:24:00Z",
+            "estimated": "2099-12-09T00:25:00Z",
+            "direction_name": "City",
+        },
+    ]
+
+    def probe(app_: Flask, key: str, options: Any) -> tuple[Any, str, str | None]:
+        calls.append(key)
+        return {"departures": departures, "stop_id": 1226}, "live", None
+
+    monkeypatch.setattr(native_pictures, "widget_probe", probe)
+    monkeypatch.setitem(app.config, "RESOLVE_TIMEZONE", lambda: ZoneInfo("Australia/Melbourne"))
+    widget = {"widget": "public_transport_times", "options": {"stop_id": 1226, "route_type": 0}}
+    got = client.post(
+        "/devices/native/sticky/preview.json",
+        json={
+            "sources": {
+                "times": {**widget, "field": "departures[].scheduled", "convert": "H:mm"},
+                "city": {
+                    **widget,
+                    "field": "departures",
+                    "convert": [
+                        {"filter": {"field": "direction_name", "equals": "City"}},
+                        {
+                            "fields": {
+                                "late": {
+                                    "minus": ["estimated", "scheduled"],
+                                    "convert": {"minutes": True},
+                                }
+                            }
+                        },
+                    ],
+                    "rows": {"text": "direction_name", "late": {"field": "late"}},
+                },
+                "how_many": {**widget, "field": "departures", "count": True},
+            }
+        },
+    )
+    values = got.get_json()["values"]
+    assert values["times"] == ["11:34", "11:24"]
+    assert values["city"] == [{"text": "City", "late": 1}]
+    assert values["how_many"] == 2
+    # The fetch is cached as it came: three converts of one widget, one fetch.
+    assert calls == ["public_transport_times"]
 
 
 def test_a_picture_can_be_named_by_an_address_in_a_widget_s_data(
@@ -1098,3 +1445,709 @@ def test_hold_for_on_the_send_page_is_how_long_it_stays_over_a_panel(app: Flask)
     )
     got = client.get("/api/v1/device/sticky/native/scene", headers=token).get_json()
     assert got["alerts"][-1]["for"] == 60
+
+
+def _second_screen(app: Flask, client: FlaskClient, device_id: str = "wall") -> None:
+    code = app.config["PAIRING_STORE"].issue(note="test").code
+    resp = client.post(
+        "/api/v1/device/register",
+        headers={"X-Pairing-Code": code, "Content-Type": "application/json"},
+        data=json.dumps(
+            {"device_id": device_id, "kind": "esp32_client", "panel_w": 480, "panel_h": 480}
+        ),
+    )
+    assert resp.status_code == 201
+
+
+def test_a_control_panel_can_be_put_on_other_screens(app: Flask) -> None:
+    client = app.test_client()
+    _register(app, client)
+    _second_screen(app, client)
+    registry = app.config["DEVICE_REGISTRY"]
+    sticky, wall = registry.get("sticky"), registry.get("wall")
+    client.put("/devices/native/sticky/scene.json", json=SCENE)
+
+    # A screen that cannot draw a panel is not offered; one that can is.
+    rows = client.get("/devices/native/sticky/screens.json").get_json()["screens"]
+    assert [(r["id"], r["here"], r["on"]) for r in rows] == [("sticky", True, True)]
+    refused = client.post(
+        "/devices/native/sticky/screens.json", json={"screen": "wall", "on": True}
+    )
+    assert refused.status_code == 400
+    app.config["NATIVE_HUB"].note_firmware("wall", True, True)
+    rows = client.get("/devices/native/sticky/screens.json").get_json()["screens"]
+    assert [(r["id"], r["on"]) for r in rows] == [("sticky", True), ("wall", False)]
+
+    # Ticking it gives that screen a panel with the same scene and name.
+    client.post("/devices/native/sticky/panels/main/rename", json={"name": "Music"})
+    got = client.post("/devices/native/sticky/screens.json", json={"screen": "wall", "on": True})
+    row = next(r for r in got.get_json()["screens"] if r["id"] == "wall")
+    assert row["on"] is True and row["shown"] is False
+    theirs = native_routes.panels(wall)
+    assert len(theirs) == 1 and theirs[0]["name"] == "Music"
+    there = theirs[0]["id"]
+    assert row["url"].endswith(f"/devices/native/wall?panel={there}")
+    assert native_routes.load_scene(wall, there) == native_routes.load_scene(sticky, "main")
+    # It does not turn the other screen over to it; that stays the screen's own.
+    assert native_routes.device_enabled(wall) is False
+    # Ticking twice makes no second panel.
+    client.post("/devices/native/sticky/screens.json", json={"screen": "wall", "on": True})
+    assert len(native_routes.panels(wall)) == 1
+
+    # A save on either screen reaches the other, and so does a new name.
+    changed = json.loads(json.dumps(SCENE))
+    changed["data"]["note"] = "from the sticky"
+    client.put("/devices/native/sticky/scene.json", json=changed)
+    assert native_routes.load_scene(wall, there)["data"]["note"] == "from the sticky"
+    changed["data"]["note"] = "from the wall"
+    client.put(f"/devices/native/wall/scene.json?panel={there}", json=changed)
+    assert native_routes.load_scene(sticky, "main")["data"]["note"] == "from the wall"
+    client.post(f"/devices/native/wall/panels/{there}/rename", json={"name": "Records"})
+    assert native_routes.panels(sticky)[0]["name"] == "Records"
+    assert "and 1 more" in client.get("/devices/native/sticky").get_data(as_text=True)
+
+    # A picture uploaded on one screen goes with a scene that names it.
+    held = native_routes.assets_dir(sticky)
+    held.mkdir(parents=True, exist_ok=True)
+    (held / "0123456789abcdef.png").write_bytes(b"png")
+    changed["sources"] = {"cover": {"picture": {"file": "0123456789abcdef.png"}}}
+    client.put("/devices/native/sticky/scene.json", json=changed)
+    assert (native_routes.assets_dir(wall) / "0123456789abcdef.png").read_bytes() == b"png"
+
+    # Unticking takes it off that screen and leaves this one's alone. The
+    # screen being edited cannot be unticked.
+    assert (
+        client.post(
+            "/devices/native/sticky/screens.json", json={"screen": "sticky", "on": False}
+        ).status_code
+        == 404
+    )
+    client.post("/devices/native/sticky/screens.json", json={"screen": "wall", "on": False})
+    assert native_routes.panels(wall) == []
+    assert native_routes.load_scene(sticky, "main")["data"]["note"] == "from the wall"
+    changed["data"]["note"] = "alone again"
+    client.put("/devices/native/sticky/scene.json", json=changed)
+    assert native_routes.panels(wall) == []
+
+
+def _jpeg(colour: str, size: tuple[int, int] = (640, 360)) -> bytes:
+    import io
+
+    from PIL import Image
+
+    out = io.BytesIO()
+    Image.new("RGB", size, colour).save(out, format="JPEG")
+    return out.getvalue()
+
+
+def test_a_camera_stream_is_cut_into_its_frames() -> None:
+    from app import native_live
+
+    one, two = _jpeg("red"), _jpeg("blue")
+    # Parts that say their length, as Home Assistant sends them.
+    buf = bytearray()
+    for frame in (one, two):
+        buf += b"--frameboundary\r\nContent-Type: image/jpeg\r\n"
+        buf += f"Content-Length: {len(frame)}\r\n\r\n".encode() + frame + b"\r\n"
+    assert native_live.split_frames(buf) == [one, two]
+    # Parts that do not: cut at the end-of-image mark, and a frame still
+    # arriving waits for the rest of itself.
+    buf = bytearray(b"--b\r\n\r\n" + one + b"\r\n--b\r\n\r\n" + two[:100])
+    assert native_live.split_frames(buf) == [one]
+    buf += two[100:]
+    assert native_live.split_frames(buf) == [two]
+
+
+def test_a_lit_screen_that_asks_for_jpeg_gets_one(app: Flask) -> None:
+    import io
+
+    from PIL import Image
+
+    client = app.test_client()
+    auth = _register(app, client)
+    device = app.config["DEVICE_REGISTRY"].get("sticky")
+    held = native_routes.assets_dir(device)
+    held.mkdir(parents=True, exist_ok=True)
+    buf = io.BytesIO()
+    Image.new("RGB", (200, 100), "#3060c0").save(buf, format="PNG")
+    (held / "0123456789abcdef.png").write_bytes(buf.getvalue())
+    scene = json.loads(json.dumps(SCENE))
+    scene["sources"] = {"cover": {"picture": {"file": "0123456789abcdef.png"}}}
+    client.put("/devices/native/sticky/scene.json", json=scene)
+
+    url = "/api/v1/device/sticky/native/image/cover?w=96&h=64"
+    got = client.get(url + "&inks=0&fmt=jpeg", headers=auth)
+    assert got.status_code == 200 and got.mimetype == "image/jpeg"
+    img = Image.open(io.BytesIO(got.data))
+    # The size it is drawn at, and baseline: the small decoders read no other.
+    assert img.format == "JPEG" and img.size == (96, 64)
+    assert not img.info.get("progressive")
+    # Without the word it is the pixels, as it always was.
+    raw = client.get(url + "&inks=0", headers=auth)
+    assert raw.mimetype == "application/octet-stream" and len(raw.data) == 96 * 64 * 2
+    # Paper never gets a JPEG, whatever it asks.
+    paper = client.get(url + "&inks=4&fmt=jpeg", headers=auth)
+    assert paper.mimetype == "application/octet-stream" and len(paper.data) == 96 * 64
+
+
+def test_a_live_camera_is_answered_from_its_stream(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import io
+    import threading
+
+    from PIL import Image
+
+    from app import native_live, native_pictures
+
+    frames = [_jpeg("red"), _jpeg("blue")]
+    more, done = threading.Event(), threading.Event()
+    opened: list[str] = []
+    features = [0]  # a camera that only makes JPEGs
+
+    class _Stream:
+        def __init__(self) -> None:
+            self.sent = 0
+
+        def __enter__(self) -> _Stream:
+            return self
+
+        def __exit__(self, *exc: object) -> None:
+            return None
+
+        def read1(self, _n: int) -> bytes:
+            if self.sent == 1:
+                more.wait(5)
+            if self.sent >= len(frames):
+                # A camera's stream does not end; this one waits to be let go.
+                done.wait(5)
+                return b""
+            frame = frames[self.sent]
+            self.sent += 1
+            head = f"--f\r\nContent-Type: image/jpeg\r\nContent-Length: {len(frame)}\r\n\r\n"
+            return head.encode() + frame + b"\r\n"
+
+    class _Ha:
+        @staticmethod
+        def base_url() -> str:
+            return "http://ha.test"
+
+        @staticmethod
+        def _headers() -> dict[str, str]:
+            # As the real module does: its token is in the app's settings,
+            # found through the app context, also on the camera's own thread.
+            from flask import current_app
+
+            assert current_app.config["SETTINGS_STORE"] is not None
+            return {}
+
+        @staticmethod
+        def get_state(entity_id: str) -> dict[str, Any]:
+            return {"attributes": {"supported_features": features[0]}}
+
+        @staticmethod
+        def _urlopen(req: Any, *, timeout: float) -> Any:
+            opened.append(req.full_url)
+            if "/camera_proxy/" in req.full_url:
+                return io.BytesIO(_jpeg("green"))
+            return _Stream()
+
+    monkeypatch.setattr(native_pictures, "_ha", lambda _app: _Ha)
+    client = app.test_client()
+    auth = _register(app, client)
+    scene = json.loads(json.dumps(SCENE))
+    scene["sources"] = {"cam": {"picture": {"ha": "camera.porch"}}}
+    scene["pages"][0]["root"] = {"type": "image", "bind": "cam", "live": 5}
+    client.put("/devices/native/sticky/scene.json", json=scene)
+    url = "/api/v1/device/sticky/native/image/cam?w=128&h=128&inks=0&fmt=jpeg"
+    try:
+        first = client.get(url, headers=auth)
+        assert first.status_code == 200 and first.mimetype == "image/jpeg"
+        img = Image.open(io.BytesIO(first.data)).convert("RGB")
+        assert img.size == (128, 128)
+        r, _g, b = img.getpixel((64, 64))
+        assert r > 200 and b < 60
+        assert opened == ["http://ha.test/api/camera_proxy_stream/camera.porch"]
+        # Asked again before the camera has a new frame: the same one, not packed twice.
+        assert client.get(url, headers=auth).data == first.data
+        # The camera's next frame is the next answer; the stream was opened once.
+        more.set()
+        for _ in range(100):
+            again = client.get(url, headers=auth)
+            if again.data != first.data:
+                break
+            time.sleep(0.02)
+        r, _g, b = Image.open(io.BytesIO(again.data)).convert("RGB").getpixel((64, 64))
+        assert b > 200 and r < 60
+        assert opened.count("http://ha.test/api/camera_proxy_stream/camera.porch") == 1
+        assert native_live.watching() == ["camera.porch"]
+
+        # A camera that is a video stream: Home Assistant's made-up run of
+        # JPEGs is not read at all, and it is asked for stills.
+        done.set()
+        native_live.stop_all()
+        opened.clear()
+        features[0] = 2
+        still = client.get(url, headers=auth)
+        r, g, b = Image.open(io.BytesIO(still.data)).convert("RGB").getpixel((64, 64))
+        assert g > 100 and r < 60 and b < 60
+        assert opened and all("/api/camera_proxy/camera.porch" in u for u in opened)
+    finally:
+        more.set()
+        done.set()
+        native_live.stop_all()
+
+
+def test_a_video_camera_is_watched_over_webrtc(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Where Home Assistant offers WebRTC for a camera, the server is its
+    viewer: the offer goes over the WebSocket API, the answer comes back as
+    an event, and the pictures are decoded out of the video that follows. The
+    other end here is a real one, in this process: aiortc answering with a
+    track of blue pictures, so the video crosses a real connection."""
+    import asyncio
+    import contextlib
+    import io
+    import queue
+    import threading
+
+    pytest.importorskip("av")
+    aiortc = pytest.importorskip("aiortc")
+    import av
+    from PIL import Image
+
+    from app import native_live, native_pictures
+
+    class _Blue(aiortc.VideoStreamTrack):  # type: ignore[misc]
+        async def recv(self) -> Any:
+            pts, time_base = await self.next_timestamp()
+            frame = av.VideoFrame.from_image(Image.new("RGB", (320, 240), "#1030e0"))
+            frame.pts, frame.time_base = pts, time_base
+            return frame
+
+    loop = asyncio.new_event_loop()
+    runner = threading.Thread(target=loop.run_forever, daemon=True)
+    runner.start()
+    peers: list[Any] = []
+    sent: list[dict[str, Any]] = []
+
+    async def _answer(offer: str) -> str:
+        pc = aiortc.RTCPeerConnection()
+        peers.append(pc)
+        pc.addTrack(_Blue())
+        await pc.setRemoteDescription(aiortc.RTCSessionDescription(sdp=offer, type="offer"))
+        await pc.setLocalDescription(await pc.createAnswer())
+        return str(pc.localDescription.sdp)
+
+    class _Socket:
+        def __init__(self) -> None:
+            self.said: queue.Queue[str] = queue.Queue()
+
+        def send(self, text: str) -> None:
+            command = json.loads(text)
+            sent.append(command)
+            self.said.put(
+                json.dumps({"id": command["id"], "type": "result", "success": True, "result": None})
+            )
+            event = {"type": "session", "session_id": "one"}
+            self.said.put(json.dumps({"id": command["id"], "type": "event", "event": event}))
+            answer = asyncio.run_coroutine_threadsafe(_answer(command["offer"]), loop).result(20)
+            event = {"type": "answer", "answer": answer}
+            self.said.put(json.dumps({"id": command["id"], "type": "event", "event": event}))
+
+        def recv(self, timeout: float | None = None) -> str:
+            try:
+                return self.said.get(timeout=timeout)
+            except queue.Empty:
+                raise TimeoutError from None
+
+    class _Ha:
+        @staticmethod
+        def base_url() -> str:
+            return "http://ha.test"
+
+        @staticmethod
+        def _headers() -> dict[str, str]:
+            return {}
+
+        @staticmethod
+        def get_state(entity_id: str) -> dict[str, Any]:
+            return {"attributes": {"supported_features": 2}}
+
+        @staticmethod
+        @contextlib.contextmanager
+        def ws_open(*, timeout: float = 15.0) -> Any:
+            yield _Socket()
+
+        @staticmethod
+        def ws_command(command: dict[str, Any], *, timeout: float = 15.0) -> dict[str, Any]:
+            raise AssertionError("HLS was asked for though WebRTC gave pictures")
+
+        @staticmethod
+        def _urlopen(req: Any, *, timeout: float) -> Any:
+            # Its still, shown while the video is being opened.
+            return io.BytesIO(_jpeg("green"))
+
+    monkeypatch.setattr(native_pictures, "_ha", lambda _app: _Ha)
+    client = app.test_client()
+    auth = _register(app, client)
+    scene = json.loads(json.dumps(SCENE))
+    scene["sources"] = {"cam": {"picture": {"ha": "camera.printer"}}}
+    scene["pages"][0]["root"] = {"type": "image", "bind": "cam", "live": True}
+    client.put("/devices/native/sticky/scene.json", json=scene)
+    url = "/api/v1/device/sticky/native/image/cam?w=128&h=96&inks=0&fmt=jpeg"
+    try:
+        seen = (0, 0, 0)
+        for _ in range(400):
+            got = client.get(url, headers=auth)
+            assert got.status_code == 200 and got.mimetype == "image/jpeg"
+            seen = Image.open(io.BytesIO(got.data)).convert("RGB").getpixel((64, 48))
+            if seen[2] > 180 and seen[1] < 100:
+                break
+            time.sleep(0.02)
+        # The video's own picture, not the still.
+        assert seen[2] > 180 and seen[0] < 80 and seen[1] < 100
+        assert sent[0]["type"] == "camera/webrtc/offer" and sent[0]["entity_id"] == "camera.printer"
+        assert "m=video" in sent[0]["offer"]
+    finally:
+        native_live.stop_all()
+        for pc in peers:
+            asyncio.run_coroutine_threadsafe(pc.close(), loop).result(10)
+        loop.call_soon_threadsafe(loop.stop)
+        runner.join(10)
+        loop.close()
+
+
+def test_a_fast_video_camera_has_every_second_picture_kept() -> None:
+    """A camera at 60 pictures a second is thinned to 30, not to 20, and one
+    at 30 keeps them all: which pictures are kept goes by their own stamps,
+    with a little to spare."""
+    from app import native_live
+
+    def kept_of(fps: float, seconds: int = 2) -> int:
+        kept: float | None = None
+        count = 0
+        for i in range(int(fps * seconds)):
+            at = i / fps
+            if native_live.keeps(at, kept):
+                kept = at
+                count += 1
+        return count
+
+    assert kept_of(60) == 60
+    assert kept_of(50) == 50
+    assert kept_of(30) == 60
+    assert kept_of(25) == 50
+    assert kept_of(15) == 30
+    assert kept_of(10) == 20
+    # A stream that starts its stamps again is not held up by the old one.
+    assert native_live.keeps(0.0, 12.5)
+
+
+def test_a_video_camera_is_decoded_from_its_stream(
+    app: Flask, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    import contextlib
+    import io
+    import sys
+
+    av = pytest.importorskip("av")
+    from PIL import Image
+
+    from app import native_live, native_pictures
+
+    # A second of video: blue all through.
+    clip = tmp_path / "camera.mp4"
+    with av.open(str(clip), "w") as out:
+        stream = out.add_stream("mpeg4", rate=15)
+        stream.width, stream.height, stream.pix_fmt = 320, 240, "yuv420p"
+        for _ in range(15):
+            frame = av.VideoFrame.from_image(Image.new("RGB", (320, 240), "#1030e0"))
+            for packet in stream.encode(frame):
+                out.mux(packet)
+        for packet in stream.encode():
+            out.mux(packet)
+    asked: list[dict[str, Any]] = []
+    offered: list[dict[str, Any]] = []
+
+    class _Ha:
+        @staticmethod
+        def base_url() -> str:
+            return "http://ha.test"
+
+        @staticmethod
+        def _headers() -> dict[str, str]:
+            return {}
+
+        @staticmethod
+        def get_state(entity_id: str) -> dict[str, Any]:
+            return {"attributes": {"supported_features": 2}}
+
+        @staticmethod
+        @contextlib.contextmanager
+        def ws_open(*, timeout: float = 15.0) -> Any:
+            # A camera Home Assistant has no WebRTC for: the offer is refused.
+            class _Refuses:
+                def send(self, text: str) -> None:
+                    offered.append(json.loads(text))
+
+                def recv(self, timeout: float | None = None) -> str:
+                    error = {
+                        "code": "webrtc_offer_failed",
+                        "message": "Camera does not support WebRTC",
+                    }
+                    return json.dumps({"id": 1, "type": "result", "success": False, "error": error})
+
+            yield _Refuses()
+
+        @staticmethod
+        def ws_command(command: dict[str, Any], *, timeout: float = 15.0) -> dict[str, Any]:
+            asked.append(command)
+            return {"success": True, "result": {"url": clip.as_uri()}}
+
+        @staticmethod
+        def _urlopen(req: Any, *, timeout: float) -> Any:
+            # Its still, shown while the video is being opened.
+            return io.BytesIO(_jpeg("green"))
+
+    monkeypatch.setattr(native_pictures, "_ha", lambda _app: _Ha)
+    client = app.test_client()
+    auth = _register(app, client)
+    scene = json.loads(json.dumps(SCENE))
+    scene["sources"] = {"cam": {"picture": {"ha": "camera.printer"}}}
+    scene["pages"][0]["root"] = {"type": "image", "bind": "cam", "live": True}
+    client.put("/devices/native/sticky/scene.json", json=scene)
+    url = "/api/v1/device/sticky/native/image/cam?w=128&h=96&inks=0&fmt=jpeg"
+    try:
+        seen = (0, 0, 0)
+        for _ in range(200):
+            got = client.get(url, headers=auth)
+            assert got.status_code == 200 and got.mimetype == "image/jpeg"
+            img = Image.open(io.BytesIO(got.data)).convert("RGB")
+            assert img.size == (128, 96)
+            seen = img.getpixel((64, 48))
+            if seen[2] > 180 and seen[1] < 100:
+                break
+            time.sleep(0.02)
+        # The video's own picture, not the still.
+        assert seen[2] > 180 and seen[0] < 80 and seen[1] < 100
+        # WebRTC was tried first and refused; HLS had the camera after that.
+        if "aiortc" in sys.modules:
+            assert offered and offered[0]["type"] == "camera/webrtc/offer"
+        assert asked[0] == {"type": "camera/stream", "entity_id": "camera.printer", "format": "hls"}
+    finally:
+        native_live.stop_all()
+
+
+def test_a_live_picture_is_sized_by_its_quality_for_a_screen_that_scales() -> None:
+    from app import native_pictures
+    from app.native_routes import _live_quality
+
+    # A screen that shows a picture as it comes is sent the size it asked for.
+    assert native_pictures.live_size(1275, 677, "low", fit=False) == (1275, 677)
+    # One that scales is sent whole blocks, and a share of the size.
+    assert native_pictures.live_size(1275, 677, "high", fit=True) == (1264, 672)
+    assert native_pictures.live_size(1280, 800, "low", fit=True) == (640, 400)
+    assert native_pictures.live_size(1280, 800, "medium", fit=True) == (848, 528)
+    assert native_pictures.live_size(1280, 800, "what", fit=True) == (1280, 800)
+    assert native_pictures.live_size(20, 20, "low", fit=True) == (16, 16)
+
+    pages = [
+        {
+            "root": {
+                "type": "box",
+                "children": [
+                    {"type": "image", "bind": "still", "quality": "low"},
+                    {"type": "image", "bind": "cam", "live": 10, "quality": "low"},
+                    {"type": "image", "bind": "other", "live": True, "quality": "best"},
+                ],
+            }
+        }
+    ]
+    assert _live_quality(pages, "cam") == "low"
+    assert _live_quality(pages, "still") is None
+    assert _live_quality(pages, "other") is None
+
+
+def test_a_screen_s_own_sheet_changes_its_panel_and_its_light(app: Flask) -> None:
+    client = app.test_client()
+    token = _register(app, client)
+    device = app.config["DEVICE_REGISTRY"].get("sticky")
+    app.config["NATIVE_HUB"].note_firmware("sticky", True, True)
+    client.put("/devices/native/sticky/scene.json", json=SCENE)
+
+    def scene() -> dict[str, Any]:
+        return client.get("/api/v1/device/sticky/native/scene", headers=token).get_json()
+
+    def act(action: str, value: Any) -> int:
+        return client.post(
+            "/api/v1/device/sticky/native/action",
+            headers=token,
+            json={"id": action, "value": value},
+        ).status_code
+
+    # With one panel there is nothing to choose from, and no level was set.
+    assert "_panels" not in scene() and "light" not in scene()
+    made = client.post(
+        "/pages/new",
+        data={"layout_kind": "native", "native_device": "sticky", "name": "Evening"},
+    )
+    second = made.headers["Location"].rsplit("panel=", 1)[1]
+    assert scene()["_panels"] == [
+        {"id": "main", "name": "Control panel"},
+        {"id": second, "name": "Evening"},
+    ]
+    assert scene()["_panel"] == "main"
+    # The panel chosen on the glass is the one the screen draws from then on.
+    assert act("_panel", second) == 200
+    assert native_routes.active_panel(device) == second
+    assert scene()["_panel"] == second
+    assert act("_panel", "nosuch") == 422
+    assert act("_panel", 7) == 422
+    assert native_routes.active_panel(device) == second
+    # The level set on the glass is kept and handed back, within its limits.
+    assert act("_light", 45) == 200
+    assert scene()["light"] == 45
+    assert act("_light", 2) == 200
+    assert scene()["light"] == 10
+    assert act("_light", "bright") == 422
+    assert act("_light", True) == 422
+    assert scene()["light"] == 10
+    # All of it is no level at all: the scene says nothing.
+    assert act("_light", 100) == 200
+    assert "light" not in scene()
+
+
+def test_the_sheet_s_touch_settings_are_kept_and_handed_back(app: Flask) -> None:
+    client = app.test_client()
+    token = _register(app, client)
+    app.config["NATIVE_HUB"].note_firmware("sticky", True, True)
+    client.put("/devices/native/sticky/scene.json", json=SCENE)
+
+    def scene() -> dict[str, Any]:
+        return client.get("/api/v1/device/sticky/native/scene", headers=token).get_json()
+
+    def act(action: str, value: Any) -> int:
+        return client.post(
+            "/api/v1/device/sticky/native/action",
+            headers=token,
+            json={"id": action, "value": value},
+        ).status_code
+
+    # Nothing chosen: Normal, and no ring, which the scene says by saying nothing.
+    assert "touch" not in scene() and "touch_ring" not in scene()
+    # How firm a touch is taken, as chosen on the glass.
+    assert act("_touch", "firm") == 200
+    assert scene()["touch"] == "firm"
+    assert act("_touch", "light") == 200
+    assert scene()["touch"] == "light"
+    assert act("_touch", "hard") == 422
+    assert act("_touch", 2) == 422
+    assert act("_touch", None) == 422
+    assert scene()["touch"] == "light"
+    assert act("_touch", "normal") == 200
+    assert "touch" not in scene()
+    # The ring where the glass is touched, the person's own.
+    assert act("_touch_ring", True) == 200
+    assert scene()["touch_ring"] is True
+    assert act("_touch_ring", "yes") == 422
+    assert act("_touch_ring", 1) == 422
+    assert scene()["touch_ring"] is True
+    assert act("_touch_ring", False) == 200
+    assert "touch_ring" not in scene()
+
+
+def test_what_a_hand_chose_on_the_sheet_wins_over_the_scene(app: Flask) -> None:
+    client = app.test_client()
+    token = _register(app, client)
+    app.config["NATIVE_HUB"].note_firmware("sticky", True, True)
+    client.put(
+        "/devices/native/sticky/scene.json",
+        json={**SCENE, "touch": "firm", "touch_ring": True},
+    )
+
+    def scene() -> dict[str, Any]:
+        return client.get("/api/v1/device/sticky/native/scene", headers=token).get_json()
+
+    def act(action: str, value: Any) -> int:
+        return client.post(
+            "/api/v1/device/sticky/native/action",
+            headers=token,
+            json={"id": action, "value": value},
+        ).status_code
+
+    # Until a hand chooses, the scene's own words stand.
+    assert scene()["touch"] == "firm" and scene()["touch_ring"] is True
+    assert act("_touch", "normal") == 200
+    assert act("_touch_ring", False) == 200
+    assert "touch" not in scene() and "touch_ring" not in scene()
+
+
+def test_the_sheet_s_credits_are_names_with_an_at_before_them() -> None:
+    shown = native_credits.shown()
+    makers = shown[: len(native_credits.CREDITS)]
+    assert len(native_credits.CREDITS) > 0
+    assert all(
+        name.startswith("@") and name[1:] == plain
+        for name, plain in zip(makers, native_credits.CREDITS, strict=True)
+    )
+
+
+def test_the_sponsors_follow_the_makers_under_a_line_of_their_own() -> None:
+    shown = native_credits.shown()
+    rest = shown[len(native_credits.CREDITS) :]
+    assert rest[:2] == [" ", native_credits.SPONSORS_HEAD]
+    assert rest[2:] == [f"@{name}" for name in native_credits.SPONSORS]
+    # The sheet leaves out an empty line: the gap must be a space, not "".
+    assert all(line for line in shown)
+
+
+def test_a_detailed_history_says_its_zone_only_when_one_is_set(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    from app import native_pictures
+
+    monkeypatch.setattr(native_pictures, "_ha", lambda app: None)
+    flask_app = Flask(__name__)
+    # Left to the system: no "tz", and the device works its zone out itself.
+    assert "tz" not in native_pictures.history_detail(flask_app, "sensor.t", 24, 4)
+    flask_app.config["RESOLVE_TIMEZONE"] = lambda: None
+    assert "tz" not in native_pictures.history_detail(flask_app, "sensor.t", 24, 4)
+    # Set under Settings: its offset at the end of the graph, in seconds east of UTC.
+    zone = ZoneInfo("Australia/Adelaide")
+    flask_app.config["RESOLVE_TIMEZONE"] = lambda: zone
+    got = native_pictures.history_detail(flask_app, "sensor.t", 24, 4)
+    offset = datetime.fromtimestamp(got["to"], zone).utcoffset()
+    assert offset is not None and got["tz"] == int(offset.total_seconds())
+    assert got["tz"] in (9 * 3600 + 1800, 10 * 3600 + 1800)
+
+
+def test_the_editor_is_told_what_will_not_draw(app: Flask) -> None:
+    client = app.test_client()
+    _register(app, client)
+    scene = {
+        "scene": 0,
+        "pages": [
+            {
+                "id": "home",
+                "root": {
+                    "type": "box",
+                    "children": [{"type": "text", "text": "Hi", "colour": "#fff"}],
+                },
+            }
+        ],
+    }
+    got = client.post("/devices/native/sticky/warnings.json", json=scene).get_json()
+    assert got["ok"] is True
+    assert got["warnings"] == [
+        'page[0] "home" > box > text[0]: unknown key "colour" on a text: it is ignored'
+        ' (did you mean "color"?)'
+    ]
+    # Nothing is saved, and what is not JSON is said so.
+    assert "colour" not in json.dumps(client.get("/devices/native/sticky/scene.json").get_json())
+    bad = client.post(
+        "/devices/native/sticky/warnings.json", data="{", content_type="application/json"
+    )
+    assert bad.status_code == 400

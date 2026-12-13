@@ -26,6 +26,23 @@
     }
   }
 
+  // The numbers: seven days or thirty, one set of tiles at a time.
+  function wirePeriods(root) {
+    const tabs = Array.from(root.querySelectorAll("[data-agent-period]"));
+    tabs.forEach((tab) => {
+      tab.addEventListener("click", () => {
+        tabs.forEach((other) => {
+          const on = other === tab;
+          other.classList.toggle("is-on", on);
+          other.setAttribute("aria-selected", on ? "true" : "false");
+        });
+        root.querySelectorAll("[data-agent-period-panel]").forEach((panel) => {
+          panel.hidden = panel.dataset.agentPeriodPanel !== tab.dataset.agentPeriod;
+        });
+      });
+    });
+  }
+
   function wireTabs(root) {
     const tabs = Array.from(root.querySelectorAll("[data-agent-tab]"));
     const panels = Array.from(root.querySelectorAll("[data-agent-panel]"));
@@ -136,5 +153,6 @@
 
   document.querySelectorAll("[data-agent-connect]").forEach(wireTabs);
   wireCopy(document);
+  wirePeriods(document);
   document.querySelectorAll("[data-agent-poll]").forEach(wirePoll);
 })();

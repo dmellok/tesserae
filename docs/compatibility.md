@@ -61,7 +61,7 @@ Supported clients appear under Settings → Devices → Discovered after flashin
 | `esp32_client` | 800×480 | `esp32_bin` | Battery-powered ESP32 firmware that subscribes to tesserae/esp32/frame/bin (retained), paints the panel via SPI, and goes back to deep sleep. |
 | `fraimic` | 1440×2560 | `fraimic_bin` | Fraimic colour e-paper canvas (31.5" Large Canvas or 13.3"), driven over its local REST API with no app, cloud or firmware change. |
 | `koreader_client` | 758×1024 | `esp32_gray_bin`, `esp32_gray2_bin`, `esp32_bw_bin`, `kaleido_png` | Jailbroken Kindle, Kobo, and other e-readers running KOReader with the Tesserae plugin (dmellok/tesserae-koreader). |
-| `meural` | 1080×1920 | `pi_png` | Netgear cloud images or local-network previews. |
+| `meural` | 1080×1920 | `pi_png` | Sign in to Netgear to display one image at a time. |
 | `opendisplay` | 800×480 | `pi_png` | An OpenDisplay BLE e-paper tag, driven by the tesserae-opendisplay bridge. |
 | `opendisplay_ha` | 800×480 | `pi_png` | An OpenDisplay BLE e-paper tag driven through Home Assistant. |
 | `pi_bin_client` | 1424×1200 | `pi_bin` | Raspberry-Pi-side client that consumes the 4-bpp .bin frame. |
@@ -100,6 +100,7 @@ The XIAO 7.5" and TRMNL 7.5" OG DIY Kit also run the TRMNL BYOS firmware if you 
 | [Seeed XIAO ePaper EE04 (7.5" mono)](https://www.seeedstudio.com/XIAO-ePaper-Display-Board-EE04-p-6560.html) | 800×480 | `mono` / `gray_4` | `esp32_bw_client` <br> `esp32_bw_bin`, `esp32_gray2_bin` | `seeed_ee04_75` |
 | [Seeed XIAO ePaper EE05 (2.13" BWRY)](https://www.seeedstudio.com/2-13-Quadruple-Color-ePaper-Display-with-122x250-Pixels-p-5779.html) | 250×122 | `bwry_4` | `esp32_client` (inherit) | `seeed_ee05_213_bwry` |
 | [Seeed XIAO ePaper EE05 (4.26" mono)](https://www.seeedstudio.com/XIAO-ePaper-DIY-Kit-ESP32-S3-EE05.html) | 800×480 | `mono` | `esp32_bw_client` <br> `esp32_bw_bin` | `seeed_ee05_426` |
+| [Seeed reTerminal D1001](https://wiki.seeedstudio.com/getting_started_with_reterminal_d1001/) | 1280×800 | `rgb16` | `esp32_client` <br> `circuitpython_png` | `seeed_reterminal_d1001` |
 | [Seeed reTerminal E1001](https://www.seeedstudio.com/reTerminal-E1001-p-6534.html?sensecap_affiliate=YcT0R1h&referring_service=link) | 800×480 | `mono` | `esp32_bw_client` (inherit) | `seeed_reterminal_e1001` |
 | [Seeed reTerminal E1001 (4-level grayscale)](https://www.seeedstudio.com/reTerminal-E1001-p-6534.html?sensecap_affiliate=YcT0R1h&referring_service=link) | 800×480 | `gray_4` | `esp32_bw_client` <br> `esp32_gray2_bin` | `seeed_reterminal_e1001_gray` |
 | [Seeed reTerminal E1001 (4-level grayscale, legacy glass)](https://www.seeedstudio.com/reTerminal-E1001-p-6534.html?sensecap_affiliate=YcT0R1h&referring_service=link) | 800×480 | `gray_4` | `esp32_bw_client` <br> `esp32_gray2_bin` | `seeed_reterminal_e1001_gray_legacy` |
@@ -201,6 +202,7 @@ reMarkable 2 is confirmed on hardware. reMarkable 1 and Paper Pro builds are not
 | [Waveshare 13.3" Spectra E6 (ESP32-S3)](https://www.waveshare.com/esp32-s3-epaper-13.3e6.htm) | 1200×1600 portrait | `waveshare_e6` | `esp32_client` (inherit) | `waveshare_133e6` |
 | [Waveshare 7.3" e-Paper (F) on an ESP32-S3](https://www.waveshare.com/7.3inch-e-paper-hat-f.htm) | 800×480 | `inky_7colour` | `esp32_client` (inherit) | `waveshare_epaper_73f` |
 | [Waveshare E-Paper ESP32 Driver Board + 7.5" B/W](https://www.waveshare.com/e-paper-esp32-driver-board.htm) | 800×480 | `mono` / `gray_4` | `esp32_bw_client` <br> `esp32_bw_bin`, `esp32_gray2_bin` | `waveshare_esp32_driver_75` |
+| [Waveshare ESP32-S3-Touch-LCD-4](https://www.waveshare.com/esp32-s3-touch-lcd-4.htm) | 480×480 | `rgb16` | `esp32_client` <br> `circuitpython_png` | `waveshare_esp32s3_touch_lcd_4` |
 | [Waveshare ESP32-S3-RLCD-4.2](https://www.waveshare.com/esp32-s3-rlcd-4.2.htm) | 400×300 | `mono` | `esp32_bw_client` <br> `esp32_bw_bin` | `waveshare_rlcd_42` |
 
 ### [Xteink](https://www.xteink.com/)

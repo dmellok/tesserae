@@ -18,6 +18,8 @@
   "min_to_leave": "min pour partir",
   "leave_now": "partir maintenant",
   "arriving": "en approche",
+  "departs": "part à",
+  "leave_by": "partir à",
   "cancelled": "Annulé",
   "to": "vers",
   "nothing_approaching": "Rien en approche"

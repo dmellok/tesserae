@@ -430,14 +430,16 @@
         }),
       timing: meta && !p.missing && DS.timing(meta.step, meta.timing),
       conditions: {
-        summary: s.cond_label || "Shows whenever the lineup runs",
+        summary: s.reason || s.cond_label || "Shows whenever the lineup runs",
         body: meta
           ? DS.conditionBody(
               p.id,
               p.name,
               current.raw,
               current.editConditions || !!current.raw,
-              s.cond_ok
+              s.cond_ok,
+              s.reason,
+              s.reason_kind
             )
           : "",
       },
@@ -584,6 +586,10 @@
     const ds = button.dataset;
     const at = sidebarTarget(current);
     if (!at) return;
+    if (ds.reachFix) {
+      const [from, to] = ds.reachFix.split(":").map(Number);
+      return moveAbove(current, from, to);
+    }
     if (ds.dsPush !== undefined) pushSidebar(current);
     else if (ds.dsDraw !== undefined) drawStep(current.did, current.lid, at.s.index, 1, true);
     else if (ds.dsField) sidebarAction(current, ds.dsField);
@@ -631,6 +637,16 @@
       }
     }
   });
+
+  // "Move above …": the reorder a drag saves, then the sidebar again on the
+  // dashboard in its new place.
+  async function moveAbove(current, from, to) {
+    const { did, lid, id } = current;
+    closeSidebar();
+    await moveStep(lid, did, from, to, false);
+    const at = stepOf(did, lid, to);
+    if (!dashboard && at && at.s.dashboard_id === id) showSidebar(did, lid, to);
+  }
 
   function flushSidebarConditions(current) {
     if (current.condTimer) editSidebarConditions(current, current.raw, false);

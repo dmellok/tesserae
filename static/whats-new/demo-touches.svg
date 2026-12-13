@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300" width="480" height="300" role="img" aria-label="A script of timed presses on the left is played on a touch screen on the right, with a ring where a press lands">
+  <title>A script of timed presses on the left is played on a touch screen on the right, with a ring where a press lands</title>
+  <rect width="480" height="300" fill="#f1ece1"/>
+  <rect x="28" y="64" width="176" height="172" fill="#fffdf8" stroke="#111111" stroke-width="3"/>
+  <text x="42" y="90" font-family="Helvetica, Arial, sans-serif" font-size="10" font-weight="700" letter-spacing="1" fill="#55524b">THE SCRIPT</text>
+  <text font-family="Menlo, Consolas, monospace" font-size="13" font-weight="700" fill="#111111"><tspan x="42" y="118">0.5 tap 240 120</tspan><tspan x="42" y="142">2.0 hold 90 300</tspan><tspan x="42" y="166">4.0 swipe 400 80</tspan></text>
+  <rect x="42" y="190" width="92" height="30" fill="#111111"/>
+  <path d="M56 198v14l12-7z" fill="#fffdf8"/>
+  <text x="76" y="210" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="800" fill="#fffdf8">Play</text>
+  <path d="M216 150h36M240 138l12 12-12 12" fill="none" stroke="#111111" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="268" y="56" width="184" height="188" fill="#111111"/>
+  <rect x="280" y="68" width="160" height="70" fill="#f5d400"/>
+  <text x="292" y="112" font-family="Helvetica, Arial, sans-serif" font-size="24" font-weight="800" fill="#111111">Lamp</text>
+  <rect x="280" y="146" width="76" height="86" fill="#fffdf8"/>
+  <rect x="364" y="146" width="76" height="86" fill="#c0392b"/>
+  <circle cx="402" cy="104" r="19" fill="#fffdf8" fill-opacity="0.55" stroke="#111111" stroke-width="3"/>
+  <circle cx="402" cy="104" r="27" fill="none" stroke="#111111" stroke-width="2" stroke-dasharray="4 5"/>
+</svg>

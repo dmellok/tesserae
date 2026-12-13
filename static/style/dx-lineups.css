@@ -2956,6 +2956,27 @@ main.page.lu-page {
 .lu .lu-cond.fb {
   font-weight: 600;
 }
+/* A priority lineup's step that an earlier one always beats: dimmed, with a
+   label in words (its title says which one and why). */
+.lu .lu-step.is-never .lu-thumb {
+  opacity: 0.45;
+  filter: grayscale(0.6);
+}
+.lu .lu-never {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--lu-warn-text);
+  cursor: default;
+}
+.lu .lu-never .lu-ico {
+  flex: none;
+  font-size: 12px;
+}
 
 /* Peek popover: a mini grid of a step's items. */
 .lu .lu-peek {

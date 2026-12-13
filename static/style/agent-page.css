@@ -370,3 +370,202 @@
 .agent-access > .actions {
   margin-top: var(--t-space-3);
 }
+
+/* -- numbers and the kept log ------------------------------------------ */
+
+.agent-numbers-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--t-space-3);
+  margin-bottom: var(--t-space-3);
+}
+.agent-numbers-head .agent-card-title {
+  margin: 0;
+}
+.agent-tiles {
+  list-style: none;
+  margin: 0 0 var(--t-space-4);
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: var(--t-space-3);
+}
+@media (max-width: 1100px) {
+  .agent-tiles {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-width: 520px) {
+  .agent-tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.agent-tiles[hidden] {
+  display: none;
+}
+.agent-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--t-space-3);
+  border: 1px solid var(--t-border);
+  border-radius: var(--t-radius-sm);
+}
+.agent-tile-n {
+  font-size: 26px;
+  font-weight: 800;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+.agent-tile-l {
+  font-size: var(--t-size-sm);
+  color: var(--t-fg-soft);
+}
+.agent-charts {
+  margin-bottom: var(--t-space-3);
+}
+.agent-days {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  height: 96px;
+}
+.agent-days li {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 4px;
+}
+.agent-day-bar {
+  width: 100%;
+  min-height: 2px;
+  background: var(--t-fg);
+  border-radius: 2px 2px 0 0;
+}
+.agent-day-name {
+  font-family: var(--t-font-mono);
+  font-size: 9.5px;
+  color: var(--t-fg-soft);
+}
+.agent-top {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.agent-top li {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 0 8px;
+  font-size: var(--t-size-sm);
+}
+.agent-top-n {
+  font-variant-numeric: tabular-nums;
+  color: var(--t-fg-soft);
+}
+.agent-top-bar {
+  position: absolute;
+  left: 0;
+  bottom: 2px;
+  height: 2px;
+  background: var(--t-fg);
+}
+
+.agent-runs {
+  list-style: none;
+  margin: var(--t-space-3) 0 0;
+  padding: 0;
+}
+.agent-run {
+  border-top: 1px solid var(--t-border);
+}
+.agent-run > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  min-height: 44px;
+  padding: 10px 0;
+  cursor: pointer;
+}
+.agent-run-when {
+  font-family: var(--t-font-mono);
+  font-size: var(--t-size-sm);
+  color: var(--t-fg-soft);
+}
+.agent-run-name {
+  flex: 1;
+  min-width: 120px;
+  font-weight: 600;
+}
+.agent-run-meta {
+  font-size: var(--t-size-sm);
+  color: var(--t-fg-soft);
+}
+.agent-run-err,
+.agent-line.is-err .agent-line-mark {
+  color: var(--t-danger, #c0392b);
+}
+.agent-asked {
+  margin: 0 0 var(--t-space-3);
+}
+.agent-asked .agent-eyebrow {
+  display: block;
+}
+.agent-lines {
+  list-style: none;
+  margin: 0 0 var(--t-space-3);
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.agent-line {
+  display: grid;
+  grid-template-columns: 64px 52px 1fr;
+  gap: 8px;
+  align-items: baseline;
+  font-size: var(--t-size-sm);
+}
+.agent-line time {
+  font-family: var(--t-font-mono);
+  font-size: 11px;
+  color: var(--t-fg-soft);
+}
+.agent-line.is-step {
+  color: var(--t-fg-soft);
+}
+.agent-line-who {
+  font-family: var(--t-font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.agent-line.is-agent .agent-line-text,
+.agent-line.is-you .agent-line-text {
+  color: var(--t-fg);
+  font-size: var(--t-size-md, 14px);
+}
+.agent-line.is-you .agent-line-text {
+  font-weight: 600;
+}
+.agent-line-what {
+  opacity: 0.8;
+}
+.agent-line-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.agent-run-open {
+  margin: 0 0 var(--t-space-3);
+}

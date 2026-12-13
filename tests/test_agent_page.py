@@ -18,7 +18,7 @@ from app import agent_clients
 from app.main import REPO_ROOT, create_app
 
 URL = "http://192.0.2.10:8765"
-BRIDGE = {"User-Agent": "tesserae-mcp/0.23.0"}
+BRIDGE = {"User-Agent": "tesserae-mcp/0.25.0"}
 
 
 @pytest.fixture
@@ -199,7 +199,7 @@ def test_page_turns_over_once_an_agent_has_called(app: Flask) -> None:
     assert "Things to ask for" in html
     assert "Built by your agent" in html
     assert "Waiting for your agent to connect" not in html
-    assert "tesserae-mcp 0.23.0" in html
+    assert "tesserae-mcp 0.25.0" in html
     assert f'data-state="{after["state"]}"' in html
 
 

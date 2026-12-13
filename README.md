@@ -20,11 +20,28 @@
   <em>Nine panels, one Tesserae server.</em>
 </p>
 
-**Self-hosted dashboards for e-ink and LCD screens.** Compose a dashboard
-in a browser and one server puts it on every screen in the house. For
-e-ink, Tesserae renders the frame and the panel shows the picture. For
+**Open-source software for e-ink photo frames, art displays and smart-home
+dashboards.** Tesserae is a self-hosted server: point a frame at a photo
+library or compose a dashboard in a browser, and one server puts it on
+every screen in the house. For e-ink, Tesserae renders the frame, dithers
+it to the panel's measured colours, and the panel shows the picture. For
 LCD and touch screens, the device draws the dashboard itself, with live
 values and controls that answer a tap.
+
+- **Photo frames, galleries and Spectra 6 dithering.** Full-bleed pictures
+  from a folder or a Home Assistant camera out of the box, and from Immich,
+  Unsplash, Google Photos and iCloud shared albums through
+  [catalog widgets](https://tesserae.ink/catalog/). Each frame is dithered
+  against the panel's measured palette (Spectra 6, 7-colour ACeP, greyscale
+  or mono). Lineups rotate pictures and dashboards through the day.
+- **One server, every screen.** Headless Chromium renders each frame at the
+  panel's exact size, so the clients stay thin. Battery panels wake, skip
+  the download and the refresh when the frame has not changed, and sleep
+  through quiet hours.
+- **30+ panels and e-readers confirmed on real hardware.** Seeed reTerminal
+  and XIAO (flashed from the browser), Pimoroni Inky, Waveshare, M5Stack,
+  TRMNL, Xteink and reMarkable, with Kindle and Kobo through KOReader. See
+  [Supported hardware](#supported-hardware) for each panel's status.
 
 **In development since 25 May 2026.** Tesserae started that day as a
 rebuild of [inky-dash](https://github.com/dmellok/inky-dash) (May 2026),

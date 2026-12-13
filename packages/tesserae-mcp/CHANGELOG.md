@@ -16,6 +16,20 @@ main [CHANGELOG](../../CHANGELOG.md) for the server side of each change.
 
 ## [Unreleased]
 
+## [0.25.0]
+
+### Added
+
+- `patch_native_scene`: change one page (by index, id or title) or one node (by its `id`) of a saved control panel, with `replace` or `merge`, without sending the rest.
+- `render_native_preview` takes `frames`, `span_ms`, `animated` and `mark`: the page at several moments on the renderer's own clock, as a contact sheet with what moved outlined, or as an animated GIF. The scene's warnings and where things moved come back as text beside the picture.
+- `set_native_scene` and `render_native_preview` take `scene_path`, a local JSON file the bridge reads in place of an inline `scene`; `get_native_scene` takes `save_path` to write the scene to a file instead of returning it.
+
+## [0.24.0]
+
+### Added
+
+- `say`: a line from the agent kept in the log on Tesserae's Agent page, with what it was asked and what it is doing. The server sees only tool calls, so this is the agent's side of a build on record. Needs a Tesserae that has `/api/mcp/say`; an older one answers 404.
+
 ## [0.23.0]
 
 ### Added

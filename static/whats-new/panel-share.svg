@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300" width="480" height="300" role="img" aria-label="A control panel goes out as a file and is added to another screen, where a light in it is given a light of that home">
+  <title>A control panel goes out as a file and is added to another screen, where a light in it is given a light of that home</title>
+  <rect width="480" height="300" fill="#f1ece1"/>
+  <rect x="24" y="60" width="124" height="124" fill="#111111"/>
+  <rect x="34" y="70" width="104" height="48" fill="#f5d400"/>
+  <text x="42" y="100" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="800" fill="#111111">Desk lamp</text>
+  <rect x="34" y="124" width="49" height="50" fill="#fffdf8"/><rect x="89" y="124" width="49" height="50" fill="#c0392b"/>
+  <text x="86" y="204" font-family="Helvetica, Arial, sans-serif" font-size="10" font-weight="700" letter-spacing="1" text-anchor="middle" fill="#55524b">YOURS</text>
+  <path d="M158 122h30M178 112l10 10-10 10" fill="none" stroke="#111111" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M198 76h62l24 24v92h-86z" fill="#fffdf8" stroke="#111111" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M260 76v24h24" fill="none" stroke="#111111" stroke-width="3" stroke-linejoin="round"/>
+  <text x="210" y="128" font-family="Helvetica, Arial, sans-serif" font-size="9" font-weight="700" letter-spacing="1" fill="#55524b">NO NAMES</text>
+  <text x="210" y="148" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="800" fill="#111111">A light</text>
+  <text x="210" y="166" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="800" fill="#111111">A camera</text>
+  <text x="241" y="210" font-family="Helvetica, Arial, sans-serif" font-size="10" font-weight="700" letter-spacing="1" text-anchor="middle" fill="#55524b">THE FILE</text>
+  <path d="M294 122h30M314 112l10 10-10 10" fill="none" stroke="#111111" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="334" y="60" width="124" height="124" fill="#111111"/>
+  <rect x="344" y="70" width="104" height="48" fill="#f5d400"/>
+  <text x="352" y="100" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="800" fill="#111111">Kitchen</text>
+  <rect x="344" y="124" width="49" height="50" fill="#fffdf8"/><rect x="399" y="124" width="49" height="50" fill="#c0392b"/>
+  <text x="396" y="204" font-family="Helvetica, Arial, sans-serif" font-size="10" font-weight="700" letter-spacing="1" text-anchor="middle" fill="#55524b">THEIRS</text>
+  <rect x="150" y="232" width="180" height="36" fill="#fffdf8" stroke="#111111" stroke-width="3"/>
+  <text x="162" y="255" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="700" fill="#111111">A light</text>
+  <path d="M214 250h18M226 244l6 6-6 6" fill="none" stroke="#111111" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="244" y="255" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="800" fill="#111111">Kitchen ▾</text>
+</svg>

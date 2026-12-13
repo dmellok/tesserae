@@ -145,9 +145,15 @@ function highlightJson(src) {
   return html + "\n"; // trailing newline so the overlay matches the textarea's scroll height
 }
 
+// Pickers already built. A redraw can move a built picker back into the page
+// (the dashboard sidebar keeps it so focus stays put), and building it again
+// would stack a second row list under the first.
+const built = new WeakSet();
+
 function init(picker) {
   const textarea = picker.querySelector("textarea");
-  if (!textarea) return;
+  if (!textarea || built.has(picker)) return;
+  built.add(picker);
   // The textarea is the form field that the server reads. We don't
   // hide it inline because it gets moved into the .cp-json-editor
   // below; the disclosure's open/close state then controls its
@@ -234,18 +240,23 @@ function init(picker) {
     return parseJsonLoose(textarea.value);
   }
 
-  function writeRows(rows) {
+  function writeRows(rows, redraw = true) {
     textarea.value = JSON.stringify(rows, null, 2);
     textarea.dispatchEvent(new Event("change", { bubbles: true }));
     refreshHighlight();
-    render();
+    if (redraw) render();
   }
 
-  function editRows(transform) {
+  function editRows(transform, redraw = true) {
     const cur = readRows();
     if (cur == null) return;
-    writeRows(transform(cur));
+    writeRows(transform(cur), redraw);
   }
+
+  // An edit to a value its control already shows (a time, a day, a number):
+  // the rows stay as they are. Rebuilding them would take focus out of a time
+  // input between its hour and its minutes.
+  const editValue = (transform) => editRows(transform, false);
 
   function syncFromTextarea() {
     refreshHighlight();
@@ -306,7 +317,16 @@ function init(picker) {
     }
   }
 
+  // Rebuilding the rows drops the control being edited; put focus back on the
+  // control in the same place (or on Add condition when that row went away).
   function render() {
+    const controls = () => [...rowsHost.querySelectorAll("input, select, button")];
+    const at = controls().indexOf(document.activeElement);
+    drawRows();
+    if (at >= 0) (controls()[at] || addBtn).focus({ preventScroll: true });
+  }
+
+  function drawRows() {
     const rows = readRows();
     rowsHost.innerHTML = "";
     if (rows == null) return;
@@ -377,7 +397,7 @@ function init(picker) {
       value: cond.source_id || "",
       on: {
         change: (e) =>
-          editRows((rows) =>
+          editValue((rows) =>
             rows.map((r, i) => (i === idx ? { ...r, source_id: e.target.value.trim() } : r))
           ),
       },
@@ -420,7 +440,7 @@ function init(picker) {
       value: Array.isArray(cond.value) ? cond.value.join(", ") : String(cond.value ?? ""),
       on: {
         change: (e) =>
-          editRows((rows) =>
+          editValue((rows) =>
             rows.map((r, i) => {
               if (i !== idx) return r;
               let value = e.target.value;
@@ -446,7 +466,7 @@ function init(picker) {
       ...(cond.if_unknown === "fail" ? { checked: true } : {}),
       on: {
         change: (e) =>
-          editRows((rows) =>
+          editValue((rows) =>
             rows.map((r, i) =>
               i === idx ? { ...r, if_unknown: e.target.checked ? "fail" : "pass" } : r
             )
@@ -471,7 +491,7 @@ function init(picker) {
   function renderTimeBody(body, cond, idx) {
     const v = cond.value || {};
     const updateField = (field, value) =>
-      editRows((rows) =>
+      editValue((rows) =>
         rows.map((r, i) => (i === idx ? { ...r, value: { ...r.value, [field]: value } } : r))
       );
     const startInput = el("input", {
@@ -494,7 +514,7 @@ function init(picker) {
           ...((v.days_of_week || []).includes(dayIdx) ? { checked: true } : {}),
           on: {
             change: () => {
-              editRows((rows) =>
+              editValue((rows) =>
                 rows.map((r, i) => {
                   if (i !== idx) return r;
                   const days = new Set(r.value?.days_of_week || []);
@@ -546,7 +566,7 @@ function init(picker) {
         change: (e) => {
           let n = Number(e.target.value);
           if (!Number.isFinite(n)) n = 0;
-          editRows((rows) =>
+          editValue((rows) =>
             rows.map((r, i) => (i === idx ? { ...r, value: { ...r.value, offset_minutes: n } } : r))
           );
         },

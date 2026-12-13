@@ -27,6 +27,7 @@ const urls = {
   widgetData: root.dataset.widgetDataUrl,
   touches: root.dataset.touchesUrl,
   upload: root.dataset.uploadUrl,
+  warnings: root.dataset.warningsUrl,
 };
 // The glass's long and short sides. Which of them is the width is the scene's
 // to say ("orientation"), so W and H follow the document.
@@ -268,6 +269,19 @@ const TYPES = {
     node: { label: "Chart", icon: "chart-line" },
     keys: { bind: ["", 6], history: ["_history", [3, 4, 3, 5, 6, 5, 7, 6]] },
     fields: [text("unit", "Unit")],
+  },
+  // A graph of one or more series, each from its own entity. Not a tile wired
+  // by one entity: its series are picked in the inspector, so it is never
+  // offered as another way to show a tile ("alone").
+  graph: {
+    name: "Graph",
+    ui: "chart-line-up",
+    group: "show",
+    span: [2, 1],
+    node: { series: [{ kind: "area" }], axes: true },
+    entity: false,
+    alone: true,
+    fields: [],
   },
   weather: {
     name: "Weather",
@@ -663,6 +677,20 @@ const history = [],
 // card, and anything on a page that is drawn freely.
 let deep = null,
   freeDrag = null;
+// Simple keeps to tiles and plain choices. Expert adds drawing a page freely,
+// places in pixels, value keys and the scene as JSON. Whatever is only for an
+// expert carries data-expert, and the style sheet keeps it out of sight.
+const MODE_KEY = "tesserae.native.mode";
+let expert = false;
+try {
+  expert = localStorage.getItem(MODE_KEY) === "expert";
+} catch {
+  /* private mode */
+}
+const ex = (node) => {
+  node.dataset.expert = "";
+  return node;
+};
 
 // ---- the renderer ----------------------------------------------------------
 
@@ -676,10 +704,34 @@ const withString = (s, fn) => {
 };
 // The values last shown, kept so the small pictures of the other pages show them too.
 const shown = new Map();
+// What the renderer was last told for each key, as text: a value that has not
+// changed is not told again, so a page nothing happened on is not drawn again.
+const told = new Map();
+// Values the author has the preview take for a while, whatever the house says:
+// "Show as if" in a part's Show when. The preview's only; nothing is sent.
+const asIf = new Map();
 const setPreview = (key, value) => {
+  if (asIf.has(key)) value = asIf.get(key);
+  const text = JSON.stringify(value);
+  if (told.get(key) === text) return;
+  told.set(key, text);
+  wakePreview();
   shown.set(key, value);
-  withString(key, (k) => withString(JSON.stringify(value), (v) => tn._tnw_set(k, v)));
+  withString(key, (k) => withString(text, (v) => tn._tnw_set(k, v)));
 };
+// While a page is arranged a camera is a still. Played, each frame is the
+// whole picture in raw pixels, fetched, copied and drawn several times a
+// second, and the editor crawls. The document keeps "live"; only the preview
+// goes without it, and Try it plays the camera as the screen would.
+const stills = (key, value) => {
+  if (value && value.type === "image" && value.live) {
+    const still = { ...value };
+    delete still.live;
+    return still;
+  }
+  return value;
+};
+const forPreview = (scene) => JSON.stringify(scene, stills);
 let mini = null,
   miniShot = null,
   thumbTimer = 0;
@@ -692,22 +744,41 @@ const inMini = (text, fn) => {
   }
 };
 // Draw every page into its small canvas in the strip under the screen.
+// The small picture last drawn of each page, by the page's id, with what it
+// was drawn from. A page that has not changed keeps its picture: only the
+// pages a change touched are drawn again.
+const thumbs = new Map();
+let thumbRound = 0; // goes up when a picture a small page waited for arrives
+function paintThumb(c) {
+  const kept = thumbs.get(doc.pages[Number(c.dataset.neThumb)]?.id);
+  if (kept && kept.picture.width === c.width && kept.picture.height === c.height)
+    c.getContext("2d").drawImage(kept.picture, 0, 0);
+  return kept;
+}
 function drawThumbs() {
   if (!mini || !doc) return;
   const canvases = [...root.querySelectorAll("canvas[data-ne-thumb]")];
   if (!canvases.length) return;
+  // Everything a page's picture is drawn from besides the page itself.
+  const around = JSON.stringify([
+    { ...doc, pages: undefined, rest: undefined, alerts: undefined },
+    [...shown],
+    kind,
+    W,
+    H,
+    thumbRound,
+  ]);
+  const from = (c) => around + JSON.stringify(doc.pages[Number(c.dataset.neThumb)]);
+  const stale = canvases.filter((c) => paintThumb(c)?.from !== from(c));
+  if (!stale.length) return;
   // The little pictures are of the pages themselves: never dimmed, nothing laid over them.
-  if (
-    !inMini(JSON.stringify({ ...doc, rest: undefined, alerts: undefined }), (p) =>
-      mini._tnw_load(p)
-    )
-  )
+  if (!inMini(forPreview({ ...doc, rest: undefined, alerts: undefined }), (p) => mini._tnw_load(p)))
     return;
   for (const [key, value] of shown)
     inMini(key, (k) => inMini(JSON.stringify(value), (v) => mini._tnw_set(k, v)));
   const shot = miniShot.getContext("2d"),
     pixels = shot.createImageData(W, H);
-  for (const c of canvases) {
+  for (const c of stale) {
     mini._tnw_show_page(Number(c.dataset.neThumb));
     for (let i = 0; i < 14; i++) mini._tnw_step(100); // past the page's way of coming in
     while (mini._tnw_take_action());
@@ -723,6 +794,11 @@ function drawThumbs() {
     const to = c.getContext("2d");
     to.imageSmoothingQuality = "high";
     to.drawImage(miniShot, 0, 0, c.width, c.height);
+    const picture = document.createElement("canvas");
+    picture.width = c.width;
+    picture.height = c.height;
+    picture.getContext("2d").drawImage(c, 0, 0);
+    thumbs.set(doc.pages[Number(c.dataset.neThumb)]?.id, { from: from(c), picture });
   }
 }
 // A picture for the small renderer: handed over at once when it is already
@@ -751,7 +827,10 @@ function miniPicture(key, w, h) {
       got.waited = true;
       got.bytes.then((buffer) => {
         got.ready = buffer ? new Uint8Array(buffer) : null;
-        if (got.ready) thumbsSoon();
+        if (got.ready) {
+          thumbRound++;
+          thumbsSoon();
+        }
       });
     }
     return false;
@@ -776,6 +855,8 @@ async function makeGlass() {
   // The glass is drawn as large as its place allows, at its own shape.
   $("glassbox").style.setProperty("--ne-ratio", String(W / H));
   pictures.clear();
+  told.clear();
+  thumbs.clear();
   const fresh = await createTn();
   if (!fresh._tnw_create(W, H, kind)) throw new Error("the preview could not start");
   tn = fresh;
@@ -790,6 +871,7 @@ async function makeGlass() {
   canvas.dataset.paper = kind === 0 ? "0" : "1";
   $("theme-wrap").hidden = kind !== 0;
   $("accent-wrap").hidden = (kind !== 0 && kind !== 3) || !doc?.theme_id;
+  drawPlay();
 }
 
 // A picture the renderer asks for: fetched in the glass's own pixels, of the
@@ -798,9 +880,12 @@ async function makeGlass() {
 const pictures = new Map();
 // Six-colour paper (kind 3) is drawn in colour like a lit glass, so its pictures come the same way.
 const INKS = [0, 4, 2, 0];
-// Is the picture under this key shown live somewhere in the document? Such a
-// picture is not kept: the renderer asks for the next one only when the last
-// has come, and each ask is for a new one.
+// How long a picture is kept: every change to the document builds the page
+// again and asks again, and a camera being arranged is a still (see `stills`).
+const PICTURE_KEPT_MS = 60000;
+// Is the picture under this key played somewhere in the document? While the
+// page is tried such a picture is not kept: the renderer asks for the next
+// one only when the last has come, and each ask is for a new one.
 function shownLive(key) {
   let found = false;
   (function walk(node) {
@@ -814,8 +899,8 @@ async function loadPicture(glass, key, w, h) {
   const source = doc.sources?.[key];
   if (!source?.picture) return;
   const name = JSON.stringify([source, w, h, kind]);
-  const keep = shownLive(key) ? 100 : 20000;
   let got = pictures.get(name);
+  const keep = tryIt && shownLive(key) ? 100 : PICTURE_KEPT_MS;
   if (!got || Date.now() - got.at > keep) {
     got = {
       at: Date.now(),
@@ -838,6 +923,7 @@ async function loadPicture(glass, key, w, h) {
   tn.HEAPU8.set(bytes, p);
   withString(key, (k) => tn._tnw_set_image(k, w, h, p));
   tn._free(p);
+  wakePreview();
 }
 
 function rect(index) {
@@ -994,7 +1080,7 @@ function holdField(node) {
       ? [el("option", { value: "=auto", textContent: "Its own controls (automatic)" })]
       : []),
     el("option", { value: "=none", textContent: "Nothing" }),
-    ...pages.map((p) => el("option", { value: p.id, textContent: `Opens ${p.title || p.id}` }))
+    ...pages.map((p) => el("option", { value: p.id, textContent: `Opens ${pageName(p)}` }))
   );
   const mine =
     node.hold && typeof node.hold === "object" && !node.hold_auto ? node.hold.opens : null;
@@ -1090,6 +1176,14 @@ function touchParts() {
   ];
 }
 
+// How much, for the kinds that have a level: the attribute it is read from,
+// the service that sets it and under which name, and what full is.
+const LEVELS = {
+  light: ["brightness", "light.turn_on", "brightness_pct", 255],
+  fan: ["percentage", "fan.set_percentage", "percentage", 0],
+  cover: ["current_position", "cover.set_cover_position", "position", 0],
+  humidifier: ["humidity", "humidifier.set_humidity", "humidity", 0],
+};
 // Give a node its keys, and say where its values come from and what a tap does:
 // a Home Assistant entity, or values the server holds itself.
 function wire(node, entity) {
@@ -1118,14 +1212,6 @@ function wire(node, entity) {
   };
   const src = (suffix, spec) => {
     doc.sources[id + suffix] = { ha: eid, ...spec };
-  };
-  // How much, for the kinds that have a level: the attribute it is read from,
-  // the service that sets it and under which name, and what full is.
-  const LEVELS = {
-    light: ["brightness", "light.turn_on", "brightness_pct", 255],
-    fan: ["percentage", "fan.set_percentage", "percentage", 0],
-    cover: ["current_position", "cover.set_cover_position", "position", 0],
-    humidifier: ["humidity", "humidifier.set_humidity", "humidity", 0],
   };
   const levelSource = (suffix, level) =>
     src(suffix, { attribute: level[0], ...(level[3] ? { percent_of: level[3] } : {}) });
@@ -1361,6 +1447,7 @@ function wire(node, entity) {
 function addNode(type, at, entity = null, tweak = null) {
   const T = TYPES[type],
     g = grid();
+  showLeftTab("layers"); // where what was added is seen, picked
   if (!g) {
     // On a page drawn freely a component goes into the box picked, or the page's own.
     const into = deep && isFree(nodeAt(deep)) ? deep : [];
@@ -1399,12 +1486,25 @@ function addNode(type, at, entity = null, tweak = null) {
   });
 }
 
+// The keys the series of every graph in a part read (the part, or what is in it).
+function graphKeys(node) {
+  const keys = [];
+  const walk = (n) => {
+    if (!n || typeof n !== "object") return;
+    if (n.type === "graph") keys.push(...seriesOf(n).map((s) => s.history));
+    (n.children ?? []).forEach(walk);
+  };
+  walk(node);
+  return keys;
+}
+
 function removeSelected() {
   if (deep) {
     const path = deep;
     return change(() => {
       const [gone] = nodeAt(path.slice(0, -1)).children.splice(path[path.length - 1], 1);
       if (gone?.id) forget(gone.id);
+      dropUnused(graphKeys(gone));
       sel = -1;
       deep = null;
     });
@@ -1413,6 +1513,7 @@ function removeSelected() {
   change(() => {
     const [gone] = kids().splice(sel, 1);
     if (gone.id) forget(gone.id);
+    dropUnused(graphKeys(gone));
     for (const inside of gone.type === "stack" ? (gone.children ?? []) : [])
       if (inside.id) forget(inside.id);
     peeks.delete(gone.id);
@@ -1495,9 +1596,23 @@ function status(message) {
   $("status").textContent = message;
 }
 
+// The scene as text, under Screen: written out only while it is open to be
+// read. It is the whole document, and most changes are made with it shut.
+function writeJson() {
+  const text = $("json");
+  if (text.closest("details").open && document.activeElement !== text)
+    text.value = JSON.stringify(doc, null, 2);
+}
+
 function refresh() {
   const ok = withString(rendered(), (p) => tn._tnw_load(p));
+  wakePreview(); // a paused preview still settles what was built again
+  lintSoon();
   $("error").textContent = ok ? "" : tn.UTF8ToString(tn._tnw_error());
+  // The page built again is told what it was showing, whatever the load kept.
+  if (ok)
+    for (const [key, text] of told)
+      withString(key, (k) => withString(text, (v) => tn._tnw_set(k, v)));
   if (ok && tn._tnw_page() !== page) {
     tn._tnw_show_page(page);
     // The page slides in, and where its tiles are is only true once it has
@@ -1507,7 +1622,7 @@ function refresh() {
         if (!drag && !freeDrag) drawOverlay();
       }, ms);
   }
-  if (document.activeElement !== $("json")) $("json").value = JSON.stringify(doc, null, 2);
+  writeJson();
   $("look").value = doc.look === "os7" ? "os7" : "soft";
   $("icons").value = doc.icons === "regular" ? "regular" : "bold";
   // The accent every tile follows: the page's own colour, or the theme's.
@@ -1593,7 +1708,7 @@ function moveToPage(index, to) {
     sel = g.children.length - 1;
     deep = null;
   });
-  status(`Moved to ${doc.pages[to].title || `Page ${to + 1}`}.`);
+  status(`Moved to ${pageName(doc.pages[to], to)}.`);
 }
 
 // The page under a point of the window, if it is one of the strip's.
@@ -1619,7 +1734,8 @@ function drawPages() {
     if (isSheet(p) && i !== page) return "";
     const picture = el("canvas", { width: tw * 2, height: th * 2 });
     picture.dataset.neThumb = String(i);
-    const name = el("span", {}, (p.detail ? "↳ " : "") + (p.title || `Page ${i + 1}`));
+    paintThumb(picture); // the one it had, until it is drawn again
+    const name = el("span", {}, (opensFromTap(p) ? "↳ " : "") + pageName(p, i));
     const card = el(
       "button",
       {
@@ -1627,8 +1743,10 @@ function drawPages() {
         className: "ne-page",
         role: "tab",
         draggable: !isSheet(p),
-        title: p.detail
-          ? "Opens from a tile"
+        title: opensFromTap(p)
+          ? "No swipe lands on this page: it opens from " +
+            (openers(p)[0]?.says ?? "a tap, once something is told to open it") +
+            ". Double-click the name to rename."
           : "Click to open, double-click the name to rename, drag to reorder",
         onclick: () => goToPage(i),
       },
@@ -1643,7 +1761,7 @@ function drawPages() {
       const input = el("input", {
         type: "text",
         value: p.title ?? "",
-        placeholder: `Page ${i + 1}`,
+        placeholder: pageName(p, i),
       });
       let over = false;
       const done = (keep) => {
@@ -1712,32 +1830,18 @@ function drawPages() {
     });
     return card;
   });
-  const adder = (icon, title, make) =>
-    el(
-      "button",
-      {
-        type: "button",
-        className: "ne-page ne-page-add",
-        title,
-        onclick: () =>
-          change(() => {
-            doc.pages.push(make());
-            page = doc.pages.length - 1;
-            sel = -1;
-            deep = null;
-          }),
-      },
-      phIcon(icon),
-      el("span", {}, title)
-    );
-  $("pages").replaceChildren(
-    ...cards,
-    adder("plus", "New page", blankPage),
-    adder("pencil-simple", "Free page", () => ({
-      id: "page" + newId(),
-      root: { type: "box", children: [] },
-    }))
+  const adder = el(
+    "button",
+    {
+      type: "button",
+      className: "ne-page ne-page-add",
+      title: "A new page: blank, or begun from a template",
+      onclick: newPage,
+    },
+    phIcon("plus"),
+    el("span", {}, "New page")
   );
+  $("pages").replaceChildren(...cards, adder);
   thumbsSoon();
 }
 
@@ -1808,9 +1912,9 @@ function drawOverlay() {
   $("stage-hint").textContent = tryIt
     ? "Taps go to the preview. Untick Try it to arrange."
     : g
-      ? "Drag a component to move it, drag its corner to size it. Click it again to pick what is inside it."
+      ? "Drag a component to move it, or onto one its size to swap them. Drag its edge or corner to size it. Click it again to pick what is inside it."
       : isFree(rootNode())
-        ? "Click anything to pick it, drag to move it, drag its corner to size it. Shift snaps, arrows nudge."
+        ? "Click to pick, Shift-click or drag round to pick several. Drags snap to edges and middles; Alt places freely, Shift keeps to one line. Arrows nudge."
         : "Click to pick a part of this page. Its layout is edited under Scene JSON.";
   if (!g || !geo) return drawPick();
   for (let r = 0; r < g.rows; r++)
@@ -1818,6 +1922,12 @@ function drawOverlay() {
       if (fits(c, r, 1, 1)) {
         const cell = el("div", { className: "ne-cell" });
         place(cell, geo.box(c, r));
+        // A cell with nothing on it offers to take something.
+        const add = el("button", { type: "button", className: "ne-cell-add" }, phIcon("plus"));
+        add.setAttribute("aria-label", "Add here");
+        add.title = "Add something here";
+        add.addEventListener("click", () => addHere([c, r]));
+        cell.append(add);
         overlay.append(cell);
       }
   kids().forEach((n, i) => {
@@ -1826,6 +1936,12 @@ function drawOverlay() {
     node.dataset.index = i;
     node.dataset.sel = i === sel ? "1" : "0";
     place(node, geo.box(n.at[0], n.at[1], ...spanOf(n)));
+    if (i === sel)
+      for (const edge of ["r", "b"]) {
+        const bar = el("div", { className: "ne-edge" });
+        bar.dataset.edge = edge;
+        node.append(bar);
+      }
     if (i === sel) node.append(el("div", { className: "ne-handle" }));
     overlay.append(node);
   });
@@ -1840,6 +1956,7 @@ function showGhost(box, bad) {
 const dropGhost = () => {
   ghost?.remove();
   ghost = null;
+  overlay.querySelector(".ne-ghost-swap")?.remove();
 };
 
 // ---- any node, wherever it is -------------------------------------------------
@@ -1866,10 +1983,39 @@ function hitPath(e) {
   return text === "" ? [] : text.split("/").map(Number);
 }
 
+// A tap area lies over other things and cannot be seen, so a click that
+// lands on one picks what is drawn under it: the topmost part at that point
+// which is not itself a tap area. The tap area is picked from Layers.
+function underTapArea(e, path) {
+  if (path && path.length && !isTapArea(nodeAt(path))) return path;
+  const [x, y] = local(e),
+    s = W / overlay.clientWidth,
+    px = x * s,
+    py = y * s;
+  let found = null;
+  const walk = (node, at) =>
+    (node.children ?? []).forEach((child, i) => {
+      const here = [...at, i],
+        r = isTapArea(child) ? null : rectAt(here);
+      if (r && px >= r.x && px < r.x + r.w && py >= r.y && py < r.y + r.h) found = here;
+      walk(child, here);
+    });
+  walk(rootNode(), []);
+  return found ?? path;
+}
+
+// What the left sheet shows: the page's layers, or one of the two steps away
+// from them (adding a part, the screen's settings).
+function showLeftTab(name) {
+  $("tabs").dataset.tab = name;
+}
+
 function pickDeep(path) {
   queueMicrotask(drawTree);
+  many = []; // a part picked alone; pickAlso and the marquee pick several
   sel = -1;
   deep = path && path.length ? path : null;
+  showLeftTab("layers");
   if (deep && deep.length === 1 && grid()) {
     sel = deep[0];
     deep = null;
@@ -1881,10 +2027,25 @@ function pickDeep(path) {
 // The frame round the node picked, with a corner to size it by when it stands
 // in a box that places its children freely.
 function drawPick() {
+  const together = tryIt ? [] : group();
+  drawAlign(together.length);
   if (!deep || tryIt) return;
+  const s = overlay.clientWidth / W;
+  if (together.length) {
+    // Parts picked together: a frame round each, and any of them drags them all.
+    for (const path of together) {
+      const r = rectAt(path);
+      if (!r) continue;
+      const pick = el("div", { className: "ne-pick" });
+      place(pick, { left: r.x * s, top: r.y * s, width: r.w * s, height: r.h * s });
+      pick.dataset.free = "1";
+      pick.dataset.member = path.join("/");
+      overlay.append(pick);
+    }
+    return;
+  }
   const r = rectAt(deep);
   if (!r) return;
-  const s = overlay.clientWidth / W;
   const pick = el("div", { className: "ne-pick" });
   place(pick, { left: r.x * s, top: r.y * s, width: r.w * s, height: r.h * s });
   if (isFree(nodeAt(deep.slice(0, -1)))) {
@@ -1909,10 +2070,151 @@ function placeOf(path) {
   };
 }
 
+// ---- free pages: snapping, guides, several parts at once -----------------------
+//
+// A part dragged or sized on a free page snaps, unless Alt is held: its edges
+// and its middle go to the box's edges, padding and middle (the glass's too, on
+// the page itself), to the edges and middles of the parts beside it in the same
+// box, to an even gap between two neighbours, and else to steps of eight. Thin
+// lines show what it snapped to. Shift keeps a move to one axis.
+
+// Within this many pixels of the screen a line takes hold, whatever the zoom.
+const SNAP_REACH = 6;
+const GRID_STEP = 8;
+// Parts picked together with `deep`, side by side in one free box, in the order
+// they were picked. They count only while `deep` is one of them.
+let many = [];
+let marquee = null;
+const samePath = (a, b) =>
+  Boolean(a && b) && a.length === b.length && a.every((v, i) => v === b[i]);
+function group() {
+  if (!deep || many.length < 2 || !many.some((p) => samePath(p, deep))) return [];
+  const parent = deep.slice(0, -1);
+  if (!isFree(nodeAt(parent))) return [];
+  return many.filter((p) => samePath(p.slice(0, -1), parent) && nodeAt(p));
+}
+// Design pixels for one pixel of the screen, as the stage is now drawn.
+const designPerScreen = () => (W * 100) / (overlay.clientWidth * tn._tnw_scale_pct());
+
+// What a free box offers to snap to, in the design pixels its children are
+// placed in (from the inside of its padding). A line is { v, from, to }: where
+// it is on its axis and how far it runs along the other.
+function snapLines(parentPath, skip) {
+  const pr = rectAt(parentPath),
+    parent = nodeAt(parentPath);
+  const xs = [],
+    ys = [],
+    sibs = [];
+  if (!pr) return { xs, ys, sibs };
+  const pad = Number(parent.pad) || 0,
+    w = designPx(pr.w),
+    h = designPx(pr.h);
+  const frame = (x0, y0, x1, y1) => {
+    for (const v of [x0, (x0 + x1) / 2, x1]) xs.push({ v: Math.round(v), from: y0, to: y1 });
+    for (const v of [y0, (y0 + y1) / 2, y1]) ys.push({ v: Math.round(v), from: x0, to: x1 });
+  };
+  frame(-pad, -pad, w - pad, h - pad);
+  if (pad > 0) frame(0, 0, w - 2 * pad, h - 2 * pad);
+  if (!parentPath.length) {
+    // The page: the glass's own edges and middle, outside the page's padding.
+    const gx = designPx(-pr.x) - pad,
+      gy = designPx(-pr.y) - pad;
+    frame(gx, gy, gx + designPx(W), gy + designPx(H));
+  }
+  (parent.children ?? []).forEach((_, i) => {
+    const path = [...parentPath, i];
+    if (skip.some((p) => samePath(p, path))) return;
+    const r = placeOf(path);
+    if (!r || r.w <= 0 || r.h <= 0) return;
+    sibs.push(r);
+    for (const v of [r.x, r.x + r.w / 2, r.x + r.w])
+      xs.push({ v: Math.round(v), from: r.y, to: r.y + r.h });
+    for (const v of [r.y, r.y + r.h / 2, r.y + r.h])
+      ys.push({ v: Math.round(v), from: r.x, to: r.x + r.w });
+  });
+  return { xs, ys, sibs };
+}
+
+// An even gap: a place between the nearest neighbours on either side (that
+// overlap it across the axis) where the gaps to both are the same.
+function gapLine(b, sibs, axis) {
+  const [p, s, q, t] = axis === "x" ? ["x", "w", "y", "h"] : ["y", "h", "x", "w"];
+  const across = sibs.filter((r) => r[q] < b[q] + b[t] && b[q] < r[q] + r[t]);
+  const before = across
+    .filter((r) => r[p] + r[s] <= b[p] + b[s] / 2)
+    .sort((m, n) => n[p] + n[s] - (m[p] + m[s]))[0];
+  const after = across.filter((r) => r[p] >= b[p] + b[s] / 2).sort((m, n) => m[p] - n[p])[0];
+  if (!before || !after) return null;
+  const v = (before[p] + before[s] + after[p] - b[s]) / 2;
+  if (v < before[p] + before[s]) return null;
+  return { v: Math.round(v), gap: { before, after } };
+}
+
+// The nearest line within reach of a rectangle's edges or middle, on one axis.
+function snapAxis(start, size, lines, reach, feats) {
+  let best = null;
+  for (const f of feats)
+    for (const l of lines) {
+      const d = l.v - (start + size * f);
+      if (Math.abs(d) <= reach && (!best || Math.abs(d) < Math.abs(best.d))) best = { d, line: l };
+    }
+  return best;
+}
+
+// Snap a moved or sized rectangle; it comes back with the lines it is on.
+function snapRect(b, lines, sizing, keep) {
+  const reach = SNAP_REACH * designPerScreen(),
+    guides = [],
+    gaps = [];
+  for (const axis of ["x", "y"]) {
+    const [p, s] = axis === "x" ? ["x", "w"] : ["y", "h"];
+    if (keep[axis]) continue;
+    const pool = [...(axis === "x" ? lines.xs : lines.ys)];
+    const feats = sizing ? [1] : [0, 0.5, 1];
+    const even = sizing ? null : gapLine(b, lines.sibs, axis);
+    let hit = snapAxis(b[p], b[s], pool, reach, feats);
+    const evenHit = even && Math.abs(even.v - b[p]) <= reach ? { d: even.v - b[p], even } : null;
+    if (evenHit && (!hit || Math.abs(evenHit.d) < Math.abs(hit.d))) hit = evenHit;
+    if (hit) {
+      if (sizing) b[s] = Math.max(GRID_STEP, Math.round(b[s] + hit.d));
+      else b[p] = Math.round(b[p] + hit.d);
+      if (hit.even) gaps.push({ axis, ...hit.even.gap });
+    } else if (sizing)
+      b[s] = Math.max(GRID_STEP, Math.round((b[p] + b[s]) / GRID_STEP) * GRID_STEP - b[p]);
+    else b[p] = Math.round(b[p] / GRID_STEP) * GRID_STEP;
+    // Every line the rectangle now lies on is shown, not only the one it went to.
+    const on = sizing ? [b[p] + b[s]] : [b[p], b[p] + b[s] / 2, b[p] + b[s]];
+    for (const l of pool) if (on.some((v) => Math.abs(v - l.v) < 0.5)) guides.push({ axis, ...l });
+  }
+  return { guides, gaps };
+}
+
 function startFreeDrag(e, sizing) {
-  const at = placeOf(deep);
-  if (!at) return;
-  freeDrag = { sizing, from: local(e), at, now: { ...at }, moved: false };
+  const paths = sizing ? [deep] : group().length ? group() : [deep];
+  const items = paths.map((path) => ({ path, at: placeOf(path) }));
+  if (items.some((it) => !it.at)) return;
+  const parent = deep.slice(0, -1),
+    pr = rectAt(parent);
+  if (!pr) return;
+  const x0 = Math.min(...items.map((it) => it.at.x)),
+    y0 = Math.min(...items.map((it) => it.at.y));
+  const box = {
+    x: x0,
+    y: y0,
+    w: Math.max(...items.map((it) => it.at.x + it.at.w)) - x0,
+    h: Math.max(...items.map((it) => it.at.y + it.at.h)) - y0,
+  };
+  freeDrag = {
+    sizing,
+    from: local(e),
+    items,
+    box,
+    now: { ...box },
+    moved: false,
+    lines: snapLines(parent, paths),
+    origin: { x: pr.x, y: pr.y, pad: Number(nodeAt(parent).pad) || 0 },
+    layer: null,
+  };
   try {
     overlay.setPointerCapture(e.pointerId);
   } catch {
@@ -1925,46 +2227,334 @@ function moveFreeDrag(e) {
   const d = freeDrag,
     [x, y] = local(e),
     s = W / overlay.clientWidth;
-  const dx = designPx((x - d.from[0]) * s),
+  let dx = designPx((x - d.from[0]) * s),
     dy = designPx((y - d.from[1]) * s);
-  // Shift holds it to steps of eight, the grid most pages are drawn on.
-  const snap = (v) => (e.shiftKey ? Math.round(v / 8) * 8 : v);
-  d.now = d.sizing
-    ? { ...d.at, w: Math.max(8, snap(d.at.w + dx)), h: Math.max(8, snap(d.at.h + dy)) }
-    : { ...d.at, x: snap(d.at.x + dx), y: snap(d.at.y + dy) };
-  d.moved = dx !== 0 || dy !== 0;
-  const r = rectAt(deep),
-    k = overlay.clientWidth / W,
-    px = (v) => (v * tn._tnw_scale_pct()) / 100;
-  if (r)
-    showGhost(
-      {
-        left: (r.x + px(d.now.x - d.at.x)) * k,
-        top: (r.y + px(d.now.y - d.at.y)) * k,
-        width: px(d.now.w) * k,
-        height: px(d.now.h) * k,
-      },
-      false
-    );
+  const keep = { x: false, y: false };
+  // Shift keeps a move to the axis it has gone furthest along.
+  if (e.shiftKey && !d.sizing) {
+    if (Math.abs(dx) >= Math.abs(dy)) keep.y = true;
+    else keep.x = true;
+    if (keep.y) dy = 0;
+    else dx = 0;
+  }
+  const b = d.sizing
+    ? { ...d.box, w: Math.max(GRID_STEP, d.box.w + dx), h: Math.max(GRID_STEP, d.box.h + dy) }
+    : { ...d.box, x: d.box.x + dx, y: d.box.y + dy };
+  const snapped = e.altKey ? { guides: [], gaps: [] } : snapRect(b, d.lines, d.sizing, keep);
+  d.now = b;
+  d.moved = b.x !== d.box.x || b.y !== d.box.y || b.w !== d.box.w || b.h !== d.box.h;
+  drawSnap(d, snapped);
+}
+
+// The ghosts where the parts would go, the guides they are on, and where they are.
+function drawSnap(d, { guides, gaps }) {
+  if (!d.layer?.isConnected) d.layer = overlay.appendChild(el("div", { className: "ne-snap" }));
+  const k = overlay.clientWidth / W,
+    unit = (tn._tnw_scale_pct() / 100) * k,
+    o = d.origin;
+  const cx = (v) => (o.x * k + (o.pad + v) * unit).toFixed(1),
+    cy = (v) => (o.y * k + (o.pad + v) * unit).toFixed(1);
+  const b = d.now,
+    shift = [b.x - d.box.x, b.y - d.box.y];
+  const box = (r, cls) => {
+    const g = el("div", { className: cls });
+    place(g, {
+      left: cx(r.x),
+      top: cy(r.y),
+      width: (r.w * unit).toFixed(1),
+      height: (r.h * unit).toFixed(1),
+    });
+    return g;
+  };
+  const marks = d.sizing
+    ? [box(b, "ne-ghost")]
+    : d.items.map((it) =>
+        box({ ...it.at, x: it.at.x + shift[0], y: it.at.y + shift[1] }, "ne-ghost")
+      );
+  const line = (axis, v, from, to, cls = "ne-guide") => {
+    const g = el("div", { className: cls });
+    g.dataset.axis = axis;
+    if (axis === "x")
+      place(g, { left: cx(v), top: cy(from), width: 0, height: (to - from) * unit });
+    else place(g, { left: cx(from), top: cy(v), width: (to - from) * unit, height: 0 });
+    return g;
+  };
+  const seen = new Set();
+  for (const gd of guides) {
+    const [lo, hi] =
+      gd.axis === "x"
+        ? [Math.min(gd.from, b.y), Math.max(gd.to, b.y + b.h)]
+        : [Math.min(gd.from, b.x), Math.max(gd.to, b.x + b.w)];
+    const key = `${gd.axis}${gd.v}:${lo}:${hi}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    marks.push(line(gd.axis, gd.v, lo, hi));
+  }
+  // An even gap: a short mark across each of the two gaps, with its size.
+  for (const gp of gaps) {
+    const along = gp.axis === "x" ? "y" : "x",
+      size = gp.axis === "x" ? "h" : "w",
+      p = gp.axis,
+      s = gp.axis === "x" ? "w" : "h";
+    const mid = b[along] + b[size] / 2;
+    for (const [a0, a1] of [
+      [gp.before[p] + gp.before[s], b[p]],
+      [b[p] + b[s], gp.after[p]],
+    ]) {
+      const m = line(along, mid, a0, a1, "ne-gap");
+      m.dataset.gap = String(Math.round(a1 - a0));
+      marks.push(m);
+    }
+  }
+  const label = el("div", {
+    className: "ne-measure",
+    textContent: `x ${b.x}  y ${b.y}  ${b.w} × ${b.h}`,
+  });
+  const below = Number(cy(b.y + b.h)) + 6;
+  Object.assign(label.style, {
+    left: cx(b.x) + "px",
+    top: (below + 22 > overlay.clientHeight ? Number(cy(b.y)) - 26 : below) + "px",
+  });
+  marks.push(label);
+  d.layer.replaceChildren(...marks);
 }
 
 function endFreeDrag() {
   const d = freeDrag;
   freeDrag = null;
+  d?.layer?.remove();
   dropGhost();
   if (!d?.moved) return;
+  const shift = [d.now.x - d.box.x, d.now.y - d.box.y];
   change(() => {
-    const node = nodeAt(deep);
-    if (d.sizing) {
-      node.w = d.now.w;
-      node.h = d.now.h;
-    } else {
+    for (const it of d.items) {
+      const node = nodeAt(it.path);
       // Its place is now said from the box's top left corner, in pixels.
-      delete node.anchor;
-      node.x = d.now.x;
-      node.y = d.now.y;
+      if (!d.sizing || (node.anchor && node.anchor !== "top-left")) {
+        delete node.anchor;
+        node.x = it.at.x + shift[0];
+        node.y = it.at.y + shift[1];
+      }
+      if (d.sizing) {
+        node.w = d.now.w;
+        node.h = d.now.h;
+      }
     }
   });
+}
+
+// Shift and a click picks a part beside the one picked, or lets it go again.
+function pickAlso(path) {
+  if (!deep || !path?.length) return pickDeep(path);
+  const parent = deep.slice(0, -1);
+  if (path.length > parent.length + 1 && samePath(path.slice(0, parent.length), parent))
+    path = path.slice(0, parent.length + 1);
+  if (!isFree(nodeAt(parent)) || !samePath(path.slice(0, -1), parent)) return pickDeep(path);
+  let now = group().length ? group() : [deep];
+  now = now.some((p) => samePath(p, path)) ? now.filter((p) => !samePath(p, path)) : [...now, path];
+  if (!now.length) return pickDeep(null);
+  pickDeep(now[now.length - 1]);
+  many = now.length > 1 ? now : [];
+  drawOverlay();
+}
+
+// A rectangle dragged out from an empty place on a free page picks what it touches.
+function startMarquee(e) {
+  marquee = { from: local(e), el: overlay.appendChild(el("div", { className: "ne-marquee" })) };
+  try {
+    overlay.setPointerCapture(e.pointerId);
+  } catch {
+    /* a pointer that is already gone */
+  }
+  e.preventDefault();
+}
+function marqueeBox(e) {
+  const [x, y] = local(e),
+    [fx, fy] = marquee.from;
+  return {
+    left: Math.min(x, fx),
+    top: Math.min(y, fy),
+    width: Math.abs(x - fx),
+    height: Math.abs(y - fy),
+  };
+}
+function moveMarquee(e) {
+  marquee.box = marqueeBox(e);
+  // The overlay may have been drawn again under it (new values came).
+  if (!marquee.el.isConnected) overlay.append(marquee.el);
+  place(marquee.el, marquee.box);
+}
+function endMarquee() {
+  const m = marquee;
+  marquee = null;
+  m.el.remove();
+  const b = m.box;
+  if (!b || b.width < 4 || b.height < 4) return;
+  const s = W / overlay.clientWidth,
+    x0 = b.left * s,
+    y0 = b.top * s,
+    x1 = (b.left + b.width) * s,
+    y1 = (b.top + b.height) * s;
+  const hits = [];
+  (rootNode().children ?? []).forEach((child, i) => {
+    const r = rectAt([i]);
+    if (!r) return;
+    // A tap area most often lies over everything: it is taken only when wholly inside.
+    const inside = r.x >= x0 && r.y >= y0 && r.x + r.w <= x1 && r.y + r.h <= y1;
+    const touches = r.x < x1 && x0 < r.x + r.w && r.y < y1 && y0 < r.y + r.h;
+    if (isTapArea(child) ? inside : touches) hits.push([i]);
+  });
+  if (!hits.length) return;
+  pickDeep(hits[hits.length - 1]);
+  many = hits.length > 1 ? hits : [];
+  drawOverlay();
+}
+
+// ---- several parts: align, distribute, tidy ------------------------------------
+
+// Each of these is one change, so one undo puts it all back.
+function arrange(how) {
+  const paths = group();
+  if (paths.length < 2) return;
+  const parts = paths.map((path) => ({ path, at: placeOf(path) })).filter((p) => p.at);
+  if (parts.length < 2) return;
+  const left = Math.min(...parts.map((p) => p.at.x)),
+    top = Math.min(...parts.map((p) => p.at.y)),
+    right = Math.max(...parts.map((p) => p.at.x + p.at.w)),
+    bottom = Math.max(...parts.map((p) => p.at.y + p.at.h));
+  const to = new Map(parts.map((p) => [p, { ...p.at }]));
+  const spread = (p, s) => {
+    const order = [...parts].sort((a, b) => a.at[p] - b.at[p]);
+    const first = order[0].at[p],
+      last = Math.max(...order.map((q) => q.at[p] + q.at[s]));
+    const gap = (last - first - order.reduce((sum, q) => sum + q.at[s], 0)) / (order.length - 1);
+    let at = first;
+    for (const q of order) {
+      to.get(q)[p] = Math.round(at);
+      at += q.at[s] + gap;
+    }
+  };
+  const lead = parts[0].at;
+  for (const p of parts) {
+    const t = to.get(p);
+    if (how === "left") t.x = left;
+    if (how === "centre") t.x = Math.round((left + right) / 2 - p.at.w / 2);
+    if (how === "right") t.x = right - p.at.w;
+    if (how === "top") t.y = top;
+    if (how === "middle") t.y = Math.round((top + bottom) / 2 - p.at.h / 2);
+    if (how === "bottom") t.y = bottom - p.at.h;
+    if (how === "width") t.w = lead.w;
+    if (how === "height") t.h = lead.h;
+  }
+  if (how === "across") spread("x", "w");
+  if (how === "down") spread("y", "h");
+  if (how === "tidy") tidy(parts, to);
+  putParts(parts, to);
+}
+
+// Edges and middles that nearly line up (within four design pixels) are put on
+// the line most of them already share. A part moves once on each axis at most.
+const TIDY_REACH = 4;
+function tidy(parts, to) {
+  for (const [p, s] of [
+    ["x", "w"],
+    ["y", "h"],
+  ]) {
+    const moved = new Set();
+    for (const f of [0, 1, 0.5]) {
+      const feats = parts.map((q) => ({ q, v: q.at[p] + q.at[s] * f }));
+      for (const a of feats) {
+        if (moved.has(a.q)) continue;
+        const near = feats.filter((b) => !moved.has(b.q) && Math.abs(b.v - a.v) <= TIDY_REACH);
+        if (near.length < 2) continue;
+        // The line: the value most of them are already on, the smaller on a tie.
+        const count = new Map();
+        for (const b of near) count.set(b.v, (count.get(b.v) ?? 0) + 1);
+        const line = [...count].sort((m, n) => n[1] - m[1] || m[0] - n[0])[0][0];
+        for (const b of near) {
+          if (b.v === line) continue;
+          to.get(b.q)[p] = Math.round(b.q.at[p] + line - b.v);
+          moved.add(b.q);
+        }
+      }
+    }
+  }
+}
+
+function putParts(parts, to) {
+  const differs = parts.some((p) => ["x", "y", "w", "h"].some((k) => to.get(p)[k] !== p.at[k]));
+  if (!differs) return status("They are already in line.");
+  status("");
+  change(() => {
+    for (const p of parts) {
+      const node = nodeAt(p.path),
+        t = to.get(p);
+      delete node.anchor;
+      node.x = t.x;
+      node.y = t.y;
+      if (t.w !== p.at.w) node.w = t.w;
+      if (t.h !== p.at.h) node.h = t.h;
+    }
+  });
+}
+
+// Delete with several picked takes them all, as one change.
+function removeGroup() {
+  const paths = [...group()].sort((a, b) => b[b.length - 1] - a[a.length - 1]);
+  change(() => {
+    for (const path of paths) {
+      const [gone] = nodeAt(path.slice(0, -1)).children.splice(path[path.length - 1], 1);
+      if (gone?.id) forget(gone.id);
+      dropUnused(graphKeys(gone));
+    }
+    sel = -1;
+    deep = null;
+    many = [];
+  });
+}
+
+// The bar over the stage while two or more parts are picked together.
+const ALIGNS = [
+  ["left", "align-left", "Align left edges"],
+  ["centre", "align-center-horizontal", "Align centres across"],
+  ["right", "align-right", "Align right edges"],
+  ["top", "align-top", "Align top edges"],
+  ["middle", "align-center-vertical", "Align middles"],
+  ["bottom", "align-bottom", "Align bottom edges"],
+  null,
+  ["across", "arrows-horizontal", "Spread evenly across"],
+  ["down", "arrows-vertical", "Spread evenly down"],
+  ["width", "arrows-out-line-horizontal", "Same width as the first picked"],
+  ["height", "arrows-out-line-vertical", "Same height as the first picked"],
+  null,
+  ["tidy", "magnet", "Tidy: put what nearly lines up on the line"],
+];
+let alignBar = null;
+function drawAlign(count) {
+  if (!alignBar) {
+    alignBar = el("div", { className: "zoombar ne-align" });
+    alignBar.setAttribute("role", "toolbar");
+    alignBar.setAttribute("aria-label", "Arrange the parts picked");
+    alignBar.append(
+      el("span", { className: "zlab", textContent: "" }),
+      ...ALIGNS.map((a) => {
+        if (!a) return el("span", { className: "zsep" });
+        const [how, icon, title] = a;
+        const b = el("button", { type: "button", className: "zb", title }, phIcon(icon));
+        b.dataset.neAlign = how;
+        b.setAttribute("aria-label", title);
+        b.addEventListener("click", () => arrange(how));
+        return b;
+      })
+    );
+    root.querySelector(".ne-desk").append(alignBar);
+  }
+  alignBar.hidden = count < 2;
+  // It stands where the hint is: the hint gives way while it is there.
+  $("stage-hint").style.visibility = count < 2 ? "" : "hidden";
+  alignBar.firstChild.textContent = `${count} picked`;
+  for (const b of alignBar.querySelectorAll("[data-ne-align=across], [data-ne-align=down]"))
+    b.disabled = count < 3;
 }
 
 // A thin outline of whatever is under the pointer, so it can be seen what a
@@ -1989,36 +2579,222 @@ overlay.addEventListener("pointerleave", () => {
 });
 
 const LAYOUT_NAMES = { card: "Card", row: "Row", col: "Column", grid: "Grid", space: "Space" };
-const describe = (n) =>
-  (FREE_PARTS[n.type]?.[0] ?? TYPES[n.type]?.name ?? LAYOUT_NAMES[n.type] ?? n.type) +
-  (n.label || n.text || n.icon ? " · " + String(n.label || n.text || n.icon).slice(0, 18) : "");
-
-// Every element of the page as a list, each a click away.
-function drawTree() {
-  let tree = root.querySelector(".ne-tree");
-  if (!tree) {
-    tree = el("div", { className: "ne-tree" });
-    $("treebox").append(tree);
+const LAYER_ICONS = { card: "cards", row: "rows", col: "columns", stack: "stack", space: "minus" };
+// A box that draws nothing and holds nothing: a place to tap, laid over
+// whatever is under it.
+const isTapArea = (n) =>
+  n?.type === "box" &&
+  !n.children?.length &&
+  !n.fill &&
+  !n.border &&
+  Boolean(n.opens || n.action || n.do || n.hold);
+// What a picture shows, in a word or two: the camera's name, the dashboard's.
+const pictureWord = (n) => {
+  const of = doc?.sources?.[n.bind]?.picture;
+  if (!of) return "";
+  if (of.ha) return ha.entities.find((e) => e.entity_id === of.ha)?.name ?? of.ha;
+  return pictureName(of);
+};
+const kindName = (n) =>
+  isTapArea(n)
+    ? "Tap area"
+    : n.type === "image" && n.live
+      ? "Camera"
+      : (TYPES[n.type]?.name ?? FREE_PARTS[n.type]?.[0] ?? LAYOUT_NAMES[n.type] ?? n.type);
+const describe = (n) => {
+  if (isTapArea(n)) {
+    const to = doc.pages.find((p) => p.id === n.opens);
+    return "Tap area" + (to ? " · opens " + pageName(to) : "");
   }
-  const rows = [];
-  const walk = (node, path) => {
-    (node.children ?? []).forEach((child, i) => {
-      const at = [...path, i];
-      const picked = deep ? deep.join() === at.join() : at.length === 1 && grid() && sel === i;
-      const row = el("button", {
-        type: "button",
-        textContent: describe(child),
-        onclick: () => pickDeep(at),
+  const word =
+    n.label ||
+    n.text ||
+    (n.type === "image" && pictureWord(n)) ||
+    (n.children?.length ? `${n.children.length} inside` : "") ||
+    n.icon;
+  return kindName(n) + (word ? " · " + String(word).slice(0, 24) : "");
+};
+const layerIcon = (n) =>
+  isTapArea(n)
+    ? "hand-tap"
+    : n.type === "image"
+      ? n.live
+        ? "video-camera"
+        : "image"
+      : (TYPES[n.type]?.ui ?? FREE_PARTS[n.type]?.[1] ?? LAYER_ICONS[n.type] ?? "square");
+
+// A part put out of sight while the page is worked on, so what lies under it
+// can be reached. It is the editor's own business: nothing of it is saved, and
+// the screen and Try it show the part as ever.
+const hiddenParts = new Set();
+const hideKey = (path) => doc.pages[page].id + ":" + path.join("/");
+const unhide = () => {
+  for (const key of [...hiddenParts])
+    if (key.startsWith(doc.pages[page].id + ":")) hiddenParts.delete(key);
+};
+
+// One part to another's place among the parts of the same box.
+let dragLayer = null;
+function moveLayer(from, to) {
+  if (from.length !== to.length || from.slice(0, -1).join() !== to.slice(0, -1).join()) return;
+  const parent = nodeAt(from.slice(0, -1)),
+    a = from[from.length - 1],
+    b = to[to.length - 1];
+  if (a === b || !parent?.children) return;
+  change(() => {
+    parent.children.splice(b, 0, parent.children.splice(a, 1)[0]);
+    unhide();
+    sel = -1;
+    deep = [...from.slice(0, -1), b];
+  });
+}
+
+// Every part of the page as a list, the one in front first, each a click away.
+function drawTree() {
+  const box = $("treebox");
+  if (box.querySelector("input:focus")) return;
+  const here = doc.pages[page],
+    g = grid();
+  const name = el("input", {
+    type: "text",
+    className: "ne-layer-page",
+    value: here.title ?? "",
+    placeholder: pageName(here, page),
+    title: "This page's name",
+    disabled: isSheet(here),
+    onchange: (e) => {
+      const to = e.target.value.trim();
+      e.target.blur();
+      change(() => {
+        if (to) here.title = to;
+        else delete here.title;
       });
-      row.style.paddingLeft = 6 + (at.length - 1) * 12 + "px";
+    },
+  });
+  name.setAttribute("aria-label", "This page's name");
+  const head = el(
+    "button",
+    {
+      type: "button",
+      className: "ne-layer ne-layer-top",
+      title: "The page itself: its name, what is behind it, its touches",
+      onclick: () => pickDeep(null),
+    },
+    phIcon(g ? "squares-four" : "frame-corners"),
+    el("span", { textContent: g ? `Page, a grid ${g.cols} by ${g.rows}` : "Page, drawn freely" })
+  );
+  if (!deep && sel < 0) head.setAttribute("aria-current", "true");
+  const rows = [];
+  const walk = (node, path, depth) => {
+    let order = (node.children ?? []).map((_, i) => i);
+    // What is drawn last lies in front, and is listed first. A grid's tiles
+    // lie side by side, and are listed as they are read.
+    if (isFree(node)) order.reverse();
+    else if (node === g)
+      order.sort((a, b) => {
+        const [ac, ar] = node.children[a].at ?? [0, 0],
+          [bc, br] = node.children[b].at ?? [0, 0];
+        return ar - br || ac - bc;
+      });
+    for (const i of order) {
+      const child = node.children[i],
+        at = [...path, i];
+      const picked = deep
+        ? deep.join() === at.join() || group().some((p) => p.join() === at.join())
+        : at.length === 1 && g && sel === i;
+      const row = el("div", { className: "ne-layer" });
+      row.style.paddingLeft = 4 + depth * 14 + "px";
+      row.dataset.path = at.join("/");
       if (picked) row.setAttribute("aria-current", "true");
+      row.append(
+        el(
+          "button",
+          {
+            type: "button",
+            className: "ne-layer-main",
+            title: describe(child),
+            onclick: () => pickDeep(at),
+          },
+          phIcon(layerIcon(child)),
+          el("span", { textContent: describe(child) })
+        ),
+        ...partMarks(child, at)
+      );
+      if (isFree(node)) {
+        const key = hideKey(at),
+          off = hiddenParts.has(key);
+        if (off) row.dataset.off = "1";
+        const eye = el(
+          "button",
+          {
+            type: "button",
+            className: "ne-layer-eye",
+            title: off
+              ? "Show it again"
+              : "Out of sight while you work, to reach what is under it. The screen still shows it.",
+            onclick: () => {
+              if (off) hiddenParts.delete(key);
+              else hiddenParts.add(key);
+              refresh();
+            },
+          },
+          phIcon(off ? "eye-slash" : "eye")
+        );
+        eye.setAttribute("aria-label", off ? "Show it again" : "Hide while editing");
+        eye.setAttribute("aria-pressed", String(off));
+        row.append(eye);
+      }
+      if (node !== g) {
+        // Its order among the parts of its box: dragged onto another, it takes
+        // that one's place.
+        row.draggable = true;
+        row.addEventListener("dragstart", (e) => {
+          dragLayer = at;
+          e.dataTransfer.setData("text/plain", "layer");
+          e.dataTransfer.effectAllowed = "move";
+        });
+        row.addEventListener("dragend", () => {
+          dragLayer = null;
+        });
+        const takes = () =>
+          dragLayer &&
+          dragLayer.length === at.length &&
+          dragLayer.slice(0, -1).join() === path.join() &&
+          dragLayer.join() !== at.join();
+        row.addEventListener("dragover", (e) => {
+          if (!takes()) return;
+          e.preventDefault();
+          row.dataset.drop = "1";
+        });
+        row.addEventListener("dragleave", () => delete row.dataset.drop);
+        row.addEventListener("drop", (e) => {
+          if (!takes()) return;
+          e.preventDefault();
+          const from = dragLayer;
+          dragLayer = null;
+          moveLayer(from, at);
+        });
+      }
       rows.push(row);
-      walk(child, at);
-    });
+      walk(child, at, depth + 1);
+    }
   };
-  if (rootNode()) walk(rootNode(), []);
-  tree.replaceChildren(
-    ...(rows.length ? rows : [el("p", { className: "ne-hint", textContent: "Nothing yet." })])
+  if (rootNode()) walk(rootNode(), [], 0);
+  box.replaceChildren(
+    name,
+    el(
+      "div",
+      { className: "ne-tree" },
+      head,
+      ...(rows.length
+        ? rows
+        : [
+            el("p", {
+              className: "ne-hint",
+              textContent: "Nothing on this page yet. Add something with the button above.",
+            }),
+          ])
+    )
   );
 }
 
@@ -2061,10 +2837,12 @@ const FREE_PARTS = {
   key: ["Key", "hand-tap", { icon: "power", size: 64 }],
   bar: ["Bar", "minus", { w: 200, bind: "", size: 12 }],
   arc: ["Ring", "circle-notch", { w: 90, h: 90, start: 135, end: 45, width: 8 }],
-  graph: ["Graph", "chart-line", { w: 260, h: 120, history: "" }],
+  graph: ["Graph", "chart-line-up", { w: 320, h: 160, ...structuredClone(TYPES.graph.node) }],
   stepper: ["Stepper", "plus-minus", { w: 240, bind: "", min: 0, max: 100, step: 1 }],
   segments: ["Segments", "rows", { w: 300, options: ["One", "Two", "Three"], bind: "" }],
   hue: ["Colour strip", "palette", { w: 300, h: 40, bind: "" }],
+  // A place to tap that draws nothing: laid over a picture, say, to open a page.
+  tap: ["Tap area", "hand-tap", { w: 160, h: 100 }, "box"],
   line: [
     "Line",
     "line-segment",
@@ -2083,7 +2861,12 @@ function addFree(type, into) {
   if (!isFree(box)) return;
   change(() => {
     box.children ??= [];
-    box.children.push({ type, x: 24, y: 24, ...structuredClone(FREE_PARTS[type][2]) });
+    const part = { type: FREE_PARTS[type][3] ?? type, x: 24, y: 24 };
+    Object.assign(part, structuredClone(FREE_PARTS[type][2]));
+    // A tap area is one for what it opens: the first other page, until told.
+    const to = doc.pages.find((p, i) => i !== page && !isSheet(p) && p.id);
+    if (type === "tap" && to) part.opens = to.id;
+    box.children.push(part);
     sel = -1;
     deep = [...into, box.children.length - 1];
   });
@@ -2167,15 +2950,14 @@ const PART_FIELDS = {
     colour("color", "Colour"),
     colour("track", "Track"),
   ],
+  // What it shows is its series and its time range (graphRows); these are how
+  // the graph around them looks.
   graph: [
-    text("history", "History value"),
-    text("history2", "Second history"),
-    choice("kind", "Drawn as", [
-      ["line", "A line"],
-      ["bars", "Bars"],
-    ]),
-    flag("range", "Show its range", false),
-    text("unit", "Unit"),
+    flag("axes", "Axes", false),
+    flag("grid", "Grid", false),
+    flag("legend", "Legend", false),
+    flag("stacked", "Stacked bars", false),
+    flag("scrub", "Touch to read", false),
   ],
   stepper: [
     text("bind", "Value"),
@@ -2194,182 +2976,126 @@ const PART_FIELDS = {
     number("saturation", "Saturation", 100),
   ],
   line: [number("width", "Thickness", 2), colour("color", "Colour")],
+  image: [
+    flag("live", "Plays as video (a camera)", false),
+    choice("quality", "Video", [
+      ["", "Sharp"],
+      ["medium", "Balanced"],
+      ["low", "Smooth"],
+    ]),
+    number("every", "A new still every (seconds)"),
+    flag("open", "Opens to the whole screen on a tap", false),
+    flag("frame", "In a card", true),
+  ],
 };
 
-function drawDeep() {
-  const box = $("inspector"),
-    path = deep,
-    node = nodeAt(path);
-  if (!node) {
-    deep = null;
-    return drawInspector();
-  }
-  const parent = nodeAt(path.slice(0, -1)),
-    free = isFree(parent);
-  const set = (prop, value) =>
-    change(() => {
-      if (value === "" || value === undefined || Number.isNaN(value)) delete node[prop];
-      else node[prop] = value;
-    });
-  const nameOf = (n) =>
-    FREE_PARTS[n.type]?.[0] ?? TYPES[n.type]?.name ?? LAYOUT_NAMES[n.type] ?? n.type;
-  // The way back out: the page, and every box this one is in.
-  const crumbs = el("div", { className: "ne-crumbs" });
-  crumbs.append(
-    el("button", { type: "button", textContent: "Page", onclick: () => pickDeep(null) })
-  );
-  path.forEach((_, i) => {
-    const upTo = path.slice(0, i + 1);
-    crumbs.append(
-      " › ",
-      el("button", {
-        type: "button",
-        textContent: nameOf(nodeAt(upTo)),
-        disabled: i === path.length - 1,
-        onclick: () => pickDeep(upTo),
-      })
-    );
-  });
-  inspTitle(nameOf(node), "on a free page");
-  const parts = [crumbs];
-  const numberInput = (prop, fallback) =>
-    el("input", {
-      type: "number",
-      step: "any",
-      value: typeof node[prop] === "number" ? node[prop] : "",
-      placeholder: node[prop] ?? fallback ?? "",
-      onchange: (e) => set(prop, e.target.value === "" ? "" : Number(e.target.value)),
-    });
-  if (free) {
-    const at = placeOf(path) ?? {};
-    const row = (a, b) =>
-      el(
-        "div",
-        { className: "ne-field-row" },
-        field(a.toUpperCase(), numberInput(a, at[a])),
-        field(b.toUpperCase(), numberInput(b, at[b]))
-      );
-    parts.push(row("x", "y"), row("w", "h"));
-  }
-  for (const f of PART_FIELDS[node.type] ?? []) {
-    let control;
-    if (f.kind === "flag") {
-      parts.push(
-        el(
-          "label",
-          { className: "ne-check" },
-          el("input", {
-            type: "checkbox",
-            checked: node[f.prop] ?? f.fallback,
-            onchange: (e) => set(f.prop, e.target.checked === f.fallback ? "" : e.target.checked),
-          }),
-          " " + f.label
-        )
-      );
-      continue;
-    }
-    if (f.kind === "choice") {
-      control = el(
-        "select",
-        { onchange: (e) => set(f.prop, e.target.value) },
-        ...f.options.map(([value, label]) => el("option", { value, textContent: label }))
-      );
-      control.value = node[f.prop] ?? f.options[0][0];
-    } else if (f.kind === "number") control = numberInput(f.prop, f.fallback);
-    else if (f.kind === "color") {
-      const hex = /^#[0-9a-f]{6}$/i.test(node[f.prop] ?? "") ? node[f.prop] : "#000000";
-      control = el(
-        "span",
-        { className: "ne-colour" },
-        el("input", { type: "color", value: hex, onchange: (e) => set(f.prop, e.target.value) }),
-        el("input", {
-          type: "text",
-          value: node[f.prop] ?? "",
-          placeholder: "none",
-          onchange: (e) => set(f.prop, e.target.value.trim()),
-        })
-      );
-    } else {
-      const raw = node[f.prop];
-      control = el("input", {
-        type: "text",
-        value: raw ?? "",
-        placeholder: f.placeholder ?? "",
-        onchange: (e) => {
-          const v = e.target.value;
-          set(f.prop, f.prop === "radius" && v !== "" && !Number.isNaN(Number(v)) ? Number(v) : v);
-        },
-      });
-    }
-    parts.push(field(f.label, control));
-  }
-  // Everything else a node can say, as it is written.
-  const own = Object.fromEntries(Object.entries(node).filter(([k]) => k !== "children"));
-  const raw = el("textarea", {
-    className: "ne-raw",
-    spellcheck: false,
-    value: JSON.stringify(own, null, 1),
-  });
-  raw.onchange = () => {
-    let parsed;
-    try {
-      parsed = JSON.parse(raw.value);
-    } catch (err) {
-      return status("Not JSON: " + err.message);
-    }
-    status("");
-    change(() => {
-      for (const k of Object.keys(node)) if (k !== "children") delete node[k];
-      Object.assign(node, parsed);
-    });
-  };
-  parts.push(
-    el("details", { className: "ne-rawbox" }, el("summary", { textContent: "As JSON" }), raw)
-  );
-  if (isFree(node)) parts.push(el("hr"), ...freeAdders(path));
-  const siblings = parent.children,
-    index = path[path.length - 1];
-  const shift = (by) => () =>
-    change(() => {
-      const to = index + by;
-      if (to < 0 || to >= siblings.length) return;
-      siblings.splice(to, 0, siblings.splice(index, 1)[0]);
-      deep = [...path.slice(0, -1), to];
-    });
-  parts.push(
-    el("hr"),
-    el(
-      "div",
-      { className: "ne-field-row" },
-      el("button", { type: "button", className: "btn", onclick: shift(1) }, "Forward"),
-      el("button", { type: "button", className: "btn", onclick: shift(-1) }, "Back")
-    ),
-    el(
-      "button",
-      {
-        type: "button",
-        className: "btn",
-        onclick: () =>
-          change(() => {
-            const copy = structuredClone(node);
-            if (typeof copy.x === "number") copy.x += 16;
-            if (typeof copy.y === "number") copy.y += 16;
-            delete copy.id;
-            siblings.splice(index + 1, 0, copy);
-            deep = [...path.slice(0, -1), index + 1];
-          }),
-      },
-      "Duplicate"
-    ),
-    el(
-      "button",
-      { type: "button", className: "btn ne-remove", onclick: removeSelected },
-      phIcon("trash"),
-      " Remove"
-    )
-  );
-  box.replaceChildren(...grouped(parts, "This part"));
+// Which of the inspector's sections a part's field belongs under. A tile's own
+// fields (TYPES) are all part of how it looks.
+const SHOWS_PROPS = new Set([
+  "text",
+  "bind",
+  "history",
+  "history2",
+  "unit",
+  "min",
+  "max",
+  "step",
+  "kind",
+  "range",
+  "live",
+  "quality",
+  "every",
+  "open",
+]);
+const VALUE_PROPS = new Set(["bind", "history", "history2"]);
+const secOf = (f) =>
+  ["action", "hold", "toggle"].includes(f.prop)
+    ? "touch"
+    : f.prop === "layout"
+      ? "place"
+      : SHOWS_PROPS.has(f.prop)
+        ? "shows"
+        : "look";
+
+// A key nothing in the scene has yet: value_1, tap_2.
+function freshKey(stem) {
+  let n = 1;
+  while (
+    [doc.data, doc.sources, doc.actions].some((part) => `${stem}_${n}` in part) ||
+    doc.pages.some((p) => p.id === `${stem}_${n}`)
+  )
+    n++;
+  return `${stem}_${n}`;
 }
+
+// What a part does to something of the house: a key or a box presses it, and
+// a bar, a stepper, a strip of choices or of colours sends it the new value.
+function actionFor(type, entity) {
+  const d = entity.domain,
+    eid = entity.entity_id;
+  if (type === "hue") return { ha: "light.turn_on", entity_id: eid, value_key: "hs_color" };
+  if (type === "segments")
+    return d === "climate"
+      ? { ha: "climate.set_hvac_mode", entity_id: eid, value_key: "hvac_mode" }
+      : { ha: `${d}.select_option`, entity_id: eid, value_key: "option" };
+  if (type === "bar" || type === "stepper") {
+    const level = LEVELS[d];
+    if (level) return { ha: level[1], entity_id: eid, value_key: level[2] };
+    if (d === "climate" || d === "water_heater")
+      return { ha: `${d}.set_temperature`, entity_id: eid, value_key: "temperature" };
+    return { ha: `${d}.set_value`, entity_id: eid, value_key: "value" };
+  }
+  const press = {
+    scene: "scene.turn_on",
+    script: "script.turn_on",
+    button: "button.press",
+    input_button: "input_button.press",
+    automation: "automation.trigger",
+    lock: "lock.lock",
+    cover: "cover.toggle",
+    media_player: "media_player.media_play_pause",
+  }[d];
+  return { ha: press ?? "homeassistant.toggle", entity_id: eid };
+}
+// An action in a few plain words: "Toggle · Hall lamp".
+function actionWords(spec) {
+  if (!spec) return "";
+  if (spec.todo) return "Ticks an item of a list";
+  if (spec.set) return "Changes a value the server keeps";
+  if (!spec.ha) return "An action of the scene";
+  const did = String(spec.ha).split(".").pop().replace(/_/g, " ");
+  const what =
+    ha.entities.find((e) => e.entity_id === spec.entity_id)?.name ?? spec.entity_id ?? "";
+  return did.charAt(0).toUpperCase() + did.slice(1) + (what ? " · " + what : "");
+}
+
+// A page's name: the one it was given, else its id put in words, else its number.
+const autoId = (id) => /^(page[a-z0-9]*|p\d+|\d+)$/i.test(id ?? "");
+function pageName(p, i = doc.pages.indexOf(p)) {
+  if (p?.title) return p.title;
+  if (p?.id && !autoId(p.id) && !isSheet(p)) {
+    const words = p.id.replace(/[_-]+/g, " ").trim();
+    return words.charAt(0).toUpperCase() + words.slice(1);
+  }
+  return `Page ${i + 1}`;
+}
+// Whatever opens a page on a tap or a hold: where it is and what it is called.
+function openers(target) {
+  const found = [];
+  doc.pages.forEach((p, i) => {
+    if (p === target || isSheet(p)) return;
+    const walk = (node) => {
+      if (!node) return;
+      if (node.opens === target.id || node.hold?.opens === target.id)
+        found.push({ page: i, says: `${describe(node)}, on ${pageName(p, i)}` });
+      (node.children ?? []).forEach(walk);
+    };
+    walk(p.root);
+  });
+  return found;
+}
+// A page no swipe lands on: it is opened from something tapped.
+const opensFromTap = (p) => Boolean(p.detail || p.hidden);
 
 // ---- moving and sizing --------------------------------------------------------
 
@@ -2379,17 +3105,29 @@ const local = (e) => {
 };
 
 overlay.addEventListener("pointerdown", (e) => {
-  if (e.target.closest(".ne-pick") && deep) {
-    // The node already picked: drag it, or size it by its corner, in a free box.
+  if (e.target.closest(".ne-cell-add")) return; // a button of its own
+  // A finger on something not yet picked only picks it, so a swipe still
+  // scrolls the desk: what is picked can then be dragged.
+  const touch = e.pointerType === "touch";
+  const frame = e.target.closest(".ne-pick");
+  if (frame && deep) {
+    if (e.shiftKey && frame.dataset.member)
+      return pickAlso(frame.dataset.member.split("/").map(Number));
+    if (e.shiftKey) return pickAlso(underTapArea(e, hitPath(e)));
+    // The node already picked: drag it (with any picked beside it), or size it
+    // by its corner, in a free box.
     if (isFree(nodeAt(deep.slice(0, -1))))
       startFreeDrag(e, e.target.classList.contains("ne-handle"));
     return;
   }
   if (!grid()) {
     // A page drawn freely: a click picks what is under it, and can drag it at once.
-    const path = hitPath(e);
+    const path = underTapArea(e, hitPath(e));
+    if (e.shiftKey && path?.length) return pickAlso(path);
     pickDeep(path);
-    if (deep && isFree(nodeAt(deep.slice(0, -1)))) startFreeDrag(e, false);
+    // From an empty place, a drag picks what it goes round.
+    if (!deep && isFree(rootNode()) && !touch) return startMarquee(e);
+    if (deep && isFree(nodeAt(deep.slice(0, -1))) && !touch) startFreeDrag(e, false);
     return;
   }
   const target = e.target.closest(".ne-node");
@@ -2405,13 +3143,24 @@ overlay.addEventListener("pointerdown", (e) => {
   const index = Number(target.dataset.index),
     geo = cells(),
     n = kids()[index];
+  if (touch && sel !== index) {
+    sel = index;
+    deep = null;
+    drawOverlay();
+    drawInspector();
+    return;
+  }
   const [c, r] = geo.at(...local(e));
+  const edge = e.target.closest(".ne-edge")?.dataset.edge;
   drag = {
-    kind: e.target.classList.contains("ne-handle") ? "size" : "move",
+    kind: edge || e.target.classList.contains("ne-handle") ? "size" : "move",
+    // Which way a size goes: across ("r"), down ("b"), or both from the corner.
+    edge: edge ?? "rb",
     index,
     grab: [c - n.at[0], r - n.at[1]],
     at: n.at,
     span: spanOf(n),
+    swap: -1,
     ok: false,
     moved: false,
     again: sel === index,
@@ -2431,6 +3180,7 @@ overlay.addEventListener("pointerdown", (e) => {
 });
 
 overlay.addEventListener("pointermove", (e) => {
+  if (marquee) return moveMarquee(e);
   if (freeDrag) return moveFreeDrag(e);
   if (!drag) return showHover(e);
   const geo = cells(),
@@ -2439,25 +3189,56 @@ overlay.addEventListener("pointermove", (e) => {
     [c, r] = geo.at(...local(e));
   let at = n.at,
     span = spanOf(n);
-  if (drag.kind === "move")
+  drag.swap = -1;
+  if (drag.kind === "move") {
     at = [
       Math.max(0, Math.min(g.cols - span[0], c - drag.grab[0])),
       Math.max(0, Math.min(g.rows - span[1], r - drag.grab[1])),
     ];
-  else {
+    // Over another tile of the same size, where this one would not fit: they swap.
+    const over = kids().findIndex((o, j) => {
+      if (j === drag.index || !o.at) return false;
+      const [oc, or] = o.at,
+        [ocs, ors] = spanOf(o);
+      return c >= oc && c < oc + ocs && r >= or && r < or + ors;
+    });
+    const other = kids()[over];
+    if (
+      other &&
+      !fits(at[0], at[1], span[0], span[1], drag.index) &&
+      spanOf(other)[0] === span[0] &&
+      spanOf(other)[1] === span[1]
+    ) {
+      at = other.at;
+      drag.swap = over;
+    }
+  } else {
+    // Cell by cell, from the edge or the corner taken hold of.
     const least = leastOf(n.type, g);
-    span = [Math.max(least[0], c - at[0] + 1), Math.max(least[1], r - at[1] + 1)];
+    span = [
+      drag.edge.includes("r") ? Math.max(least[0], c - at[0] + 1) : span[0],
+      drag.edge.includes("b") ? Math.max(least[1], r - at[1] + 1) : span[1],
+    ];
   }
   drag.at = at;
   drag.span = span;
-  drag.ok = fits(at[0], at[1], span[0], span[1], drag.index);
+  drag.ok = drag.swap >= 0 || fits(at[0], at[1], span[0], span[1], drag.index);
   drag.moved =
     at[0] !== n.at[0] || at[1] !== n.at[1] || span[0] !== spanOf(n)[0] || span[1] !== spanOf(n)[1];
-  if (drag.moved) showGhost(geo.box(at[0], at[1], span[0], span[1]), !drag.ok);
-  else dropGhost();
+  if (drag.moved) {
+    showGhost(geo.box(at[0], at[1], span[0], span[1]), !drag.ok);
+    ghost.dataset.swap = drag.swap >= 0 ? "1" : "0";
+    // Where the other tile would go.
+    let back = overlay.querySelector(".ne-ghost-swap");
+    if (drag.swap >= 0) {
+      back ??= overlay.appendChild(el("div", { className: "ne-ghost ne-ghost-swap" }));
+      place(back, geo.box(n.at[0], n.at[1], span[0], span[1]));
+    } else back?.remove();
+  } else dropGhost();
 });
 
 function endDrag(e) {
+  if (marquee) return endMarquee();
   if (freeDrag) return endFreeDrag();
   const d = drag;
   drag = null;
@@ -2470,6 +3251,11 @@ function endDrag(e) {
   if (d?.moved && d.ok)
     change(() => {
       const n = kids()[d.index];
+      if (d.swap >= 0) {
+        const other = kids()[d.swap];
+        [n.at, other.at] = [other.at, n.at];
+        return;
+      }
       n.at = d.at;
       n.span = d.span;
     });
@@ -2539,6 +3325,195 @@ function drawPalette() {
       .map(button),
   ];
   $("palette").replaceChildren(...group("show", "Show"), ...group("control", "Control"));
+}
+
+// The + on an empty cell: what goes there is chosen from the palette's own list,
+// or from the house.
+async function addHere(at) {
+  const items = Object.entries(TYPES)
+    .filter(([, T]) => T.group === "show" || T.group === "control")
+    .map(([type, T]) => ({
+      value: type,
+      label: T.name,
+      icon: T.ui,
+      sub: T.group === "show" ? "Shows" : "Controls",
+      search: (T.name + " " + type).toLowerCase(),
+    }));
+  if (ha.configured)
+    items.unshift({
+      value: "=ha",
+      label: "From Home Assistant",
+      icon: "house-line",
+      sub: "A tile for something in your home",
+      search: "home assistant entity",
+    });
+  const chosen = await pick("Add here", items);
+  if (!chosen) return;
+  if (chosen !== "=ha") return addNode(chosen, at);
+  const entity = await pickEntity();
+  if (entity) addNode(typeFor(entity), at, entity);
+}
+
+// ---- a new page, blank or begun from a template ---------------------------------
+
+// A tile put on the page being looked at, inside a change: where it first fits,
+// or where it is told to stand.
+function putTile(type, entity, at = null, span = null) {
+  const T = TYPES[type],
+    g = grid();
+  span ??= [Math.min(T.span[0], g.cols), Math.min(T.span[1], g.rows)];
+  at ??= firstFree(span[0], span[1]);
+  while (!at && g.rows < 12) {
+    g.rows++; // no room: the page grows a row for it
+    at = firstFree(span[0], span[1]);
+  }
+  if (!at) return null;
+  const node = { type, id: newId(), at, span, ...structuredClone(T.node) };
+  wire(node, entity);
+  g.children.push(node);
+  return node;
+}
+const freshPageId = (stem) => {
+  let id = stem,
+    n = 2;
+  while (doc.pages.some((p) => p.id === id)) id = `${stem}_${n++}`;
+  return id;
+};
+// The new page becomes the one looked at.
+function openNewPage(made) {
+  doc.pages.push(made);
+  page = doc.pages.length - 1;
+  sel = -1;
+  deep = null;
+}
+const gridPage = (id, title, cols, rows) => ({
+  id,
+  title,
+  root: { type: "grid", cols, rows, children: [] },
+});
+
+const TEMPLATES = [
+  ["blank", "Blank page", "An empty grid to fill", "squares-four"],
+  [
+    "cameras",
+    "Camera wall",
+    "Every camera as a still. A tap opens one, playing, on the whole screen",
+    "security-camera",
+  ],
+  ["room", "Room controls", "The lights, switches and heating you pick, a tile each", "lightbulb"],
+  ["media", "Media player", "What is playing on one player, with its controls", "play-circle"],
+  ["clock", "Clock and weather", "The time, and the weather beside it", "cloud-sun"],
+  ["free", "Free page", "Nothing on it: draw it by the pixel", "pencil-simple"],
+];
+
+async function newPage() {
+  const which = await pick(
+    "New page",
+    TEMPLATES.filter(([value]) => expert || value !== "free").map(([value, label, sub, icon]) => ({
+      value,
+      label,
+      sub,
+      icon,
+      search: (label + " " + sub).toLowerCase(),
+    }))
+  );
+  if (!which) return;
+  const wide = W >= H;
+  if (which === "blank") return change(() => openNewPage(blankPage()));
+  if (which === "free")
+    return change(() => openNewPage({ id: "page" + newId(), root: { type: "box", children: [] } }));
+  if (!ha.configured)
+    return status(
+      "That page is made from Home Assistant, which is not set up on this server (Settings, Widgets, Home Assistant Core)."
+    );
+  if (which === "cameras") {
+    const cameras = ha.entities.filter((e) => e.domain === "camera").slice(0, 12);
+    if (!cameras.length) return status("Home Assistant has no cameras to show.");
+    let cols = Math.ceil(Math.sqrt(cameras.length)),
+      rows = Math.ceil(cameras.length / cols);
+    if (!wide) [cols, rows] = [rows, cols];
+    return change(() => {
+      const wall = freshPageId("cameras");
+      openNewPage(gridPage(wall, "Cameras", cols, rows));
+      const views = [];
+      for (const camera of cameras) {
+        const tile = putTile("image", camera, null, [1, 1]);
+        if (!tile) continue;
+        // Its own page for the whole glass: the camera playing, and a tap
+        // anywhere on it to come back.
+        const view = freshPageId(tile.id + "_live");
+        doc.sources[view] = { picture: { ha: camera.entity_id } };
+        tile.opens = view;
+        views.push({
+          id: view,
+          title: camera.name,
+          hidden: true,
+          pad: 0,
+          root: {
+            type: "box",
+            fill: "#000000",
+            children: [
+              {
+                type: "image",
+                bind: view,
+                frame: false,
+                live: true,
+                quality: "medium",
+                x: 0,
+                y: 0,
+                w: "100%",
+                h: "100%",
+              },
+              { type: "box", x: 0, y: 0, w: "100%", h: "100%", opens: wall },
+            ],
+          },
+        });
+      }
+      doc.pages.push(...views);
+    });
+  }
+  if (which === "media") {
+    const player = await pickEntity(["media_player"], "Media player: which one");
+    if (!player) return;
+    return change(() => {
+      const [cols, rows] = wide ? [2, 2] : [2, 3];
+      openNewPage(gridPage(freshPageId("player"), player.name, cols, rows));
+      putTile("media", player, [0, 0], [cols, rows]);
+    });
+  }
+  if (which === "clock") {
+    const all = ha.entities.filter((e) => e.domain === "weather");
+    const weather =
+      all.length > 1 ? await pickEntity(["weather"], "Clock and weather: which weather") : all[0];
+    if (all.length > 1 && !weather) return;
+    change(() => {
+      const [cols, rows] = wide ? [4, 2] : [2, 4];
+      openNewPage(gridPage(freshPageId("clock"), "Clock", cols, rows));
+      putTile("clock", null, [0, 0], weather ? [2, 2] : [cols, rows]);
+      if (weather) putTile("weather", weather, wide ? [2, 0] : [0, 2], [2, 2]);
+    });
+    if (!weather) status("Home Assistant has no weather to show, so the page has the clock alone.");
+    return;
+  }
+  if (which === "room") {
+    // One thing after another, until the picker is closed without a choice.
+    const things = [];
+    for (;;) {
+      const next = await pickEntity(
+        ["light", "switch", "climate", "cover", "fan"],
+        things.length
+          ? `Room controls: ${things.length} chosen. Pick another, or close this to finish`
+          : "Room controls: pick the first thing"
+      );
+      if (!next) break;
+      if (!things.some((e) => e.entity_id === next.entity_id)) things.push(next);
+    }
+    if (!things.length) return;
+    change(() => {
+      openNewPage(gridPage(freshPageId("room"), "Room", wide ? 4 : 2, wide ? 2 : 4));
+      for (const thing of things) putTile(typeFor(thing), thing);
+    });
+  }
 }
 
 // ---- pickers -----------------------------------------------------------------
@@ -2699,7 +3674,13 @@ function pickEntity(prefer = null, title = "Home Assistant") {
       e.preventDefault();
       list.querySelector(".ne-ha-row")?.click();
     };
-    dialog.onclose = () => resolve(null);
+    // Closed without a choice. The word that it closed comes a moment
+    // after it has: when one choice follows another (a doorbell asks three),
+    // the word of the last closing arrives with the picker open again, and
+    // is not about this one.
+    dialog.onclose = () => {
+      if (!dialog.open) resolve(null);
+    };
     draw();
     dialog.showModal();
     search.focus();
@@ -2872,7 +3853,7 @@ const field = (label, control) => el("label", { className: "ne-field" }, label, 
 async function pushHeld(key, value) {
   doc.data[key] = value;
   setPreview(key, value);
-  if (document.activeElement !== $("json")) $("json").value = JSON.stringify(doc, null, 2);
+  writeJson();
   await fetch(urls.values, {
     method: "POST",
     credentials: "same-origin",
@@ -2902,11 +3883,13 @@ function heldInput(key) {
 }
 
 function drawInspector() {
-  if (deep) return drawDeep();
+  if (deep && !nodeAt(deep)) deep = null;
   const box = $("inspector"),
-    host = kids()[sel];
+    path = deep ?? [sel],
+    parent = deep ? nodeAt(deep.slice(0, -1)) : grid(),
+    host = deep ? nodeAt(deep) : kids()[sel];
   // A stack is worked on through the tile of it that is picked.
-  const node = host?.type === "stack" ? host.children[peekOf(host)] : host;
+  const node = !deep && host?.type === "stack" ? host.children[peekOf(host)] : host;
   if (host && !node) return box.replaceChildren(stackSection(host));
   if (!node && isSheet(doc.pages[page])) {
     // A page a hold opens is the server's making: there is nothing here to set.
@@ -2941,14 +3924,14 @@ function drawInspector() {
   }
   if (!node) {
     const here = doc.pages[page];
-    inspTitle(here.title || `Page ${page + 1}`, here.detail ? "opens from a tile" : "page");
+    inspTitle(pageName(here, page), opensFromTap(here) ? "opens from a tap" : "page");
     const parts = [
       field(
         "Name",
         el("input", {
           type: "text",
           value: here.title ?? "",
-          placeholder: `Page ${page + 1}`,
+          placeholder: pageName(here, page),
           onchange: (e) =>
             change(() => {
               if (e.target.value) here.title = e.target.value;
@@ -3002,6 +3985,26 @@ function drawInspector() {
             }),
         })
       );
+    if (opensFromTap(here)) {
+      const from = openers(here);
+      parts.push(
+        el(
+          "p",
+          { className: "ne-says" },
+          from.length
+            ? "No swipe lands on this page. It opens from:"
+            : "No swipe lands on this page, and nothing opens it yet. Pick a part on another page and choose this one under Touch."
+        ),
+        ...from.map((o) =>
+          el("button", {
+            type: "button",
+            className: "ne-link",
+            textContent: o.says,
+            onclick: () => goToPage(o.page),
+          })
+        )
+      );
+    }
     if (page > 0 || here.detail)
       parts.push(
         el(
@@ -3057,37 +4060,207 @@ function drawInspector() {
       );
     if (grid())
       parts.push(
-        el(
-          "button",
-          {
-            type: "button",
-            className: "btn",
-            title:
-              "Every component keeps its place, and can then be dragged and sized freely, by the pixel. The columns and rows no longer apply to this page.",
-            onclick: freeThePage,
-          },
-          phIcon("arrows-out-cardinal"),
-          " Arrange this page freely"
+        ex(
+          el(
+            "button",
+            {
+              type: "button",
+              className: "btn",
+              title:
+                "Every component keeps its place, and can then be dragged and sized freely, by the pixel. The columns and rows no longer apply to this page.",
+              onclick: freeThePage,
+            },
+            phIcon("arrows-out-cardinal"),
+            " Arrange this page freely"
+          )
         )
       );
-    if (isFree(rootNode())) parts.push(el("hr"), ...freeAdders([]));
-    box.replaceChildren(...grouped(parts, "Page"));
+    const made = grouped(parts, "Page");
+    if (isFree(rootNode()))
+      made.push(ex(sec("inside", "Add to this page", freeAdders([]).slice(1))));
+    box.replaceChildren(...made);
     return;
   }
-  const T = TYPES[node.type] ?? { name: node.type, fields: [], entity: false };
+  // ---- a part of the page: one inspector, wherever it stands -----------------
+  // The same sections for a tile in the grid, a tile in a stack and a part
+  // drawn freely: what it shows, how it looks, what a touch does, where it sits.
+  const onGrid = !deep,
+    inStack = host !== node,
+    T = TYPES[node.type] ?? null;
+  // A tile is wired by its id: what it shows and what a tap does are worked out
+  // from the thing it is given. A part with no id says both for itself.
+  const tile = Boolean(T && (node.id || !PART_FIELDS[node.type])) && !T.alone;
+  const fields = tile
+    ? [
+        ...(node.type === "image" ? PART_FIELDS.image.filter((f) => f.prop !== "frame") : []),
+        ...(T.fields ?? []),
+      ]
+    : (PART_FIELDS[node.type] ?? []);
   const set = (prop, value) =>
     change(() => {
       if (value === "" || value === undefined || Number.isNaN(value)) delete node[prop];
       else node[prop] = value;
     });
   const entity = ha.entities.find((e) => e.entity_id === node.entity);
-  inspTitle(node.label || entity?.name || T.name, host === node ? T.name : `${T.name}, in a stack`);
+  const picture = node.type === "image" ? doc.sources[node.bind]?.picture : null;
+  const others = doc.pages.filter((p, i) => i !== page && !isSheet(p) && p.id);
+  // A tap area is only its touch and its place: the rest of what a box can
+  // say is kept for an expert.
+  const bare = isTapArea(node),
+    plain = (made) => (bare ? ex(made) : made);
+  inspTitle(
+    node.label || entity?.name || (picture && pictureWord(node)) || kindName(node),
+    inStack ? `${kindName(node)}, in a stack` : kindName(node)
+  );
   const sections = [];
-  if (host !== node) sections.push(stackSection(host));
+  if (deep) {
+    // The way back out: the page, and every box this one is in.
+    const crumbs = el("div", { className: "ne-crumbs" });
+    crumbs.append(
+      el("button", { type: "button", textContent: "Page", onclick: () => pickDeep(null) })
+    );
+    path.forEach((_, i) => {
+      const upTo = path.slice(0, i + 1);
+      crumbs.append(
+        " › ",
+        el("button", {
+          type: "button",
+          textContent: kindName(nodeAt(upTo)),
+          disabled: i === path.length - 1,
+          onclick: () => pickDeep(upTo),
+        })
+      );
+    });
+    sections.push(crumbs);
+  }
+  if (inStack) sections.push(stackSection(host));
+  sections.push(...partWarnings(deep ?? (inStack ? [sel, peekOf(host)] : [sel])));
+
+  const numberInput = (prop, fallback) =>
+    el("input", {
+      type: "number",
+      step: "any",
+      value: typeof node[prop] === "number" ? node[prop] : "",
+      placeholder: node[prop] ?? fallback ?? "",
+      onchange: (e) => set(prop, e.target.value === "" ? "" : Number(e.target.value)),
+    });
+  const textInput = (prop, placeholder = "") =>
+    el("input", {
+      type: "text",
+      value: node[prop] ?? "",
+      placeholder,
+      onchange: (e) => {
+        const v = e.target.value;
+        set(prop, prop === "radius" && v !== "" && !Number.isNaN(Number(v)) ? Number(v) : v);
+      },
+    });
+  const iconButton = () =>
+    el(
+      "button",
+      {
+        type: "button",
+        className: "ne-iconbtn",
+        onclick: async () => {
+          const name = await pickIcon();
+          if (name) set("icon", name);
+        },
+      },
+      phIcon(node.icon ?? "circle-dashed"),
+      node.icon ?? "None"
+    );
+  // One field of a part, as its row in the inspector.
+  const control = (f) => {
+    if (f.kind === "flag")
+      return el(
+        "label",
+        { className: "ne-check" },
+        el("input", {
+          type: "checkbox",
+          checked: Boolean(node[f.prop] ?? f.fallback),
+          onchange: (e) => set(f.prop, e.target.checked === f.fallback ? "" : e.target.checked),
+        }),
+        " " + f.label
+      );
+    if (f.prop === "icon") return field(f.label, iconButton());
+    if (f.kind === "choice") {
+      const select = el(
+        "select",
+        { onchange: (e) => set(f.prop, e.target.value) },
+        ...f.options.map(([value, label]) => el("option", { value, textContent: label }))
+      );
+      select.value = node[f.prop] ?? f.options[0][0];
+      return field(f.label, select);
+    }
+    if (f.kind === "number") return field(f.label, numberInput(f.prop, f.fallback));
+    if (f.kind === "color") {
+      const hex = /^#[0-9a-f]{6}$/i.test(node[f.prop] ?? "") ? node[f.prop] : "#000000";
+      return field(
+        f.label,
+        el(
+          "span",
+          { className: "ne-colour" },
+          el("input", { type: "color", value: hex, onchange: (e) => set(f.prop, e.target.value) }),
+          el("input", {
+            type: "text",
+            value: node[f.prop] ?? "",
+            placeholder: "none",
+            onchange: (e) => set(f.prop, e.target.value.trim()),
+          })
+        )
+      );
+    }
+    return field(f.label, textInput(f.prop, f.placeholder ?? ""));
+  };
+  // A value a part follows, chosen from the house; its key in the scene is
+  // there to be written by hand for whoever wants it.
+  const valueRows = (f) => {
+    const key = node[f.prop],
+      from = doc.sources[key],
+      eid = from?.ha ?? from?.history ?? null;
+    return [
+      field(
+        f.label,
+        el(
+          "button",
+          {
+            type: "button",
+            className: "ne-entity",
+            onclick: async () => {
+              const chosen = await pickEntity(null, f.label);
+              if (!chosen) return;
+              change(() => {
+                const k = /^value_\d+$/.test(key ?? "") ? key : freshKey("value");
+                doc.sources[k] = f.prop.startsWith("history")
+                  ? { history: chosen.entity_id, hours: 24, points: 48 }
+                  : { ha: chosen.entity_id };
+                node[f.prop] = k;
+                if (chosen.unit && !node.unit && fields.some((x) => x.prop === "unit"))
+                  node.unit = chosen.unit;
+              });
+            },
+          },
+          phIcon("house-line"),
+          el(
+            "span",
+            {},
+            eid
+              ? (ha.entities.find((e) => e.entity_id === eid)?.name ?? eid)
+              : key || "Choose from Home Assistant",
+            el("small", {
+              textContent:
+                eid ?? (key ? "a value of the scene" : "a sensor, a light, anything it has"),
+            })
+          ),
+          phIcon("caret-right")
+        )
+      ),
+      ex(field("Its value key", textInput(f.prop))),
+    ];
+  };
 
   // ---- what it shows -------------------------------------------------------
   const shows = [];
-  if (T.entity !== false && node.id) {
+  if (tile && T.entity !== false && node.id) {
     shows.push(
       el(
         "button",
@@ -3150,7 +4323,7 @@ function drawInspector() {
       );
     }
     if (node.type === "image") {
-      const of = node.entity ? null : doc.sources[node.bind]?.picture;
+      const of = node.entity ? null : picture;
       shows.push(...uploadParts(node, of));
       if (!of?.file)
         shows.push(
@@ -3187,7 +4360,52 @@ function drawInspector() {
         })
       );
   }
-  if (!node.entity) {
+  if (!tile && node.type === "image")
+    // A picture written by hand keeps the key it is bound to: only what the
+    // key stands for changes.
+    shows.push(
+      el(
+        "button",
+        {
+          type: "button",
+          className: "ne-entity",
+          onclick: async () => {
+            const chosen = await pickEntity(ACCEPTS.image, "Picture: shows");
+            if (!chosen) return;
+            change(() => {
+              const key =
+                node.bind && doc.sources[node.bind]?.picture ? node.bind : freshKey("picture");
+              doc.sources[key] = { picture: { ha: chosen.entity_id } };
+              node.bind = key;
+              if (chosen.domain === "camera" && node.live == null && !node.every) node.live = true;
+            });
+          },
+        },
+        phIcon("image"),
+        el(
+          "span",
+          {},
+          picture ? pictureWord(node) : "Choose from Home Assistant",
+          el("small", { textContent: picture?.ha ?? "a camera, a player's cover, a person" })
+        ),
+        phIcon("caret-right")
+      )
+    );
+  const camera =
+    Boolean(node.live) || String(picture?.ha ?? node.entity ?? "").startsWith("camera.");
+  if (node.type === "graph") shows.push(...graphRows(node));
+  for (const f of fields) {
+    if (secOf(f) !== "shows" || (tile && node.type !== "image")) continue;
+    if (tile && !PART_FIELDS.image.includes(f)) continue;
+    // A video's quality is nothing to a picture that does not play, and a
+    // still's pace is nothing to one that does.
+    if (node.type === "image" && f.prop === "quality" && !camera) continue;
+    if (node.type === "image" && f.prop === "live" && !camera) continue;
+    if (node.type === "image" && f.prop === "every" && node.live) continue;
+    if (!tile && VALUE_PROPS.has(f.prop)) shows.push(...valueRows(f));
+    else shows.push(control(f));
+  }
+  if (tile && !node.entity) {
     const names = {
       bind: "Value",
       level: "Level",
@@ -3205,17 +4423,21 @@ function drawInspector() {
         .map(([prop, input]) => field(names[prop] ?? prop, input))
     );
   }
-  if (host !== node && node.entity) shows.push(showWhenField(node, entity));
-  if (shows.length) sections.push(sec("shows", "Shows", shows));
+  if (inStack && node.entity) shows.push(showWhenField(node, entity));
+  if (shows.length) sections.push(plain(sec("shows", "Shows", shows)));
 
   // ---- which kind of tile ----------------------------------------------------
   // The same thing can be shown several ways: a lamp as a light, a switch or a
   // slider; a sensor as a number, a dial or a chart.
-  const kinds = entity
-    ? Object.keys(TYPES).filter((t) => t === node.type || ACCEPTS[t]?.includes(entity.domain))
-    : Object.keys(TYPES).filter(
-        (t) => t === node.type || (TYPES[t].group === T.group && !TYPES[t].plain === !T.plain)
-      );
+  const kinds = !tile
+    ? []
+    : entity
+      ? Object.keys(TYPES).filter((t) => t === node.type || ACCEPTS[t]?.includes(entity.domain))
+      : Object.keys(TYPES).filter(
+          (t) =>
+            t === node.type ||
+            (TYPES[t].group === T.group && !TYPES[t].plain === !T.plain && !TYPES[t].alone)
+        );
   if (node.id && kinds.length > 1)
     sections.push(
       sec("kind", "Show it as", [
@@ -3240,8 +4462,135 @@ function drawInspector() {
       ])
     );
 
-  // ---- how large, and where ----------------------------------------------------
-  if (grid() && sel >= 0) {
+  // ---- how it looks ------------------------------------------------------------
+  const look = [];
+  if (tile && !T.plain) look.push(field("Name", textInput("label")), field("Icon", iconButton()));
+  for (const f of fields) {
+    if (tile ? PART_FIELDS.image.includes(f) : secOf(f) !== "look") continue;
+    // Bars stand one on another only where there are two lots of bars.
+    if (f.prop === "stacked" && seriesOf(node).filter((s) => s.kind === "bars").length < 2)
+      continue;
+    look.push(control(f));
+  }
+  if (tile && (kind === 0 || kind === 3) && node.type !== "image") look.push(accentField(node));
+  if (look.length) sections.push(plain(sec("look", "Looks", look)));
+  sections.push(whenSection(node));
+
+  // ---- what a finger does ---------------------------------------------------------
+  const touch = [];
+  const pageChoice = (prop, none) => {
+    const select = el(
+      "select",
+      { onchange: (e) => set(prop, e.target.value) },
+      ...(none ? [el("option", { value: "", textContent: none })] : []),
+      ...others.map((p) => el("option", { value: p.id, textContent: pageName(p) }))
+    );
+    const now = typeof node[prop] === "string" ? node[prop] : "";
+    if (now && !others.some((p) => p.id === now)) select.add(new Option(now, now));
+    select.value = now;
+    return select;
+  };
+  if (tile) {
+    const row = touches.find((t) => t.id && t.id === node.id);
+    if (row?.tap)
+      touch.push(
+        el(
+          "p",
+          { className: "ne-says" },
+          el("b", { textContent: "A tap" }),
+          ` ${row.tap.toLowerCase()}.`
+        )
+      );
+    if (others.length) touch.push(field("A tap also opens", pageChoice("opens", "Nothing more")));
+    if (!isSheet(doc.pages[page])) touch.push(...holdField(node));
+  } else {
+    // A key or a box is pressed; a bar, a stepper or a strip sends what it was set to.
+    const acts = fields.some((f) => f.prop === "action"),
+      pressed = acts && ["box", "key"].includes(node.type);
+    const mine = /^tap_\d+$/.test(node.action ?? "");
+    const choose = async (title, alone) => {
+      const chosen = await pickEntity(null, title);
+      if (!chosen) return false;
+      change(() => {
+        const key = mine ? node.action : freshKey("tap");
+        doc.actions[key] = actionFor(node.type, chosen);
+        node.action = key;
+        if (alone) delete node.opens;
+      });
+      return true;
+    };
+    const actionRows = (title, alone) => {
+      const spec = doc.actions[node.action];
+      return [
+        el(
+          "button",
+          { type: "button", className: "ne-entity", onclick: () => choose(title, alone) },
+          phIcon("lightning"),
+          el(
+            "span",
+            {},
+            spec ? actionWords(spec) : node.action || "Choose from Home Assistant",
+            el("small", {
+              textContent:
+                spec?.entity_id ??
+                (node.action
+                  ? "an action of the scene"
+                  : "a light, a scene, a script, anything it has"),
+            })
+          ),
+          phIcon("caret-right")
+        ),
+        ex(field("Its action id", textInput("action"))),
+      ];
+    };
+    const how = node.action && pressed ? "action" : node.opens ? "opens" : "";
+    if (pressed || others.length || how) {
+      const tap = el(
+        "select",
+        {
+          onchange: async (e) => {
+            const v = e.target.value;
+            if (v === "action") {
+              if (!(await choose("A tap: what it does", true))) e.target.value = how;
+              return;
+            }
+            change(() => {
+              if (mine) delete doc.actions[node.action];
+              delete node.action;
+              if (v === "opens") node.opens ||= others[0].id;
+              else delete node.opens;
+            });
+          },
+        },
+        el("option", { value: "", textContent: "Does nothing" }),
+        ...(others.length || how === "opens"
+          ? [el("option", { value: "opens", textContent: "Opens a page" })]
+          : []),
+        ...(pressed
+          ? [el("option", { value: "action", textContent: "Does something in the house" })]
+          : [])
+      );
+      tap.value = how;
+      touch.push(field("A tap", tap));
+      if (how === "opens") touch.push(field("Which page", pageChoice("opens", "")));
+      if (how === "action") {
+        touch.push(...actionRows("A tap: what it does", false));
+        if (node.opens) touch.push(field("And then opens", pageChoice("opens", "Nothing more")));
+      }
+    }
+    if (acts && !pressed)
+      touch.push(
+        el("div", { className: "ne-field" }, "When it is set, it sets"),
+        ...actionRows("What it sets", false)
+      );
+    for (const f of fields)
+      if (secOf(f) === "touch" && f.prop !== "action") touch.push(plain(control(f)));
+  }
+  if (touch.length) sections.push(sec("touch", "Touch", touch));
+
+  // ---- where it sits -----------------------------------------------------------
+  const where = [];
+  if (onGrid && grid() && sel >= 0) {
     const g = grid(),
       [cs, rs] = spanOf(host);
     const sizes = [
@@ -3267,7 +4616,7 @@ function drawInspector() {
         host.at = at;
         host.span = [c, r];
       });
-    const rows = [
+    where.push(
       el(
         "div",
         { className: "ne-sizes" },
@@ -3293,26 +4642,26 @@ function drawInspector() {
           b.setAttribute("aria-pressed", String(c === cs && r === rs));
           return b;
         })
-      ),
-    ];
-    const others = doc.pages
+      )
+    );
+    const grids = doc.pages
       .map((p, i) => [p, i])
       .filter(([p, i]) => i !== page && p.root?.type === "grid" && !isSheet(p));
-    if (others.length) {
-      const where = el(
+    if (grids.length) {
+      const to = el(
         "select",
         {
           onchange: (e) => e.target.value !== "" && moveToPage(sel, Number(e.target.value)),
         },
-        el("option", { value: "", textContent: doc.pages[page].title || `Page ${page + 1}` }),
-        ...others.map(([p, i]) =>
-          el("option", { value: String(i), textContent: `Move to ${p.title || `Page ${i + 1}`}` })
+        el("option", { value: "", textContent: pageName(doc.pages[page], page) }),
+        ...grids.map(([p, i]) =>
+          el("option", { value: String(i), textContent: `Move to ${pageName(p, i)}` })
         )
       );
-      rows.push(field("On page", where));
+      where.push(field("On page", to));
     }
-    if (host === node)
-      rows.push(
+    if (!inStack)
+      where.push(
         el(
           "button",
           {
@@ -3326,105 +4675,138 @@ function drawInspector() {
           " Make it a live stack"
         )
       );
-    sections.push(sec("size", "Size and place", rows));
-  }
-
-  // ---- how it looks ------------------------------------------------------------
-  const look = [];
-  if (!T.plain) {
-    look.push(
-      field(
-        "Name",
-        el("input", {
-          type: "text",
-          value: node.label ?? "",
-          onchange: (e) => set("label", e.target.value),
-        })
-      ),
-      field(
-        "Icon",
+  } else if (deep) {
+    const siblings = parent?.children ?? [],
+      index = path[path.length - 1],
+      free = isFree(parent);
+    if (free) {
+      const at = placeOf(path) ?? {};
+      const pair = (a, b) =>
+        ex(
+          el(
+            "div",
+            { className: "ne-field-row" },
+            field(a.toUpperCase(), numberInput(a, at[a])),
+            field(b.toUpperCase(), numberInput(b, at[b]))
+          )
+        );
+      where.push(
+        pair("x", "y"),
+        pair("w", "h"),
         el(
           "button",
           {
             type: "button",
-            className: "ne-iconbtn",
-            onclick: async () => {
-              const name = await pickIcon();
-              if (name) set("icon", name);
-            },
+            className: "btn",
+            title: "As wide and as high as the box it is in, from its top left corner",
+            onclick: () =>
+              change(() => {
+                delete node.anchor;
+                Object.assign(node, { x: 0, y: 0, w: "100%", h: "100%" });
+              }),
           },
-          phIcon(node.icon ?? "circle-dashed"),
-          node.icon ?? "None"
+          phIcon("arrows-out"),
+          path.length === 1 ? " Fill the page" : " Fill its box"
         )
-      )
-    );
-  }
-  for (const f of T.fields ?? []) {
-    let control;
-    if (f.kind === "choice") {
-      control = el(
-        "select",
-        { onchange: (e) => set(f.prop, e.target.value) },
-        ...f.options.map(([value, label]) => el("option", { value, textContent: label }))
       );
-      control.value = node[f.prop] ?? f.options[0][0];
-    } else if (f.kind === "flag") {
-      const tick = el("input", {
-        type: "checkbox",
-        checked: node[f.prop] ?? f.fallback,
-        onchange: (e) => set(f.prop, e.target.checked === f.fallback ? "" : e.target.checked),
-      });
-      look.push(el("label", { className: "ne-check" }, tick, " " + f.label));
-      continue;
-    } else if (f.kind === "number") {
-      control = el("input", {
-        type: "number",
-        step: "any",
-        value: node[f.prop] ?? "",
-        placeholder: f.fallback ?? "",
-        onchange: (e) => set(f.prop, e.target.value === "" ? "" : Number(e.target.value)),
-      });
-    } else {
-      control = el("input", {
-        type: "text",
-        value: node[f.prop] ?? "",
-        placeholder: f.placeholder ?? "",
-        onchange: (e) => set(f.prop, e.target.value),
-      });
     }
-    look.push(field(f.label, control));
+    if (siblings.length > 1) {
+      const shift = (by) => () =>
+        change(() => {
+          const to = index + by;
+          if (to < 0 || to >= siblings.length) return;
+          siblings.splice(to, 0, siblings.splice(index, 1)[0]);
+          unhide();
+          deep = [...path.slice(0, -1), to];
+        });
+      where.push(
+        el(
+          "div",
+          { className: "ne-field-row" },
+          el(
+            "button",
+            {
+              type: "button",
+              className: "btn",
+              disabled: index >= siblings.length - 1,
+              onclick: shift(1),
+            },
+            free ? "Forward" : "Later"
+          ),
+          el(
+            "button",
+            { type: "button", className: "btn", disabled: index <= 0, onclick: shift(-1) },
+            free ? "Back" : "Earlier"
+          )
+        )
+      );
+    }
+    for (const f of fields) if (!tile && secOf(f) === "place") where.push(plain(control(f)));
   }
-  if ((kind === 0 || kind === 3) && node.type !== "image") look.push(accentField(node));
-  if (look.length) sections.push(sec("look", "Name and look", look));
+  if (where.length) sections.push(sec(onGrid ? "size" : "place", "Place", where));
 
-  // ---- what a finger does ---------------------------------------------------------
-  const touch = [];
-  const row = touches.find((t) => t.id && t.id === node.id);
-  if (row?.tap)
-    touch.push(
-      el(
-        "p",
-        { className: "ne-says" },
-        el("b", { textContent: "A tap" }),
-        ` ${row.tap.toLowerCase()}.`
+  // ---- for whoever wants the workings -------------------------------------------
+  if (deep && isFree(node))
+    sections.push(ex(sec("inside", "Add inside it", freeAdders(path).slice(1))));
+  {
+    // Everything the part says, as it is written.
+    const own = Object.fromEntries(Object.entries(node).filter(([k]) => k !== "children"));
+    const raw = el("textarea", {
+      className: "ne-raw",
+      spellcheck: false,
+      value: JSON.stringify(own, null, 1),
+    });
+    raw.setAttribute("aria-label", "This part as JSON");
+    raw.onchange = () => {
+      let parsed;
+      try {
+        parsed = JSON.parse(raw.value);
+      } catch (err) {
+        return status("Not JSON: " + err.message);
+      }
+      status("");
+      change(() => {
+        for (const k of Object.keys(node)) if (k !== "children") delete node[k];
+        Object.assign(node, parsed);
+      });
+    };
+    sections.push(
+      ex(
+        sec("advanced", "Advanced", [
+          el("p", {
+            className: "ne-says",
+            textContent: "This part as it is written in the scene.",
+          }),
+          raw,
+        ])
       )
     );
-  const details = doc.pages.filter((p) => p.detail && !isSheet(p));
-  if (details.length) {
-    const opens = el(
-      "select",
-      { onchange: (e) => set("opens", e.target.value) },
-      el("option", { value: "", textContent: "Nothing more" }),
-      ...details.map((p) => el("option", { value: p.id, textContent: p.title || p.id }))
-    );
-    opens.value = node.opens ?? "";
-    touch.push(field("A tap also opens", opens));
   }
-  if (!isSheet(doc.pages[page])) touch.push(...holdField(node));
-  if (touch.length) sections.push(sec("touch", "Touch", touch));
 
-  box.replaceChildren(
-    ...sections,
+  const foot = [];
+  if (deep && !node.id)
+    foot.push(
+      el(
+        "button",
+        {
+          type: "button",
+          className: "pbtn",
+          onclick: () =>
+            change(() => {
+              const copy = structuredClone(node),
+                index = path[path.length - 1];
+              if (typeof copy.x === "number") copy.x += 16;
+              if (typeof copy.y === "number") copy.y += 16;
+              parent.children.splice(index + 1, 0, copy);
+              unhide();
+              deep = [...path.slice(0, -1), index + 1];
+            }),
+        },
+        phIcon("copy"),
+        " Duplicate"
+      )
+    );
+  foot.push(
     el(
       "button",
       { type: "button", className: "pbtn ne-remove", onclick: removeSelected },
@@ -3432,6 +4814,7 @@ function drawInspector() {
       " Remove"
     )
   );
+  box.replaceChildren(...sections, el("div", { className: "ne-foot" }, ...foot));
 }
 
 // A flat run of fields, cut at its rules into the inspector's folding sections.
@@ -3533,6 +4916,327 @@ function accentField(node) {
   );
 }
 
+// ---- a graph's series ---------------------------------------------------------------
+//
+// A graph draws one or more series, each the history of an entity. Each series
+// reads a source of its own ({"history": entity, "hours", "points", "detail":
+// true}) under a key made for it; the time range is the sources' hours, the same
+// for every series of the graph.
+
+// The ranges offered, with how many points each is drawn from: about one every
+// five minutes for a few hours, one every few hours for a month.
+const GRAPH_RANGES = [
+  [6, "6 h", 72],
+  [24, "24 h", 96],
+  [72, "3 days", 144],
+  [168, "7 days", 168],
+  [720, "30 days", 180],
+];
+const GRAPH_KINDS = [
+  ["line", "Line", "chart-line"],
+  ["area", "Area", "mountains"],
+  ["step", "Step", "wave-square"],
+  ["bars", "Bars", "chart-bar"],
+];
+// Kinds of entity that are on or off: they are graphed as steps.
+const STEPPED = new Set([
+  "binary_sensor",
+  "switch",
+  "input_boolean",
+  "light",
+  "fan",
+  "lock",
+  "person",
+  "device_tracker",
+]);
+const pointsFor = (hours) => GRAPH_RANGES.find(([h]) => h === hours)?.[2] ?? 96;
+// The range chosen for a graph that has no series to hold it yet.
+const graphWanted = new WeakMap();
+
+// A graph's series as written, or as an older graph says them (history, history2).
+function seriesOf(node) {
+  if (Array.isArray(node.series)) return node.series;
+  return [node.history, node.history2]
+    .filter((k) => typeof k === "string" && k)
+    .map((k) => ({ history: k, kind: node.kind === "bars" ? "bars" : "line" }));
+}
+
+// Inside a change: the graph's series, written as a list from now on.
+function ensureSeries(node) {
+  if (!Array.isArray(node.series)) {
+    node.series = seriesOf(node);
+    delete node.history;
+    delete node.history2;
+  }
+  return node.series;
+}
+
+function graphHours(node) {
+  for (const s of seriesOf(node)) {
+    const hours = Number(doc.sources[s.history]?.hours);
+    if (doc.sources[s.history]?.history && hours > 0) return hours;
+  }
+  return graphWanted.get(node) ?? 24;
+}
+
+// How many times a value key is named in the scene, outside the sources, the
+// data and the actions: in a part's bind, a series, a colour ("@key").
+function uses(key) {
+  let count = 0;
+  const walk = (v) => {
+    if (typeof v === "string") {
+      const bare = v.startsWith("@") ? v.slice(1) : v;
+      if (bare === key || bare.startsWith(key + ".")) count++;
+    } else if (Array.isArray(v)) v.forEach(walk);
+    else if (v && typeof v === "object") Object.values(v).forEach(walk);
+  };
+  for (const [part, v] of Object.entries(doc))
+    if (!["sources", "data", "actions"].includes(part)) walk(v);
+  return count;
+}
+
+// Inside a change: the sources of these keys go when nothing names them any more.
+function dropUnused(keys) {
+  for (const key of keys)
+    if (key && !uses(key)) {
+      delete doc.sources[key];
+      delete doc.data[key];
+    }
+}
+
+// Inside a change: one series follows an entity, through a source of its own.
+function followEntity(node, series, entity) {
+  const old = series.history;
+  const before = ha.entities.find((e) => e.entity_id === doc.sources[old]?.history);
+  const key = old && doc.sources[old]?.history && uses(old) <= 1 ? old : freshKey("history");
+  const hours = graphHours(node);
+  doc.sources[key] = {
+    history: entity.entity_id,
+    hours,
+    points: pointsFor(hours),
+    detail: true,
+  };
+  series.history = key;
+  if (!series.label || series.label === before?.name) series.label = entity.name;
+  if (entity.unit && (!series.unit || series.unit === before?.unit)) series.unit = entity.unit;
+  if (STEPPED.has(entity.domain) && series.kind !== "bars") series.kind = "step";
+  if (old && old !== key) dropUnused([old]);
+}
+
+// A row of buttons of which one is in force.
+function segmented(options, now, pick, label) {
+  const row = el("div", { className: "ne-seg", role: "group", ariaLabel: label });
+  for (const [value, word, icon] of options) {
+    const b = el(
+      "button",
+      { type: "button", title: word, onclick: () => value !== now && pick(value) },
+      ...(icon ? [phIcon(icon)] : []),
+      el("span", { textContent: word })
+    );
+    b.dataset.value = String(value);
+    b.setAttribute("aria-pressed", String(value === now));
+    row.append(b);
+  }
+  return row;
+}
+
+const HISTORY_KINDS = [
+  "sensor",
+  "binary_sensor",
+  "number",
+  "input_number",
+  "counter",
+  "switch",
+  "input_boolean",
+];
+
+// What the inspector shows of a graph: its series, a list to add to, order and
+// take from, and the time range they cover.
+function graphRows(node) {
+  const list = seriesOf(node);
+  const edit = (fn) =>
+    change(() => {
+      fn(ensureSeries(node));
+    });
+  const choose = async (i, title) => {
+    const chosen = await pickEntity(HISTORY_KINDS, title);
+    if (!chosen) return;
+    edit((all) => {
+      if (!all[i]) all[i] = { kind: all.some((s) => s.kind === "bars") ? "bars" : "line" };
+      followEntity(node, all[i], chosen);
+    });
+  };
+  const row = (s, i) => {
+    const eid = doc.sources[s.history]?.history ?? null;
+    const entity = ha.entities.find((e) => e.entity_id === eid);
+    const dot = el("span", { className: "ne-series-dot" });
+    // "color" is the scene's spelling; the renderer reads "colour" too.
+    const hue = s.color ?? s.colour;
+    if (hue) dot.style.background = hue;
+    else dot.dataset.auto = "1";
+    const setProp = (prop, value) =>
+      edit((all) => {
+        if (prop === "color") delete all[i].colour;
+        if (value === "" || value === false || value === undefined) delete all[i][prop];
+        else all[i][prop] = value;
+      });
+    const tool = (icon, title, onclick, disabled = false) =>
+      el(
+        "button",
+        { type: "button", className: "ne-series-tool", title, disabled, onclick },
+        phIcon(icon)
+      );
+    const colours = el(
+      "span",
+      { className: "ne-swatches" },
+      (() => {
+        const b = el(
+          "button",
+          {
+            type: "button",
+            className: "ne-swatch ne-swatch-own",
+            title: "Its own, picked for it",
+            onclick: () => setProp("color", ""),
+          },
+          phIcon("circle-dashed")
+        );
+        b.setAttribute("aria-pressed", String(!hue));
+        return b;
+      })(),
+      ...ACCENTS.map(([hex, name]) => {
+        const b = el("button", {
+          type: "button",
+          className: "ne-swatch",
+          title: name,
+          onclick: () => setProp("color", hex),
+        });
+        b.style.background = hex;
+        b.setAttribute("aria-pressed", String((hue ?? "").toUpperCase() === hex));
+        return b;
+      })
+    );
+    const check = (prop, words) =>
+      el(
+        "label",
+        { className: "ne-check" },
+        el("input", {
+          type: "checkbox",
+          checked: Boolean(s[prop]),
+          onchange: (e) => setProp(prop, e.target.checked),
+        }),
+        " " + words
+      );
+    const card = el(
+      "div",
+      { className: "ne-series" },
+      el(
+        "div",
+        { className: "ne-series-head" },
+        el(
+          "button",
+          {
+            type: "button",
+            className: "ne-entity",
+            onclick: () => choose(i, "Graph: what this series shows"),
+          },
+          dot,
+          el(
+            "span",
+            {},
+            entity?.name ?? eid ?? "Choose from Home Assistant",
+            el("small", { textContent: eid ?? "a sensor, a switch, anything with a history" })
+          )
+        ),
+        tool(
+          "arrow-up",
+          "Move up",
+          () => edit((all) => all.splice(i - 1, 0, ...all.splice(i, 1))),
+          i === 0
+        ),
+        tool(
+          "arrow-down",
+          "Move down",
+          () => edit((all) => all.splice(i + 1, 0, ...all.splice(i, 1))),
+          i === list.length - 1
+        ),
+        tool("trash", "Remove this series", () =>
+          edit((all) => {
+            const [gone] = all.splice(i, 1);
+            dropUnused([gone?.history]);
+          })
+        )
+      ),
+      field(
+        "Name",
+        el("input", {
+          type: "text",
+          value: s.label ?? "",
+          placeholder: entity?.name ?? "",
+          onchange: (e) => setProp("label", e.target.value.trim()),
+        })
+      ),
+      field(
+        "Drawn as",
+        segmented(GRAPH_KINDS, s.kind ?? "line", (v) => setProp("kind", v), "Drawn as")
+      ),
+      field("Colour", colours),
+      field(
+        "Scale",
+        segmented(
+          [
+            ["left", "Left"],
+            ["right", "Right"],
+          ],
+          s.axis ?? "left",
+          (v) => setProp("axis", v === "left" ? "" : v),
+          "Scale"
+        )
+      ),
+      el(
+        "div",
+        { className: "ne-series-checks" },
+        check("band", "Lowest to highest"),
+        check("average", "Average line")
+      )
+    );
+    card.dataset.neSeries = String(i);
+    return card;
+  };
+  const add = el(
+    "button",
+    {
+      type: "button",
+      className: "pbtn ne-series-add",
+      onclick: () => choose(list.length, "Graph: add a series"),
+    },
+    phIcon("plus"),
+    " Add a series"
+  );
+  add.dataset.neSeriesAdd = "";
+  const hours = graphHours(node);
+  const range = segmented(
+    GRAPH_RANGES.map(([h, word]) => [h, word]),
+    hours,
+    (h) =>
+      change(() => {
+        graphWanted.set(node, h);
+        for (const s of ensureSeries(node)) {
+          const src = doc.sources[s.history];
+          if (!src?.history) continue;
+          src.hours = h;
+          src.points = pointsFor(h);
+          src.detail = true;
+        }
+      }),
+    "Time range"
+  );
+  range.classList.add("ne-seg-range");
+  return [
+    field("Time range", range),
+    el("div", { className: "ne-series-list" }, ...list.map(row), add),
+  ];
+}
+
 // ---- pictures and logos from this computer -----------------------------------------
 //
 // A glass has no see-through, so an uploaded picture is painted on the colour it
@@ -3628,14 +5332,28 @@ function rendered() {
   if (tryIt) return JSON.stringify(doc);
   // While arranging, the page is not dimmed for being left alone and nothing is
   // laid over it: resting and alerts are seen when the page is tried.
-  const shown = { ...doc };
+  let shown = { ...doc };
   delete shown.rest;
   delete shown.alerts;
-  if (!peeks.size) return JSON.stringify(shown);
+  if (hiddenParts.size) {
+    // What is out of sight while the page is worked on keeps its place in its
+    // box, so every other part is still found where the document has it.
+    shown = JSON.parse(JSON.stringify(shown));
+    for (const key of hiddenParts) {
+      const [id, at] = key.split(":");
+      const steps = at.split("/").map(Number),
+        last = steps.pop();
+      const inside = steps.reduce(
+        (n, i) => n?.children?.[i],
+        shown.pages.find((p) => p.id === id)?.root
+      );
+      if (inside?.children?.[last]) inside.children[last] = { type: "box", x: 0, y: 0, w: 1, h: 1 };
+    }
+  }
   return JSON.stringify(shown, (key, value) =>
     value && value.type === "stack" && peeks.has(value.id)
       ? { ...value, peek: peekOf(value) }
-      : value
+      : stills(key, value)
   );
 }
 
@@ -3875,6 +5593,549 @@ function showWhenField(node, entity) {
   return field("Show it", select);
 }
 
+// ---- show when -------------------------------------------------------------------
+//
+// Any part can be there only while a value is on ("when"), or only while it is
+// not ("unless"). "is" names the one value that counts, compared exactly, type
+// and case; with no "is", on is true, a number other than 0, "on", "true" or
+// "playing" (tn_components.c, value_is). The value is a key of the scene: a
+// thing of the house is given a source of its own, "when_1", as a value a part
+// follows is given "value_1".
+
+// The states a kind of thing in Home Assistant goes through, the likely one first.
+const ON_OFF = new Set([
+  "light",
+  "switch",
+  "fan",
+  "input_boolean",
+  "binary_sensor",
+  "automation",
+  "siren",
+  "humidifier",
+  "remote",
+  "script",
+  "schedule",
+  "update",
+]);
+const STATES = {
+  media_player: ["playing", "paused", "idle", "off", "standby", "buffering"],
+  person: ["home", "not_home"],
+  device_tracker: ["home", "not_home"],
+  cover: ["open", "closed", "opening", "closing"],
+  valve: ["open", "closed", "opening", "closing"],
+  lock: ["unlocked", "locked", "jammed", "locking", "unlocking"],
+  climate: ["heat", "cool", "heat_cool", "auto", "dry", "fan_only", "off"],
+  water_heater: ["eco", "electric", "gas", "heat_pump", "performance", "off"],
+  vacuum: ["cleaning", "docked", "returning", "idle", "paused", "error"],
+  lawn_mower: ["mowing", "docked", "returning", "paused", "error"],
+  alarm_control_panel: [
+    "triggered",
+    "armed_away",
+    "armed_home",
+    "armed_night",
+    "arming",
+    "pending",
+    "disarmed",
+  ],
+  timer: ["active", "paused", "idle"],
+  sun: ["above_horizon", "below_horizon"],
+  weather: ["sunny", "clear-night", "partlycloudy", "cloudy", "rainy", "pouring", "snowy", "fog"],
+};
+const whenKey = (node) => node.when ?? node.unless ?? null;
+// A node's "is" also says when a stack shows it ("while") and when a box is
+// lit ("on"): there it is not this section's alone to change.
+const sharedIs = (node) =>
+  Boolean(node.while) || (node.type === "box" && typeof node.on === "string");
+// The thing of the house a key reads as it is, or null: a key that reads an
+// attribute, or works out on and off itself, has no states to offer.
+function whenEntity(key) {
+  const s = doc.sources?.[key];
+  if (!s?.ha || Object.keys(s).some((k) => k !== "ha")) return null;
+  return (
+    ha.entities.find((e) => e.entity_id === s.ha) ?? {
+      entity_id: s.ha,
+      domain: String(s.ha).split(".")[0],
+      name: s.ha,
+    }
+  );
+}
+function statesOf(entity) {
+  if (!entity) return [];
+  // "on" is "is on" itself, first in the list, so it is not offered twice.
+  const known = ON_OFF.has(entity.domain) ? ["off"] : (STATES[entity.domain] ?? []);
+  const now = entity.state;
+  const more =
+    typeof now === "string" &&
+    now &&
+    now !== "on" &&
+    !known.includes(now) &&
+    Number.isNaN(Number(now)) &&
+    !["unknown", "unavailable"].includes(now);
+  return more ? [...known, now] : known;
+}
+// The "is" a rule for a thing starts with: none where "on" already says it.
+function firstIs(entity) {
+  const d = entity?.domain;
+  if (!d || ON_OFF.has(d)) return undefined;
+  if (d === "media_player") return "playing";
+  return STATES[d]?.[0];
+}
+const stateWords = (v) => String(v).replace(/_/g, " ");
+const isWords = (v) =>
+  v === undefined ? "is on" : "is " + (typeof v === "string" ? stateWords(v) : JSON.stringify(v));
+// What a typed "is" stands for: a number, true or false, else the text itself.
+const readIs = (t) => {
+  const s = t.trim();
+  if (/^-?\d+(\.\d+)?$/.test(s)) return Number(s);
+  if (s === "true" || s === "false") return s === "true";
+  return t;
+};
+// "when Living room speaker is playing", for the section's heading and the layers.
+function whenSummary(node) {
+  const key = whenKey(node);
+  if (!key) return "";
+  const entity = whenEntity(key);
+  return `${node.when ? "when" : "hidden when"} ${entity?.name ?? key} ${isWords(node.is)}`;
+}
+// Inside a change: the rule as asked. "always" takes it away.
+function writeWhen(node, mode, key, is) {
+  const old = whenKey(node);
+  delete node.when;
+  delete node.unless;
+  if (mode !== "always" && key) node[mode === "hide" ? "unless" : "when"] = key;
+  if (!sharedIs(node)) {
+    if (mode === "always" || is === undefined) delete node.is;
+    else node.is = is;
+  }
+  if (old && old !== whenKey(node)) {
+    told.delete(old);
+    if (/^when_\d+$/.test(old)) dropUnused([old]);
+  }
+  // A rule changed is seen as the house has it again, not as it was asked to look.
+  let dropped = false;
+  for (const k of new Set([old, whenKey(node)]))
+    if (k && asIf.delete(k)) {
+      told.delete(k);
+      dropped = true;
+    }
+  if (dropped) setTimeout(refreshValues);
+}
+// A thing of the house to show by: a source of its own, or one already made
+// that reads the same thing as it is.
+async function whenFromHouse(node, mode) {
+  const chosen = await pickEntity(null, mode === "hide" ? "Hide when" : "Show when");
+  if (!chosen) return drawInspector();
+  change(() => {
+    const now = whenKey(node);
+    const same = (k) =>
+      /^(when|value)_\d+$/.test(k) &&
+      Object.keys(doc.sources[k]).length === 1 &&
+      doc.sources[k].ha === chosen.entity_id;
+    const key =
+      Object.keys(doc.sources).find(same) ??
+      (now && /^when_\d+$/.test(now) && uses(now) <= 1 ? now : freshKey("when"));
+    doc.sources[key] = { ha: chosen.entity_id };
+    writeWhen(node, mode, key, sharedIs(node) ? node.is : firstIs(chosen));
+  });
+  refreshValues(); // what the thing says now, not at the next round
+}
+// What the preview takes the value to be, for "Show as if".
+const metValue = (node) => (node.is === undefined ? true : node.is);
+const unmetValue = (node) => node.is === false;
+function setAsIf(key, value) {
+  if (value === undefined) {
+    asIf.delete(key);
+    told.delete(key);
+    shown.delete(key);
+    refresh(); // what the scene holds for it, then the house's own value
+    refreshValues();
+    return;
+  }
+  asIf.set(key, value);
+  setPreview(key, value);
+  drawInspector();
+}
+let whenTyped = null; // the node whose "is" is being typed rather than chosen
+function whenSection(node) {
+  const key = whenKey(node),
+    mode = node.when ? "show" : node.unless ? "hide" : "always";
+  const entity = key ? whenEntity(key) : null;
+  const rows = [];
+  const how = el(
+    "select",
+    {
+      className: "ne-when-how",
+      onchange: (e) => {
+        const to = e.target.value;
+        if (to === "always") return change(() => writeWhen(node, "always"));
+        if (key) return change(() => writeWhen(node, to, key, node.is));
+        whenFromHouse(node, to);
+      },
+    },
+    el("option", { value: "always", textContent: "Always" }),
+    el("option", { value: "show", textContent: "Show when" }),
+    el("option", { value: "hide", textContent: "Hide when" })
+  );
+  how.value = mode;
+  how.setAttribute("aria-label", "When it is there");
+  const sentence = el("div", { className: "ne-when" }, how);
+  if (key) {
+    const what = el(
+      "button",
+      {
+        type: "button",
+        className: "ne-entity ne-when-what",
+        title: entity ? entity.entity_id : "A value of the scene",
+        onclick: () => whenFromHouse(node, mode),
+      },
+      phIcon(entity ? domainIcon(entity.domain) : "brackets-curly"),
+      el("span", { textContent: entity?.name ?? key }),
+      phIcon("caret-down")
+    );
+    const states = statesOf(entity);
+    const typing = whenTyped === node || (node.is !== undefined && !states.includes(node.is));
+    const is = el(
+      "select",
+      {
+        className: "ne-when-is",
+        disabled: sharedIs(node),
+        title: sharedIs(node)
+          ? node.while
+            ? "In a live stack its value also says when the stack shows it, so it is set there."
+            : "Its value also says when the box is lit, so it is set with that."
+          : "",
+        onchange: (e) => {
+          const v = e.target.value;
+          if (v === "other") {
+            whenTyped = node;
+            return drawInspector();
+          }
+          whenTyped = null;
+          change(() => writeWhen(node, mode, key, v === "" ? undefined : v.slice(2)));
+        },
+      },
+      el("option", { value: "", textContent: "is on" }),
+      ...states.map((s) => el("option", { value: "s:" + s, textContent: "is " + stateWords(s) })),
+      el("option", { value: "other", textContent: "is…" })
+    );
+    is.value = typing ? "other" : node.is === undefined ? "" : "s:" + node.is;
+    is.setAttribute("aria-label", "Which value");
+    sentence.append(what, is);
+    rows.push(sentence);
+    if (typing && !sharedIs(node)) {
+      const typed = el("input", {
+        type: "text",
+        className: "ne-when-typed",
+        value: node.is === undefined ? "" : String(node.is),
+        placeholder: "a value, as the house says it",
+        onchange: (e) => {
+          whenTyped = null;
+          change(() =>
+            writeWhen(node, mode, key, e.target.value.trim() ? readIs(e.target.value) : undefined)
+          );
+        },
+      });
+      typed.setAttribute("aria-label", "The value it is");
+      rows.push(typed);
+    }
+    rows.push(
+      el("p", {
+        className: "ne-says",
+        textContent:
+          node.is === undefined
+            ? "On means on, playing, true or a number other than 0."
+            : "Exactly this value, as the house says it.",
+      })
+    );
+    // The preview's own: never sent to the house.
+    const now = asIf.has(key) ? (asIf.get(key) === metValue(node) ? "met" : "unmet") : "";
+    const asIfRow = segmented(
+      [
+        ["", "As it is"],
+        ["met", "Met"],
+        ["unmet", "Not met"],
+      ],
+      now,
+      (v) =>
+        setAsIf(key, v === "met" ? metValue(node) : v === "unmet" ? unmetValue(node) : undefined),
+      "Preview as if"
+    );
+    asIfRow.classList.add("ne-when-asif");
+    // Not a <label>: a label hands a click on any of its buttons to its first one.
+    rows.push(el("div", { className: "ne-field" }, "In the preview, as if", asIfRow));
+  } else
+    rows.push(
+      sentence,
+      el("p", {
+        className: "ne-says",
+        textContent:
+          "Always there. Show it or hide it by something in the house: music playing, a door open, somebody home.",
+      })
+    );
+  rows.push(
+    ex(
+      field(
+        "Its value key",
+        el("input", {
+          type: "text",
+          value: key ?? "",
+          placeholder: "a key of the scene",
+          onchange: (e) => {
+            const typed = e.target.value.trim();
+            change(() =>
+              writeWhen(
+                node,
+                typed ? (mode === "always" ? "show" : mode) : "always",
+                typed,
+                node.is
+              )
+            );
+          },
+        })
+      )
+    )
+  );
+  return sec("when", "Show when", rows, key ? whenSummary(node) : "always");
+}
+
+// ---- warnings --------------------------------------------------------------------
+//
+// What in the page will not draw or work as written: the server's own list
+// (app/native_lint.py), asked for a moment after a change and only when the
+// document is not the one last asked about. Each line names a page and a path
+// of nodes; the editor reads that back to the part it names, to pick it and
+// to mark it, and offers a fix where one is plain.
+let warnings = [],
+  lintTimer = 0,
+  lintedText = null;
+function lintSoon() {
+  clearTimeout(lintTimer);
+  lintTimer = setTimeout(lint, 700);
+}
+async function lint() {
+  if (!urls.warnings || !doc) return;
+  const text = JSON.stringify(doc);
+  if (text === lintedText) return;
+  lintedText = text;
+  let got;
+  try {
+    const resp = await fetch(urls.warnings, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: text,
+    });
+    got = await resp.json();
+  } catch {
+    lintedText = null;
+    return;
+  }
+  if (JSON.stringify(doc) !== text) return lintSoon(); // changed while it was asked
+  const before = JSON.stringify(warnings.map((w) => w.line));
+  warnings = (got.warnings ?? []).map(readWarning);
+  drawWarnings();
+  if (JSON.stringify(warnings.map((w) => w.line)) === before) return;
+  drawTree();
+  // Not under a hand that is typing in the inspector.
+  if (
+    !$("inspector").contains(document.activeElement) ||
+    document.activeElement.tagName === "BUTTON"
+  )
+    drawInspector();
+}
+// `page[1] "Music" > card[0] > icon[2]#n1: unknown icon "speeker"` as
+// { page: 1, path: [0, 2], problem }. A line about the document has no page;
+// one about what a list draws for each item names its list.
+function readWarning(line) {
+  const w = { line, page: -1, path: null, problem: line };
+  const m = /^page\[(\d+)\] /.exec(line);
+  if (!m) {
+    const cut = line.indexOf(": ");
+    if (cut > 0) w.problem = line.slice(cut + 2);
+    return w;
+  }
+  w.page = Number(m[1]);
+  const p = doc.pages[w.page];
+  const head = `"${p ? String(p.title || p.id || "") : ""}"`;
+  let rest = line.slice(m[0].length);
+  if (!rest.startsWith(head)) {
+    w.problem = rest.replace(/^"[^"]*": /, "");
+    return w;
+  }
+  rest = rest.slice(head.length);
+  const step = /^ > ([a-z_]+)(?:\[(\d+)\])?(?:#[^\s:>]+)?/;
+  let root = true,
+    inside = true;
+  w.path = [];
+  for (let s; (s = step.exec(rest)); rest = rest.slice(s[0].length)) {
+    if (root) root = false;
+    else if (inside && s[2] !== undefined) w.path.push(Number(s[2]));
+    else inside = false; // inside a list's item: the list is the part
+  }
+  w.problem = rest.replace(/^: /, "");
+  return w;
+}
+const nodeOn = (i, path) => path.reduce((n, j) => n?.children?.[j], doc.pages[i]?.root);
+const warningsAt = (path) => warnings.filter((w) => w.page === page && samePath(w.path, path));
+function whereWords(w) {
+  if (w.page < 0) return "The screen";
+  const p = doc.pages[w.page];
+  const node = w.path ? nodeOn(w.page, w.path) : null;
+  const name = p ? pageName(p, w.page) : `Page ${w.page + 1}`;
+  return node && w.path.length ? `${name} › ${describe(node)}` : name;
+}
+function goToWarning(w) {
+  if (w.page < 0 || !doc.pages[w.page]) return;
+  if (w.page !== page) goToPage(w.page);
+  pickDeep(w.path?.length ? w.path : null);
+}
+// The fix a warning plainly asks for, as [words, icon, do it], or none.
+function fixesFor(w) {
+  if (w.page < 0 || !w.path) return [];
+  const node = nodeOn(w.page, w.path);
+  if (!node) return [];
+  const fixes = [];
+  let m = /^unknown key "([^"]+)" on an? [a-z_]+: it is ignored \(did you mean "([^"]+)"\?\)$/.exec(
+    w.problem
+  );
+  if (m && m[1] in node && !(m[2] in node)) {
+    const [, from, to] = m;
+    fixes.push([
+      `Make it “${to}”`,
+      "check",
+      () =>
+        change(() => {
+          node[to] = node[from];
+          delete node[from];
+        }),
+    ]);
+  }
+  m = /^(?:(icon_on): )?unknown icon "([^"]+)"(?: \(did you mean "([^"]+)"\?\))?/.exec(w.problem);
+  if (m && node[m[1] ?? "icon"] === m[2]) {
+    const prop = m[1] ?? "icon",
+      near = m[3];
+    if (near) fixes.push([`Use “${near}”`, near, () => change(() => (node[prop] = near))]);
+    fixes.push([
+      "Choose an icon",
+      "smiley",
+      async () => {
+        const name = await pickIcon();
+        if (name) change(() => (node[prop] = name));
+      },
+    ]);
+  }
+  m = /^(opens|hold\.opens) "([^"]+)" names no page/.exec(w.problem);
+  const holder = m && (m[1] === "opens" ? node : node.hold);
+  if (m && holder?.opens === m[2]) {
+    const pages = doc.pages.filter((p, i) => i !== w.page && !isSheet(p) && p.id);
+    if (pages.length)
+      fixes.push([
+        "Choose a page",
+        "file",
+        async () => {
+          const to = await pick(
+            "Which page it opens",
+            pages.map((p) => ({
+              value: p.id,
+              label: pageName(p),
+              sub: p.id,
+              icon: "file",
+              search: `${pageName(p)} ${p.id}`.toLowerCase(),
+            }))
+          );
+          if (to) change(() => (holder.opens = to));
+        },
+      ]);
+  }
+  return fixes;
+}
+function warningRow(w, onPick) {
+  const fixes = fixesFor(w).map(([words, icon, run]) =>
+    el(
+      "button",
+      {
+        type: "button",
+        className: "ne-warn-fix",
+        onclick: () => {
+          $("warnings-dialog").close();
+          run();
+        },
+      },
+      phIcon(icon),
+      " " + words
+    )
+  );
+  const main = onPick
+    ? el(
+        "button",
+        { type: "button", className: "ne-warn-main", disabled: w.page < 0, onclick: onPick },
+        phIcon("warning"),
+        el("span", {}, w.problem, el("small", { textContent: whereWords(w) }))
+      )
+    : el(
+        "p",
+        { className: "ne-warn-main" },
+        phIcon("warning"),
+        el("span", { textContent: w.problem })
+      );
+  return el(
+    "div",
+    { className: "ne-warn" },
+    main,
+    ...(fixes.length ? [el("div", { className: "ne-warn-fixes" }, ...fixes)] : [])
+  );
+}
+function drawWarnings() {
+  const b = $("warnings");
+  b.hidden = !warnings.length;
+  b.dataset.count = String(warnings.length);
+  $("warnings-count").textContent = String(warnings.length);
+  b.title = `${warnings.length} ${warnings.length === 1 ? "thing" : "things"} on this panel will not draw or work as written`;
+  const dialog = $("warnings-dialog");
+  if (!dialog.open) return;
+  if (!warnings.length) return dialog.close();
+  $("warnings-list").replaceChildren(
+    ...warnings.map((w) =>
+      warningRow(w, () => {
+        dialog.close();
+        goToWarning(w);
+      })
+    )
+  );
+}
+$("warnings").addEventListener("click", () => {
+  $("warnings-dialog").showModal();
+  drawWarnings();
+});
+// The part's own warnings, at the top of the inspector.
+function partWarnings(path) {
+  const here = warningsAt(path);
+  return here.length
+    ? [el("div", { className: "ne-warns" }, ...here.map((w) => warningRow(w, null)))]
+    : [];
+}
+// Small marks beside a part in the layers: a rule for when it is there, and a warning.
+function partMarks(node, at) {
+  const marks = [];
+  if (whenKey(node)) {
+    const m = el("span", { className: "ne-layer-mark", title: "Shown only " + whenSummary(node) });
+    m.append(phIcon("funnel-simple"));
+    m.dataset.mark = "when";
+    marks.push(m);
+  }
+  const warned = warningsAt(at);
+  if (warned.length) {
+    const m = el("span", {
+      className: "ne-layer-mark ne-layer-warn",
+      title: warned.map((w) => w.problem).join("\n"),
+    });
+    m.append(phIcon("warning"));
+    m.dataset.mark = "warning";
+    marks.push(m);
+  }
+  return marks;
+}
+
 // The inspector's heading: what is picked, and what kind of thing it is.
 function inspTitle(title, meta = "") {
   $("insp-title").textContent = title;
@@ -3884,7 +6145,7 @@ function inspTitle(title, meta = "") {
 // A section of the inspector, with a heading that folds it; which are open is
 // remembered, as the canvas editor remembers its own.
 const SEC_KEY = "tesserae.native.sections";
-function sec(key, title, rows) {
+function sec(key, title, rows, note = "") {
   let open = {};
   try {
     open = JSON.parse(localStorage.getItem(SEC_KEY)) || {};
@@ -3911,7 +6172,9 @@ function sec(key, title, rows) {
       },
     },
     el("i", { className: "ph-bold ph-caret-right isec-car" }),
-    el("span", { textContent: title })
+    el("span", { textContent: title }),
+    // A word of what is set inside, seen with the section folded.
+    ...(note ? [el("small", { className: "isec-note", textContent: note, title: note })] : [])
   );
   head.setAttribute("aria-expanded", String(isOpen));
   const wrap = el("div", { className: "isec" + (isOpen ? " is-open" : "") }, head, body);
@@ -3922,7 +6185,9 @@ function sec(key, title, rows) {
 // its name and what it shows, and is wired again as the new kind.
 function become(node, type, entity) {
   const keep = { id: node.id, label: node.label };
-  for (const key of ["at", "span", "while"]) if (node[key] !== undefined) keep[key] = node[key];
+  // Where it stands goes with it: its cells on a grid, its pixels on a page drawn freely.
+  for (const key of ["at", "span", "while", "x", "y", "w", "h", "anchor"])
+    if (node[key] !== undefined) keep[key] = node[key];
   const rule = doc.sources[node.while]; // a stack's "show when" outlives the change of kind
   forget(node.id);
   for (const key of Object.keys(node)) delete node[key];
@@ -4050,9 +6315,51 @@ async function save() {
   refreshValues();
 }
 
+// The preview's clock. Playing (as it always has been), it runs in real time
+// and whatever blinks, drifts, spins or rolls moves. Paused, it runs only a
+// moment after something changes (the page built again, a value, a finger,
+// a picture come), long enough for the page to settle, then holds still.
+// Paper never moves whatever this says: the renderer has no motion on paper.
+const PLAY_KEY = "tesserae.native.motion";
+let playing = true;
+try {
+  playing = localStorage.getItem(PLAY_KEY) !== "paused";
+} catch {
+  /* private mode */
+}
+let wakeUntil = 0;
+function wakePreview(ms = 1200) {
+  wakeUntil = Math.max(wakeUntil, performance.now() + ms);
+}
+const paper = () => kind !== 0;
+function drawPlay() {
+  const b = $("play");
+  const moving = playing && !paper();
+  b.disabled = paper();
+  b.setAttribute("aria-pressed", String(moving));
+  b.title = paper()
+    ? "Nothing moves on paper"
+    : moving
+      ? "Pause the preview's motion"
+      : "Play the preview's motion: blink, drift, spin and roll as on the glass";
+  b.setAttribute("aria-label", moving ? "Pause motion" : "Play motion");
+  b.replaceChildren(phIcon(moving ? "pause" : "play"));
+}
+$("play").addEventListener("click", () => {
+  playing = !playing;
+  try {
+    localStorage.setItem(PLAY_KEY, playing ? "playing" : "paused");
+  } catch {
+    /* private mode */
+  }
+  drawPlay();
+});
+
 let last = 0;
 function frame(now) {
-  if (tn._tnw_step(Math.round(last ? Math.min(now - last, 250) : 16))) {
+  // Paper keeps its clock running as before: nothing on it moves.
+  const runs = playing || paper() || now < wakeUntil;
+  if (runs && tn._tnw_step(Math.round(last ? Math.min(now - last, 250) : 16))) {
     const p = tn._tnw_pixels();
     image.data.set(tn.HEAPU8.subarray(p, p + image.data.length));
     ctx.putImageData(image, 0, 0);
@@ -4070,6 +6377,7 @@ function frame(now) {
 
 function point(e, down) {
   if (!tryIt) return;
+  wakePreview();
   const r = canvas.getBoundingClientRect();
   tn._tnw_pointer(
     Math.round(((e.clientX - r.left) * W) / r.width),
@@ -4077,15 +6385,33 @@ function point(e, down) {
     down ? 1 : 0
   );
 }
+// A press on the preview while it is being tried, start to finish: where it
+// went down, where it lifted and how long it took. Demo (below) sends it on
+// to the real screen, or writes it into its script.
+let press = null,
+  onPress = null;
+const glassPoint = (e) => {
+  const r = canvas.getBoundingClientRect();
+  const at = (v, of) => Math.max(0, Math.min(of - 1, Math.round(v)));
+  return [at(((e.clientX - r.left) * W) / r.width, W), at(((e.clientY - r.top) * H) / r.height, H)];
+};
 canvas.addEventListener("pointerdown", (e) => {
   canvas.setPointerCapture(e.pointerId);
   point(e, true);
+  if (tryIt) press = { at: performance.now(), from: glassPoint(e) };
 });
 canvas.addEventListener("pointermove", (e) => {
   if (e.buttons) point(e, true);
 });
-canvas.addEventListener("pointerup", (e) => point(e, false));
-canvas.addEventListener("pointercancel", (e) => point(e, false));
+canvas.addEventListener("pointerup", (e) => {
+  point(e, false);
+  if (press && onPress) onPress(press.from, glassPoint(e), performance.now() - press.at, press.at);
+  press = null;
+});
+canvas.addEventListener("pointercancel", (e) => {
+  point(e, false);
+  press = null;
+});
 
 $("try").addEventListener("change", (e) => {
   tryIt = e.target.checked;
@@ -4130,6 +6456,395 @@ $("save").addEventListener("click", save);
       status("Could not rename it.");
     }
     title.textContent = kept;
+  });
+}
+// The screens this panel is on. It is kept with each of them, so ticking one
+// puts a panel of the same scene there, and a save here reaches them all.
+{
+  const dialog = $("screens-dialog"),
+    list = $("screens-list"),
+    here = $("where").textContent.replace(/ and \d+ more$/, "");
+  const send = async (url, body) => {
+    const resp = await fetch(url, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    return resp.ok ? resp.json() : null;
+  };
+  const draw = (screens) => {
+    const more = screens.filter((s) => s.on && !s.here).length;
+    $("where").textContent = here + (more ? ` and ${more} more` : "");
+    list.replaceChildren(
+      ...screens.map((s) => {
+        const tick = el("input", { type: "checkbox", checked: s.on, disabled: s.here });
+        tick.addEventListener("change", async () => {
+          tick.disabled = true;
+          const got = await send(root.dataset.screensUrl, { screen: s.id, on: tick.checked });
+          if (got?.ok) {
+            draw(got.screens);
+            status(tick.checked ? `On ${s.name} too.` : `Taken off ${s.name}.`);
+          } else {
+            status("Could not change that screen.");
+            load();
+          }
+        });
+        const row = el(
+          "div",
+          { className: "ne-screens-row" },
+          el(
+            "label",
+            {},
+            tick,
+            el("span", { textContent: s.name }),
+            el("small", { textContent: `${s.w} × ${s.h}${s.here ? " · editing here" : ""}` })
+          )
+        );
+        if (s.on && s.shown)
+          row.append(el("small", { className: "ne-screens-shown", textContent: "showing" }));
+        else if (s.on && !s.here) {
+          const show = el("button", { type: "button", className: "pbtn", textContent: "Show" });
+          show.title = "Make this the panel that screen draws";
+          show.addEventListener("click", async () => {
+            show.disabled = true;
+            const got = await send(s.show_url, {});
+            status(
+              got?.ok ? `${s.name} draws it from its next check-in.` : "Could not show it there."
+            );
+            load();
+          });
+          row.append(show);
+        }
+        if (s.on && !s.here)
+          row.append(
+            el("a", {
+              className: "pbtn",
+              href: s.url,
+              textContent: "Edit there",
+              title: "Open this panel as that screen draws it",
+            })
+          );
+        return row;
+      })
+    );
+    if (!screens.some((s) => !s.here))
+      list.append(
+        el("p", {
+          className: "ne-screens-hint",
+          textContent: "No other screen can draw a control panel yet.",
+        })
+      );
+  };
+  async function load() {
+    const resp = await fetch(root.dataset.screensUrl, { credentials: "same-origin" });
+    const got = resp.ok ? await resp.json() : null;
+    if (got?.ok) draw(got.screens);
+  }
+  $("screens").addEventListener("click", async () => {
+    await load();
+    dialog.showModal();
+  });
+}
+// Demo: touches played on the real screen, for filming it. The server lets
+// it for an hour at a time (app/native_demo.py), since the presses are real.
+// A script is played whole, a click on the preview is sent as it is made, or
+// written into the script with the time since the first one.
+{
+  const dialog = $("demo-dialog"),
+    on = $("demo-on"),
+    body = $("demo-body"),
+    script = $("demo-script"),
+    said = $("demo-said"),
+    live = $("demo-live"),
+    record = $("demo-record");
+  const KEY = `tesserae.native.demo.${root.dataset.deviceId}.${root.dataset.panelId}`;
+  let recordedFrom = 0;
+  const send = async (url, payload) => {
+    const resp = await fetch(url, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    return { ok: resp.ok, ...(await resp.json().catch(() => ({}))) };
+  };
+  const show = (state) => {
+    on.checked = state.minutes > 0;
+    body.disabled = !on.checked;
+    $("demo-left").textContent = on.checked
+      ? `on for ${state.minutes} more minute${state.minutes === 1 ? "" : "s"}`
+      : "";
+    $("demo-size").textContent = `${state.w} by ${state.h}`;
+    if (on.checked && !state.connected) said.textContent = "The screen is not connected.";
+    if (!on.checked) live.checked = record.checked = false;
+  };
+  const load = async () => {
+    const resp = await fetch(root.dataset.demoStateUrl, { credentials: "same-origin" });
+    if (resp.ok) show(await resp.json());
+  };
+  const play = async (payload, done) => {
+    const got = await send(root.dataset.demoPlayUrl, { ...payload, mark: $("demo-mark").checked });
+    said.textContent = got.ok ? done(got) : (got.error ?? "It could not be played.");
+    if (!got.ok) load();
+    return got.ok;
+  };
+  const tryOn = () => {
+    const box = $("try");
+    if (!box.checked) {
+      box.checked = true;
+      box.dispatchEvent(new Event("change"));
+    }
+  };
+  try {
+    script.value = localStorage.getItem(KEY) ?? "";
+  } catch {
+    /* private browsing: the script lasts for this page */
+  }
+  script.addEventListener("input", () => {
+    try {
+      localStorage.setItem(KEY, script.value);
+    } catch {
+      /* as above */
+    }
+  });
+  $("demo").addEventListener("click", async () => {
+    said.textContent = "";
+    await load();
+    dialog.show();
+  });
+  on.addEventListener("change", async () => {
+    said.textContent = "";
+    show(await send(root.dataset.demoUrl, { on: on.checked }));
+  });
+  live.addEventListener("change", () => live.checked && tryOn());
+  record.addEventListener("change", () => {
+    recordedFrom = 0;
+    if (record.checked) tryOn();
+  });
+  $("demo-play").addEventListener("click", () =>
+    play({ script: script.value }, (got) =>
+      got.touches
+        ? `Playing ${got.touches} press${got.touches === 1 ? "" : "es"} over ${got.seconds.toFixed(1)} s.`
+        : "Nothing to play: the script is empty."
+    )
+  );
+  $("demo-stop").addEventListener("click", () => play({ touches: [] }, () => "Stopped."));
+  onPress = (from, to, ms, at) => {
+    if (!on.checked || (!live.checked && !record.checked)) return;
+    const moved = Math.hypot(to[0] - from[0], to[1] - from[1]) > 12;
+    const length = Math.max(90, Math.min(10000, Math.round(ms)));
+    if (live.checked)
+      play(
+        {
+          touches: [
+            {
+              at: 0,
+              ms: length,
+              x: from[0],
+              y: from[1],
+              x2: moved ? to[0] : from[0],
+              y2: moved ? to[1] : from[1],
+            },
+          ],
+        },
+        () => (moved ? "Swiped on the screen." : "Pressed the screen.")
+      );
+    if (record.checked) {
+      recordedFrom ||= at;
+      const t = ((at - recordedFrom) / 1000).toFixed(1),
+        secs = (length / 1000).toFixed(1);
+      const line = moved
+        ? `${t} swipe ${from[0]} ${from[1]} ${to[0]} ${to[1]} ${secs}`
+        : length > 450
+          ? `${t} hold ${from[0]} ${from[1]} ${secs}`
+          : `${t} tap ${from[0]} ${from[1]}`;
+      script.value += (script.value && !script.value.endsWith("\n") ? "\n" : "") + line + "\n";
+      script.dispatchEvent(new Event("input"));
+    }
+  };
+}
+// Share: this panel out as a file, and one somebody shared in. A shared panel
+// names nothing in Home Assistant (the server puts a stand-in for each thing,
+// app/native_share.py), so adding one asks which of this home's things each
+// stand-in is, from the entities the editor already has.
+{
+  const dialog = $("share-dialog"),
+    download = $("share-download"),
+    pictures = $("share-pictures"),
+    file = $("share-file"),
+    found = $("share-found"),
+    things = $("share-things"),
+    error = $("share-error");
+  let shared = null;
+  const WORDS = {
+    light: "light",
+    switch: "switch",
+    sensor: "sensor",
+    binary_sensor: "sensor that is on or off",
+    camera: "camera",
+    climate: "heating or cooling",
+    cover: "blind or door",
+    media_player: "player",
+    lock: "lock",
+    fan: "fan",
+    scene: "scene",
+    script: "script",
+    vacuum: "vacuum",
+    weather: "weather",
+    person: "person",
+    input_boolean: "switch you made",
+    input_number: "number you made",
+  };
+  const href = () =>
+    root.dataset.shareUrl +
+    (pictures.checked ? (root.dataset.shareUrl.includes("?") ? "&" : "?") + "pictures=1" : "");
+  const fail = (message) => {
+    error.textContent = message;
+    error.hidden = !message;
+  };
+  pictures.addEventListener("change", () => {
+    download.href = href();
+    $("share-code-box").hidden = true;
+  });
+  // A code to scan: the file behind a link that lasts an hour, drawn as a QR
+  // code with the library the canvas editor already carries.
+  $("share-code").addEventListener("click", async () => {
+    if (JSON.stringify(doc) !== savedText)
+      return status("Save first: the file is made from the saved panel.");
+    const url = root.dataset.shareLinkUrl + (pictures.checked ? "&pictures=1" : "");
+    const resp = await fetch(url, { method: "POST", credentials: "same-origin" });
+    const got = await resp.json().catch(() => ({}));
+    if (!resp.ok || !got.ok) return fail("The link could not be made.");
+    if (!window.qrcode)
+      await new Promise((done, failed) => {
+        const tag = document.createElement("script");
+        tag.src = root.dataset.qrcodeSrc;
+        tag.onload = done;
+        tag.onerror = failed;
+        document.head.append(tag);
+      }).catch(() => {});
+    const box = $("share-qr");
+    if (window.qrcode) {
+      const code = window.qrcode(0, "M");
+      code.addData(got.url);
+      code.make();
+      box.innerHTML = code.createSvgTag({ cellSize: 5, margin: 3, scalable: true });
+    } else box.textContent = "";
+    $("share-code-url").textContent = got.url;
+    $("share-code-box").hidden = false;
+  });
+  download.addEventListener("click", (e) => {
+    if (JSON.stringify(doc) !== savedText) {
+      e.preventDefault();
+      status("Save first: the file is made from the saved panel.");
+      dialog.close();
+    }
+  });
+  $("share").addEventListener("click", () => {
+    download.href = href();
+    $("share-code-box").hidden = true;
+    shared = null;
+    found.hidden = true;
+    file.value = "";
+    fail("");
+    dialog.showModal();
+  });
+  file.addEventListener("change", async () => {
+    const chosen = file.files?.[0];
+    found.hidden = true;
+    fail("");
+    if (!chosen) return;
+    const text = await chosen.text();
+    const resp = await fetch(root.dataset.shareReadUrl, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: text,
+    });
+    const got = await resp.json().catch(() => ({}));
+    if (!resp.ok || !got.ok) return fail(got.error ?? "That file could not be read.");
+    shared = JSON.parse(text);
+    $("share-name").textContent = got.name;
+    const notes = [];
+    if (got.made_for)
+      notes.push(
+        got.fits
+          ? `Made for a ${got.made_for}, like this one.`
+          : `Made for a ${got.made_for}. This screen is ${got.this_screen}, so it may need rearranging.`
+      );
+    if (got.pictures)
+      notes.push(`Comes with ${got.pictures} picture${got.pictures === 1 ? "" : "s"}.`);
+    if (got.left_out)
+      notes.push(
+        `${got.left_out} picture${got.left_out === 1 ? " was" : "s were"} not sent with it. Upload your own in their place.`
+      );
+    if (got.widgets_missing?.length)
+      notes.push(`Uses widgets this server does not have: ${got.widgets_missing.join(", ")}.`);
+    if (got.dashboards)
+      notes.push(
+        "Shows a dashboard of the sender's as a picture. Point that at one of yours in the editor."
+      );
+    $("share-notes").replaceChildren(...notes.map((n) => el("li", { textContent: n })));
+    $("share-things-title").hidden = !got.things.length;
+    things.replaceChildren(
+      ...got.things.map((thing, i) => {
+        const mine = ha.entities.filter((e) => e.domain === thing.domain);
+        const pick = el(
+          "select",
+          { name: thing.id },
+          el("option", {
+            value: "",
+            textContent: mine.length ? "Choose later" : "None of this kind here",
+          }),
+          ...mine.map((e) => el("option", { value: e.entity_id, textContent: e.name }))
+        );
+        pick.dataset.neShareThing = thing.id;
+        const word = WORDS[thing.domain] ?? thing.domain.replaceAll("_", " ");
+        const nth = got.things.slice(0, i).filter((t) => t.domain === thing.domain).length + 1;
+        return el(
+          "label",
+          { className: "ne-share-thing" },
+          el(
+            "span",
+            {},
+            el("b", {
+              textContent: `A ${word}${got.things.filter((t) => t.domain === thing.domain).length > 1 ? " (" + nth + ")" : ""}`,
+            }),
+            el("small", {
+              textContent: thing.used_for.length ? "used for " + thing.used_for.join(", ") : "",
+            })
+          ),
+          pick
+        );
+      })
+    );
+    if (got.things.length && !ha.entities.length)
+      things.prepend(
+        el("p", {
+          className: "ne-screens-hint",
+          textContent:
+            "Home Assistant is not connected here, so there is nothing to choose from. The panel can still be added and each tile given a thing later.",
+        })
+      );
+    found.hidden = false;
+  });
+  $("share-add").addEventListener("click", async () => {
+    if (!shared) return;
+    const picks = {};
+    for (const pick of things.querySelectorAll("select"))
+      if (pick.value) picks[pick.name] = pick.value;
+    $("share-add").disabled = true;
+    const resp = await fetch(root.dataset.shareAddUrl, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ shared, things: picks }),
+    });
+    const got = await resp.json().catch(() => ({}));
+    $("share-add").disabled = false;
+    if (!resp.ok || !got.ok) return fail(got.error ?? "It could not be added.");
+    window.location.href = got.url;
   });
 }
 $("enabled").addEventListener("change", async (e) => {
@@ -4275,8 +6990,7 @@ function drawKeys() {
     for (const [to, says] of Object.entries(KEY_PAGES))
       if (says !== usual) options.push(new Option(says, `page:${to}`));
     for (const [i, p] of doc.pages.entries())
-      if (p.id && !p.detail)
-        options.push(new Option(`Go to ${p.title || `Page ${i + 1}`}`, `to:${p.id}`));
+      if (p.id && !p.detail) options.push(new Option(`Go to ${pageName(p, i)}`, `to:${p.id}`));
     if (now.startsWith("action:")) {
       const spec = doc.actions?.[keys[name].action];
       options.push(new Option(`Switches ${spec?.entity_id ?? keys[name].action}`, now));
@@ -4429,6 +7143,108 @@ $("alert-add").addEventListener("click", async () => {
     ];
   });
 });
+// A doorbell: while the bell (or a person at the door) is on, the camera has
+// the whole screen, playing, with what it is across the foot. A tap puts it
+// away; so does a minute and a half. With a lock chosen there is a key to
+// open the door, which asks before it does.
+$("doorbell-add").addEventListener("click", async () => {
+  const bell = await pickEntity(
+    ["binary_sensor", "event", "input_boolean"],
+    "The doorbell, or who is at the door"
+  );
+  if (!bell) return;
+  const camera = await pickEntity(["camera"], "The camera to show");
+  if (!camera) return;
+  const lock = await pickEntity(["lock"], "A lock to open from here (close this to have none)");
+  change(() => {
+    let n = 1;
+    while (doc.sources[`bell_${n}`] || doc.data[`bell_${n}`] !== undefined) n++;
+    const key = `bell_${n}`,
+      cam = `bell_${n}_cam`;
+    const rule = liveRules(bell)[0]?.spec ?? { on_states: ["on"] };
+    doc.sources[key] = { ha: bell.entity_id, ...rule, linger: 20 };
+    doc.data[key] = false;
+    doc.sources[cam] = { picture: { ha: camera.entity_id }, every: 30 };
+    const bar = Math.round(H * 0.2);
+    const children = [
+      { type: "image", bind: cam, live: 10, frame: false, x: 0, y: 0, w: W, h: H },
+      { type: "box", x: 0, y: H - bar, w: W, h: bar, fill: "#05070A", fill_opa: 72 },
+      {
+        type: "icon",
+        icon: "bell-ringing",
+        size: 30,
+        color: "#FFFFFF",
+        x: 22,
+        y: H - bar + Math.round(bar / 2) - 15,
+      },
+      {
+        type: "text",
+        text: bell.name || "Doorbell",
+        font_size: 24,
+        color: "#FFFFFF",
+        x: 66,
+        y: H - bar + Math.round(bar / 2) - 15,
+        w: W - 66 - (lock ? bar + 10 : 20),
+        h: 32,
+      },
+    ];
+    if (lock) {
+      const open = `bell_${n}.open`;
+      doc.actions ??= {};
+      doc.actions[open] = { ha: "lock.unlock", entity_id: lock.entity_id };
+      const side = bar - 20;
+      children.push({
+        type: "box",
+        x: W - side - 12,
+        y: H - bar + 10,
+        w: side,
+        h: side,
+        radius: "full",
+        fill: "#FFD34D",
+        action: open,
+        guard: { title: `Open ${lock.name || "the door"}?`, yes: "Open" },
+        children: [
+          {
+            type: "icon",
+            icon: "lock-open",
+            size: Math.round(side * 0.5),
+            color: "#05070A",
+            anchor: "center",
+            x: 0,
+            y: 0,
+          },
+        ],
+      });
+    }
+    doc.alerts = [
+      ...(Array.isArray(doc.alerts) ? doc.alerts : []),
+      {
+        while: key,
+        kind: "page",
+        close: "tap",
+        for: 90,
+        title: bell.name || "Doorbell",
+        node: { type: "box", w: W, h: H, children },
+      },
+    ];
+  });
+  status("Added. Try it: tick Try it, then set the bell on in Home Assistant.");
+});
+// How the screen hangs: the screen's own setting, kept by the server and told
+// to the screen at once. The glass here changes shape with it, so the page is
+// opened again; what is unsaved is saved first.
+$("turn")?.addEventListener("change", async (e) => {
+  if (JSON.stringify(doc) !== savedText) await save();
+  const resp = await fetch(root.dataset.turnUrl, {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ turn: Number(e.target.value) }),
+  });
+  const got = await resp.json().catch(() => ({}));
+  if (!resp.ok || !got.ok) return status(got.error ?? "Could not turn the screen.");
+  window.location.reload();
+});
 $("look").addEventListener("change", (e) =>
   change(() => {
     if (e.target.value === "soft") delete doc.look;
@@ -4461,12 +7277,26 @@ $("zoom-out").addEventListener("click", () =>
 );
 $("zoom-fit").addEventListener("click", () => setZoom(0));
 
-for (const tab of $("tabs").querySelectorAll("[role=tab]"))
-  tab.addEventListener("click", () => {
-    $("tabs").dataset.tab = tab.dataset.tab;
-    for (const t of $("tabs").querySelectorAll("[role=tab]"))
-      t.setAttribute("aria-selected", String(t === tab));
-  });
+$("add-open").addEventListener("click", () => showLeftTab("add"));
+$("setup-open").addEventListener("click", () =>
+  showLeftTab($("tabs").dataset.tab === "setup" ? "layers" : "setup")
+);
+for (const back of root.querySelectorAll("[data-ne-pane-back]"))
+  back.addEventListener("click", () => showLeftTab("layers"));
+function setMode(to) {
+  expert = to === "expert";
+  root.dataset.mode = expert ? "expert" : "simple";
+  for (const b of root.querySelectorAll("[data-ne-mode]"))
+    b.setAttribute("aria-pressed", String(b.dataset.neMode === root.dataset.mode));
+  try {
+    localStorage.setItem(MODE_KEY, root.dataset.mode);
+  } catch {
+    /* private mode */
+  }
+}
+for (const b of root.querySelectorAll("[data-ne-mode]"))
+  b.addEventListener("click", () => setMode(b.dataset.neMode));
+setMode(expert ? "expert" : "simple");
 $("blank-add").addEventListener("click", () => $("ha-add").click());
 $("ha-add").addEventListener("click", async () => {
   const entity = await pickEntity();
@@ -4494,6 +7324,7 @@ $("orient").addEventListener("change", (e) => {
   reshape();
 });
 
+$("json").closest("details").addEventListener("toggle", writeJson);
 let jsonTimer = 0;
 $("json").addEventListener("input", () => {
   clearTimeout(jsonTimer);
@@ -4523,21 +7354,37 @@ document.addEventListener("keydown", (e) => {
   }
   if ((e.key === "Delete" || e.key === "Backspace") && !typing && (sel >= 0 || deep)) {
     e.preventDefault();
-    removeSelected();
+    if (group().length) removeGroup();
+    else removeSelected();
+  }
+  // Everything beside the part picked (or on a free page), picked together.
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "a" && !typing && !tryIt) {
+    const parent = deep ? deep.slice(0, -1) : grid() ? null : [];
+    if (parent && isFree(nodeAt(parent))) {
+      e.preventDefault();
+      const all = (nodeAt(parent).children ?? []).map((_, i) => [...parent, i]);
+      if (all.length) {
+        pickDeep(deep ?? all[all.length - 1]);
+        many = all.length > 1 ? all : [];
+        drawOverlay();
+      }
+    }
   }
   const nudge = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[
     e.key
   ];
   if (nudge && deep && !typing && isFree(nodeAt(deep.slice(0, -1)))) {
     e.preventDefault();
-    const at = placeOf(deep),
-      by = e.shiftKey ? 8 : 1;
-    if (at)
+    const by = e.shiftKey ? 8 : 1,
+      parts = (group().length ? group() : [deep]).map((path) => [path, placeOf(path)]);
+    if (parts.every(([, at]) => at))
       change(() => {
-        const node = nodeAt(deep);
-        delete node.anchor;
-        node.x = at.x + nudge[0] * by;
-        node.y = at.y + nudge[1] * by;
+        for (const [path, at] of parts) {
+          const node = nodeAt(path);
+          delete node.anchor;
+          node.x = at.x + nudge[0] * by;
+          node.y = at.y + nudge[1] * by;
+        }
       });
   }
   if (e.key === "Escape" && deep && !typing) pickDeep(deep.slice(0, -1));
@@ -4562,10 +7409,20 @@ fetch(urls.entities, { credentials: "same-origin" })
   .then((got) => {
     ha = got;
     drawInspector();
+    drawTree(); // a camera is listed by its name, now that it is known
   })
   .catch(() => {});
 status(""); // the bar said "loading" until the page was here
 mapSoon();
 await refreshValues();
 setInterval(refreshValues, 3000);
+// An agent building this panel over MCP: each save of its is taken as it
+// lands (the admin shell's follow toast says so, static/agent-follow.js),
+// not at the next look three seconds on.
+document.addEventListener("tesserae:agent-step", (e) => {
+  const step = e.detail ?? {};
+  if (step.endpoint !== "native_scene_put" || step.status !== "ok") return;
+  if (step.device_id === root.dataset.deviceId && step.panel === root.dataset.panelId)
+    refreshValues();
+});
 requestAnimationFrame(frame);

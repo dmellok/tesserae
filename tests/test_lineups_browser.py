@@ -1750,6 +1750,238 @@ def test_real_routes_draw_refresh_and_save(real: tuple[str, Flask]) -> None:
         browser.close()
 
 
+def _door_frame(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A priority lineup shaped like the one that hid a dashboard: a printer
+    that is not printing, one that is (Home Assistant unreadable counts as met
+    unless the row says otherwise), Sky with no conditions, then a night
+    window Sky always beats. Conditions read the fixture's midday clock."""
+    import app.deck_routes as deck_routes
+    import app.scheduler_conditions as sc
+    from app.state.deck_model import Deck, DeckPage
+    from app.state.page_store import Page
+
+    monkeypatch.setattr(sc, "datetime", deck_routes.datetime)
+    app.config["PAGE_STORE"].save(Page(id="night", name="Night", device_ids=["panel"]))
+
+    def ha(entity: str, unknown: str) -> dict[str, Any]:
+        return {
+            "source_kind": "ha_entity",
+            "source_id": entity,
+            "operator": "==",
+            "value": "printing",
+            "if_unknown": unknown,
+        }
+
+    night = {
+        "source_kind": "time_window",
+        "operator": "in",
+        "value": {"start_local": "23:00", "end_local": "03:00", "days_of_week": []},
+    }
+    app.config["DECK_STORE"].upsert(
+        Deck(
+            id="door", name="Door Frame", device_ids=["panel"],
+            pages=[
+                DeckPage.model_validate({"page_id": "news", "conditions": [ha("sensor.printer_a", "fail")]}),
+                DeckPage.model_validate({"page_id": "art", "conditions": [ha("sensor.printer_b", "pass")]}),
+                DeckPage(page_id="sky"),
+                DeckPage.model_validate({"page_id": "night", "conditions": [night]}),
+            ],
+            advance="timer", advance_interval_minutes=30, advance_mode="priority",
+            advance_anchor="00:00", advance_days_of_week=[0, 1, 2, 3, 4, 5, 6],
+        )
+    )  # fmt: skip
+
+
+def test_a_priority_lineup_flags_what_never_shows_and_moves_it_up(
+    real: tuple[str, Flask], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from playwright.sync_api import sync_playwright
+
+    base, app = real
+    _door_frame(app, monkeypatch)
+    row = "#lu-row-door"
+    tile = lambda i: f'{row} .lu-step[data-step="{i}"]'  # noqa: E731
+    with sync_playwright() as p:
+        browser = _launch(p)
+        # The server's markup and the client's agree on the new tags.
+        nojs = browser.new_context(java_script_enabled=False).new_page()
+        nojs.goto(base + "/decks", wait_until="load")
+        captions = """els => els.map((e) => [e.className, e.title,
+            e.querySelector('figcaption').innerHTML])"""
+        server = nojs.eval_on_selector_all(f"{row} .lu-step", captions)
+        page = browser.new_page(viewport={"width": 1440, "height": 900})
+        errors: list[str] = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.route(re.compile(r".*/events/stream.*"), lambda r: r.fulfill(status=204, body=""))
+        page.goto(base + "/decks", wait_until="load")
+        page.wait_for_function(
+            "() => document.querySelector('[data-lu]').classList.contains('is-enhanced')"
+        )
+        client = page.eval_on_selector_all(f"{row} .lu-step", captions)
+        assert [(c, t, _shape(f)) for c, t, f in client] == [
+            (c, t, _shape(f)) for c, t, f in server
+        ]
+        if "is-folded" in (page.locator(row).get_attribute("class") or ""):
+            page.locator('[data-fold="door"]').click()
+        # Night can never show: dimmed, said in words, and why.
+        why = "Sky (3rd) has no conditions, so it always wins first."
+        assert "is-never" in page.locator(tile(3)).get_attribute("class")
+        assert page.locator(tile(3)).get_attribute("title") == why
+        never = page.locator(f"{tile(3)} .lu-never")
+        assert never.inner_text() == "Never shows" and never.get_attribute("title") == why
+        assert page.locator(f"{row} .lu-never").count() == 1
+        # Sky has no conditions: a fallback, though not the last.
+        assert page.locator(f"{tile(2)} .lu-cond.fb").inner_text() == "Fallback"
+        # Why each one is not on screen: its conditions fail, or one ahead of it won.
+        conds = [page.locator(f"{tile(i)} .lu-cond").inner_text() for i in range(4)]
+        assert conds == [
+            "Skipped: Printer a is not printing",
+            "Only while Printer b is printing",
+            "Fallback",
+            "Skipped: outside 23:00–03:00",
+        ]
+        assert (
+            page.locator(f"{tile(2)} .lu-cond")
+            .get_attribute("title")
+            .startswith("Waiting: Art is ahead of it. ")
+        )
+        # The sidebar says why and offers the fix beside it.
+        page.locator(f"{tile(3)} [data-ds-open]").click(position={"x": 4, "y": 4})
+        page.locator('[data-panel="night"] .ds-saved').wait_for()
+        notice = page.locator("#dashboard-sidebar .ds-reach")
+        assert notice.inner_text().startswith("Never shows. " + why)
+        page.locator("[data-ds-section=conditions]").click()
+        verdict = page.locator("#dashboard-sidebar .ds-verdict").first
+        verdict.wait_for()
+        assert verdict.inner_text() == "Skipped: outside 23:00–03:00"
+        with page.expect_response(lambda r: "/order" in r.url) as moved:
+            notice.get_by_role("button", name="Move above Sky").click()
+        assert moved.value.status == 200, moved.value.text()
+        page.locator('[data-panel="night"] .ds-saved').wait_for()
+        assert page.locator("#dashboard-sidebar .ds-reach").count() == 0
+        pages = [pg.page_id for pg in app.config["DECK_STORE"].get("door").pages]
+        assert pages == ["news", "art", "night", "sky"]
+        # The flag clears; Sky, last now, stays the fallback.
+        assert page.locator(f"{row} .lu-never").count() == 0
+        assert page.locator(f"{row} .is-never").count() == 0
+        assert page.locator(f"{tile(3)} .lu-cond.fb").inner_text() == "Fallback"
+        assert errors == []
+        browser.close()
+
+
+def test_editing_a_sidebar_condition_keeps_one_picker_and_saves(real: tuple[str, Flask]) -> None:
+    """Each condition edit saves at once and redraws the sidebar; the picker
+    must not be built again on top of itself (it used to stack copies)."""
+    from playwright.sync_api import sync_playwright
+
+    from app.state.deck_model import Deck, DeckPage
+
+    base, app = real
+    window = {
+        "source_kind": "time_window",
+        "operator": "in",
+        "value": {"start_local": "00:00", "end_local": "06:00", "days_of_week": []},
+    }
+    app.config["DECK_STORE"].upsert(
+        Deck(
+            id="noon", name="Noon", device_ids=["panel"],
+            pages=[DeckPage.model_validate({"page_id": "sky", "conditions": [window]})],
+            advance="timer", advance_interval_minutes=30,
+            advance_anchor="11:00", advance_end_at="14:00", advance_days_of_week=[0, 1, 2, 3, 4, 5, 6],
+        )
+    )  # fmt: skip
+
+    def one_picker() -> None:
+        counts = page.evaluate(
+            """() => {
+                const panel = document.getElementById('dashboard-sidebar');
+                return ['[data-condition-picker]', '.cp-rows', '.cp-actions', '.cp-advanced']
+                    .map((s) => panel.querySelectorAll(s).length);
+            }"""
+        )
+        assert counts == [1, 1, 1, 1], counts
+
+    def saved(want: Any) -> None:
+        got = None
+        for _ in range(50):
+            got = [c.value for c in app.config["DECK_STORE"].get("noon").pages[0].conditions]
+            if got == want:
+                break
+            page.wait_for_timeout(50)
+        assert got == want
+        page.wait_for_function("() => document.querySelector('.ds-saved')?.textContent === 'Saved'")
+
+    with sync_playwright() as p:
+        browser = _launch(p)
+        page = browser.new_page(viewport={"width": 1440, "height": 900}, locale="en-US")
+        errors: list[str] = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.route(re.compile(r".*/events/stream.*"), lambda r: r.fulfill(status=204, body=""))
+        page.goto(base + "/decks", wait_until="load")
+        page.wait_for_function(
+            "() => document.querySelector('[data-lu]').classList.contains('is-enhanced')"
+        )
+        if "is-folded" in (page.locator("#lu-row-noon").get_attribute("class") or ""):
+            page.locator('[data-fold="noon"]').click()
+        page.locator('#lu-row-noon .lu-step[data-step="0"] [data-ds-open]').click(
+            position={"x": 4, "y": 4}
+        )
+        page.locator('[data-panel="sky"] .ds-saved').wait_for()
+        page.locator("[data-ds-section=conditions]").click()
+        picker = page.locator("#dashboard-sidebar [data-condition-picker]")
+        start = picker.locator(".cp-row input[type=time]").first
+        start.wait_for()
+        focused = (
+            "() => document.activeElement === document.querySelector("
+            "'#dashboard-sidebar .cp-row input[type=time]')"
+        )
+        for value in ("23:00", "22:00", "21:00"):
+            start.fill(value)
+            saved([{"start_local": value, "end_local": "06:00", "days_of_week": []}])
+            one_picker()
+            assert start.input_value() == value and page.evaluate(focused)
+        start.press("Home")
+        # At a person's pace: each key saves, and the answers come back between
+        # keys. A redraw that moved the field then would send the rest of the
+        # time to its first part.
+        page.keyboard.type("1130P", delay=150)
+        saved([{"start_local": "23:30", "end_local": "06:00", "days_of_week": []}])
+        one_picker()
+        assert page.evaluate(focused)
+        picker.locator(".dow-chip").first.click()
+        saved([{"start_local": "23:30", "end_local": "06:00", "days_of_week": [0]}])
+        one_picker()
+        picker.get_by_role("button", name="Add condition").click()
+        one_picker()
+        assert picker.locator(".cp-row").count() == 2
+        # A new Home Assistant row saves once it names an entity.
+        entity = picker.locator('.cp-row[data-row-idx="1"] input[type=text]').first
+        entity.fill("sun.sun")
+        entity.press("Enter")  # a text field commits on Enter or on leaving it
+        saved(
+            [
+                {"start_local": "23:30", "end_local": "06:00", "days_of_week": [0]},
+                "",
+            ]
+        )
+        one_picker()
+        assert entity.evaluate("e => e === document.activeElement")
+        picker.get_by_role("button", name="Remove condition").last.click()
+        saved([{"start_local": "23:30", "end_local": "06:00", "days_of_week": [0]}])
+        one_picker()
+        picker.locator("summary").click()
+        raw = picker.locator("textarea")
+        rows = json.loads(raw.input_value())
+        rows[0]["value"]["end_local"] = "07:00"
+        raw.fill(json.dumps(rows))
+        raw.dispatch_event("change")
+        saved([{"start_local": "23:30", "end_local": "07:00", "days_of_week": [0]}])
+        one_picker()
+        assert picker.locator(".cp-row input[type=time]").last.input_value() == "07:00"
+        assert errors == []
+        browser.close()
+
+
 # -- Timeline: the week grid --------------------------------------------------------
 
 

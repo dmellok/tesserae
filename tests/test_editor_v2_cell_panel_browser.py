@@ -236,10 +236,13 @@ LAYOUT_JS = """
           // cell's Look selects may hold a longer override: it ends in an
           // ellipsis and the title has the whole name. Their default
           // ("Use dashboard") fits.
+          // From the field's laid-out box: Chromium 159 gives a text box's
+          // clientWidth without its padding, where 148 gave it with.
           const room = (el) => {
             const cs = getComputedStyle(el);
             canvas.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
-            return el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+            const edges = ['borderLeftWidth', 'borderRightWidth', 'paddingLeft', 'paddingRight'];
+            return el.offsetWidth - edges.reduce((sum, k) => sum + parseFloat(cs[k]), 0);
           };
           it.querySelectorAll('select').forEach((sel) => {
             if (!visible(sel)) return;

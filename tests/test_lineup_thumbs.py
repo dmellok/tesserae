@@ -260,3 +260,85 @@ def test_thumbnail_disk_file_is_closed_before_streaming(app, monkeypatch, large)
         # Disconnects can skip the WSGI server's iterable cleanup. The disk
         # file must already be closed before the response starts streaming.
         assert all(handle.closed for handle in opened)
+
+
+def test_preview_backlog_refuses_excess_work_and_accepts_it_after_draining(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import threading
+
+    from app import preview_cache
+
+    queue = preview_cache.PreviewRenderQueue()
+    started, release = threading.Event(), threading.Event()
+    calls: list[Path] = []
+
+    def render(*args: Any) -> None:
+        calls.append(args[4])
+        started.set()
+        assert release.wait(5)
+
+    monkeypatch.setattr(queue, "_render", render)
+
+    def submit(n: int) -> None:
+        queue.submit(
+            key=str(n),
+            base_url="http://127.0.0.1",
+            page_id="news",
+            width=800,
+            height=480,
+            cache_path=tmp_path / f"{n}.png",
+            pool=None,
+        )
+
+    submit(0)
+    assert started.wait(5)
+    try:
+        for n in range(1, 100):
+            submit(n)
+        assert queue.backlog() <= 64
+    finally:
+        release.set()
+        queue.join()
+    assert len(calls) == 64
+    submit(100)
+    queue.join()
+    assert calls[-1] == tmp_path / "100.png"
+
+
+def test_failed_preview_backoff_retains_a_bounded_recent_set(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.preview_cache import PreviewRenderQueue
+
+    queue = PreviewRenderQueue()
+    calls: list[Path] = []
+
+    def fail(*args: Any) -> None:
+        calls.append(args[4])
+        raise RuntimeError("renderer offline")
+
+    monkeypatch.setattr(queue, "_render", fail)
+    for n in range(100):
+        queue.submit(
+            key=str(n),
+            base_url="http://127.0.0.1",
+            page_id="news",
+            width=800,
+            height=480,
+            cache_path=tmp_path / f"{n}.png",
+            pool=None,
+        )
+        queue.join()
+    assert len(queue._failed_until) <= 64
+    queue.submit(
+        key="again",
+        base_url="http://127.0.0.1",
+        page_id="news",
+        width=800,
+        height=480,
+        cache_path=tmp_path / "99.png",
+        pool=None,
+    )
+    queue.join()
+    assert len(calls) == 100

@@ -676,9 +676,38 @@ def create_app(
 
     # The HA App has no environment block to put the key in, so it gets the
     # note at info rather than a warning it cannot act on.
-    secret_box = SecretBox.resolve(app.secret_key, warn=not app.config.get("HA_INGRESS_MODE"))
+    secret_box = SecretBox.resolve(
+        app.secret_key,
+        warn=not app.config.get("HA_INGRESS_MODE"),
+        secrets_stored=settings.has_wrapped_secrets(),
+    )
     settings.set_secret_box(secret_box)
     app.config["SECRET_BOX"] = secret_box
+    if secret_box.pinned:
+        # Secrets saved before TESSERAE_SECRET_KEY was set are wrapped with
+        # the key derived from the session secret, which the pinned key
+        # can't open. Move them to the pinned key, once (#717).
+        try:
+            derived = SecretBox.from_session_secret(app.secret_key)
+        except ValueError:
+            derived = None
+        if derived is not None:
+            moved, unreadable = settings.adopt_secrets(derived)
+            if moved:
+                logger.warning(
+                    "moved %d stored secret(s) to TESSERAE_SECRET_KEY from the key "
+                    "derived from the session secret. Keep the variable set from now "
+                    "on: without it they no longer open.",
+                    moved,
+                )
+            if unreadable:
+                logger.warning(
+                    "%d stored secret(s) open with neither TESSERAE_SECRET_KEY nor the "
+                    "key derived from the session secret, so they read as empty: %s. "
+                    "Re-enter them on their Settings pages.",
+                    len(unreadable),
+                    ", ".join(unreadable),
+                )
 
     def _rediscover_plugins() -> plugin_loader.PluginRegistry:
         """Rebuild the plugin registry from the same sources used at startup.
@@ -1365,6 +1394,9 @@ def create_app(
     from app import gemini_images, kie_images, openai_images
 
     openai_images.bind_store(app.config.get("SETTINGS_STORE"))
+    from app import renderer as _renderer
+
+    _renderer.bind_settings(app.config.get("SETTINGS_STORE"))
     gemini_images.bind_store(app.config.get("SETTINGS_STORE"))
     kie_images.bind_store(
         app.config.get("SETTINGS_STORE"), Path(app.config["DATA_ROOT"]) / "artwork" / "kie_tasks"
@@ -1417,6 +1449,17 @@ def create_app(
     from app.state.rate_limiter import RateLimiter
 
     app.config["REGISTER_RATE_LIMITER"] = RateLimiter(max_attempts=10, window_s=60)
+    # The same per-caller limit for the companion's pairing endpoint, in a
+    # bucket of its own so a phone's typo doesn't hold up a display.
+    app.config["COMPANION_PAIR_RATE_LIMITER"] = RateLimiter(max_attempts=10, window_s=60)
+    # Wrong codes from all callers together, device and companion alike.
+    # The per-caller limits key on an address a LAN caller can make up;
+    # this one doesn't look at the address. See app/pairing_guard.py.
+    from app import pairing_guard
+
+    app.config["PAIRING_GUESS_LIMITER"] = RateLimiter(
+        max_attempts=pairing_guard.GUESS_BUDGET, window_s=pairing_guard.GUESS_WINDOW_S
+    )
     rest_api.register(app)
 
     # Companion API: a separately versioned, stable adapter under

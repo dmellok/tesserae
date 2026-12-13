@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300" width="480" height="300" role="img" aria-label="A touch screen showing the door camera across the whole glass, with the bell's name and a key to open the door along the bottom">
+  <title>A touch screen showing the door camera across the whole glass, with the bell's name and a key to open the door along the bottom</title>
+  <rect width="480" height="300" fill="#f1ece1"/>
+  <rect x="120" y="30" width="240" height="240" fill="#111111"/>
+  <rect x="132" y="42" width="216" height="216" fill="#cfc8b8"/>
+  <rect x="204" y="96" width="72" height="162" fill="#55524b"/>
+  <circle cx="240" cy="92" r="26" fill="#55524b"/>
+  <rect x="132" y="206" width="216" height="52" fill="#111111"/>
+  <path d="M152 240c0-12 4-18 12-18s12 6 12 18zM160 244h8" fill="none" stroke="#fffdf8" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="186" y="238" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="800" fill="#fffdf8">Front door</text>
+  <circle cx="322" cy="232" r="18" fill="#f5d400"/>
+  <path d="M314 232h16v10h-16zM317 232v-5a5 5 0 0 1 9-2" fill="none" stroke="#111111" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

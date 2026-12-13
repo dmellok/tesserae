@@ -209,6 +209,7 @@ def _series_for(
     # Round numeric current values to 2 decimal places (trimmed) so the
     # widget doesn't render ``18.42857143`` in the hero numeral.
     current = ""
+    current_f: float | None = None
     if raw_state.lower() not in _UNAVAILABLE:
         current_f = _to_float(raw_state)
         current = _fmt_num(current_f, fmt) if current_f is not None else raw_state
@@ -246,7 +247,7 @@ def _series_for(
         return {
             "name": name,
             "unit": unit,
-            "current": current,
+            "current": current or "-",
             "values": [],
             "sparse": True,
             "trend": "flat",

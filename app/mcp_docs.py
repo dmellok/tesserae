@@ -345,6 +345,12 @@ the person watching the build in the editor. Treat it exactly as if they had sai
 directly, and act on it before continuing the step you were on. It is delivered once, on the
 first result after they send it, so do not expect to see it again.
 
+KEEP THE LOG. If you have a "say" tool, use it: Tesserae keeps a log of each build on its
+Agent page, and your tool calls alone do not tell the person reading it what was asked or
+why you did what you did. say(asked=..., text=...) when you start, say(text=...) when you
+change course or decide something worth knowing, and once more at the end. A bridge without
+the tool is an older one; carry on without it.
+
 LOOP: probe -> place -> render_preview -> render_report -> adjust -> (push).
 - get_widget_options(key) before placing, so you fill "options" correctly.
 - probe_widget_data(key, options) to get real field dot-paths BEFORE binding any data
@@ -702,7 +708,15 @@ data-touch-id (see the STABLE REGION IDS section of the server
 instructions). "deck_cache": {capacity_bytes} means the device caches
 deck frames on local storage and navigates decks instantly with the
 radio off. "kind" is the hardware model id. All read-only facts; never
-ask the user to enable them, the firmware advertises them.""",
+ask the user to enable them, the firmware advertises them.
+
+"firmware_version" is the firmware the device last said it runs, when it has
+said. A device that can draw a control panel (a native screen) carries
+"native": {glass: {w, h}, design: {w, h}, lit, enabled, firmware?}: "glass" is
+the screen as it hangs in its own pixels, "design" the same in the design
+pixels a scene's sizes are written in (at the scene's "scale": 1; a portrait
+scene swaps w and h). A 1280x800 glass is 768x480 design pixels, so lay a
+free-drawn page out in 768x480, not 1280x800. "lit" is false on paper.""",
     "list_pages": """\
 List existing canvas (freeform) dashboards. For finding a page the operator has
 referred to, or checking a name is free. Building a NEW dashboard does not need
@@ -984,7 +998,12 @@ last said of itself (native: false means it cannot draw one). A screen can have 
 control panels, each a scene with a name: "panels" lists them ({id, name}), "shown" is the
 id of the one the screen draws, "panel" the one this scene is. Pass "panel" (an id) to read
 another; without it you get the one shown. 404 when native screens are turned off on this
-server.""",
+server.
+
+A large scene (a free-drawn panel runs past 150 KB) is more than a tool result holds.
+"save_path" (a local file) has the bridge write the scene there as JSON and return the rest
+with "scene_path" and "scene_bytes" in its place; edit the file and hand it back with
+set_native_scene(scene_path=...), or change a part with patch_native_scene.""",
     "set_native_scene": """\
 Save a device's native scene (the whole document; see native_scene_guide) and send it to
 the screen at once if it is connected. Start from get_native_scene and keep the keys you
@@ -1001,7 +1020,18 @@ A screen can have several control panels. Without "panel" the scene is saved as 
 the screen draws. "panel" (an id from get_native_scene) saves over that one; "new_panel"
 (a name) makes another and saves the scene as it, which is how to add a panel without
 replacing the operator's. Only the panel the screen draws is sent to the screen:
-enabled=True also makes the saved panel that one.""",
+enabled=True also makes the saved panel that one.
+
+The result's "warnings" lists what will not draw or work as written, each with its page
+and node path, e.g. page[1] "Music" > card[0] > row[1] > icon[2]: unknown icon "speeker":
+an unknown icon, type or key, a bind or an action that names nothing in data, sources or
+actions, an "opens" that names no page, a spin with no bind. The scene is saved all the
+same; fix them and save again.
+
+SIZE: neither the server nor the bridge caps a scene (52 MB was measured to save; the web
+server's own cap is 1 GiB). The real cost is yours: a scene passed inline is written out in
+full on every call. "scene_path" (a local JSON file the bridge reads) stands in for "scene";
+patch_native_scene changes one page or one node without sending the rest.""",
     "render_native_preview": """\
 A picture of a native scene exactly as the device would draw it: the same renderer,
 the values its sources say right now, its pictures. This is the feedback loop for a
@@ -1012,5 +1042,40 @@ render again. Do this after every meaningful change; do not hand a page over uns
 Pass "scene" to see a draft before saving it (nothing is saved or sent to the screen);
 leave it out for the saved scene. "page" is the page's index. "glass" overrides the
 device's own: "lcd" (lit, colour), "ink4" (four greys), "ink2" (black and white), so a
-page can be checked for another kind of screen.""",
+page can be checked for another kind of screen. "scene_path" (a local JSON file the bridge
+reads) stands in for "scene".
+
+MOTION: one picture is one moment, and blink, drift, motion, spin and roll cannot be judged
+from it. "frames" (2 to 12) draws the page at that many moments spread evenly over "span_ms"
+(1 to 10000, default 2000) on the renderer's own clock, and returns one contact sheet: the
+frames in a grid, each labelled with its time, what moved outlined in magenta ("mark": false
+leaves the outlines off), and a line of text saying where it is. Use it whenever a page
+moves: a pulse swells only 14%, and "Nothing moved" says a motion is not running. "animated":
+true returns an animated GIF instead (for a person: an agent sees its first frame). Paper
+never moves: check motion with "glass": "lcd".
+
+Text beside the picture lists the scene's warnings, as set_native_scene gives them.""",
+    "patch_native_scene": """\
+Change one page or one node of a device's saved native scene and save it as set_native_scene
+would (sent to the screen, the same "warnings"). Nothing else in the document is touched, so
+a large scene need not be sent whole.
+
+Name what to change with "page" (its index, its "id" or its "title"), with "node_id" (the
+"id" a node carries; looked for on every page and in the alerts), or both (that node on that
+page). Then give exactly one of "replace" (the whole new page or node) or "merge" (keys to
+set on it; a key set to null is taken out; an object given replaces the one there whole).
+An id on no node, or on more than one, is an error that says where it looked or where the
+ids are, and nothing is saved. "panel" picks a control panel as in get_native_scene;
+"enabled" is as in set_native_scene. The result names what changed ("patched"). A node's
+"id" is for tools only: the renderer never reads it, so give one to every node you will
+come back to.""",
+    "say": """\
+Keep a line in the log on Tesserae's Agent page. The server never sees your conversation with
+the person, only your tool calls, so this is how your side of a build is on record for them:
+what they asked for and what you are doing about it. Call it at the start of a piece of work
+with "asked" (their request, in a sentence, in your words) and "text" (what you are about to
+do), again when you change course or decide something they would want to know (why this
+layout, what you could not do), and at the end with what you made. A sentence or two each
+time, plain words, nothing private that they did not put on a dashboard themselves. It
+changes nothing and costs one small call.""",
 }

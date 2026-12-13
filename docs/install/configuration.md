@@ -45,7 +45,7 @@ tesserae [--dev] [--host HOST] [--port PORT] [--log-level LEVEL] [--reset-passwo
 | Variable | Default | What it does |
 | --- | --- | --- |
 | `TESSERAE_DATA_ROOT` | `<repo>/data` | Data directory: settings, pages, schedules, event log, render cache, backups. The Docker image keeps the default and expects a volume at `/app/data`. |
-| `TESSERAE_SECRET_KEY` | derived | 64 hex characters (32 bytes) that encrypt stored secrets. Without it, Tesserae derives a key from its saved session secret. Restarts preserve that key. Restoring without `settings.json` or recreating without the data volume loses it: stored secrets read back empty; other settings stay intact. See [Pin the secret key](docker.md#pin-the-secret-key-before-you-store-any-credentials). |
+| `TESSERAE_SECRET_KEY` | derived | 64 hex characters (32 bytes) that encrypt stored secrets. Without it, Tesserae derives a key from its saved session secret. Restarts preserve that key. Restoring without `settings.json` or recreating without the data volume loses it: stored secrets read back empty; other settings stay intact. Setting it later moves the secrets already stored to it on the next start. See [Pin the secret key](docker.md#pin-the-secret-key-before-you-store-any-credentials). |
 | `OPENAI_API_KEY`, `GEMINI_API_KEY` (or `GOOGLE_API_KEY`), `FAL_KEY` (or `FAL_API_KEY`) | unset | Fallback API keys for image generation, used only when no key for that provider is saved in Settings. |
 
 ### Logging and behaviour
@@ -55,7 +55,7 @@ tesserae [--dev] [--host HOST] [--port PORT] [--log-level LEVEL] [--reset-passwo
 | `TESSERAE_LOG_LEVEL` | `info` | Root log level. `--log-level` wins; the HA App's own Log level option wins there. |
 | `TESSERAE_IN_DOCKER` | unset | Set to `1` by the Docker image. Hides the in-app self-update card and shows a `docker compose pull` hint instead. |
 | `TESSERAE_CHROMIUM_PATH` | bundled | Path to a Chromium executable for the renderer, when the Playwright-bundled one can't be used. |
-| `TESSERAE_ICS_PREFILTER` | unset (off) | Override **Settings → Display & performance → Pre-filter large calendar feeds** (`1`/`true` on, `0`/`false` off). Strips historical `VEVENT`s from large `.ics` feeds (>= 64 KiB) before parsing to save RAM on constrained hosts. |
+| `TESSERAE_ICS_PREFILTER` | on | Set to `0` to turn off the calendar pre-filter. A subscribed `.ics` feed of 64 KiB or more has the events that ended before the window, and the recurring series that ran out, left out before it is parsed, which saves memory on a small server. What is left expands to the same events. Turn it off only to rule it out when an event is missing, and please report it. |
 | `TESSERAE_EXPERIMENT_<NAME>` | unset | Sets and locks an optional feature in Settings → System → Features. On: `1`/`true`; off: `0`/`false`. Names: `COMPOSER` (canvas editor), `MCP` (agent API), `TEMPLATES` (template marketplace). All default to on. Example: `TESSERAE_EXPERIMENT_MCP=0`. |
 | `TESSERAE_API_BASE` | `https://api.tesserae.ink` | Base URL for online features (template marketplace, community catalog). Only useful for development or a self-hosted API. |
 | `TESSERAE_FIRMWARE_API` | `https://api.tesserae.ink` | Base URL the firmware-update check queries. Development override. |
@@ -85,11 +85,13 @@ tool, not the server.
 
 ## Low-memory hosts
 
-On constrained hosts (1–2 GB NAS, Raspberry Pi, tight VMs):
+On a small server (a 1 to 2 GB NAS, a Raspberry Pi, a tight VM):
 
-- **Turn off the warm browser:** Under **Settings → Display & performance**, disable **Keep the renderer browser warm** (`keep_browser_warm`) so headless Chromium and the Playwright driver aren't kept resident between renders.
-- **Pre-filter large calendar feeds:** If you subscribe to multi-year `.ics` calendars, enable **Settings → Display & performance → Pre-filter large calendar feeds** (or set `TESSERAE_ICS_PREFILTER=1`) to skip historical `VEVENT`s before `icalendar` parses them.
-- **Trim thread and allocator overhead:** In Docker or systemd, lower `TESSERAE_THREADS` (e.g. `8` for a single-user appliance) and set `MALLOC_ARENA_MAX=2` to reduce glibc per-thread heap fragmentation.
+- **Turn off the warm browser.** Under **Settings → Display & performance**, turn off **Keep the renderer browser warm**, so Chromium and the Playwright driver are not kept running between renders.
+- **Lower the thread count.** `TESSERAE_THREADS=8` is enough for one person's panels.
+- **Outside Docker, set `MALLOC_ARENA_MAX=2`** in the service's environment, to limit glibc's per-thread heaps. The Docker image already sets it.
+
+Large calendar feeds are pre-filtered before they are parsed without any setting (`TESSERAE_ICS_PREFILTER` above).
 
 ## settings.json
 

@@ -489,3 +489,23 @@ def test_gallery_write_routes_need_the_write_scope(app: Flask) -> None:
     assert denied.status_code == 403
     _validate(denied.get_json(), "ErrorResponse")
     assert denied.get_json()["error"]["code"] == "forbidden"
+
+
+@pytest.mark.parametrize("orientation,dimensions", [(1, (120, 80)), (6, (80, 120)), (8, (80, 120))])
+def test_browsing_photo_dimensions_does_not_decode_pixels(
+    app: Flask, monkeypatch: pytest.MonkeyPatch, orientation: int, dimensions: tuple[int, int]
+) -> None:
+    from PIL import JpegImagePlugin
+
+    exif = Image.Exif()
+    exif[274] = orientation
+    _seed_image(app, "family", "large.jpg", size=(120, 80), exif=exif.tobytes())
+
+    def no_decode(self: Any, *args: Any, **kwargs: Any) -> Any:
+        raise AssertionError("browsing photo dimensions decoded pixels")
+
+    monkeypatch.setattr(JpegImagePlugin.JpegImageFile, "load", no_decode)
+    with app.test_request_context():
+        result = companion_gallery.image_view("family", "large.jpg")
+    assert result is not None
+    assert (result["width"], result["height"]) == dimensions

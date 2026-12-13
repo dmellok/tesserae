@@ -20,6 +20,7 @@ import time
 import urllib.error
 import urllib.request
 import uuid
+from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import quote
@@ -379,6 +380,41 @@ def ws_command(command: dict[str, Any], *, timeout: float = 15.0) -> dict[str, A
                 return dict(result)
 
 
+@contextlib.contextmanager
+def ws_open(*, timeout: float = 15.0) -> Iterator[Any]:
+    """An authenticated socket to HA's WebSocket API, for a command that goes
+    on answering after its result (a subscription: a camera's WebRTC
+    session). The caller sends its commands as JSON text with ids of its own
+    and reads what comes with ``recv(timeout)``, which raises TimeoutError
+    when nothing does. What the command set up lasts as long as the socket.
+    Raises as ws_command does."""
+    if not is_configured():
+        raise _not_configured()
+    from websockets.sync.client import connect
+
+    url = base_url()
+    ws_url = "wss://" + url[8:] if url.startswith("https://") else "ws://" + url.split("://", 1)[-1]
+    ws_url = ws_url.rstrip("/") + "/api/websocket"
+    ssl_context = _ssl_context() if ws_url.startswith("wss://") else None
+    extra: dict[str, Any] = {"ssl": ssl_context} if ssl_context is not None else {}
+    with connect(
+        ws_url,
+        open_timeout=timeout,
+        close_timeout=2,
+        user_agent_header=USER_AGENT,
+        max_size=1 << 20,
+        **extra,
+    ) as ws:
+        hello = json.loads(ws.recv(timeout=timeout))
+        if hello.get("type") != "auth_required":
+            raise RuntimeError(f"unexpected Home Assistant greeting: {hello.get('type')}")
+        ws.send(json.dumps({"type": "auth", "access_token": token()}))
+        answer = json.loads(ws.recv(timeout=timeout))
+        if answer.get("type") != "auth_ok":
+            raise RuntimeError("Home Assistant refused the access token")
+        yield ws
+
+
 def auth_retry_after() -> float:
     """Seconds left in the shared rejected-token cooldown for these settings."""
     key = (base_url(), token())
@@ -665,6 +701,61 @@ def history(entity_id: str, *, hours: int = 24, timeout: int = 12) -> list[dict[
             _history_cache.clear()
         _history_cache[key] = (time.monotonic(), samples)
     return samples
+
+
+def statistics(
+    entity_id: str, *, hours: int = 24 * 7, period: str = "hour", timeout: float = 15.0
+) -> list[dict[str, Any]]:
+    """Home Assistant's long-term statistics for one entity over the last
+    ``hours``: ``[{start, mean, min, max}, ...]`` oldest first, ``start`` in
+    seconds since the epoch, one row a ``period`` ("5minute", "hour", "day").
+
+    Read over the WebSocket API (``recorder/statistics_during_period``), which
+    is the only way HA offers them. An entity HA keeps no statistics for (one
+    with no ``state_class``: a door, a switch) gives ``[]``. Cached as history
+    is; raises when HA refuses or cannot be reached (errors are not cached)."""
+    key = (base_url(), token(), f"statistics:{period}:{entity_id}", hours)
+    with _history_lock:
+        hit = _history_cache.get(key)
+        if hit is not None and time.monotonic() - hit[0] < _HISTORY_TTL_S:
+            return hit[1]
+    now = datetime.now(UTC)
+    result = ws_command(
+        {
+            "type": "recorder/statistics_during_period",
+            "start_time": (now - timedelta(hours=hours)).isoformat(),
+            "end_time": now.isoformat(),
+            "statistic_ids": [entity_id],
+            "period": period,
+            "types": ["mean", "min", "max"],
+        },
+        timeout=timeout,
+    )
+    if not result.get("success"):
+        error = result.get("error") or {}
+        raise RuntimeError(str(error.get("message") or error.get("code") or "refused"))
+    rows: list[dict[str, Any]] = []
+    for row in (result.get("result") or {}).get(entity_id) or []:
+        if not isinstance(row, dict):
+            continue
+        start = row.get("start")
+        if isinstance(start, (int, float)) and not isinstance(start, bool):
+            # Newer HA says milliseconds since the epoch, older an ISO time.
+            at = float(start) / 1000.0 if start > 1e11 else float(start)
+        else:
+            try:
+                at = datetime.fromisoformat(str(start).replace("Z", "+00:00")).timestamp()
+            except ValueError:
+                continue
+        rows.append(
+            {"start": at, "mean": row.get("mean"), "min": row.get("min"), "max": row.get("max")}
+        )
+    rows.sort(key=lambda r: float(r["start"]))
+    with _history_lock:
+        if len(_history_cache) >= _HISTORY_CACHE_MAX:
+            _history_cache.clear()
+        _history_cache[key] = (time.monotonic(), rows)
+    return rows
 
 
 def friendly_name(state: dict[str, Any]) -> str:

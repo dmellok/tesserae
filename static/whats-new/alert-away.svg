@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300" width="480" height="300" role="img" aria-label="A banner tapped away on a touch screen stays away when the panel is sent again">
+  <title>A banner tapped away on a touch screen stays away when the panel is sent again</title>
+  <rect width="480" height="300" fill="#f1ece1"/>
+  <rect x="28" y="60" width="184" height="180" fill="#111111"/>
+  <rect x="40" y="72" width="160" height="156" fill="#cfc8b8"/>
+  <rect x="40" y="72" width="160" height="48" fill="#f5d400"/>
+  <text x="52" y="101" font-family="Helvetica, Arial, sans-serif" font-size="14" font-weight="800" fill="#111111" text-anchor="start">Print finished</text>
+  <circle cx="176" cy="96" r="14" fill="#fffdf8" fill-opacity="0.55" stroke="#111111" stroke-width="3"/>
+  <rect x="52" y="132" width="64" height="84" fill="#fffdf8"/><rect x="124" y="132" width="64" height="84" fill="#fffdf8"/>
+  <path d="M222 150h32M244 140l10 10-10 10" fill="none" stroke="#111111" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="240" y="132" font-family="Helvetica, Arial, sans-serif" font-size="10" font-weight="700" fill="#55524b" text-anchor="middle">sent</text>
+  <text x="240" y="176" font-family="Helvetica, Arial, sans-serif" font-size="10" font-weight="700" fill="#55524b" text-anchor="middle">again</text>
+  <rect x="268" y="60" width="184" height="180" fill="#111111"/>
+  <rect x="280" y="72" width="160" height="156" fill="#cfc8b8"/>
+  <rect x="292" y="84" width="64" height="132" fill="#fffdf8"/><rect x="364" y="84" width="64" height="132" fill="#fffdf8"/>
+</svg>

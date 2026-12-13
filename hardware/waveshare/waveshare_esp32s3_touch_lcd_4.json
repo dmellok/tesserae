@@ -1,0 +1,27 @@
+{
+  "tesserae_compat": "1.x",
+  "id": "waveshare_esp32s3_touch_lcd_4",
+  "name": "Waveshare ESP32-S3-Touch-LCD-4",
+  "vendor": "Waveshare",
+  "url": "https://www.waveshare.com/esp32-s3-touch-lcd-4.htm",
+  "icon": "device-tablet",
+  "description": "Waveshare's ESP32-S3 board with a 4 inch square 480x480 colour LCD and capacitive touch (ST7701 panel, GT911 touch, ESP32-S3-WROOM-1-N16R8 with 16 MB flash and 8 MB PSRAM). Experimental. It is a lit screen, not e-paper, and it draws its own page: a native control panel written for it, with the tesserae-device-firmware build `waveshare-esp32s3-touch-lcd-4`. It does not show dashboard frames; a dashboard reaches it as a picture inside a control panel.",
+  "protocol": "esp32_client",
+  "renderers": [
+    "circuitpython_png"
+  ],
+  "panel": {
+    "w": 480,
+    "h": 480,
+    "orientation": "landscape",
+    "name": "4 inch colour LCD (480x480)",
+    "gamut": "rgb16",
+    "native_w": 480,
+    "native_h": 480
+  },
+  "refresh_floor_s": 60,
+  "image_format": "png",
+  "touch": true,
+  "auto_select": false,
+  "notes_md": "Seen working on one revision 4 board (2026-12-07): the picture, the dimmable backlight, touch, pairing, a native control panel and the pictures in it. Revisions 2 and 3 carry a different helper chip, which the firmware looks for, and have not been tried. Revision 1 is not supported.\n\nThe kind exists so the server knows the glass is lit and in colour: the control panel editor and its preview draw the page as the glass does, and a picture in a scene is sent as RGB565 at the size it is drawn. A board that paired under the generic `esp32_client` kind stays there until it is paired again: remove it and pair it afresh.\n\nThe firmware has no way to show a dashboard frame on this board. Turn on Native screens (Settings, System, Experiments) and give the device a control panel; to show a dashboard, put it in the panel as a picture (`\"picture\": {\"page\": \"<dashboard id>\"}`). From firmware 1.71.0 it is in the browser flasher and takes firmware updates over the air."
+}

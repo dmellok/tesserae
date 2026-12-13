@@ -18,6 +18,8 @@
   "min_to_leave": "min per uscire",
   "leave_now": "esci ora",
   "arriving": "in arrivo",
+  "departs": "parte",
+  "leave_by": "esci alle",
   "cancelled": "Cancellato",
   "to": "per",
   "nothing_approaching": "Niente in arrivo"

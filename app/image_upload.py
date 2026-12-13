@@ -19,6 +19,10 @@ from __future__ import annotations
 
 import logging
 from io import BytesIO
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from PIL import Image
 
 logger = logging.getLogger(__name__)
 
@@ -64,6 +68,14 @@ _ORIENTATION_TAG = 274
 # while agreeing on what went wrong.
 UNSUPPORTED = "unsupported_image"
 TOO_LARGE = "image_too_large"
+
+
+def exif_size(image: Image.Image) -> tuple[int, int]:
+    """Upright dimensions from metadata, without transposing pixel buffers."""
+    width, height = image.size
+    if image.getexif().get(_ORIENTATION_TAG) in (5, 6, 7, 8):
+        return height, width
+    return width, height
 
 
 def decode_edge(image_bytes: bytes) -> int | None:
@@ -125,16 +137,17 @@ def orient_for_panel(
     try:
         with Image.open(BytesIO(image_bytes)) as img:
             tag = int(img.getexif().get(_ORIENTATION_TAG, 1) or 1)
-            oriented = ImageOps.exif_transpose(img) or img
+            width, height = exif_size(img)
             quarters = _quarters(
                 rotate,
-                src_w=oriented.width,
-                src_h=oriented.height,
+                src_w=width,
+                src_h=height,
                 target_w=target_w,
                 target_h=target_h,
             )
             if quarters == 0 and tag in (0, 1):
                 return image_bytes
+            oriented = ImageOps.exif_transpose(img) or img
             if quarters:
                 # PIL rotates counter-clockwise; negate for clockwise.
                 oriented = oriented.rotate(-90 * quarters, expand=True)

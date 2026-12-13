@@ -259,12 +259,12 @@ APP_FIELDS: list[dict[str, Any]] = [
         "default": True,
         "group": "network",
         "help": (
-            "When a panel reports a failed paint or an abnormal reset on its next "
-            "check-in, ask it to upload its log on that same wake, so the device "
-            "page shows what happened without a USB cable. Only firmware that "
-            "supports log upload is asked, once per failure. The log holds "
-            "timings, the Wi-Fi network name, signal and IP address, never "
-            "passwords or tokens."
+            "When a panel reports a failed paint, an abnormal reset or a restart "
+            "from its screen on its next check-in, ask it to upload its log on "
+            "that same wake, so the device page shows what happened without a USB "
+            "cable. Only firmware that supports log upload is asked, once per "
+            "report. The log holds timings, the Wi-Fi network name, signal and IP "
+            "address, never passwords or tokens."
         ),
     },
     {
@@ -464,17 +464,17 @@ APP_FIELDS: list[dict[str, Any]] = [
         ),
     },
     {
-        "name": "calendar_ics_prefilter",
+        "name": "crisp_text",
         "type": "switch",
-        "label": "Pre-filter large calendar feeds",
+        "label": "Crisp text (no anti-aliasing)",
         "default": False,
         "group": "display",
         "help": (
-            "Recommended for low-memory hosts (1–2 GB NAS, Raspberry Pi) with "
-            "large multi-year iCal (.ics) feeds. Skips historical one-off events "
-            "and expired recurring series before parsing, cutting memory use and "
-            "parse time. Turn back off if an unusual calendar feed appears to be "
-            "missing an event. Can also be overridden with TESSERAE_ICS_PREFILTER=1 or 0."
+            "Draws text without the grey pixels round each letter, so on a black-and-white "
+            "or six-colour panel the strokes come out solid instead of frayed. It applies "
+            "to every dashboard this server draws, so a greyscale panel loses its smooth "
+            "text too. Takes effect from the next render. Linux and Docker only: Chromium "
+            "on macOS and Windows does not take it."
         ),
     },
     {

@@ -410,6 +410,22 @@ Successful registrations don't count against the limit. Failed registrations and
 all discover calls consume attempts. An attacker needs a fresh pairing
 code for each successful registration.
 
+The source IP is the direct peer, or the address the nearest reverse
+proxy reported (the last `X-Forwarded-For` entry). It is not a strong
+identity: a caller on the local network may send that header itself.
+
+So wrong pairing codes are also counted across all callers together: 20
+per 60 seconds, shared with the Companion's `POST /api/app/v1/pair`.
+Once that is spent, `/register` answers 429 to every caller until the
+window passes, whatever code it carries, and the code is not looked at
+or used up. A code lives ten minutes, so no more than 200 of the million
+values can be tried against it. Only a wrong code counts: a malformed
+request or an unknown `kind` does not, and neither does `/discover`.
+
+A client that gets 429 should wait for `Retry-After` seconds and try the
+same code again. It should not retry sooner, and it should not retry a
+403 in a loop: each one spends the budget every other display shares.
+
 ## Authentication
 
 Every authenticated REST call carries the device token in one of two
@@ -785,6 +801,46 @@ Each new report writes one error row to Settings › Events (for example
 `paint failed: refresh_timeout` or `reset: brownout`), and the device page
 shows the latest as "Last detected failure".
 
+A lit screen restarted from its pull-down sheet's Restart key notes its
+memory just before the restart, then adds a `restart` note to the beats
+after it, again until one status POST carrying it returns 2xx:
+
+```json
+"restart": {
+  "id": 1234567,
+  "asked": "sheet",
+  "at": 1765318000,
+  "free": 6123456,
+  "least": 1048576,
+  "internal_free": 61234,
+  "internal_largest": 30720,
+  "psram_free": 6000000,
+  "psram_largest": 1900000
+}
+```
+
+- `id`: uint32, required. New for each restart. The server dedups on it,
+  as for `diag`, so a re-sent note is logged once. A note without an `id`
+  is ignored.
+- `asked` (optional): who asked for the restart, a short string; `sheet`
+  for the sheet's Restart key. Longer than 64 characters is cut.
+- `at` (optional): epoch seconds when the note was made, `0` when the
+  clock was unknown.
+- The memory fields, all bytes and each optional: `free` is the whole
+  heap's free memory and `least` the lowest it fell since boot;
+  `internal_free` and `internal_largest` are the free memory and the
+  largest free block in the chip's own RAM; `psram_free` and
+  `psram_largest` the same for PSRAM. A board without PSRAM leaves those
+  two out. A value that is not a whole number from 0 to 4294967295 is
+  dropped.
+
+Each new note writes one ordinary row (status `ok`, not an error) to
+Settings › Events, for example `Restarted from the screen: 5.8 MB free
+(least 1.0 MB); the chip's own 60 KB free, largest block 30 KB; PSRAM
+5.7 MB free, largest block 1.8 MB`, and the device page shows the latest
+under Logs as "Last restart from the screen". An older server ignores the
+field.
+
 #### When to send the heartbeat
 
 You can post `/status` before `/frame`. Its response supplies
@@ -925,8 +981,10 @@ above).
     when either condition holds:
     - The operator requested a number of collection wakes on the device
       page. Each response requesting an upload spends one wake.
-    - This status carried a new `diag` `id`, and "Collect a device's log
-      after a failed paint" is enabled (the default).
+    - This status carried a new `diag` `id` or a new `restart` `id`, and
+      "Collect a device's log after a failed paint" is enabled (the
+      default). After a restart note, the log sent is the one kept across
+      the restart, so it shows what used the memory up.
 
     Top-level, never inside `config`: don't persist it.
 

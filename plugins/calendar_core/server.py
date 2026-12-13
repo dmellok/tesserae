@@ -27,12 +27,10 @@ from __future__ import annotations
 
 import base64
 import contextlib
-import hashlib
 import json
 import logging
 import re
 import secrets
-import threading
 import time
 import urllib.error
 import urllib.parse
@@ -55,7 +53,7 @@ from flask import (
 )
 from werkzeug.wrappers import Response
 
-from app.ics_filter import ics_prefilter_env_override, prefilter_ics
+from app import ics_filter
 from app.plugin_http import decode_content_encoding
 from app.tz_resolve import app_timezone
 
@@ -69,6 +67,13 @@ DEFAULT_COLOUR = "#0d8c7e"
 #: (a flag is two, a skin-toned or ZWJ sequence more), so this is generous
 #: for one glyph while still refusing a sentence typed into the field.
 SYMBOL_MAX_CHARS = 8
+#: Longest event description kept. Widgets match it (a cancelled-event
+#: pattern) and seldom draw it; a feed that pastes whole agendas into it
+#: should not grow the warm cache by megabytes.
+DESCRIPTION_MAX_CHARS = 2000
+#: RFC 5545 VEVENT ``STATUS`` values, as events carry them. Anything else,
+#: and an event without one, is ``""``.
+EVENT_STATUSES = ("tentative", "confirmed", "cancelled")
 
 # Per-feed HTTP auth modes. "none" is the default (public Google / iCloud
 # share URLs); "basic" and "digest" cover a CalDAV server that gates its
@@ -380,14 +385,6 @@ def _fetch_ics(
 # accident: dict get/set are atomic in CPython, and the worst-case
 # race is two threads expanding the same feed in parallel.
 _EXPANSION_CACHE: dict[str, tuple[float, list[dict[str, Any]]]] = {}
-# Content-keyed backup cache: when the 15-minute TTL expires and re-fetches an
-# identical .ics (new mtime, same bytes), we reuse the already-expanded list
-# instead of re-parsing the whole calendar and re-fragmenting pymalloc arenas.
-# Tuple: (sha256_hex, warm_start, warm_end, events).
-_EXPANSION_DIGEST_CACHE: dict[str, tuple[str, datetime, datetime, list[dict[str, Any]]]] = {}
-_EXPANSION_CACHE_PREFILTER: dict[str, bool] = {}
-_EXPANSION_LOCKS: dict[str, threading.Lock] = {}
-_EXPANSION_LOCKS_GUARD = threading.Lock()
 # Warm window: 30 days back (all-day multi-day events still visible)
 # to 180 days forward (covers 3 months + a buffer). ``fill`` mode
 # ceils at 90 days so this is comfortably wider than any widget will
@@ -395,40 +392,6 @@ _EXPANSION_LOCKS_GUARD = threading.Lock()
 # expansion.
 _WARM_WINDOW_BACK_DAYS = 30
 _WARM_WINDOW_FORWARD_DAYS = 180
-
-
-def _expansion_lock(feed_id: str) -> threading.Lock:
-    with _EXPANSION_LOCKS_GUARD:
-        if len(_EXPANSION_LOCKS) > 256:
-            for k in [k for k, v in _EXPANSION_LOCKS.items() if not v.locked()]:
-                del _EXPANSION_LOCKS[k]
-        return _EXPANSION_LOCKS.setdefault(feed_id, threading.Lock())
-
-
-def _drop_expansion_cache(feed_id: str) -> None:
-    _EXPANSION_CACHE.pop(feed_id, None)
-    _EXPANSION_CACHE_PREFILTER.pop(feed_id, None)
-    _EXPANSION_DIGEST_CACHE.pop(feed_id, None)
-
-
-def _ics_prefilter_enabled() -> bool:
-    override = ics_prefilter_env_override()
-    if override is not None:
-        return override
-    try:
-        store = current_app.config.get("SETTINGS_STORE")
-    except RuntimeError:
-        return False
-    if store is None:
-        return False
-    raw = store.get_section("app").get("calendar_ics_prefilter", False)
-    if isinstance(raw, str):
-        norm = raw.strip().lower()
-        if norm in ("0", "false", "no", "off"):
-            return False
-        if norm in ("1", "true", "yes", "on"):
-            return True
-    return bool(raw)
 
 
 def _disambiguate_duplicate_uids(cal: Any) -> None:
@@ -465,8 +428,12 @@ def _disambiguate_duplicate_uids(cal: Any) -> None:
 def _expand_events_full(blob: bytes, start: datetime, end: datetime) -> list[dict[str, Any]]:
     """Uncached expansion (the previous ``_expand_events`` body). Used
     for the initial warm-cache fill and for windows outside it."""
-    if _ics_prefilter_enabled():
-        blob = prefilter_ics(blob, start)
+    if ics_filter.enabled():
+        # A long-lived feed is mostly events that ended years ago. Leaving
+        # them out before the parse is what keeps a small server's memory
+        # down; what is left expands to the same events in the window.
+        with contextlib.suppress(Exception):
+            blob = ics_filter.prefilter_ics(blob, start)
     try:
         cal = icalendar.Calendar.from_ical(blob)
     except Exception:
@@ -509,6 +476,12 @@ def _expand_events_full(blob: bytes, start: datetime, end: datetime) -> list[dic
                     "start": s_iso,
                     "end": e_iso,
                     "all_day": all_day,
+                    # STATUS:CANCELLED reaches a widget like any other event
+                    # unless it is carried; the description is what a
+                    # widget's cancelled-event pattern matches besides the
+                    # title (calendar-schedule#17).
+                    "status": _event_status(ev.get("STATUS")),
+                    "description": _event_description(ev.get("DESCRIPTION")),
                     # The event's own colour, when the producer set one
                     # (#222). Carried on every event and honoured only when
                     # the feed opts in, so turning the option on and off does
@@ -538,40 +511,12 @@ def _expand_events_cached(
     within_warm = start >= warm_start and end <= warm_end
     if not within_warm:
         return _expand_events_full(blob, start, end)
-    use_prefilter = _ics_prefilter_enabled()
     cached = _EXPANSION_CACHE.get(feed_id)
-    if (
-        cached is not None
-        and cached[0] == ics_mtime
-        and _EXPANSION_CACHE_PREFILTER.get(feed_id, use_prefilter) == use_prefilter
-    ):
+    if cached is not None and cached[0] == ics_mtime:
         events = cached[1]
     else:
-        with _expansion_lock(feed_id):
-            cached = _EXPANSION_CACHE.get(feed_id)
-            if (
-                cached is not None
-                and cached[0] == ics_mtime
-                and _EXPANSION_CACHE_PREFILTER.get(feed_id, use_prefilter) == use_prefilter
-            ):
-                events = cached[1]
-            else:
-                digest = f"{int(use_prefilter)}:{hashlib.sha256(blob).hexdigest()}"
-                d_cached = _EXPANSION_DIGEST_CACHE.get(feed_id)
-                if (
-                    d_cached is not None
-                    and d_cached[0] == digest
-                    and d_cached[1] <= start
-                    and end <= d_cached[2]
-                ):
-                    events = d_cached[3]
-                    _EXPANSION_CACHE[feed_id] = (ics_mtime, events)
-                    _EXPANSION_CACHE_PREFILTER[feed_id] = use_prefilter
-                else:
-                    events = _expand_events_full(blob, warm_start, warm_end)
-                    _EXPANSION_CACHE[feed_id] = (ics_mtime, events)
-                    _EXPANSION_CACHE_PREFILTER[feed_id] = use_prefilter
-                    _EXPANSION_DIGEST_CACHE[feed_id] = (digest, warm_start, warm_end, events)
+        events = _expand_events_full(blob, warm_start, warm_end)
+        _EXPANSION_CACHE[feed_id] = (ics_mtime, events)
     # Slice the warm-cached list to the widget's specific window.
     start_iso = start.astimezone(UTC).isoformat()
     end_iso = end.astimezone(UTC).isoformat()
@@ -675,6 +620,9 @@ def _normalise_ha_event(raw: dict[str, Any]) -> dict[str, Any] | None:
         "start": s_iso,
         "end": e_iso,
         "all_day": all_day,
+        # Home Assistant's calendar API has no event status.
+        "status": "",
+        "description": _event_description(raw.get("description")),
     }
 
 
@@ -745,7 +693,12 @@ def load_events(
     """Public API for the calendar_* widgets, returns events from the
     requested feeds inside [start, end), tagged with the feed's
     name, colour and symbol. Pass ``None`` for ``feed_ids`` to include
-    every enabled feed."""
+    every enabled feed.
+
+    Each event also carries ``status`` (``"tentative"``, ``"confirmed"``,
+    ``"cancelled"`` or ``""``) and ``description`` (at most
+    ``DESCRIPTION_MAX_CHARS``). A cancelled event is returned, not dropped:
+    whether to show it, and how, is the widget's choice."""
     dd = data_dir if data_dir is not None else _data_dir()
     feeds = _load_feeds(dd).get("feeds") or []
     wanted = {x.lower() for x in feed_ids} if feed_ids else None
@@ -1104,6 +1057,16 @@ _CSS3_COLOURS: dict[str, str] = {
     "yellow": "#ffff00",
     "yellowgreen": "#9acd32",
 }
+
+
+def _event_status(raw: Any) -> str:
+    """An event's ``STATUS`` lowercased, or ``""`` when absent or unknown."""
+    status = str(raw or "").strip().lower()
+    return status if status in EVENT_STATUSES else ""
+
+
+def _event_description(raw: Any) -> str:
+    return str(raw or "").strip()[:DESCRIPTION_MAX_CHARS]
 
 
 def _event_colour(comp: Any) -> str:
@@ -1694,7 +1657,6 @@ def blueprint() -> Blueprint:
                 feed["password"] = auth["password"]
         _save_feeds(data)
         # Force a re-fetch so the new creds take effect immediately.
-        _drop_expansion_cache(feed_id)
         with contextlib.suppress(OSError):
             _ics_cache_path(_data_dir(), feed_id).unlink(missing_ok=True)
         flash(f"Updated credentials for '{feed.get('name') or feed_id}'.", "ok")
@@ -1822,7 +1784,6 @@ def blueprint() -> Blueprint:
             abort(404)
         _save_feeds(data)
         # Drop cached .ics file too.
-        _drop_expansion_cache(feed_id)
         with contextlib.suppress(OSError):
             _ics_cache_path(_data_dir(), feed_id).unlink(missing_ok=True)
         flash(f"Deleted feed '{feed_id}'.", "ok")
@@ -1835,7 +1796,6 @@ def blueprint() -> Blueprint:
         # afterwards so HA / Docker users (who can't SSH to check the
         # cache dir) can tell whether the refresh actually pulled new
         # events.
-        _drop_expansion_cache(feed_id)
         with contextlib.suppress(OSError):
             _ics_cache_path(_data_dir(), feed_id).unlink(missing_ok=True)
         data = _load_feeds()

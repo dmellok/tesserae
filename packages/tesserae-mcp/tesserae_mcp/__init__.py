@@ -24,9 +24,10 @@ import os
 import urllib.error
 import urllib.parse
 import urllib.request
+from pathlib import Path
 from typing import Any
 
-__version__ = "0.23.0"
+__version__ = "0.25.0"
 
 _BASE = os.environ.get("TESSERAE_URL", "http://127.0.0.1:8765").rstrip("/")
 _TOKEN = os.environ.get("TESSERAE_MCP_TOKEN", "").strip()
@@ -278,6 +279,13 @@ MATCH THE HARDWARE:
 
 def _request(method: str, path: str, body: dict[str, Any] | None = None) -> tuple[int, bytes, str]:
     """Call the Tesserae MCP API. Returns (status, raw_bytes, content_type)."""
+    status, raw, headers = _open(method, path, body)
+    return status, raw, headers.get("Content-Type", "")
+
+
+def _open(method: str, path: str, body: dict[str, Any] | None = None) -> tuple[int, bytes, Any]:
+    """Call the Tesserae MCP API. Returns (status, raw_bytes, headers): the
+    headers a mapping whose .get is not case-sensitive (an HTTPMessage)."""
     url = f"{_BASE}/api/mcp{path}"
     data = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(url, data=data, method=method)
@@ -290,9 +298,9 @@ def _request(method: str, path: str, body: dict[str, Any] | None = None) -> tupl
         req.add_header("Authorization", f"Bearer {_TOKEN}")
     try:
         with urllib.request.urlopen(req, timeout=60) as resp:
-            return resp.status, resp.read(), resp.headers.get("Content-Type", "")
+            return resp.status, resp.read(), resp.headers
     except urllib.error.HTTPError as exc:
-        return exc.code, exc.read(), exc.headers.get("Content-Type", "") if exc.headers else ""
+        return exc.code, exc.read(), exc.headers if exc.headers else {}
     except urllib.error.URLError as exc:
         detail = getattr(exc, "reason", exc)
         raise RuntimeError(
@@ -404,6 +412,58 @@ def _json(method: str, path: str, body: dict[str, Any] | None = None) -> Any:
     if status >= 400 and isinstance(parsed, dict):
         parsed.setdefault("_status", status)
     return parsed
+
+
+def _scene_from(scene: dict[str, Any] | None, scene_path: str) -> dict[str, Any] | None:
+    """The scene a native-scene tool was given: inline, or read from a local
+    JSON file by this bridge (so a large scene never has to pass through the
+    agent's own output). Never both."""
+    if not scene_path:
+        return scene
+    if scene is not None:
+        raise RuntimeError('give "scene" or "scene_path", not both')
+    path = Path(scene_path).expanduser()
+    try:
+        raw = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise RuntimeError(f"cannot read scene_path {str(path)!r}: {exc.strerror or exc}") from exc
+    try:
+        doc = json.loads(raw)
+    except ValueError as exc:
+        raise RuntimeError(f"scene_path {str(path)!r} is not JSON: {exc}") from exc
+    if not isinstance(doc, dict):
+        raise RuntimeError(
+            f"scene_path {str(path)!r} holds a JSON {type(doc).__name__}, not a scene object"
+        )
+    return doc
+
+
+def _native_notes(headers: Any) -> str:
+    """The words a native preview's headers carry: the scene's warnings and,
+    for a preview over time, where things moved. Empty when there are none."""
+    lines: list[str] = []
+    try:
+        warned = json.loads(headers.get("X-Scene-Warnings") or "[]")
+    except ValueError:
+        warned = []
+    if warned:
+        count = headers.get("X-Scene-Warning-Count") or str(len(warned))
+        lines.append(f"Scene warnings ({count}; the scene still draws, these parts may not):")
+        lines.extend(f"- {w}" for w in warned)
+    regions = headers.get("X-Motion-Regions")
+    if regions is not None:
+        try:
+            boxes = json.loads(regions)
+        except ValueError:
+            boxes = []
+        if boxes:
+            lines.append(
+                "Moved over the span (glass pixels, [x, y, w, h], outlined on the sheet): "
+                + ", ".join(json.dumps(b) for b in boxes)
+            )
+        else:
+            lines.append("Nothing moved over the span: every frame is the same.")
+    return "\n".join(lines)
 
 
 def _fetch_docs() -> dict[str, Any]:
@@ -881,7 +941,13 @@ def build_server() -> Any:
         instructions). "deck_cache": {capacity_bytes} means the device caches
         deck frames on local storage and navigates decks instantly with the
         radio off. "kind" is the hardware model id. All read-only facts; never
-        ask the user to enable them, the firmware advertises them."""
+        ask the user to enable them, the firmware advertises them.
+
+        "firmware_version" is the firmware the device last said it runs, when known.
+        A device that can draw a control panel carries "native": {glass: {w, h},
+        design: {w, h}, lit, enabled, firmware?}: "design" is the glass in the design
+        pixels a scene is written in (at "scale": 1; a portrait scene swaps w and h).
+        A 1280x800 glass is 768x480 design pixels."""
         return _json("GET", "/devices")
 
     def list_pages() -> Any:
@@ -1210,7 +1276,7 @@ def build_server() -> Any:
         and how values, Home Assistant sources and actions are named."""
         return _json("GET", "/native/guide")
 
-    def get_native_scene(device_id: str, panel: str = "") -> Any:
+    def get_native_scene(device_id: str, panel: str = "", save_path: str = "") -> Any:
         """Read a device's native scene. Returns {scene, enabled, firmware, panel,
         panels, shown}: "enabled" says whether the screen is set to draw it,
         "firmware" what the screen's firmware last said of itself (native: false
@@ -1218,18 +1284,37 @@ def build_server() -> Any:
         scene with a name: "panels" lists them ({id, name}), "shown" is the id of
         the one the screen draws, and "panel" the one this scene is. Pass "panel"
         (an id) to read another; without it you get the one shown. 404 when native
-        screens are turned off on this server."""
+        screens are turned off on this server.
+
+        A large scene (a free-drawn panel runs to 150 KB) is past what a tool result
+        holds. "save_path" (a local file) writes the scene there as JSON and returns
+        the rest with "scene_path" and the scene's size in its place; edit the file
+        and hand it back with set_native_scene(scene_path=...)."""
         path = f"/native/{urllib.parse.quote(device_id, safe='')}/scene"
         if panel:
             path += "?panel=" + urllib.parse.quote(panel, safe="")
-        return _json("GET", path)
+        got = _json("GET", path)
+        if save_path and isinstance(got, dict) and isinstance(got.get("scene"), dict):
+            target = Path(save_path).expanduser()
+            text = json.dumps(got.pop("scene"), ensure_ascii=False, indent=2)
+            try:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(text + "\n", encoding="utf-8")
+            except OSError as exc:
+                raise RuntimeError(
+                    f"cannot write save_path {str(target)!r}: {exc.strerror or exc}"
+                ) from exc
+            got["scene_path"] = str(target)
+            got["scene_bytes"] = len(text.encode("utf-8"))
+        return got
 
     def set_native_scene(
         device_id: str,
-        scene: dict[str, Any],
+        scene: dict[str, Any] | None = None,
         enabled: bool | None = None,
         panel: str = "",
         new_panel: str = "",
+        scene_path: str = "",
     ) -> Any:
         """Save a device's native scene (the whole document; see native_scene_guide)
         and send it to the screen at once if it is connected. Start from
@@ -1247,7 +1332,20 @@ def build_server() -> Any:
         saves over that one; "new_panel" (a name) makes another and saves the
         scene as it. Only the panel the screen draws is sent to the screen:
         enabled=True also makes the saved panel that one. The result names the
-        panel saved ("panel") and the one shown ("shown")."""
+        panel saved ("panel") and the one shown ("shown").
+
+        The result's "warnings" lists what will not draw or work as written, each
+        with its page and node path: an unknown icon, type or key, a bind or an
+        action that names nothing, an "opens" that names no page. The scene is saved
+        all the same; fix them and save again.
+
+        "scene_path" (a local JSON file, read by this bridge) stands in for "scene".
+        Use it for a large scene: the server takes any size, but a scene passed
+        inline is written out in full by you on every call. To change one page or
+        one node, patch_native_scene is cheaper still."""
+        scene = _scene_from(scene, scene_path)
+        if scene is None:
+            raise RuntimeError('give "scene" (the document) or "scene_path" (a JSON file)')
         body: dict[str, Any] = {"scene": scene}
         if enabled is not None:
             body["enabled"] = enabled
@@ -1257,12 +1355,67 @@ def build_server() -> Any:
             body["panel"] = panel
         return _json("PUT", f"/native/{urllib.parse.quote(device_id, safe='')}/scene", body)
 
+    def say(text: str, asked: str = "") -> Any:
+        """Keep a line in the log on Tesserae's Agent page. The server never sees your conversation with
+        the person, only your tool calls, so this is how your side of a build is on record for them:
+        what they asked for and what you are doing about it. Call it at the start of a piece of work
+        with "asked" (their request, in a sentence, in your words) and "text" (what you are about to
+        do), again when you change course or decide something they would want to know (why this
+        layout, what you could not do), and at the end with what you made. A sentence or two each
+        time, plain words, nothing private that they did not put on a dashboard themselves. It
+        changes nothing and costs one small call."""
+        body: dict[str, Any] = {"text": text}
+        if asked:
+            body["asked"] = asked
+        return _json("POST", "/say", body)
+
+    def patch_native_scene(
+        device_id: str,
+        page: int | str | None = None,
+        node_id: str = "",
+        replace: dict[str, Any] | None = None,
+        merge: dict[str, Any] | None = None,
+        panel: str = "",
+        enabled: bool | None = None,
+    ) -> Any:
+        """Change one page or one node of a device's saved native scene, and save it
+        as set_native_scene would (sent to the screen, the same "warnings"). Nothing
+        else in the document is touched, so a large scene need not be sent whole.
+
+        Name what to change with "page" (its index, its "id" or its "title"), with
+        "node_id" (the "id" a node carries, looked for on every page and in the
+        alerts), or both (the node on that page). Then give exactly one of
+        "replace" (the whole new page or node) or "merge" (keys to set on it; a key
+        set to null is taken out; an object given replaces the one there whole).
+        An id on no node, or on more than one, is an error naming where it looked
+        or where it is; nothing is saved then. "panel" picks a control panel as in
+        get_native_scene. The result also names what was changed ("patched")."""
+        body: dict[str, Any] = {}
+        if page is not None:
+            body["page"] = page
+        if node_id:
+            body["node_id"] = node_id
+        if replace is not None:
+            body["replace"] = replace
+        if merge is not None:
+            body["merge"] = merge
+        if panel:
+            body["panel"] = panel
+        if enabled is not None:
+            body["enabled"] = enabled
+        return _json("PATCH", f"/native/{urllib.parse.quote(device_id, safe='')}/scene", body)
+
     def render_native_preview(
         device_id: str,
         scene: dict[str, Any] | None = None,
         page: int = 0,
         glass: str = "",
         panel: str = "",
+        frames: int = 1,
+        span_ms: int = 0,
+        animated: bool = False,
+        mark: bool = True,
+        scene_path: str = "",
     ) -> Any:
         """A picture of a native scene exactly as the device would draw it: the same renderer,
         the values its sources say right now, its pictures. This is the feedback loop for a
@@ -1274,7 +1427,23 @@ def build_server() -> Any:
         leave it out for the saved scene ("panel", an id, picks which of the screen's control
         panels; without it the one the screen draws). "page" is the page's index. "glass" overrides the
         device's own: "lcd" (lit, colour), "ink4" (four greys), "ink2" (black and white), so a
-        page can be checked for another kind of screen."""
+        page can be checked for another kind of screen.
+
+        MOTION: one picture shows one moment, and blink, drift, motion, spin and roll
+        cannot be judged from it. "frames" (2 to 12) draws the page at that many moments
+        spread evenly over "span_ms" (1 to 10000, default 2000), on the renderer's own
+        clock, and returns one contact sheet: the frames in a grid, each labelled with its
+        time, the parts that moved outlined in magenta ("mark": false leaves the outlines
+        off), and a line saying where they are. Use it whenever a page moves: a pulse is
+        a small swell, easy to miss by eye, and "nothing moved" says a motion is not
+        running. "animated": true returns an animated GIF of the frames instead (for a
+        person; an agent sees only its first frame). Paper never moves, so check motion
+        on a lit glass ("glass": "lcd").
+
+        Text beside the picture lists the scene's warnings (as set_native_scene gives
+        them), when there are any. "scene_path" (a local JSON file, read by this bridge)
+        stands in for "scene"."""
+        scene = _scene_from(scene, scene_path)
         body: dict[str, Any] = {"page": page}
         if scene is not None:
             body["scene"] = scene
@@ -1282,14 +1451,25 @@ def build_server() -> Any:
             body["glass"] = glass
         if panel:
             body["panel"] = panel
-        status, raw, ctype = _request(
+        if frames != 1:
+            body["frames"] = frames
+        if span_ms:
+            body["span_ms"] = span_ms
+        if animated:
+            body["animated"] = True
+        if not mark:
+            body["mark"] = False
+        status, raw, headers = _open(
             "POST", f"/native/{urllib.parse.quote(device_id, safe='')}/preview.png", body
         )
+        ctype = headers.get("Content-Type", "") or ""
         if status >= 400 or not ctype.startswith("image/"):
             raise RuntimeError(
                 f"preview failed (HTTP {status}): {raw.decode('utf-8', 'replace')[:300]}"
             )
-        return Image(data=raw, format="png")
+        picture = Image(data=raw, format="gif" if ctype.startswith("image/gif") else "png")
+        notes = _native_notes(headers)
+        return [picture, notes] if notes else picture
 
     def create_deck(deck: dict[str, Any]) -> Any:
         """Create or replace a deck. 'deck' is a full object: {id, name,
@@ -1362,7 +1542,9 @@ def build_server() -> Any:
         native_scene_guide,
         get_native_scene,
         set_native_scene,
+        patch_native_scene,
         render_native_preview,
+        say,
     ):
         # The server's copy wins when it has one, so a description fix reaches an
         # installed bridge the same way an instructions fix already does; this

@@ -51,6 +51,7 @@ from __future__ import annotations
 
 import inspect
 import re
+import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -73,6 +74,9 @@ MAX_PAGE_ITEMS = 120
 #: bucket when the folder path can't be resolved, so a polling page doesn't
 #: list a large folder on every refresh.
 _GALLERY_CACHE: dict[str, tuple[float, int, tuple[str, ...]]] = {}
+_GALLERY_CACHE_MAX = 32
+# Request threads share the cache; eviction must not race another insert.
+_GALLERY_CACHE_LOCK = threading.Lock()
 
 
 @dataclass(frozen=True)
@@ -308,7 +312,10 @@ def _gallery_all(module: Any, folder: str) -> tuple[int, tuple[str, ...]] | None
     except Exception:
         return None
     entry = (stamp, len(files), tuple(files))
-    _GALLERY_CACHE[folder] = entry
+    with _GALLERY_CACHE_LOCK:
+        if folder not in _GALLERY_CACHE and len(_GALLERY_CACHE) >= _GALLERY_CACHE_MAX:
+            _GALLERY_CACHE.pop(next(iter(_GALLERY_CACHE)))
+        _GALLERY_CACHE[folder] = entry
     return entry[1], entry[2]
 
 

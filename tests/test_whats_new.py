@@ -114,7 +114,7 @@ def test_dialog_is_raised_once_and_closing_records_it(app: Flask) -> None:
     html = client.get("/settings/about").get_data(as_text=True)
     assert "data-whats-new" in html
     assert f"What's new in Tesserae {NEWEST_VERSION}" in html
-    assert "whats-new/panels.svg" in html
+    assert "whats-new/d1001-ota.svg" in html
 
     assert client.post("/whats-new/seen", data={"again": "1"}).status_code == 204
     assert _store(app).get_section("app")[whats_new.SEEN_KEY] == NEWEST_VERSION

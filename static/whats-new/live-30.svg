@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300" width="480" height="300" role="img" aria-label="A camera on a control panel plays at up to 30 pictures a second, a strip of frames behind it twice as close as before">
+  <title>A camera on a control panel plays at up to 30 pictures a second, a strip of frames behind it twice as close as before</title>
+  <rect width="480" height="300" fill="#f1ece1"/>
+  <rect x="30" y="86" width="10" height="128" fill="#111111"/>
+  <rect x="44" y="86" width="10" height="128" fill="#55524b"/>
+  <rect x="58" y="86" width="10" height="128" fill="#111111"/>
+  <rect x="72" y="86" width="10" height="128" fill="#55524b"/>
+  <rect x="86" y="86" width="10" height="128" fill="#111111"/>
+  <rect x="100" y="86" width="10" height="128" fill="#55524b"/>
+  <rect x="114" y="86" width="10" height="128" fill="#111111"/>
+  <rect x="128" y="86" width="10" height="128" fill="#55524b"/>
+  <rect x="142" y="86" width="10" height="128" fill="#111111"/>
+  <rect x="156" y="86" width="10" height="128" fill="#55524b"/>
+  <text x="98" y="238" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="800" fill="#111111" text-anchor="middle">30 a second</text>
+  <path d="M178 150h36M202 138l12 12-12 12" fill="none" stroke="#111111" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="236" y="54" width="216" height="192" fill="#111111"/>
+  <rect x="248" y="66" width="192" height="120" fill="#2980b9"/>
+  <path d="M258 176l52-60 36 40 24-26 60 46z" fill="#111111"/>
+  <circle cx="414" cy="94" r="14" fill="#f5d400"/>
+  <circle cx="262" cy="80" r="6" fill="#c0392b"/>
+  <rect x="248" y="194" width="92" height="40" fill="#fffdf8"/><rect x="348" y="194" width="92" height="40" fill="#f5d400"/>
+</svg>

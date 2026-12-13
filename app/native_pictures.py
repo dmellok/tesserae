@@ -32,11 +32,13 @@ import threading
 import time
 import urllib.parse
 import urllib.request
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, tzinfo
 from pathlib import Path
 from typing import Any
 
 from flask import Flask
+
+from app import native_convert
 
 # How long a rendered or fetched picture is good for when its source names no
 # time of its own, and the bounds a device may ask within.
@@ -199,6 +201,236 @@ def history_points(app: Flask, entity_id: str, hours: int = 24, points: int = 48
     return out
 
 
+# A history source's bounds. The plain list keeps the bounds it always had, so
+# an older device is sent what it always was; the detailed form reaches further.
+_LIST_HOURS, _LIST_POINTS = (1, 24 * 14), (2, 200)
+_DETAIL_HOURS, _DETAIL_POINTS = (1, 24 * 90), (2, 400)
+# Past this many hours a detailed history is read from Home Assistant's
+# long-term statistics (a mean, a lowest and a highest each hour), when the
+# entity has them: the raw states of a month are a heavy thing to ask for.
+_STATISTICS_PAST_H = 48
+
+# States that mean on or off, so a door, a switch or a presence graphs as steps.
+_BINARY = {
+    "on": 1.0,
+    "off": 0.0,
+    "open": 1.0,
+    "closed": 0.0,
+    "home": 1.0,
+    "not_home": 0.0,
+    "true": 1.0,
+    "false": 0.0,
+    "detected": 1.0,
+    "clear": 0.0,
+    "locked": 1.0,
+    "unlocked": 0.0,
+}
+
+
+def _bounded(value: Any, fallback: int, bounds: tuple[int, int]) -> int:
+    """A whole number within bounds; nothing, nought or nonsense is the fallback."""
+    try:
+        number = int(float(value)) if value else fallback
+    except (TypeError, ValueError):
+        number = fallback
+    return max(bounds[0], min(bounds[1], number))
+
+
+def history_window(source: dict[str, Any]) -> tuple[int, int, bool]:
+    """A history source's (hours, points, detail), each held within its bounds.
+
+    ``"detail": true`` asks for the object form (see ``history_detail``);
+    without it the source gives the plain list of numbers it always did."""
+    detail = source.get("detail") is True
+    hours_in, points_in = (_DETAIL_HOURS, _DETAIL_POINTS) if detail else (_LIST_HOURS, _LIST_POINTS)
+    return (
+        _bounded(source.get("hours"), 24, hours_in),
+        _bounded(source.get("points"), 48, points_in),
+        detail,
+    )
+
+
+def _reading(state: Any) -> tuple[bool, float | None]:
+    """A state as a number for a graph: (usable, number). An unavailable or
+    unknown entity is usable and None (a gap); a word that is neither a number
+    nor on/off is not usable at all and is passed over."""
+    text = str(state).strip().lower() if state is not None else "unknown"
+    if text in ("unavailable", "unknown"):
+        return True, None
+    if text in _BINARY:
+        return True, _BINARY[text]
+    try:
+        number = float(text)
+    except ValueError:
+        return False, None
+    if number != number or number in (float("inf"), float("-inf")):
+        return False, None
+    return True, number
+
+
+def _stamp(value: Any) -> float | None:
+    """A time from Home Assistant as seconds since the epoch: an ISO text, or
+    a number in seconds or (as its statistics say it) milliseconds."""
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, (int, float)):
+        return float(value) / 1000.0 if value > 1e11 else float(value)
+    try:
+        return datetime.fromisoformat(str(value).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
+def _r(value: float | None) -> float | None:
+    return None if value is None else round(value, 2)
+
+
+def _from_states(
+    rows: list[dict[str, Any]], start: float, end: float, points: int
+) -> dict[str, list[float | None]] | None:
+    """Raw states as evenly spaced points: each the last reading at or before
+    its moment (None while the entity was unavailable), with the lowest and
+    highest reading in the stretch since the moment before."""
+    events: list[tuple[float, float | None]] = []
+    for row in rows:
+        at = _stamp(row.get("last_changed") or row.get("last_updated"))
+        usable, value = _reading(row.get("state"))
+        if at is not None and usable:
+            events.append((at, value))
+    if not any(value is not None for _, value in events):
+        return None
+    events.sort(key=lambda e: e[0])
+    step = (end - start) / (points - 1)
+    out: dict[str, list[float | None]] = {"points": [], "min": [], "max": []}
+    index = 0
+    last = events[0][1]  # before the first reading, the first reading (as the list does)
+    for i in range(points):
+        moment = start + step * i
+        inside: list[float] = []
+        while index < len(events) and events[index][0] <= moment:
+            at, value = events[index]
+            last = value
+            if value is not None and at > moment - step:
+                inside.append(value)
+            index += 1
+        out["points"].append(_r(last))
+        out["min"].append(_r(None if last is None else min(inside, default=last)))
+        out["max"].append(_r(None if last is None else max(inside, default=last)))
+    return out
+
+
+def _from_statistics(
+    rows: list[dict[str, Any]], start: float, end: float, points: int
+) -> dict[str, list[float | None]] | None:
+    """Hourly statistics as evenly spaced points: the mean of the hours each
+    point's stretch touches, and their lowest and highest. A stretch no hour
+    touches is a gap, except at the end, where the hour not yet summed up
+    holds the last one's."""
+    hours: list[tuple[float, float, float, float]] = []
+    for row in rows:
+        at, mean = _stamp(row.get("start")), row.get("mean")
+        if at is None or not isinstance(mean, (int, float)) or isinstance(mean, bool):
+            continue
+        low, high = row.get("min"), row.get("max")
+        hours.append(
+            (
+                at,
+                float(mean),
+                float(low) if isinstance(low, (int, float)) else float(mean),
+                float(high) if isinstance(high, (int, float)) else float(mean),
+            )
+        )
+    if not hours:
+        return None
+    hours.sort(key=lambda h: h[0])
+    step = (end - start) / (points - 1)
+    out: dict[str, list[float | None]] = {"points": [], "min": [], "max": []}
+    # Home Assistant sums an hour up after it is over: the last row it has
+    # ends up to a couple of hours ago even when the entity never stopped.
+    fresh = end - (hours[-1][0] + 3600) <= 2 * 3600
+    for i in range(points):
+        moment = start + step * i
+        touched = [h for h in hours if h[0] <= moment and h[0] + 3600 > moment - step]
+        if not touched and fresh and moment >= hours[-1][0]:
+            touched = [hours[-1]]
+        if not touched:
+            for name in out:
+                out[name].append(None)
+            continue
+        out["points"].append(_r(sum(h[1] for h in touched) / len(touched)))
+        out["min"].append(_r(min(h[2] for h in touched)))
+        out["max"].append(_r(max(h[3] for h in touched)))
+    return out
+
+
+def app_zone(app: Flask) -> tzinfo | None:
+    """The zone set under Settings, App, Timezone. None when it is left to
+    the system."""
+    resolver = app.config.get("RESOLVE_TIMEZONE")
+    try:
+        zone = resolver() if callable(resolver) else None
+    except Exception:
+        return None
+    return zone if isinstance(zone, tzinfo) else None
+
+
+def _zone_offset(app: Flask, at: float) -> int | None:
+    """Seconds east of UTC at that moment in the zone set under Settings, App,
+    Timezone, for a graph's time labels. None when it is left to the system:
+    a server in a container is often on UTC whatever the house is, and the
+    device then works its zone out from its own clock."""
+    zone = app_zone(app)
+    if zone is None:
+        return None
+    offset = datetime.fromtimestamp(at, zone).utcoffset()
+    return None if offset is None else int(offset.total_seconds())
+
+
+def history_detail(app: Flask, entity_id: str, hours: int = 24, points: int = 48) -> dict[str, Any]:
+    """An entity's recent history as the graph's object form::
+
+        {"from": <epoch s>, "to": <epoch s>, "tz": <seconds east of UTC>?,
+         "points": [n | None, ...], "min": [...], "max": [...]}
+
+    Points are evenly spaced from ``from`` to ``to``. None is a gap: the entity
+    was unavailable or unknown. On/off states (a door, a switch, a presence)
+    are 1 and 0. Past 48 hours the entity's long-term statistics are read when
+    Home Assistant keeps them, and its raw states when it does not."""
+    hours = max(_DETAIL_HOURS[0], min(_DETAIL_HOURS[1], int(hours)))
+    points = max(_DETAIL_POINTS[0], min(_DETAIL_POINTS[1], int(points)))
+    end = time.time()
+    start = end - hours * 3600
+    made: dict[str, Any] = {"from": int(start), "to": int(end), "points": [], "min": [], "max": []}
+    offset = _zone_offset(app, end)
+    if offset is not None:
+        made["tz"] = offset
+    mod = _ha(app)
+    if mod is None:
+        return made
+    shaped = None
+    read_statistics = getattr(mod, "statistics", None)
+    if hours > _STATISTICS_PAST_H and callable(read_statistics):
+        try:
+            rows = read_statistics(entity_id, hours=hours) or []
+            shaped = _from_statistics(rows, start, end, points)
+        except Exception:
+            shaped = None  # no statistics to be had: the raw states will do
+    if shaped is None:
+        shaped = _from_states(list(mod.history(entity_id, hours=hours) or []), start, end, points)
+    if shaped is not None:
+        made.update(shaped)
+    return made
+
+
+def history_value(app: Flask, entity_id: str, source: dict[str, Any]) -> Any:
+    """What a history source gives: the plain list, or with ``"detail": true``
+    the object form."""
+    hours, points, detail = history_window(source)
+    if detail:
+        return history_detail(app, entity_id, hours, points)
+    return history_points(app, entity_id, hours, points)
+
+
 def tick_todo(app: Flask, entity_id: str, value: Any) -> str | None:
     """Tick a to-do item off, or back on. Returns why it could not, or None."""
     mod = _ha(app)
@@ -277,33 +509,23 @@ def field_of(data: Any, path: str) -> Any:
     """One value out of a widget's data by its path: "current.temp", an index
     "days[0].high", or a pluck through a list, "hourly[].temp", which gives the
     list of that field. The same paths the canvas's data elements take."""
-    here: Any = data
-    for part in [p for p in path.split(".") if p]:
-        name, _, rest = part.partition("[")
-        if name:
-            if not isinstance(here, dict):
-                return None
-            here = here.get(name)
-        if not rest:
-            continue
-        index = rest.rstrip("]")
-        if not isinstance(here, list):
-            return None
-        if index == "":
-            remaining = path.split(part + ".", 1)[1] if (part + ".") in path else ""
-            return [field_of(item, remaining) for item in here] if remaining else here
-        try:
-            here = here[int(index)]
-        except (ValueError, IndexError):
-            return None
-    return here
+    return native_convert.pick(data, path)
 
 
-def widget_value(data: Any, source: dict[str, Any]) -> Any:
-    """A source's value out of a widget's data: its field, and for a list of
-    things, each as the row a list on the glass takes ("rows" says which of
-    its fields are the text, the detail and the icon)."""
+def widget_value(
+    data: Any,
+    source: dict[str, Any],
+    *,
+    zone: tzinfo | None = None,
+    now: float | None = None,
+) -> Any:
+    """A source's value out of a widget's data: its field, then its
+    "convert" (in `zone`, the server's), and for a list of things, each as the
+    row a list on the glass takes ("rows" says which of its fields are the
+    text, the detail and the icon)."""
     value = field_of(data, str(source.get("field") or "")) if source.get("field") else data
+    if "convert" in source:
+        value = native_convert.convert(value, source["convert"], zone=zone, now=now)
     if source.get("count"):  # how many, not which
         return len(value) if isinstance(value, (list, dict)) else 0
     rows = source.get("rows")
@@ -313,12 +535,14 @@ def widget_value(data: Any, source: dict[str, Any]) -> Any:
             if not isinstance(item, dict):
                 out.append({"text": str(item)})
                 continue
-            # A row is one line: a commit's message is its first.
-            row = {
-                name: str(field_of(item, str(path)) or "").split("\n", 1)[0]
-                for name, path in rows.items()
-                if path
-            }
+            row: dict[str, Any] = {}
+            for name, path in rows.items():
+                if isinstance(path, dict):
+                    # {"field": path, "convert": steps}: kept as it is, a number a number.
+                    row[name] = native_convert.field_value(item, path, zone=zone, now=now)
+                elif path:
+                    # A row is one line: a commit's message is its first.
+                    row[name] = str(field_of(item, str(path)) or "").split("\n", 1)[0]
             out.append(row)
         return out
     if isinstance(value, list):
@@ -647,11 +871,152 @@ def to_glass(png: bytes, w: int, h: int, inks: int, *, cover: bool) -> bytes:
     return bytes(out)
 
 
+def to_jpeg(
+    picture: Any, w: int, h: int, *, cover: bool, photo: bool, quality: int | None = None
+) -> bytes:
+    """A picture as a lit screen that decodes JPEG takes it: w x h, baseline
+    (the small decoders read no other kind). A photo is packed as photos are;
+    something Tesserae drew keeps its colour at every pixel and a higher
+    quality, so its type stays sharp."""
+    from PIL import Image, ImageOps
+
+    # The bytes of a picture, or one already decoded (a frame of video).
+    img: Any = picture if isinstance(picture, Image.Image) else Image.open(io.BytesIO(picture))
+    if img.format == "JPEG" and cover:
+        # A camera's frame is far larger than the glass: have the decoder
+        # hand it over already near the size, which is most of the work saved.
+        scale = max(w / img.width, h / img.height)
+        img.draft("RGB", (int(img.width * scale), int(img.height * scale)))
+    img.load()
+    if img.mode in ("RGBA", "LA", "P"):
+        flat = Image.new("RGB", img.size, "white")
+        rgba = img.convert("RGBA")
+        flat.paste(rgba, mask=rgba.split()[-1])
+        img = flat
+    img = img.convert("RGB")
+    if img.size != (w, h):
+        img = ImageOps.fit(img, (w, h), Image.Resampling.BILINEAR) if cover else img.resize((w, h))
+    out = io.BytesIO()
+    img.save(
+        out,
+        format="JPEG",
+        quality=quality or (80 if photo else 92),
+        subsampling="4:2:0" if photo else "4:4:4",
+        progressive=False,
+        optimize=False,
+    )
+    return out.getvalue()
+
+
+def live_camera(source: dict[str, Any]) -> str | None:
+    """The camera a picture source shows, or None when it is not a camera."""
+    entity = (source.get("picture") or {}).get("ha")
+    return str(entity) if entity and str(entity).startswith("camera.") else None
+
+
+# The last frame made for each place a camera is shown, so a screen asking
+# faster than the camera gives frames is not sent the same one packed twice.
+_live_lock = threading.Lock()
+_live_made: dict[tuple[str, int, int, int], tuple[int, bytes]] = {}
+
+
+# The number of the frame each asker was last given, so its next ask can wait
+# for a newer one. An asker is a screen's place for a camera.
+_live_given: dict[str, int] = {}
+# How long an ask waits for a frame newer than the one it has. Short: the
+# screen sends its taps on the same task that waits for this answer.
+_LIVE_WAIT_S = 0.3
+
+
+# What a live picture's "quality" means: the share of its size it is sent at
+# to a screen that scales it back up, and how hard the JPEG is packed. The
+# bytes are what a frame costs on the way to the screen, and a small chip's
+# Wi-Fi is the slowest part of the road.
+LIVE_QUALITY: dict[str, tuple[float, int]] = {
+    "high": (1.0, 80),
+    "medium": (2 / 3, 70),
+    "low": (0.5, 60),
+}
+# A chip's own JPEG decoder takes sides that divide by its blocks.
+_LIVE_BLOCK = 16
+
+
+def live_size(w: int, h: int, quality: str, fit: bool) -> tuple[int, int]:
+    """The size a live frame is sent at. A screen that scales (`fit`) is sent
+    a share of the size it asked for, with both sides whole blocks; any other
+    is sent exactly what it asked for, since it shows the picture as it comes."""
+    if not fit:
+        return w, h
+    share = LIVE_QUALITY.get(quality, LIVE_QUALITY["high"])[0]
+    return (
+        max(_LIVE_BLOCK, int(w * share) // _LIVE_BLOCK * _LIVE_BLOCK),
+        max(_LIVE_BLOCK, int(h * share) // _LIVE_BLOCK * _LIVE_BLOCK),
+    )
+
+
+def live_jpeg(
+    app: Flask,
+    entity_id: str,
+    w: int,
+    h: int,
+    *,
+    asker: str = "",
+    quality: str = "high",
+    fit: bool = False,
+) -> bytes | None:
+    """A camera's newest frame as a JPEG of the size it is drawn at. None when
+    the camera has none to give (it is off, or Home Assistant is not set up).
+    An `asker` that already has the newest frame waits a moment for the next.
+    `quality` and `fit`: see live_size."""
+    from app import native_live
+
+    mod = _ha(app)
+    if mod is None:
+        return None
+    with _live_lock:
+        had = _live_given.get(asker) if asker else None
+    got = native_live.frame(app, mod, entity_id, newer_than=had, wait_s=_LIVE_WAIT_S)
+    if got is None:
+        return None
+    frame, seq = got
+    if asker:
+        with _live_lock:
+            _live_given[asker] = seq
+            while len(_live_given) > 256:
+                _live_given.pop(next(iter(_live_given)))
+    w = max(_MIN_SIDE, min(_MAX_SIDE, w))
+    h = max(_MIN_SIDE, min(_MAX_SIDE, h))
+    w, h = live_size(w, h, quality, fit)
+    packing = LIVE_QUALITY.get(quality, LIVE_QUALITY["high"])[1]
+    place = (entity_id, w, h, packing)
+    with _live_lock:
+        made = _live_made.get(place)
+        if made is not None and made[0] == seq:
+            return made[1]
+    try:
+        packed = to_jpeg(frame, w, h, cover=True, photo=True, quality=packing)
+    except Exception:
+        return None
+    with _live_lock:
+        _live_made[place] = (seq, packed)
+        while len(_live_made) > 32:
+            _live_made.pop(next(iter(_live_made)))
+    return packed
+
+
 def picture_bytes(
-    app: Flask, source: dict[str, Any], w: int, h: int, inks: int, files: Path | None = None
+    app: Flask,
+    source: dict[str, Any],
+    w: int,
+    h: int,
+    inks: int,
+    files: Path | None = None,
+    *,
+    jpeg: bool = False,
 ) -> bytes | None:
     """The picture a source names, for a glass. None when there is none.
-    `files` is where the device's uploaded pictures are kept."""
+    `files` is where the device's uploaded pictures are kept. `jpeg` (a lit
+    glass only) hands it over as a JPEG and not as pixels."""
     w = max(_MIN_SIDE, min(_MAX_SIDE, w))
     h = max(_MIN_SIDE, min(_MAX_SIDE, h))
     of = source.get("picture") or {}
@@ -666,10 +1031,15 @@ def picture_bytes(
         # Paper is white under everything, whatever a lit page's colour is.
         over = "#FFFFFF" if inks in PAPER_INKS else of.get("over")
         tint = "#000000" if inks in PAPER_INKS and of.get("tint") else of.get("tint")
-        return to_glass(placed(raw, w, h, over=over, tint=tint), w, h, inks, cover=False)
+        fitted = placed(raw, w, h, over=over, tint=tint)
+        if jpeg and inks not in PAPER_INKS:
+            return to_jpeg(fitted, w, h, cover=False, photo=True)
+        return to_glass(fitted, w, h, inks, cover=False)
     png = _source_png(app, of, w, h)
     if not png:
         return None
     # A photo fills its place; something Tesserae rendered is already the size.
     photo = bool(of.get("ha") or of.get("url") or of.get("field"))
+    if jpeg and inks not in PAPER_INKS:
+        return to_jpeg(png, w, h, cover=photo, photo=photo)
     return to_glass(png, w, h, inks, cover=photo)

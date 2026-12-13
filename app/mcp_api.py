@@ -33,7 +33,7 @@ from flask import Blueprint, Flask, abort, current_app, g, jsonify, request, url
 from pydantic import ValidationError
 from werkzeug.wrappers import Response
 
-from app import agent_activity, experiments, mcp_bridge
+from app import agent_activity, agent_log, experiments, mcp_bridge
 from app import panels_routes as _pr
 from app.auth import _is_loopback
 from app.panels_schema import CATALOG_FIELDS, build_catalog
@@ -152,6 +152,13 @@ def _narrate(response: Response) -> Response:
             request.get_json(silent=True) if request.is_json else None,
             payload if isinstance(payload, dict) else None,
         )
+        body = request.get_json(silent=True) if request.is_json else None
+        device_id, panel = agent_activity.control_panel(
+            endpoint, request.view_args, body, payload if isinstance(payload, dict) else None
+        )
+        if device_id and not panel:
+            panel = request.args.get("panel") or None
+        said = body if endpoint == "say" and isinstance(body, dict) else {}
         agent_activity.bus().record(
             endpoint=endpoint,
             status="ok" if response.status_code < 400 else "error",
@@ -160,6 +167,10 @@ def _narrate(response: Response) -> Response:
             target=target,
             detail=detail,
             page_id=page_id,
+            device_id=device_id,
+            panel=panel,
+            text=str(said.get("text") or "").strip()[: agent_log.TEXT_MAX],
+            asked=str(said.get("asked") or "").strip()[: agent_log.TEXT_MAX],
             # Declared lengths only: reading a body to size it would defeat the
             # point on the endpoints that stream. None (a streamed response)
             # counts as zero rather than guessing.
@@ -1245,9 +1256,53 @@ def devices() -> Response:
                     entry["deck_cache"] = {
                         "capacity_bytes": int(deck_cache.get("capacity_bytes") or 0)
                     }
+            firmware = _firmware_version(d.id, status)
+            if firmware:
+                entry["firmware_version"] = firmware
+            native = _native_entry(d)
+            if native:
+                entry["native"] = native
             out.append(entry)
     out.sort(key=lambda x: str(x["name"]).lower())
     return jsonify({"devices": out})
+
+
+def _firmware_version(device_id: str, status: Any) -> str | None:
+    """The firmware version a device last said it runs: its latest status,
+    else what is remembered of it over a restart (as the Firmware page reads it)."""
+    parsed = status.get("parsed") if isinstance(status, dict) else None
+    found = parsed.get("fw_version") if isinstance(parsed, dict) else None
+    if found in (None, ""):
+        facts_store = current_app.config.get("DEVICE_FACTS")
+        facts = (facts_store.get(device_id) if facts_store is not None else None) or {}
+        found = facts.get("fw_version") if isinstance(facts, dict) else None
+    return str(found) if found not in (None, "") else None
+
+
+def _native_entry(device: Any) -> dict[str, Any] | None:
+    """For a device that can draw a control panel (native screens on), the
+    sizes a scene is laid out in: the glass as it hangs, in glass pixels, and
+    the same in design pixels at "scale": 1 (a 1280x800 glass is 768x480), and
+    what its firmware last said of native drawing."""
+    from app import native_routes
+
+    try:
+        if not native_routes.is_on() or not native_routes.can_draw(device):
+            return None
+        w, h, kind = native_routes._glass(device)
+    except Exception:
+        return None
+    dw, dh = native_routes.design_size(w, h)
+    out: dict[str, Any] = {
+        "glass": {"w": w, "h": h},
+        "design": {"w": dw, "h": dh},
+        "lit": kind == 0,
+        "enabled": native_routes.device_enabled(device),
+    }
+    known = native_routes._hub().firmware(device.id)
+    if known:
+        out["firmware"] = known
+    return out
 
 
 # -- canvas pages -------------------------------------------------------
@@ -2906,6 +2961,23 @@ def instructions() -> Response:
     )
 
 
+# -- the agent's own account ---------------------------------------------------
+
+
+@bp.post("/say")
+def say() -> Response:
+    """Keep a line from the agent in the log the Agent page shows: what it
+    was asked for, in its own words, and what it is doing about it. The
+    server never sees the conversation, so this is the only way the agent's
+    side of a build is on record here. Nothing is done with it but keeping
+    it (the after-request hook above writes it down)."""
+    body = request.get_json(silent=True) or {}
+    text = body.get("text")
+    if not isinstance(text, str) or not text.strip():
+        return _err(422, 'say needs "text": a sentence or two')
+    return jsonify({"ok": True})
+
+
 # -- native screens (experimental) ---------------------------------------------
 
 
@@ -2989,9 +3061,18 @@ def native_scene_put(device_id: str) -> Response:
     app_obj: Flask = current_app._get_current_object()  # type: ignore[attr-defined]
     touches = native_routes.apply_touches(app_obj, device, doc)
     native_routes.save_scene(device, doc, panel_id)
+    return _native_saved(device, doc, panel_id, body.get("enabled"), touches)
+
+
+def _native_saved(
+    device: Any, doc: dict[str, Any], panel_id: str, enabled: Any, touches: dict[str, Any]
+) -> Response:
+    """After a scene is saved: put it on the glass when asked, tell the
+    screens that draw it, and answer with how it stands and its warnings."""
+    from app import native_lint, native_routes
+
     # An agent that builds a page can also put it on the glass: the device
     # leaves its dashboards for it at its next check-in, and draws this panel.
-    enabled = body.get("enabled")
     if isinstance(enabled, bool):
         if enabled:
             native_routes.show_panel(device, panel_id)
@@ -2999,6 +3080,9 @@ def native_scene_put(device_id: str) -> Response:
     hub = native_routes._hub()
     if native_routes.active_panel(device) == panel_id:
         hub.publish(device.id, "scene", {})
+    # A panel that is on other screens too is saved on each of them.
+    for other in native_routes.save_linked(device, doc, panel_id):
+        hub.publish(other.id, "scene", {})
     return jsonify(
         {
             "ok": True,
@@ -3007,8 +3091,49 @@ def native_scene_put(device_id: str) -> Response:
             "connected": hub.connected(device.id),
             "enabled": native_routes.device_enabled(device),
             "hold_pages_made_for": touches["given"],
+            # Advice, never a refusal: what will not draw or work as written.
+            "warnings": native_lint.scene_warnings(doc),
         }
     )
+
+
+@bp.patch("/native/<device_id>/scene")
+def native_scene_patch(device_id: str) -> Response:
+    """Change one page or one node of a saved scene and save it, as a PUT of
+    the whole would. Body: {panel?, page? (index, id or title), node_id?, and
+    one of replace (the new page or node) or merge (keys to set; null takes a
+    key out)}."""
+    from app import native_patch, native_routes
+
+    device = _native_device(device_id)
+    if isinstance(device, Response):
+        return device
+    body = request.get_json(silent=True) or {}
+    panel_id = _native_panel(device, body.get("panel"))
+    if isinstance(panel_id, Response):
+        return panel_id
+    try:
+        doc, changed = native_patch.apply(
+            native_routes.load_scene(device, panel_id),
+            page=body.get("page"),
+            node_id=body.get("node_id"),
+            replace=body.get("replace"),
+            merge=body.get("merge"),
+        )
+    except native_patch.PatchError as exc:
+        return _err(exc.status, exc.message)
+    problem = native_routes.scene_problem(doc)
+    if problem:
+        return _err(422, problem)
+    app_obj: Flask = current_app._get_current_object()  # type: ignore[attr-defined]
+    touches = native_routes.apply_touches(app_obj, device, doc)
+    native_routes.save_scene(device, doc, panel_id)
+    resp = _native_saved(device, doc, panel_id, body.get("enabled"), touches)
+    payload = resp.get_json()
+    if isinstance(payload, dict):
+        payload["patched"] = changed
+        resp = jsonify(payload)
+    return resp
 
 
 @bp.post("/native/<device_id>/preview.png")
@@ -3035,13 +3160,80 @@ def native_scene_preview(device_id: str) -> Response:
         page = int(body.get("page") or 0)
     except (TypeError, ValueError):
         page = 0
+    motion = _native_motion_ask(body)
+    if isinstance(motion, Response):
+        return motion
+    from app import native_lint
+
+    warnings = native_lint.scene_warnings(scene)
     app_obj = current_app._get_current_object()  # type: ignore[attr-defined]
     try:
-        png = native_routes.render_preview(app_obj, device, scene, page=page, glass=glass)
+        png = native_routes.render_preview(
+            app_obj, device, scene, page=page, glass=glass, times=motion["times"] or None
+        )
     except Exception as exc:
         current_app.logger.info("native: preview of %s failed", device.id, exc_info=True)
         return _err(502, f"the preview could not be rendered: {type(exc).__name__}")
-    return current_app.response_class(png, mimetype="image/png")
+    mimetype = "image/png"
+    regions: list[tuple[int, int, int, int]] | None = None
+    if motion["times"]:
+        from app import native_motion
+
+        w, h = native_routes.preview_size(device, scene)
+        frames = native_motion.split_grid(png, w, h, len(motion["times"]))
+        regions = native_motion.moving_regions(frames)
+        if motion["animated"]:
+            png, mimetype = native_motion.animation(frames, motion["times"]), "image/gif"
+        else:
+            png = native_motion.contact_sheet(
+                frames, motion["times"], regions if motion["mark"] else None
+            )
+    resp = current_app.response_class(png, mimetype=mimetype)
+    _native_warning_headers(resp, warnings)
+    if regions is not None:
+        # Where anything moved over the span, in glass pixels: [x, y, w, h].
+        resp.headers["X-Motion-Regions"] = json.dumps([list(r) for r in regions[:40]])
+    return resp
+
+
+def _native_motion_ask(body: dict[str, Any]) -> Any:
+    """What a preview over time asks for: {"times": [ms, ...] or [], "animated",
+    "mark"}, or a 422 saying which limit was passed. One frame (the default)
+    is the ordinary picture, and "times" is then empty."""
+    from app import native_motion
+
+    try:
+        frames = int(body.get("frames") or 1)
+        span = body.get("span_ms")
+        span_ms = native_motion.DEFAULT_SPAN_MS if span in (None, "", 0) else int(span)
+    except (TypeError, ValueError):
+        return _err(422, '"frames" and "span_ms" are whole numbers')
+    if not 1 <= frames <= native_motion.MAX_FRAMES:
+        return _err(422, f'"frames" is 1 to {native_motion.MAX_FRAMES}, not {frames}')
+    if frames > 1 and not 1 <= span_ms <= native_motion.MAX_SPAN_MS:
+        return _err(422, f'"span_ms" is 1 to {native_motion.MAX_SPAN_MS}, not {span_ms}')
+    return {
+        "times": native_motion.frame_times(frames, span_ms) if frames > 1 else [],
+        "animated": body.get("animated") is True,
+        "mark": body.get("mark") is not False,
+    }
+
+
+# A warning list longer than this is cut short in the header (the count stays
+# whole): a header has a size limit, and the first few are the ones to fix.
+_WARNING_HEADER_MAX = 40
+
+
+def _native_warning_headers(resp: Response, warnings: list[str]) -> None:
+    """The scene's warnings on a preview, which is a picture and has no JSON
+    body: ``X-Scene-Warning-Count`` and ``X-Scene-Warnings`` (a JSON list)."""
+    if not warnings:
+        return
+    shown = warnings[:_WARNING_HEADER_MAX]
+    if len(warnings) > len(shown):
+        shown.append(f"... and {len(warnings) - len(shown)} more")
+    resp.headers["X-Scene-Warning-Count"] = str(len(warnings))
+    resp.headers["X-Scene-Warnings"] = json.dumps(shown, ensure_ascii=True)
 
 
 def register(app: Flask) -> None:

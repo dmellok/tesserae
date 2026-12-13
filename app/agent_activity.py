@@ -36,12 +36,14 @@ import time
 from collections import deque
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
+from urllib.parse import quote, unquote
 
-from flask import Blueprint, Flask, abort, current_app, jsonify, request
+from flask import Blueprint, Flask, abort, current_app, has_app_context, jsonify, request, url_for
 from werkzeug.wrappers import Response
 
-from app import experiments
+from app import agent_log, experiments
 
 logger = logging.getLogger(__name__)
 
@@ -171,13 +173,41 @@ _STEPS: dict[str, StepSpec] = {
     "preview": StepSpec("Render preview", "Rendering a preview", "image", _RENDER),
     "render_report": StepSpec("Check render", "Checking the render", "clipboard-text", _RENDER),
     "push": StepSpec("Push to panel", "Pushing to the panel", "paper-plane-tilt", _SEND),
+    # control panels (native screens)
+    "native_guide": StepSpec(
+        "Read control panel guide", "Reading the control panel guide", "book-open", _PROBE
+    ),
+    "native_scene_get": StepSpec(
+        "Read control panel", "Reading the control panel", "file-code", _PROBE
+    ),
+    "native_scene_put": StepSpec(
+        "Write control panel", "Writing the control panel", "file-code", _BUILD
+    ),
+    "native_scene_patch": StepSpec(
+        "Change control panel", "Changing the control panel", "file-code", _BUILD
+    ),
+    "native_scene_preview": StepSpec(
+        "Render control panel", "Rendering the control panel", "image", _RENDER
+    ),
+    # the agent's own account of what it is doing, kept in the log
+    "say": StepSpec("Agent says", "Saying", "chat-circle-text", _PROBE),
 }
 
 # Endpoints whose *response* carries the interesting number. Everything else is
 # summarised from the request alone, so the common path never parses a body it
 # doesn't need.
 _READS_RESPONSE: frozenset[str] = frozenset(
-    {"append_element", "append_elements_bulk", "append_element_code", "push", "create_page"}
+    {
+        "append_element",
+        "append_elements_bulk",
+        "append_element_code",
+        "push",
+        "create_page",
+        # which control panel was read or written, when the call named none
+        "native_scene_get",
+        "native_scene_put",
+        "native_scene_patch",
+    }
 )
 
 
@@ -217,6 +247,14 @@ class Step:
     target: str = ""
     detail: str = ""
     page_id: str | None = None
+    # A control panel (a native screen's page) is named by its screen and its
+    # own id, not by a dashboard's.
+    device_id: str | None = None
+    panel: str | None = None
+    # What the agent said, and what it says it was asked (the ``say`` tool):
+    # whole, for the kept log. ``target`` carries the start of it for the UI.
+    text: str = ""
+    asked: str = ""
     bytes_in: int = 0
     bytes_out: int = 0
 
@@ -242,6 +280,8 @@ class Step:
             "target": self.target,
             "detail": self.detail,
             "page_id": self.page_id,
+            "device_id": self.device_id,
+            "panel": self.panel,
             "bytes_in": self.bytes_in,
             "bytes_out": self.bytes_out,
             "tokens_est": self.tokens_est,
@@ -299,6 +339,10 @@ class ActivityBus:
         target: str = "",
         detail: str = "",
         page_id: str | None = None,
+        device_id: str | None = None,
+        panel: str | None = None,
+        text: str = "",
+        asked: str = "",
         bytes_in: int = 0,
         bytes_out: int = 0,
         now: float | None = None,
@@ -325,6 +369,10 @@ class ActivityBus:
                 target=target,
                 detail=detail,
                 page_id=page_id,
+                device_id=device_id,
+                panel=panel,
+                text=text,
+                asked=asked,
                 bytes_in=bytes_in,
                 bytes_out=bytes_out,
             )
@@ -481,8 +529,31 @@ def summarise(
         target = str(b.get("name") or b.get("id") or "")
     elif endpoint == "probe_url":
         target = str(b.get("url") or "")[:60]
+    elif endpoint == "say":
+        target = " ".join(str(b.get("text") or "").split())[:90]
 
     return target, detail, (str(page_id) if page_id else None)
+
+
+def control_panel(
+    endpoint: str,
+    view_args: dict[str, Any] | None,
+    body: Any,
+    payload: dict[str, Any] | None,
+) -> tuple[str | None, str | None]:
+    """``(device_id, panel)`` for a call about a control panel, ``(None,
+    None)`` for any other. The panel is the one the call named, or the one the
+    answer says it settled on (a call that names none means the one the screen
+    draws, and one that makes a new panel learns its id from the answer).
+    Never raises, for the reason :func:`summarise` does not."""
+    if not endpoint.startswith("native_scene"):
+        return None, None
+    device_id = str((view_args or {}).get("device_id") or "") or None
+    if device_id is None:
+        return None, None
+    b = body if isinstance(body, dict) else {}
+    said = (payload or {}).get("panel") or b.get("panel")
+    return device_id, (said if isinstance(said, str) and said else None)
 
 
 # -- routes -------------------------------------------------------------
@@ -544,8 +615,51 @@ def _idle_s() -> float | None:
     return None if idle == float("inf") else idle
 
 
-def _serialise(step: Step, names: dict[str, str]) -> dict[str, Any]:
+def _control_panel_link(step: Step, editor_url: str) -> tuple[str, str] | None:
+    """``(name, url)`` of the control panel a step is about, when the editor
+    can open it: native screens are on, the screen exists and has that panel.
+    ``editor_url`` is the editor's address with ``__DEVICE__`` where the
+    screen's id goes, made by the caller while it still has a request."""
+    if not step.device_id or not editor_url:
+        return None
+    try:
+        from app import native_routes
+
+        if not native_routes.is_on():
+            return None
+        registry = current_app.config.get("DEVICE_REGISTRY")
+        device = registry.get(step.device_id) if registry is not None else None
+        if device is None:
+            return None
+        panel = step.panel or native_routes.active_panel(device)
+        names = {p["id"]: p["name"] for p in native_routes.panels(device)}
+        if panel not in names:
+            return None
+        url = editor_url.replace("__DEVICE__", quote(device.id, safe=""))
+        url += ("&" if "?" in url else "?") + "panel=" + quote(panel, safe="")
+        return f"{names[panel]} on {device.display_name}", url
+    except Exception:
+        return None
+
+
+def _native_editor_url() -> str:
+    """The control panel editor's address, with ``__DEVICE__`` for the screen.
+    Needs a request, so a stream asks before it starts."""
+    try:
+        return url_for("native_admin.editor", device_id="__DEVICE__")
+    except Exception:
+        return ""
+
+
+def _serialise(step: Step, names: dict[str, str], editor_url: str = "") -> dict[str, Any]:
     out = step.as_dict()
+    link = _control_panel_link(step, editor_url)
+    if link:
+        out["page_name"], out["open_url"] = link
+        out["panel"] = unquote(out["open_url"].rsplit("panel=", 1)[-1])
+    elif step.device_id:
+        # Nothing the editor can open: the step narrates and leads nowhere.
+        out["device_id"] = out["panel"] = None
     if step.page_id:
         name = names.get(step.page_id)
         if name is None:
@@ -577,6 +691,7 @@ def post_note() -> Response:
     queued = bus().post_note(text)
     if queued:
         logger.info("agent note queued (%d char(s))", len(text.strip()))
+        kept().write({"k": "note", "text": text.strip()[: agent_log.TEXT_MAX]})
     return jsonify({"queued": queued, "pending": bus().pending_notes()})
 
 
@@ -596,7 +711,7 @@ def activity() -> Response:
             "run": run,
             "seq": seq,
             "idle_s": _idle_s(),
-            "steps": [_serialise(s, names) for s in steps],
+            "steps": [_serialise(s, names, _native_editor_url()) for s in steps],
         }
     )
 
@@ -630,7 +745,8 @@ def stream() -> Response:
             return
 
     names = _page_names()
-    opening = [_serialise(s, names) for s in activity_bus.current_run()]
+    editor_url = _native_editor_url()
+    opening = [_serialise(s, names, editor_url) for s in activity_bus.current_run()]
     idle_s = _idle_s()
     activity_bus.add_listener(on_step)
 
@@ -648,9 +764,9 @@ def stream() -> Response:
                 timeout = max(0.1, _STREAM_KEEPALIVE_S - (time.monotonic() - last_send))
                 try:
                     step = q.get(timeout=timeout)
-                    if step.page_id:
+                    if step.page_id or step.device_id:
                         with app.app_context():
-                            row = _serialise(step, _page_names())
+                            row = _serialise(step, _page_names(), editor_url)
                     else:
                         row = _serialise(step, {})
                     yield f"event: step\ndata: {json.dumps(row, default=str)}\n\n"
@@ -667,6 +783,55 @@ def stream() -> Response:
     )
 
 
+def kept() -> agent_log.AgentLog:
+    """The app's kept log (:mod:`app.agent_log`)."""
+    got: agent_log.AgentLog = current_app.config["AGENT_LOG"]
+    return got
+
+
+def _keep(app: Flask) -> Callable[[Step], None]:
+    """What writes each call into the kept log. A call is recorded inside its
+    own request, so the name and address of what it touched are looked up
+    here and now, while they are true."""
+    log: agent_log.AgentLog = app.config["AGENT_LOG"]
+
+    def on_step(step: Step) -> None:
+        if step.endpoint == "say":
+            if step.status == "ok" and step.text:
+                log.write({"k": "say", "text": step.text, "asked": step.asked})
+            return
+        name, url = "", ""
+        with contextlib.suppress(Exception):
+            if has_app_context():
+                row = _serialise(step, _page_names(), _native_editor_url())
+                name = str(row.get("page_name") or "")
+                url = str(row.get("open_url") or "")
+                if name and not url and step.page_id:
+                    url = url_for("panels.editor", canvas_id=step.page_id)
+        log.write(
+            {
+                "k": "step",
+                "ep": step.endpoint,
+                "label": step.label,
+                "kind": step.kind,
+                "ok": step.status == "ok",
+                "ms": step.duration_ms,
+                "target": step.target,
+                "detail": step.detail,
+                "tok": step.tokens_est,
+                "name": name,
+                "url": url,
+            }
+        )
+
+    return on_step
+
+
 def register(app: Flask) -> None:
     app.config.setdefault("AGENT_ACTIVITY", ActivityBus())
+    app.config.setdefault(
+        "AGENT_LOG",
+        agent_log.AgentLog(lambda: Path(app.config["DATA_ROOT"]) / "agent" / "log.jsonl"),
+    )
+    app.config["AGENT_ACTIVITY"].add_listener(_keep(app))
     app.register_blueprint(bp)

@@ -75,8 +75,10 @@ services:
       - ./data:/app/data
 ```
 
-Until you set a key, Tesserae's startup warning includes a configuration line you can paste.
-If you add the key later, re-enter earlier secrets once. New secrets use the pinned key.
+Until you set a key, and while no secret is stored yet, Tesserae's startup warning includes a configuration line you can paste.
+Once secrets are stored it prints no key; make one with the command above.
+If you add the key later, the first start with it set moves the secrets already stored to it, and the log says how many.
+Keep it set from then on: without it, those secrets no longer open.
 
 Keep the key separate from data backups. It can decrypt their credentials.
 Never put it in a public repo with your compose file.
@@ -92,6 +94,13 @@ This suits a Pi, mini-PC or NAS:
 
 These benefits apply to Linux only. On Docker Desktop for Mac or Windows,
 see [Bridge networking](#bridge-networking).
+
+## Memory
+
+The example Compose file sets no memory limit. See
+[Server memory](../dev/memory.md) for the allocator setting the image ships
+with, how to add a limit and size it, and the separate limit a Home Assistant
+app needs.
 
 ## What's in the image
 

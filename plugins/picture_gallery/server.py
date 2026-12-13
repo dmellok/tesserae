@@ -44,10 +44,12 @@ from flask import (
     send_from_directory,
     url_for,
 )
-from PIL import Image, ImageOps
+from PIL import Image, ImageOps, UnidentifiedImageError
 from werkzeug.security import safe_join
 from werkzeug.utils import secure_filename
 from werkzeug.wrappers import Response
+
+from app.image_upload import exif_size
 
 ALLOWED_SUFFIXES = frozenset({".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp"})
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
@@ -234,25 +236,29 @@ def _ensure_sized(source: Path, dest_stem: Path, target: tuple[int, int]) -> Pat
     try:
         with Image.open(source) as opened:
             fmt = opened.format
-            img = ImageOps.exif_transpose(opened)
-            scale = max(target[0] / img.width, target[1] / img.height)
+            width, height = exif_size(opened)
+            scale = max(target[0] / width, target[1] / height)
             if scale > 0.98:
                 return None
-            size = (max(1, round(img.width * scale)), max(1, round(img.height * scale)))
-            img = img.resize(size, Image.Resampling.LANCZOS)
+            size = (max(1, round(width * scale)), max(1, round(height * scale)))
+            # JPEG/MPO can shrink in the decoder, before EXIF rotation loads
+            # the pixels. Keep the final size based on the original header.
+            raw_size = size[::-1] if opened.getexif().get(274) in (5, 6, 7, 8) else size
+            opened.draft(None, raw_size)
+            ImageOps.exif_transpose(opened, in_place=True)
             dest_stem.parent.mkdir(parents=True, exist_ok=True)
             photo = fmt in ("JPEG", "MPO", "HEIF", "WEBP")
             dest = dest_stem.with_suffix(".jpg" if photo else ".png")
             tmp = dest.with_suffix(dest.suffix + ".tmp")
-            if photo:
-                img.convert("RGB").save(
-                    tmp, format="JPEG", quality=SIZED_JPEG_QUALITY, optimize=True
-                )
-            else:
-                img.save(tmp, format="PNG", optimize=True)
+            with opened.resize(size, Image.Resampling.LANCZOS) as img:
+                if photo:
+                    with img.convert("RGB") as rgb:
+                        rgb.save(tmp, format="JPEG", quality=SIZED_JPEG_QUALITY, optimize=True)
+                else:
+                    img.save(tmp, format="PNG", optimize=True)
             os.replace(tmp, dest)
             return dest
-    except (OSError, Image.UnidentifiedImageError, ValueError, ZeroDivisionError):
+    except (OSError, UnidentifiedImageError, ValueError, ZeroDivisionError):
         return None
 
 
@@ -261,16 +267,20 @@ def _ensure_thumbnail(source: Path, dest: Path) -> Path | None:
         return dest
     try:
         dest.parent.mkdir(parents=True, exist_ok=True)
-        with Image.open(source) as img:
-            img = ImageOps.exif_transpose(img)
-            img.thumbnail(THUMB_SIZE, Image.Resampling.LANCZOS)
-            if img.mode not in ("RGB", "L"):
-                img = img.convert("RGB")
+        with Image.open(source) as opened:
+            target = THUMB_SIZE[::-1] if opened.getexif().get(274) in (5, 6, 7, 8) else THUMB_SIZE
+            opened.draft(None, target)
+            ImageOps.exif_transpose(opened, in_place=True)
+            opened.thumbnail(THUMB_SIZE, Image.Resampling.LANCZOS)
             tmp = dest.with_suffix(dest.suffix + ".tmp")
-            img.save(tmp, format="JPEG", quality=78, optimize=True)
+            if opened.mode not in ("RGB", "L"):
+                with opened.convert("RGB") as rgb:
+                    rgb.save(tmp, format="JPEG", quality=78, optimize=True)
+            else:
+                opened.save(tmp, format="JPEG", quality=78, optimize=True)
             os.replace(tmp, dest)
         return dest
-    except (OSError, Image.UnidentifiedImageError, ValueError):
+    except (OSError, UnidentifiedImageError, ValueError):
         return None
 
 
@@ -313,7 +323,7 @@ def _ensure_rendition(source: Path, dest: Path) -> Path | None:
             oriented.save(tmp, format="PNG", optimize=True)
             os.replace(tmp, dest)
         return dest
-    except (OSError, Image.UnidentifiedImageError, ValueError):
+    except (OSError, UnidentifiedImageError, ValueError):
         return None
 
 
@@ -346,9 +356,8 @@ def _save_orient_cache(data_dir: Path, cache: dict[str, dict[str, Any]]) -> None
 def _orientation_of(source: Path) -> tuple[int, int, str] | None:
     try:
         with Image.open(source) as img:
-            img = ImageOps.exif_transpose(img)
-            w, h = img.size
-    except (OSError, Image.UnidentifiedImageError, ValueError):
+            w, h = exif_size(img)
+    except (OSError, UnidentifiedImageError, ValueError):
         return None
     if h == 0:
         return None

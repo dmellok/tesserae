@@ -1,0 +1,27 @@
+{
+  "tesserae_compat": "1.x",
+  "id": "seeed_reterminal_d1001",
+  "name": "Seeed reTerminal D1001",
+  "vendor": "Seeed Studio",
+  "url": "https://wiki.seeedstudio.com/getting_started_with_reterminal_d1001/",
+  "icon": "device-tablet",
+  "description": "Seeed Studio's 8 inch touch terminal: a 1280x800 colour LCD with capacitive touch on an ESP32-P4, with an ESP32-C6 beside it for Wi-Fi (JD9365 panel on MIPI-DSI, GSL3670 touch, 32 MB flash and 32 MB PSRAM). Experimental. It is a lit screen, not e-paper, and it draws its own page: a native control panel written for it, with the tesserae-device-firmware build `seeed-reterminal-d1001`. It does not show dashboard frames; a dashboard reaches it as a picture inside a control panel.",
+  "protocol": "esp32_client",
+  "renderers": [
+    "circuitpython_png"
+  ],
+  "panel": {
+    "w": 1280,
+    "h": 800,
+    "orientation": "landscape",
+    "name": "8 inch colour LCD (1280x800)",
+    "gamut": "rgb16",
+    "native_w": 1280,
+    "native_h": 800
+  },
+  "refresh_floor_s": 60,
+  "image_format": "png",
+  "touch": true,
+  "auto_select": false,
+  "notes_md": "Seen working on one sample (ESP32-P4 revision 1.3, 2026-12-08): the picture, the dimmable backlight, touch, and Wi-Fi through the ESP32-C6. The firmware is built for that revision of the chip; a later board with revision 3 silicon needs a build of its own.\n\nThe Wi-Fi chip carries firmware of its own (ESP-Hosted). The Tesserae firmware is built against Seeed's network_adapter 2.12.3 for this board; a unit with the older 2.3 works but warns of a mismatch.\n\nNot used yet: the battery, the speaker and microphones, the camera, the card slot, the clock and the motion sensor. Set-up is over USB or the board's own Wi-Fi network, not Bluetooth.\n\nThe kind exists so the server knows the glass is lit and in colour: the control panel editor and its preview draw the page as the glass does. The firmware has no way to show a dashboard frame on this board. Turn on Native screens (Settings, System, Experiments) and give the device a control panel; to show a dashboard, put it in the panel as a picture (`\"picture\": {\"page\": \"<dashboard id>\"}`).\n\nFrom firmware 1.72.0 it is in the browser flasher (experimental) and takes firmware updates over the air, from Settings, Firmware or with the screen's Automatic updates switch. A board flashed by hand before then needs one USB flash of 1.72.0 to start taking them."
+}

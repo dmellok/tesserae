@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300" width="480" height="300" role="img" aria-label="A note says the agent is writing a control panel, and the editor behind it shows the panel as it is saved">
+  <title>A note says the agent is writing a control panel, and the editor behind it shows the panel as it is saved</title>
+  <rect width="480" height="300" fill="#f1ece1"/>
+  <rect x="36" y="32" width="300" height="212" fill="#fffdf8" stroke="#111111" stroke-width="3"/>
+  <rect x="36" y="32" width="300" height="26" fill="#111111"/>
+  <text x="48" y="50" font-family="Helvetica, Arial, sans-serif" font-size="10" font-weight="700" letter-spacing="1" fill="#fffdf8">CONTROL PANEL EDITOR</text>
+  <rect x="96" y="74" width="180" height="154" fill="#111111"/>
+  <rect x="106" y="84" width="160" height="62" fill="#f5d400"/>
+  <text x="116" y="124" font-family="Helvetica, Arial, sans-serif" font-size="24" font-weight="800" fill="#111111">22°</text>
+  <rect x="106" y="152" width="77" height="66" fill="#fffdf8"/>
+  <rect x="189" y="152" width="77" height="66" fill="none" stroke="#fffdf8" stroke-width="2" stroke-dasharray="6 5"/>
+  <text x="227" y="190" font-family="Helvetica, Arial, sans-serif" font-size="20" font-weight="800" text-anchor="middle" fill="#fffdf8">+</text>
+  <rect x="252" y="196" width="204" height="78" fill="#fffdf8" stroke="#111111" stroke-width="3"/>
+  <circle cx="270" cy="216" r="5" fill="#c0392b"/>
+  <text x="282" y="220" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="800" fill="#111111">Hall panel on Hall screen</text>
+  <text x="266" y="240" font-family="Helvetica, Arial, sans-serif" font-size="10" fill="#55524b">✓ Read control panel</text>
+  <text x="266" y="258" font-family="Helvetica, Arial, sans-serif" font-size="10" font-weight="700" fill="#111111">› Writing the control panel</text>
+</svg>
