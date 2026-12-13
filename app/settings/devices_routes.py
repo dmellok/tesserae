@@ -42,6 +42,7 @@ from app.button_actions import (
     resolve_page_ref,
 )
 from app.calibration import build_calibration_card, target_orientation
+from app.device_loader import BATTERY_STATUS_KEYS, marked_no_battery
 from app.panel import panel_overrides_from_form
 from app.push_delivery import flash_delivery
 from app.state.deleted_device_markers import DeletedDeviceMarkers
@@ -90,6 +91,7 @@ _DEVICE_PAGE_SECTIONS: frozenset[str] = frozenset(
         "button-map",
         "battery-history",
         "battery-offset",
+        "no-battery",
     }
 )
 
@@ -1453,6 +1455,27 @@ def devices_update_battery_offset(instance_id: str) -> Response:
     return _device_page_redirect(instance_id, anchor)
 
 
+def _forget_battery(instance_id: str) -> None:
+    """A display just marked "No battery (powered)": drop the history its
+    floating pin wrote and the reading the status cache still holds, so the
+    battery page and the device's own tiles stop showing it at once."""
+    history = current_app.config.get("BATTERY_HISTORY")
+    if history is not None:
+        try:
+            history.forget(instance_id)
+        except Exception:
+            current_app.logger.exception("no battery: forgetting history failed")
+    cache = current_app.config.get("DEVICE_STATUS")
+    if not isinstance(cache, dict):
+        return
+    entry = cache.get(instance_id)
+    if isinstance(entry, dict) and isinstance(entry.get("parsed"), dict):
+        parsed = dict(entry["parsed"])
+        for key in BATTERY_STATUS_KEYS:
+            parsed.pop(key, None)
+        cache[instance_id] = {**entry, "parsed": parsed}
+
+
 # -- combined save ------------------------------------------------------
 
 
@@ -1764,6 +1787,10 @@ def devices_update_combined(instance_id: str) -> Response:
         except ValueError:
             flash("Battery offsets must be whole numbers.", "error")
             return redirect_to
+        # "No battery (powered)" (#704) rides the same group. An unchecked
+        # switch posts nothing, so its marker says the switch was on the page.
+        no_battery = bool(form.get("no_battery")) if "no_battery__present" in form else None
+        was_marked = marked_no_battery(devices_registry.get(instance_id))
         bo_result = device_service.update_instance_battery_offset(
             devices=devices_registry,
             renderers=renderers(),
@@ -1771,12 +1798,15 @@ def devices_update_combined(instance_id: str) -> Response:
             instance_id=instance_id,
             mv=mv,
             pct=pct,
+            no_battery=no_battery,
         )
         if not bo_result.ok:
             flash(bo_result.error or "Couldn't save battery offset.", "error")
         else:
             ok_messages.append("battery offset saved")
             any_change = True
+            if no_battery and not was_marked:
+                _forget_battery(instance_id)
 
     # 6. Per-device button map (physical button wakes). The textarea
     # ships raw JSON; parse strictly and reject on any bad shape so an

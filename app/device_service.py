@@ -2043,6 +2043,7 @@ def update_instance_battery_offset(
     instance_id: str,
     mv: int,
     pct: int,
+    no_battery: bool | None = None,
 ) -> InstanceResult:
     """Patch a registered instance's ``battery_offset`` block on disk
     and hot-reload it in place. Both values are signed (positive bumps
@@ -2055,7 +2056,10 @@ def update_instance_battery_offset(
     clamped to ``±100`` (the only valid range for a percent
     adjustment). Out-of-range submissions saturate at the boundary
     rather than rejecting, so a typoed "350" instead of "35" still
-    produces a sensible result instead of erroring."""
+    produces a sensible result instead of erroring.
+
+    ``no_battery`` sets or clears the "No battery (powered)" mark (#704);
+    ``None`` leaves it as stored."""
     device = devices.get(instance_id)
     if device is None or device.kind_of is None:
         return InstanceResult(None, f"Unknown device {instance_id!r}.")
@@ -2072,6 +2076,10 @@ def update_instance_battery_offset(
         raw.pop("battery_offset", None)
     else:
         raw["battery_offset"] = {"mv": mv_clamped, "pct": pct_clamped}
+    if no_battery is True:
+        raw["no_battery"] = True
+    elif no_battery is False:
+        raw.pop("no_battery", None)
     inst_file.write_text(json.dumps(raw, indent=2) + "\n", encoding="utf-8")
 
     devices.devices.pop(instance_id, None)

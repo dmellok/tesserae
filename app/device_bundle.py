@@ -48,7 +48,15 @@ from app.secret_box import is_wrapped
 # Instance-file keys that describe the display rather than one install's
 # record of it. A whitelist, so a key added later stays put until someone
 # decides it should travel.
-_DEVICE_KEYS = ("icon", "panel", "quiet_hours", "locale", "battery_offset", "renderer_id")
+_DEVICE_KEYS = (
+    "icon",
+    "panel",
+    "quiet_hours",
+    "locale",
+    "battery_offset",
+    "no_battery",
+    "renderer_id",
+)
 _IDENTITY_KEYS = ("access_token", "mac", "friendly_id")
 # Settings that belong to one account or one install even though nothing in
 # their name says so.
@@ -288,6 +296,9 @@ def _overlay(raw: dict[str, Any], entry: dict[str, Any], kind: Any) -> None:
         if key in ("panel", "quiet_hours", "battery_offset"):
             if isinstance(value, dict):
                 raw[key] = value
+        elif key == "no_battery":
+            if value is True:
+                raw[key] = True
         elif key == "renderer_id":
             if isinstance(value, str) and value in getattr(kind, "renderer_ids", []):
                 raw[key] = value

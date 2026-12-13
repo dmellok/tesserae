@@ -614,3 +614,85 @@ def test_a_card_without_a_registered_device_gets_no_gear(app: Flask) -> None:
         card["settings_url"] = "/settings/devices/attic"
         html = render_template("device_battery.html", cards=[card], now_ms=0)
         assert 'href="/settings/devices/attic"' in html
+
+
+def _heartbeat(app: Flask, device_id: str, body: dict[str, Any]) -> dict[str, Any]:
+    """One heartbeat through the recorder every transport reports to; returns
+    what the status cache then holds for the device."""
+    import json
+
+    from app.transport_wiring import record_status_heartbeat
+
+    with app.app_context():
+        record_status_heartbeat(
+            app=app,
+            device=app.config["DEVICE_REGISTRY"].devices[device_id],
+            payload=json.dumps(body).encode(),
+            status_cache=app.config["DEVICE_STATUS"],
+            event_log=app.config["EVENT_LOG"],
+            event_target=f"rest://{device_id}/status",
+        )
+    parsed = app.config["DEVICE_STATUS"][device_id]["parsed"]
+    assert isinstance(parsed, dict)
+    return parsed
+
+
+def test_no_battery_switch_drops_the_readings_the_history_and_the_figures(app: Flask) -> None:
+    """A wired board with no cell reads a floating pin and reports whatever it
+    finds (#704). Marked "No battery (powered)", its readings are dropped as
+    they arrive, its history is cleared, and its pages show no battery."""
+    from app.device_loader import has_battery
+
+    client = _seeded(app)
+    store: BatteryHistory = app.config["BATTERY_HISTORY"]
+    assert _heartbeat(app, "attic", {"battery_pct": 63, "battery_mv": 3900})["battery_pct"] == 63
+    assert store.recent("attic")
+    page = client.get("/settings/devices/attic").get_data(as_text=True)
+    assert 'name="no_battery"' in page and 'name="no_battery__present"' in page
+
+    resp = client.post(
+        "/settings/devices/attic/save",
+        data={
+            "no_battery__present": "1",
+            "no_battery": "on",
+            "battery_offset_mv": "0",
+            "battery_offset_pct": "0",
+        },
+    )
+    assert resp.status_code in (200, 302)
+    device = app.config["DEVICE_REGISTRY"].devices["attic"]
+    assert device.manifest.get("no_battery") is True
+    assert has_battery(device) is False
+    # What was kept is gone at once, and the next beat's reading is not taken.
+    assert not store.recent("attic")
+    assert "battery_pct" not in app.config["DEVICE_STATUS"]["attic"]["parsed"]
+    after = _heartbeat(app, "attic", {"battery_pct": 17, "battery_mv": 3300, "rssi": -60})
+    assert "battery_pct" not in after and "battery_mv" not in after
+    assert after["rssi"] == -60
+    assert not store.recent("attic")
+    assert 'data-lf-text="attic attic"' not in client.get("/devices/battery").get_data(as_text=True)
+    # The switch stays on the page, on, so it can be turned off again.
+    page = client.get("/settings/devices/attic").get_data(as_text=True)
+    assert 'name="no_battery"' in page
+    assert "Display offset" not in page
+
+    # Off again: an unchecked switch posts only its marker.
+    client.post(
+        "/settings/devices/attic/save",
+        data={"no_battery__present": "1", "battery_offset_mv": "0", "battery_offset_pct": "0"},
+    )
+    device = app.config["DEVICE_REGISTRY"].devices["attic"]
+    assert "no_battery" not in device.manifest and has_battery(device) is True
+    assert _heartbeat(app, "attic", {"battery_pct": 80})["battery_pct"] == 80
+
+
+def test_saving_the_offset_alone_leaves_the_no_battery_mark_as_stored(app: Flask) -> None:
+    """A form without the switch's marker (an older page, the offset's own
+    endpoint) does not clear the mark."""
+    client = _seeded(app)
+    client.post(
+        "/settings/devices/attic/save",
+        data={"no_battery__present": "1", "no_battery": "on", "battery_offset_mv": "0"},
+    )
+    client.post("/settings/devices/attic/battery-offset", data={"battery_offset_mv": "50"})
+    assert app.config["DEVICE_REGISTRY"].devices["attic"].manifest.get("no_battery") is True

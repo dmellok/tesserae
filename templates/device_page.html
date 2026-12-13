@@ -605,10 +605,20 @@
     {% set _wk = section.battery_card.wake_stats if section.battery_card else none %}
     <section class="dx-dsec" id="power" data-collapsible>
       {{ dsec_head('power', 'battery-charging', 'Power',
-          section.overview.battery.value
+          'No battery (powered)' if section.no_battery else (section.overview.battery.value
           ~ ((' · ' ~ ('%g' % _wk.per_day) ~ ' wakes a day') if _wk and _wk.per_day is not none else '')
-          ~ ' · offset ' ~ _offset_text) }}
+          ~ ' · offset ' ~ _offset_text)) }}
       <div class="dx-dsec-body" id="power-body" data-collapsible-body>
+        <div class="dx-grp" id="no-battery" data-devsub>
+          <input type="hidden" name="no_battery__present" value="1" form="{{ _form }}">
+          {{ toggle_fld(section.id ~ '-no-battery', 'no_battery', 'No battery (powered)', checked=section.no_battery, form=_form,
+              help='For a display wired to power with no cell fitted. Tesserae then ignores the battery it reports, keeps no battery history for it, hides its battery figures and never warns that it is low. Turning this on clears the history already kept.') }}
+          {% if section.no_battery %}
+          <input type="hidden" name="battery_offset_mv" value="{{ _mv }}" form="{{ _form }}">
+          <input type="hidden" name="battery_offset_pct" value="{{ _pct }}" form="{{ _form }}">
+          {% endif %}
+        </div>
+        {% if not section.no_battery %}
         {% if section.battery_card %}
         <div class="dx-grp dx-power-chart" id="battery-history" data-devsub>
           <div class="dx-grp-head">
@@ -639,6 +649,7 @@
           </details>
           {% if not section.battery_card %}<p class="dx-help">No battery history yet; the chart appears after the first readings.</p>{% endif %}
         </div>
+        {% endif %}
       </div>
     </section>
     {% endif %}
