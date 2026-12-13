@@ -108,7 +108,8 @@ export default function render(shadow, ctx) {
       ? "color:var(--text-muted);text-decoration:line-through"
       : "";
     const proximity = !done ? dueProximity(it.due, t, locale) : null;
-    const dueChip = proximity
+    // show_due off (the cell's option) leaves the chip out; an overdue row keeps its tint.
+    const dueChip = proximity && data.show_due !== false
       ? `<span class="todo-due todo-due--${proximity.key}" style="color:${proximity.color};background:color-mix(in oklab, ${proximity.color} 14%, var(--surface))">
           ${proximity.key === "overdue" ? '<i class="ph-bold ph-warning" style="font-size:.85em"></i>' : ""}
           ${escapeHtml(proximity.label)}

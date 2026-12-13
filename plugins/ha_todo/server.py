@@ -9,14 +9,22 @@ one place.
 
 from __future__ import annotations
 
+from datetime import date, datetime, timedelta, tzinfo
 from typing import Any
 
 from flask import current_app
+
+from app.tz_resolve import app_timezone
 
 
 def _core() -> Any:
     plugin = current_app.config["PLUGIN_REGISTRY"].get("ha_core")
     return plugin.server_module if plugin is not None else None
+
+
+def _timezone() -> tzinfo:
+    """The zone "today" is told in: the one set under Settings."""
+    return app_timezone()
 
 
 def choices(name: str) -> list[dict[str, str]]:
@@ -47,6 +55,59 @@ def _normalise_item(raw: dict[str, Any]) -> dict[str, Any]:
         "description": str(raw.get("description") or "").strip(),
         "priority": priority_n,
     }
+
+
+def _due_day(due: Any, tz: tzinfo) -> date | None:
+    """The local calendar day an item is due: HA gives an ISO date, or an ISO
+    datetime that is turned to the server's time zone first. None when the
+    item has no due date or it cannot be read."""
+    if not isinstance(due, str) or not due.strip():
+        return None
+    text = due.strip()
+    try:
+        if len(text) <= 10:
+            return date.fromisoformat(text)
+        moment = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return moment.astimezone(tz).date() if moment.tzinfo is not None else moment.date()
+
+
+def _due_filter(
+    items: list[dict[str, Any]], options: dict[str, Any], *, today: date, tz: tzinfo
+) -> list[dict[str, Any]]:
+    """The items still to do that the cell's due-date options let through,
+    in the order asked for. Nothing is changed in Home Assistant: an item
+    left out here is only not shown.
+
+    ``due_window`` is ``all`` (the default), ``today``, or ``days`` for
+    today and the ``due_days`` days after it. Overdue items and items with
+    no due date are each kept unless their switch is off; with the window
+    at ``all`` and both switches on, every item passes, as before."""
+    window = str(options.get("due_window") or "all")
+    try:
+        days = max(0, min(365, int(options.get("due_days") or 7)))
+    except (TypeError, ValueError):
+        days = 7
+    last = None if window == "all" else today + timedelta(days=days if window == "days" else 0)
+    keep_overdue = options.get("include_overdue") is not False
+    keep_undated = options.get("include_undated") is not False
+
+    kept: list[tuple[date | None, dict[str, Any]]] = []
+    for item in items:
+        day = _due_day(item.get("due"), tz)
+        if day is None:
+            if keep_undated:
+                kept.append((day, item))
+        elif day < today:
+            if keep_overdue:
+                kept.append((day, item))
+        elif last is None or day <= last:
+            kept.append((day, item))
+    if str(options.get("sort") or "list") == "due":
+        # Soonest first, the undated last; the list's own order within a day.
+        kept.sort(key=lambda pair: (pair[0] is None, pair[0] or date.max))
+    return [item for _day, item in kept]
 
 
 def fetch(
@@ -97,8 +158,12 @@ def fetch(
     raw_items = bucket.get("items") or []
     items = [_normalise_item(it) for it in raw_items if isinstance(it, dict)]
 
-    needs_action = [it for it in items if it["status"] != "completed"]
+    every_needs_action = [it for it in items if it["status"] != "completed"]
     completed = [it for it in items if it["status"] == "completed"]
+    # The due-date options choose and order what is still to do, before the
+    # limit below is applied (#758).
+    tz = _timezone()
+    needs_action = _due_filter(every_needs_action, options, today=datetime.now(tz).date(), tz=tz)
 
     # Lead with needs_action; append completed at the tail only when the
     # user opted in. Truncate to max_items so widgets at xs/sm don't
@@ -113,7 +178,11 @@ def fetch(
         "title": list_title,
         "entity_id": entity_id,
         "items": shown,
+        # What the due-date options let through, so the header counts what
+        # the cell is about; the rest of the list is in hidden_count.
         "needs_action_count": len(needs_action),
+        "hidden_count": len(every_needs_action) - len(needs_action),
         "completed_count": len(completed),
         "total_count": len(items),
+        "show_due": options.get("show_due") is not False,
     }
