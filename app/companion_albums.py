@@ -197,15 +197,23 @@ def _iso(epoch: float) -> str:
     return datetime.fromtimestamp(float(epoch), UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def album_frames(album: Album) -> list[tuple[str, str]]:
+def album_frames_and_stamps(
+    album: Album,
+) -> tuple[list[tuple[str, str]], dict[str, str] | None]:
     """The album's ordered ``(frame_id, filename)`` frames, resolved against
-    the live folder. Same resolution the collection endpoints use."""
+    the live folder, with each file's stamp from the same scan. Same resolution
+    the collection endpoints use: the stamps are part of the version a display
+    is compared against (#684)."""
     try:
         gallery = companion_gallery.gallery_module()
     except companion_gallery.GalleryUnavailable:
-        return []
-    files = gallery.list_folder_files(album.source_folder)
-    return collection_sync.ordered_frames(album, files)
+        return [], None
+    lister = getattr(gallery, "list_folder_stamps", None)
+    if lister is None:
+        files = gallery.list_folder_files(album.source_folder)
+        return collection_sync.ordered_frames(album, files), None
+    stamps: dict[str, str] = lister(album.source_folder)
+    return collection_sync.ordered_frames(album, list(stamps)), stamps
 
 
 def _frame_cache_caps(device_id: str) -> tuple[int | None, int | None]:
@@ -226,7 +234,10 @@ def _frame_cache_caps(device_id: str) -> tuple[int | None, int | None]:
 
 
 def _projection(
-    album: Album, device_id: str, frames: list[tuple[str, str]]
+    album: Album,
+    device_id: str,
+    frames: list[tuple[str, str]],
+    stamps: dict[str, str] | None = None,
 ) -> dict[str, Any] | None:
     """The manifest this album would produce for this display right now,
     without warming anything or writing to the store.
@@ -251,6 +262,7 @@ def _projection(
         capacity_bytes=capacity_bytes,
         max_frames=max_frames,
         resync_token=_resync_token(device_id),
+        stamps=stamps,
     )
 
 
@@ -384,6 +396,7 @@ def target_view(
     claims: dict[str, dict[str, str]],
     frames: list[tuple[str, str]],
     saved: bool,
+    stamps: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """One ``OfflineAlbumTarget``.
 
@@ -400,7 +413,7 @@ def target_view(
     claim = claims.get(device_id)
     if claim is not None:
         target["conflict"] = claim
-    manifest = _projection(album, device_id, frames)
+    manifest = _projection(album, device_id, frames, stamps)
     if manifest is not None:
         target["plan"] = plan_for(album, device_id, frames, manifest)
         if saved:
@@ -435,12 +448,12 @@ def album_view(album: Album, folder: str) -> dict[str, Any]:
 
 def album_response(album: Album, folder: str) -> dict[str, Any]:
     """The saved album and every target's computed state."""
-    frames = album_frames(album)
+    frames, stamps = album_frames_and_stamps(album)
     claims = claims_for(album)
     return {
         "album": album_view(album, folder),
         "targets": [
-            target_view(album, device_id, claims=claims, frames=frames, saved=True)
+            target_view(album, device_id, claims=claims, frames=frames, saved=True, stamps=stamps)
             for device_id in album.device_ids
         ],
     }
@@ -451,12 +464,12 @@ def preflight_response(album: Album, folder: str) -> dict[str, Any]:
 
     A conflict is reported here as information rather than a refusal; the
     write is where the operator decides whether to take a display over."""
-    frames = album_frames(album)
+    frames, stamps = album_frames_and_stamps(album)
     claims = claims_for(album)
     return {
         "folder_id": companion_gallery.folder_id(folder),
         "targets": [
-            target_view(album, device_id, claims=claims, frames=frames, saved=False)
+            target_view(album, device_id, claims=claims, frames=frames, saved=False, stamps=stamps)
             for device_id in album.device_ids
         ],
     }

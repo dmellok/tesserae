@@ -852,13 +852,28 @@ def _bound_album(device_id: str) -> Any:
 def _collection_frames(album: Any) -> list[tuple[str, str]]:
     """The album's ordered ``(frame_id, filename)`` frames, resolved against the
     live gallery folder. Empty when the gallery plugin or folder is missing."""
+    return _collection_frames_and_stamps(album)[0]
+
+
+def _collection_frames_and_stamps(
+    album: Any,
+) -> tuple[list[tuple[str, str]], dict[str, str] | None]:
+    """The album's ordered frames with each file's ``size:mtime_ns`` stamp,
+    both from ONE scan of the folder. The stamps go into the collection
+    version, so a file replaced under the same name moves it (#684), and tell
+    the warmer which renders are stale. ``None`` stamps when the gallery has no
+    ``list_folder_stamps`` (an older or stand-in gallery): the version is then
+    the one it always was."""
     gallery = _gallery_module()
     if gallery is None:
-        return []
+        return [], None
     from app.collection_sync import ordered_frames
 
-    files = gallery.list_folder_files(album.source_folder)
-    return ordered_frames(album, files)
+    lister = getattr(gallery, "list_folder_stamps", None)
+    if lister is None:
+        return ordered_frames(album, gallery.list_folder_files(album.source_folder)), None
+    stamps: dict[str, str] = lister(album.source_folder)
+    return ordered_frames(album, list(stamps)), stamps
 
 
 def _collection_image_loader(album: Any, *, detached: bool = False) -> Any:
@@ -956,10 +971,12 @@ def _collection_status_envelope(device: Device, body: dict[str, Any]) -> dict[st
     album = _bound_album(device.id)
     if album is None:
         return None
+    frames, stamps = _collection_frames_and_stamps(album)
     version = collection_sync.current_version(
         album,
-        _collection_frames(album),
+        frames,
         resync_token=_collection_resync_token(device.id),
+        stamps=stamps,
     )
     return {"id": f"album:{album.id}", "kind": "album", "version": version}
 
@@ -2230,7 +2247,7 @@ def get_collection_manifest(device_id: str) -> Response:
     from app.collection_sync import build_manifest, paged_manifest
 
     began = time.monotonic()
-    frames = _collection_frames(album)
+    frames, stamps = _collection_frames_and_stamps(album)
     resync_token = _collection_resync_token(device.id)
 
     # Render what is missing off this thread and wait a bounded time for it.
@@ -2248,6 +2265,7 @@ def get_collection_manifest(device_id: str) -> Response:
         frames=frames,
         image_loader=_collection_image_loader(album, detached=True),
         budget_s=float(budget),
+        stamps=stamps,
     )
     if pending is not None:
         # Not ready, and the version rule forbids answering with what is: the
@@ -2294,6 +2312,7 @@ def get_collection_manifest(device_id: str) -> Response:
         capacity_bytes=capacity,
         max_frames=max_frames,
         resync_token=resync_token,
+        stamps=stamps,
     )
     manifest = paged_manifest(manifest, request.args.get("cursor"))
     # The album path was previously silent on success, so a device that

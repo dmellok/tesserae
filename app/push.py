@@ -1356,7 +1356,13 @@ class PushManager:
     # -- offline-album frame cache (frame-cache collections, #177) -------
 
     def warm_album_frame(
-        self, frame_id: str, device_id: str, image_bytes: bytes, *, fit: str
+        self,
+        frame_id: str,
+        device_id: str,
+        image_bytes: bytes,
+        *,
+        fit: str,
+        source_stamp: str | None = None,
     ) -> bool:
         """Render one album image for a device into the pre-render cache WITHOUT
         changing the frame the device is currently serving. ``frame_id`` is the
@@ -1389,6 +1395,9 @@ class PushManager:
             info = stamp.get(device_id)
             if info is None:
                 return False
+            if source_stamp is not None:
+                info = dict(info)
+                info["source_stamp"] = source_stamp
             self._album_renders.setdefault(device_id, {})[frame_id] = info
         return True
 
