@@ -153,3 +153,125 @@ def test_todo_include_completed(monkeypatch) -> None:
     # Both needs_action items + the completed one all land.
     assert len(result["items"]) == 3
     assert result["completed_count"] == 1
+
+
+def _fetch_with(monkeypatch, items: list[dict], **options) -> dict:
+    """fetch() against a canned list, with "now" in UTC."""
+    from datetime import UTC
+
+    from plugins.ha_todo import server as widget_server
+
+    class _FakeCore:
+        @staticmethod
+        def is_configured():
+            return True
+
+        @staticmethod
+        def get_state(_eid):
+            return _STATE
+
+        @staticmethod
+        def call_service_with_response(_d, _s, *, data):
+            return {"service_response": {"todo.shopping_list": {"items": items}}}
+
+        @staticmethod
+        def friendly_name(st):
+            return st["attributes"]["friendly_name"]
+
+        @staticmethod
+        def coerce_error(err):
+            return str(err)
+
+    monkeypatch.setattr(widget_server, "_core", lambda: _FakeCore)
+    monkeypatch.setattr(widget_server, "_timezone", lambda: UTC)
+    return widget_server.fetch(
+        {"entity_id": "todo.shopping_list", "max_items": 20, **options}, settings={}, ctx={}
+    )
+
+
+def _dated_items() -> list[dict]:
+    from datetime import UTC, datetime, timedelta
+
+    today = datetime.now(UTC).date()
+
+    def due(offset: int) -> str:
+        return (today + timedelta(days=offset)).isoformat()
+
+    return [
+        {"uid": "1", "summary": "Next month", "status": "needs_action", "due": due(30)},
+        {"uid": "2", "summary": "No date", "status": "needs_action", "due": None},
+        {"uid": "3", "summary": "Tomorrow", "status": "needs_action", "due": due(1)},
+        {"uid": "4", "summary": "Late", "status": "needs_action", "due": due(-2)},
+        {"uid": "5", "summary": "Today", "status": "needs_action", "due": due(0)},
+        {"uid": "6", "summary": "Done", "status": "completed", "due": due(-5)},
+    ]
+
+
+def _names(result: dict) -> list[str]:
+    return [it["summary"] for it in result["items"]]
+
+
+def test_due_options_default_to_the_whole_list_in_its_own_order(monkeypatch) -> None:
+    """A cell saved before the options existed shows what it showed."""
+    result = _fetch_with(monkeypatch, _dated_items())
+    assert _names(result) == ["Next month", "No date", "Tomorrow", "Late", "Today"]
+    assert result["needs_action_count"] == 5 and result["hidden_count"] == 0
+    assert result["show_due"] is True
+
+
+def test_due_window_today_keeps_today_overdue_and_undated(monkeypatch) -> None:
+    result = _fetch_with(monkeypatch, _dated_items(), due_window="today")
+    assert _names(result) == ["No date", "Late", "Today"]
+    assert result["needs_action_count"] == 3 and result["hidden_count"] == 2
+    # The whole list is still counted: nothing was changed in Home Assistant.
+    assert result["total_count"] == 6
+
+
+def test_due_window_days_overdue_and_undated_switches_and_due_order(monkeypatch) -> None:
+    result = _fetch_with(
+        monkeypatch,
+        _dated_items(),
+        due_window="days",
+        due_days=1,
+        include_overdue=False,
+        include_undated=False,
+        sort="due",
+        show_due=False,
+    )
+    assert _names(result) == ["Today", "Tomorrow"]
+    assert result["show_due"] is False
+
+    by_due = _fetch_with(monkeypatch, _dated_items(), sort="due")
+    assert _names(by_due) == ["Late", "Today", "Tomorrow", "Next month", "No date"]
+
+
+def test_the_filter_runs_before_the_limit(monkeypatch) -> None:
+    """With room for one item, it is the one the options choose, not the
+    first in the list."""
+    result = _fetch_with(
+        monkeypatch, _dated_items(), max_items=1, due_window="today", include_undated=False
+    )
+    assert _names(result) == ["Late"]
+    sorted_first = _fetch_with(monkeypatch, _dated_items(), max_items=1, sort="due")
+    assert _names(sorted_first) == ["Late"]
+
+
+def test_a_due_time_is_read_in_the_servers_zone(monkeypatch) -> None:
+    """HA gives a timed item an ISO datetime with its own offset. 23:30 at
+    UTC-5 is the next day in UTC, where this test's server is."""
+    from datetime import UTC, datetime
+
+    today = datetime.now(UTC).date()
+    items = [
+        {
+            "uid": "1",
+            "summary": "Late evening abroad",
+            "status": "needs_action",
+            "due": f"{today.isoformat()}T23:30:00-05:00",
+        },
+        {"uid": "2", "summary": "Unreadable", "status": "needs_action", "due": "soon"},
+    ]
+    result = _fetch_with(monkeypatch, items, due_window="today")
+    # Tomorrow here, so outside today's window; a due date that cannot be
+    # read counts as none, and undated items are kept by default.
+    assert _names(result) == ["Unreadable"]

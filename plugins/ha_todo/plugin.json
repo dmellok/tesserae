@@ -1,7 +1,7 @@
 {
   "tesserae_compat": "1.x",
   "name": "Home Assistant, Todo",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "kind": "widget",
   "locales": ["en", "cs", "de", "es", "fr", "it", "lt", "nb", "nl", "pl", "pt", "sk", "sv", "zh-CN", "zh-TW"],
   "description": "Items from a Home Assistant todo list, built-in shopping list, Google Tasks, Microsoft To-Do, CalDAV, anything exposed as a todo.* entity. Lead with the items needing action; show due dates when the integration sets them. Requires HA 2024.5+ (the todo.get_items service with return_response). Requires the Home Assistant Core plugin.",
@@ -33,6 +33,28 @@
       "help": "How many items to display. The full count appears in the header meta."
     },
     {
+      "name": "due_window",
+      "type": "select",
+      "label": "Due",
+      "default": "all",
+      "choices": [
+        {"value": "all", "label": "Any time"},
+        {"value": "today", "label": "Today"},
+        {"value": "days", "label": "Next few days"}
+      ],
+      "help": "Which items to show by their due date. Today shows what is due today; Next few days adds the days after it. Items left out stay in the list in Home Assistant."
+    },
+    {
+      "name": "due_days",
+      "type": "number",
+      "label": "Days ahead",
+      "default": 7,
+      "min": 1,
+      "max": 365,
+      "show_if": {"due_window": "days"},
+      "help": "How many days after today to include."
+    },
+    {
       "name": "include_completed",
       "type": "boolean",
       "label": "Completed items",
@@ -46,6 +68,42 @@
       "label": "Title",
       "default": "",
       "help": "Blank uses the list's name."
+    },
+    {
+      "name": "include_overdue",
+      "type": "boolean",
+      "label": "Overdue items",
+      "default": true,
+      "advanced": true,
+      "help": "On by default. Off hides items whose due date has passed."
+    },
+    {
+      "name": "include_undated",
+      "type": "boolean",
+      "label": "Items with no due date",
+      "default": true,
+      "advanced": true,
+      "help": "On by default. Off hides items that have no due date."
+    },
+    {
+      "name": "sort",
+      "type": "select",
+      "label": "Order",
+      "default": "list",
+      "advanced": true,
+      "choices": [
+        {"value": "list", "label": "As in the list"},
+        {"value": "due", "label": "By due date"}
+      ],
+      "help": "By due date puts the soonest first and items with no due date last."
+    },
+    {
+      "name": "show_due",
+      "type": "boolean",
+      "label": "Show due dates",
+      "default": true,
+      "advanced": true,
+      "help": "On by default. Off leaves the due date off each row."
     }
   ],
   "render": {

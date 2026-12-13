@@ -662,6 +662,33 @@
     },
     "include_completed": {
       "default": false
+    },
+    "due_window": {
+      "default": "all",
+      "choices": [
+        "all",
+        "today",
+        "days"
+      ]
+    },
+    "due_days": {
+      "default": 7
+    },
+    "include_overdue": {
+      "default": true
+    },
+    "include_undated": {
+      "default": true
+    },
+    "sort": {
+      "default": "list",
+      "choices": [
+        "list",
+        "due"
+      ]
+    },
+    "show_due": {
+      "default": true
     }
   },
   "ha_zones": {
