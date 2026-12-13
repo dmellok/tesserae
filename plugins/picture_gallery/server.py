@@ -51,7 +51,12 @@ from werkzeug.wrappers import Response
 
 from app.image_upload import exif_size
 
-ALLOWED_SUFFIXES = frozenset({".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp"})
+# HEIC and HEIF (an iPhone's own format) are read from a folder like any other
+# photo (#754), but no browser draws them, the renderer's included: every copy
+# that leaves this plugin for one is a JPEG made from the file, which stays as
+# it is on disk.
+HEIF_SUFFIXES = frozenset({".heic", ".heif"})
+ALLOWED_SUFFIXES = frozenset({".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp"}) | HEIF_SUFFIXES
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 _FOLDER_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 ROOT_FOLDER_VALUE = "_root"
@@ -220,26 +225,43 @@ def _target_size(raw_w: str | None, raw_h: str | None) -> tuple[int, int] | None
 
 
 def _sized_path(
-    data_dir: Path, folder_name: str, filename: str, source: Path, target: tuple[int, int]
+    data_dir: Path, folder_name: str, filename: str, source: Path, target: tuple[int, int] | None
 ) -> Path:
     stem = _thumb_path(data_dir, folder_name, filename, source).stem
-    return data_dir / SIZED_DIR / f"{stem}__{target[0]}x{target[1]}"
+    size = f"{target[0]}x{target[1]}" if target else "full"
+    return data_dir / SIZED_DIR / f"{stem}__{size}"
 
 
-def _ensure_sized(source: Path, dest_stem: Path, target: tuple[int, int]) -> Path | None:
+def _with_ext(stem: Path, ext: str) -> Path:
+    """``stem`` with ``ext`` added. Not ``with_suffix``: the stem holds the
+    image's own name, dot and all, and ``with_suffix`` cut it at that dot,
+    taking the date and the size off the end. Every size of an image then
+    shared one copy, and a replaced file kept the copy made from the old one."""
+    return stem.parent / (stem.name + ext)
+
+
+def _ensure_sized(
+    source: Path, dest_stem: Path, target: tuple[int, int] | None, *, always: bool = False
+) -> Path | None:
     """A copy of ``source`` just covering ``target``, or None to serve the
     file itself: it is no bigger than the cell (so nothing to gain, and
-    pre-dithered artwork keeps its exact pixels) or Pillow can't read it."""
+    pre-dithered artwork keeps its exact pixels) or Pillow can't read it.
+
+    ``always`` is for a file no browser can draw (HEIC): a copy is made
+    whatever its size, at the file's own size when there is no ``target`` or
+    the cell is larger, and None then means only that it could not be read."""
     for suffix in (".jpg", ".png"):
-        if dest_stem.with_suffix(suffix).exists():
-            return dest_stem.with_suffix(suffix)
+        if _with_ext(dest_stem, suffix).exists():
+            return _with_ext(dest_stem, suffix)
     try:
         with Image.open(source) as opened:
             fmt = opened.format
             width, height = exif_size(opened)
-            scale = max(target[0] / width, target[1] / height)
+            scale = max(target[0] / width, target[1] / height) if target else 1.0
             if scale > 0.98:
-                return None
+                if not always:
+                    return None
+                scale = 1.0
             size = (max(1, round(width * scale)), max(1, round(height * scale)))
             # JPEG/MPO can shrink in the decoder, before EXIF rotation loads
             # the pixels. Keep the final size based on the original header.
@@ -248,9 +270,12 @@ def _ensure_sized(source: Path, dest_stem: Path, target: tuple[int, int]) -> Pat
             ImageOps.exif_transpose(opened, in_place=True)
             dest_stem.parent.mkdir(parents=True, exist_ok=True)
             photo = fmt in ("JPEG", "MPO", "HEIF", "WEBP")
-            dest = dest_stem.with_suffix(".jpg" if photo else ".png")
+            dest = _with_ext(dest_stem, ".jpg" if photo else ".png")
             tmp = dest.with_suffix(dest.suffix + ".tmp")
-            with opened.resize(size, Image.Resampling.LANCZOS) as img:
+            resized = (
+                opened.copy() if scale == 1.0 else opened.resize(size, Image.Resampling.LANCZOS)
+            )
+            with resized as img:
                 if photo:
                     with img.convert("RGB") as rgb:
                         rgb.save(tmp, format="JPEG", quality=SIZED_JPEG_QUALITY, optimize=True)
@@ -778,6 +803,19 @@ def rendition_path(folder: str, filename: str) -> Path | None:
     return _ensure_rendition(source, _rendition_path(_data_dir(), folder, filename, source))
 
 
+def jpeg_copy_path(folder: str, filename: str) -> Path | None:
+    """Cached full-size JPEG copy of a HEIC or HEIF image, made on first ask.
+    None when the image is unreadable. For consumers that can't take the
+    stored format; the stored file is never touched."""
+    source = resolve_image_path(folder, filename)
+    if source is None:
+        return None
+    data_dir = _data_dir()
+    return _ensure_sized(
+        source, _sized_path(data_dir, folder, filename, source, None), None, always=True
+    )
+
+
 def allowed_suffixes() -> frozenset[str]:
     return ALLOWED_SUFFIXES
 
@@ -852,19 +890,25 @@ def blueprint() -> Blueprint:
         if target_dir is None or not target_dir.exists() or not target_dir.is_dir():
             abort(404)
         target = _target_size(request.args.get("w"), request.args.get("h"))
-        if target is not None:
-            source_str = safe_join(str(target_dir), filename)
-            source = Path(source_str) if source_str is not None else None
-            if (
-                source is not None
-                and source.is_file()
-                and source.suffix.lower() in ALLOWED_SUFFIXES
-            ):
-                sized = _ensure_sized(
-                    source, _sized_path(data_dir, folder, filename, source, target), target
-                )
-                if sized is not None:
-                    return send_file(sized, conditional=True)
+        source_str = safe_join(str(target_dir), filename)
+        source = Path(source_str) if source_str is not None else None
+        readable = (
+            source is not None and source.is_file() and source.suffix.lower() in ALLOWED_SUFFIXES
+        )
+        if readable and source is not None and source.suffix.lower() in HEIF_SUFFIXES:
+            # Never the file itself: nothing that asks here can draw it.
+            copy = _ensure_sized(
+                source, _sized_path(data_dir, folder, filename, source, target), target, always=True
+            )
+            if copy is None:
+                abort(404)
+            return send_file(copy, conditional=True)
+        if target is not None and readable and source is not None:
+            sized = _ensure_sized(
+                source, _sized_path(data_dir, folder, filename, source, target), target
+            )
+            if sized is not None:
+                return send_file(sized, conditional=True)
         return send_from_directory(target_dir, filename)
 
     @bp.get("/folders/<folder>/<path:filename>/thumb")

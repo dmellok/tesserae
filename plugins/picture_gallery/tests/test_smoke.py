@@ -585,3 +585,72 @@ def test_reduced_photo_copy_preserves_rotated_and_mirrored_content(
             actual, wanted = result.getpixel(point), expected.getpixel(point)
             assert isinstance(actual, tuple) and isinstance(wanted, tuple)
             assert max(abs(a - b) for a, b in zip(actual, wanted, strict=True)) < 10
+
+
+def _seed_heic(folder_path: Path, name: str, size: tuple[int, int] = (120, 80)) -> Path:
+    import app.image_upload  # noqa: F401  (registers Pillow's HEIF opener)
+
+    folder_path.mkdir(parents=True, exist_ok=True)
+    out = folder_path / name
+    Image.new("RGB", size, (20, 140, 220)).save(out, format="HEIF")
+    return out
+
+
+def test_a_heic_photo_is_listed_and_served_as_a_jpeg(app: Flask, client: FlaskClient) -> None:
+    """An iPhone's photos in a linked folder were skipped by the extension
+    filter (#754). No browser draws HEIC, the renderer's included, so every
+    copy served is a JPEG made from the file, which is left as it is."""
+    client.post("/setup", data={"password": "abcdefgh", "password_confirm": "abcdefgh"})
+    server = _load_server()
+    plugin = app.config["PLUGIN_REGISTRY"].get("picture_gallery")
+    source = _seed_heic(plugin.data_dir / "phone", "IMG_0001.HEIC")
+    before = source.read_bytes()
+
+    out = server.fetch({"folder": "phone"}, {}, ctx={"data_dir": str(plugin.data_dir)})
+    assert out["filename"] == "IMG_0001.HEIC" and out["count"] == 1
+
+    # Asked for with no size, at a cell smaller than it, and at one larger:
+    # a JPEG each time, never the file itself.
+    for query, size in (("", (120, 80)), ("?w=60&h=40", (60, 40)), ("?w=600&h=400", (120, 80))):
+        data, ctype = _get_image(
+            client, f"/plugins/picture_gallery/folders/phone/IMG_0001.HEIC{query}"
+        )
+        assert ctype == "image/jpeg", query
+        with Image.open(io.BytesIO(data)) as img:
+            assert img.format == "JPEG", query
+            assert img.size == size, query
+    _, thumb_type = _get_image(client, "/plugins/picture_gallery/folders/phone/IMG_0001.HEIC/thumb")
+    assert thumb_type == "image/jpeg"
+    assert source.read_bytes() == before
+
+
+def test_a_portrait_heic_counts_as_portrait(app: Flask) -> None:
+    server = _load_server()
+    plugin = app.config["PLUGIN_REGISTRY"].get("picture_gallery")
+    _seed_heic(plugin.data_dir / "phone", "tall.heif", size=(60, 120))
+    _seed_image(plugin.data_dir / "phone", "wide.jpg", size=(120, 60))
+    out = server.fetch(
+        {"folder": "phone", "orientation": "portrait"}, {}, ctx={"data_dir": str(plugin.data_dir)}
+    )
+    assert out["filename"] == "tall.heif" and out["count"] == 1
+
+
+def test_each_cell_size_and_each_version_of_a_photo_has_its_own_copy(
+    app: Flask, client: FlaskClient
+) -> None:
+    """The sized copy's name lost its size and date at the dot in the image's
+    own name, so the first cell to ask set the copy every other cell was
+    given, and a photo replaced under the same name kept its old copy."""
+    with client.session_transaction() as sess:
+        sess["authed"] = True
+    plugin = app.config["PLUGIN_REGISTRY"].get("picture_gallery")
+    source = _seed_image(plugin.data_dir / "x", "big.jpg", size=(4000, 3000))
+    small, _ = _get_image(client, "/plugins/picture_gallery/folders/x/big.jpg?w=400&h=300")
+    large, _ = _get_image(client, "/plugins/picture_gallery/folders/x/big.jpg?w=800&h=600")
+    assert Image.open(io.BytesIO(small)).size == (400, 300)
+    assert Image.open(io.BytesIO(large)).size == (800, 600)
+
+    Image.new("RGB", (2000, 3000), (0, 0, 0)).save(source, format="JPEG")
+    os.utime(source, (source.stat().st_atime, source.stat().st_mtime + 10))
+    replaced, _ = _get_image(client, "/plugins/picture_gallery/folders/x/big.jpg?w=400&h=300")
+    assert Image.open(io.BytesIO(replaced)).size == (400, 600)

@@ -85,6 +85,9 @@ _NATIVE_CONTENT_TYPES: dict[str, str] = {
 # empty over the API would be a worse answer than a converted copy.
 _RENDITION_SUFFIXES: frozenset[str] = frozenset({".bmp", ".gif"})
 _RENDITION_CONTENT_TYPE = "image/png"
+# A HEIC or HEIF file found in a linked folder (#754): served as a cached
+# JPEG copy. An upload in either format is still stored as JPEG.
+_JPEG_COPY_SUFFIXES: frozenset[str] = frozenset({".heic", ".heif"})
 
 # Decoded format -> (stored suffix, media type). HEIC/HEIF is transcoded
 # to JPEG on the way in: nothing else in Tesserae reads HEIF, so leaving
@@ -221,6 +224,7 @@ def _listable(gallery: Any, folder: str) -> list[str]:
         for name in gallery.list_folder_files(folder)
         if Path(name).suffix.lower() in _NATIVE_CONTENT_TYPES
         or Path(name).suffix.lower() in _RENDITION_SUFFIXES
+        or Path(name).suffix.lower() in _JPEG_COPY_SUFFIXES
     ]
 
 
@@ -257,6 +261,16 @@ def served_image(folder: str, filename: str) -> ServedImage | None:
     native = _NATIVE_CONTENT_TYPES.get(suffix)
     if native is not None:
         return ServedImage(path=source, content_type=native, name=filename, is_rendition=False)
+    if suffix in _JPEG_COPY_SUFFIXES:
+        copy = gallery.jpeg_copy_path(folder, filename)
+        if copy is None:
+            return None
+        return ServedImage(
+            path=Path(copy),
+            content_type="image/jpeg",
+            name=f"{Path(filename).stem}.jpg",
+            is_rendition=True,
+        )
     if suffix not in _RENDITION_SUFFIXES:
         return None
     rendition = gallery.rendition_path(folder, filename)
