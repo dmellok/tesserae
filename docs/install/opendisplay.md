@@ -86,12 +86,15 @@ Set it to **None** to move the tag onto Panel → Rotation, then send the orient
 
 ### Colour conversion and refresh
 
-Two settings under **Rendering** on the tag's page:
+Three settings under **Rendering** on the tag's page:
 
 - **Colour conversion** says who reduces the picture to the tag's colours.
   **Home Assistant**, the default, dithers a full-colour picture its own way.
   **Tesserae** reduces it to the tag's palette the way previews are drawn, and Home Assistant sends it unchanged, so the tag shows what the preview showed.
   Check **Panel → Colour palette** matches the tag before choosing Tesserae.
+- **Dither** applies when Colour conversion is Tesserae.
+  Floyd-Steinberg, the default, mixes dots of the tag's inks to stand for the shades in between, which suits photographs.
+  **None** gives each pixel its nearest ink, which keeps small text and line art crisp on a tag with few inks.
 - **Refresh** is **Full** or **Fast**.
   Fast flashes less on panels that support it and can leave faint ghosting.
 

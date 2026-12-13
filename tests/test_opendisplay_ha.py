@@ -581,6 +581,42 @@ def test_changing_colour_conversion_resends_the_frame(app: Flask, tmp_path: Path
     assert len(calls) == 2
 
 
+def test_the_tags_dither_setting_reduces_the_frame_and_resends_it(
+    app: Flask, tmp_path: Path
+) -> None:
+    """The sender reduced every frame with Floyd-Steinberg, which softens
+    text on a two-ink tag (#682). With Dither set to None each pixel takes
+    its nearest ink, and changing the setting sends the frame again."""
+    import io
+
+    from PIL import Image
+
+    _make_tag(app)
+    _set_panel(app, "kitchen_tag", 80, 40, "landscape", gamut="mono")
+    _patch_cfg(app, "kitchen_tag", colour_conversion="tesserae")
+    # A flat mid grey: dithered it is a mix of both inks, undithered one ink.
+    buf = io.BytesIO()
+    Image.new("RGB", (80, 40), (100, 100, 100)).save(buf, format="PNG")
+    (app.config["RENDERS_DIR"] / "grey01.png").write_bytes(buf.getvalue())
+    app.config["PUSH_MANAGER"]._latest_renders["kitchen_tag"] = {"composition_digest": "grey01"}
+    calls: list[Any] = []
+    media = tmp_path / "media"
+    pub = _publisher(app, media, calls)
+    pub.on_push()
+    assert len({c for _n, c in _sent_frame(media).getcolors(maxcolors=100000)}) == 2
+
+    _patch_cfg(app, "kitchen_tag", dither="none")
+    pub.on_push()
+    assert len(calls) == 2
+    assert {c for _n, c in _sent_frame(media).getcolors(maxcolors=100000)} == {(0, 0, 0)}
+
+    # A value the quantiser does not know falls back to the default.
+    _patch_cfg(app, "kitchen_tag", dither="sparkles")
+    pub.on_push()
+    assert len(calls) == 3
+    assert len({c for _n, c in _sent_frame(media).getcolors(maxcolors=100000)}) == 2
+
+
 def test_fast_refresh_is_passed_to_home_assistant(app: Flask, tmp_path: Path) -> None:
     _make_tag(app)
     _patch_cfg(app, "kitchen_tag", refresh_mode="fast")
