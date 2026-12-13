@@ -181,10 +181,17 @@ max-age=31536000`. Same content-addressed semantics as `/deck/frame/<digest>`; a
 
 ## Version, sync, and orphans
 
-- `version` = `sha256` (truncated to 16 hex) of the manifest **excluding**
-  `version`, `cursor`, and `next_cursor`. Per-device (renders are per-device). It
-  bumps on any change to frame membership, order, digests, `ttl_s`, or the
-  `producer` block, so it is the single change signal.
+- `version` = `sha256` (truncated to 16 hex) of what the device is syncing
+  against: the collection id, each frame's id, position and `ttl_s`, the fit,
+  the `producer` block, and each source file's size and modified time. It
+  bumps on any change to frame membership, order, `ttl_s`, fit or the
+  `producer` block, and when a file is replaced under the same name, so it is
+  the single change signal. It does **not** include the frames' `digest`,
+  `bytes`, `cache` or `url`: those are empty until the server has rendered a
+  frame, and a version that moved as frames were rendered could never be
+  synced against. A replaced file therefore moves the version through its
+  size and modified time, and the manifest then carries its new `digest`
+  under the same `frame_id`.
 - Sync: compare the `/status` `collection.version` against your cached one; on
   mismatch `GET /collection`, then fetch only frames whose `digest` you don't
   already hold.

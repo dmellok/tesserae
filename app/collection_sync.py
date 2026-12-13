@@ -23,7 +23,7 @@ import logging
 import math
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -76,10 +76,12 @@ class _AlbumRenderSource(Protocol):
     ) -> bool: ...
 
 
-# A cheap content signal for an album image, ``name:size:mtime_ns``, or None
-# when no loader is wired. None means "no signal available" and keeps the
-# historical behaviour (any warmed render is current).
-SourceStampLoader = Callable[[str], str | None]
+# A cheap content signal for each album image, ``filename -> "size:mtime_ns"``,
+# taken in ONE scan of the folder per request (the gallery's
+# ``list_folder_stamps``). None means "no signal available" (no gallery, or one
+# without the call) and keeps the historical behaviour: any warmed render is
+# current, and the version does not carry stamps.
+SourceStamps = Mapping[str, str]
 
 
 def _render_is_current(
@@ -87,27 +89,27 @@ def _render_is_current(
     device_id: str,
     frame_id: str,
     filename: str,
-    source_stamp_loader: SourceStampLoader | None,
+    stamps: SourceStamps | None,
 ) -> bool:
     """Whether a warmed render still matches its source file (#684).
 
     The frame id is derived from the filename alone (:func:`frame_id_for`) so
     it stays stable across re-renders and order edits. That also means
-    replacing ``01.jpg`` on disk leaves the id -- and therefore the warmed
-    render -- in place forever: the device keeps playing the old pixels until
-    an album save or a restart clears the cache. When a stamp loader is
-    available, compare the stamp recorded at warm time with the source file's
-    current one; a missing stamp on an old render marks it stale so it is
-    warmed once more and gains one.
+    replacing ``01.jpg`` on disk leaves the id, and therefore the warmed
+    render, in place: without this the old pixels are served until an album
+    save or a restart clears the cache. With stamps, the one recorded at warm
+    time is compared with the file's present one; a render with no stamp (one
+    made before stamps were kept) counts as stale, so it is warmed once more
+    and gains one.
     """
     info = push_mgr.album_render_for(device_id, frame_id)
     if info is None:
         return False
-    if source_stamp_loader is None:
+    if stamps is None:
         return True
-    stamp = source_stamp_loader(filename)
+    stamp = stamps.get(filename)
     if stamp is None:
-        return True  # Source unstat-able: don't invalidate on a transient read error.
+        return True  # The file is not in this scan: nothing to compare with.
     return str(info.get("source_stamp") or "") == stamp
 
 
@@ -292,7 +294,7 @@ class AlbumWarmer:
         push_mgr: _AlbumRenderSource,
         image_loader: Callable[[str], bytes | None],
         fit: str,
-        source_stamp_loader: SourceStampLoader | None = None,
+        stamps: SourceStamps | None = None,
     ) -> WarmJob:
         """The pass rendering for ``device_id``: the one already running, or a
         new one over ``frames`` (``(frame_id, filename)`` pairs)."""
@@ -304,7 +306,7 @@ class AlbumWarmer:
             self._jobs[device_id] = job
         threading.Thread(
             target=self._run,
-            args=(job, push_mgr, image_loader, fit, source_stamp_loader),
+            args=(job, push_mgr, image_loader, fit, stamps),
             name=f"album-warm-{device_id}",
             daemon=True,
         ).start()
@@ -316,32 +318,27 @@ class AlbumWarmer:
         push_mgr: _AlbumRenderSource,
         image_loader: Callable[[str], bytes | None],
         fit: str,
-        source_stamp_loader: SourceStampLoader | None = None,
+        stamps: SourceStamps | None = None,
     ) -> None:
         try:
             for frame_id, filename in job.frames:
                 began = time.monotonic()
                 ok = False
                 try:
-                    if _render_is_current(
-                        push_mgr, job.device_id, frame_id, filename, source_stamp_loader
-                    ):
+                    if _render_is_current(push_mgr, job.device_id, frame_id, filename, stamps):
                         ok = True
                     else:
+                        # The stamp was taken by the request's folder scan,
+                        # BEFORE the bytes are read here. A file replaced in
+                        # between is stored with the older stamp and the newer
+                        # pixels, so the next scan finds a mismatch and warms
+                        # it once more. The other order (read, then stat)
+                        # would store new stamp + old pixels: stale for good.
+                        stamp = stamps.get(filename) if stamps is not None else None
                         image_bytes = image_loader(filename)
-                        stamp = source_stamp_loader(filename) if source_stamp_loader else None
-                        if stamp is None:
-                            ok = image_bytes is not None and push_mgr.warm_album_frame(
-                                frame_id, job.device_id, image_bytes, fit=fit
-                            )
-                        else:
-                            ok = image_bytes is not None and push_mgr.warm_album_frame(
-                                frame_id,
-                                job.device_id,
-                                image_bytes,
-                                fit=fit,
-                                source_stamp=stamp,
-                            )
+                        ok = image_bytes is not None and push_mgr.warm_album_frame(
+                            frame_id, job.device_id, image_bytes, fit=fit, source_stamp=stamp
+                        )
                 except Exception:
                     logger.exception(
                         "collection warm: frame raised album=%s frame=%s device=%s",
@@ -383,7 +380,7 @@ def warm_for_manifest(
     frames: list[tuple[str, str]],
     image_loader: Callable[[str], bytes | None],
     budget_s: float,
-    source_stamp_loader: SourceStampLoader | None = None,
+    stamps: SourceStamps | None = None,
 ) -> tuple[WarmJob | None, int]:
     """Render the album's missing frames for a manifest request, waiting at
     most ``budget_s``. Returns ``(pending, started_cold)``: ``pending`` is the
@@ -399,9 +396,7 @@ def warm_for_manifest(
     started_cold: int | None = None
     while True:
         missing = [
-            f
-            for f in frames
-            if not _render_is_current(push_mgr, device_id, f[0], f[1], source_stamp_loader)
+            f for f in frames if not _render_is_current(push_mgr, device_id, f[0], f[1], stamps)
         ]
         if started_cold is None:
             started_cold = len(missing)
@@ -415,7 +410,7 @@ def warm_for_manifest(
             push_mgr=push_mgr,
             image_loader=image_loader,
             fit=album.fit,
-            source_stamp_loader=source_stamp_loader,
+            stamps=stamps,
         )
         if not job.wait(deadline - time.monotonic()):
             return job, started_cold
@@ -439,6 +434,7 @@ def collection_version(
     frames: list[tuple[str, str]],
     *,
     resync_token: str | None = None,
+    stamps: SourceStamps | None = None,
 ) -> str:
     """The collection version for an album on a device.
 
@@ -462,7 +458,12 @@ def collection_version(
       what a device re-syncs for;
     * ``fit``, because changing it re-renders every frame to different bytes
       and drops the warm cache;
-    * the playback block the firmware honours.
+    * the playback block the firmware honours;
+    * each file's stamp (``stamps``, size and modified time from one scan of
+      the folder), so a file replaced under the same name moves the version
+      (#684). The frame id comes from the name alone and would not. A stamp is
+      a fact about the source file, not about a render, so it is the same on
+      ``/status`` and on the manifest endpoint, warm or cold.
 
     Warming is a server-side cache-fill detail and is deliberately absent. A
     frame's digest still drives which frames a device FETCHES, through the
@@ -488,7 +489,14 @@ def collection_version(
         "producer": _producer(album),
         "frames": [
             {"frame_id": frame_id, "position": position, "ttl_s": _ALBUM_TTL_S}
-            for position, (frame_id, _filename) in enumerate(frames)
+            if stamps is None
+            else {
+                "frame_id": frame_id,
+                "position": position,
+                "ttl_s": _ALBUM_TTL_S,
+                "stamp": stamps.get(filename, ""),
+            }
+            for position, (frame_id, filename) in enumerate(frames)
         ],
     }
     blob = json.dumps(identity, sort_keys=True, separators=(",", ":"))
@@ -534,6 +542,7 @@ def build_manifest(
     capacity_bytes: int | None = None,
     max_frames: int | None = None,
     resync_token: str | None = None,
+    stamps: SourceStamps | None = None,
 ) -> dict[str, Any]:
     """The collection manifest for one device, per ``docs/dev/frame-cache.md``.
 
@@ -552,7 +561,7 @@ def build_manifest(
 
     ``resync_token`` forces a version change without a content change; it must
     match what the ``/status`` version check used, or the two disagree on every
-    beat and the device re-syncs forever."""
+    beat and the device re-syncs forever. The same holds for ``stamps``."""
     cap_count = max_frames if (max_frames and max_frames > 0) else DEFAULT_MAX_FRAMES
     budget = capacity_bytes if (capacity_bytes and capacity_bytes > 0) else None
 
@@ -646,7 +655,9 @@ def build_manifest(
     }
     # Computed from the album, NOT from the body above: the body carries warm
     # state, and the same call on the /status path has not warmed anything.
-    manifest["version"] = collection_version(album, frames, resync_token=resync_token)
+    manifest["version"] = collection_version(
+        album, frames, resync_token=resync_token, stamps=stamps
+    )
     return manifest
 
 
@@ -704,6 +715,7 @@ def current_version(
     frames: list[tuple[str, str]],
     *,
     resync_token: str | None = None,
+    stamps: SourceStamps | None = None,
 ) -> str:
     """The collection version to announce on ``/status``.
 
@@ -713,7 +725,7 @@ def current_version(
     the heartbeat path stops walking frames and stat-ing artifacts entirely.
 
     """
-    return collection_version(album, frames, resync_token=resync_token)
+    return collection_version(album, frames, resync_token=resync_token, stamps=stamps)
 
 
 def frame_entry_by_digest(

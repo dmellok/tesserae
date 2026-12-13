@@ -644,6 +644,35 @@ def list_folder_files(folder: str) -> list[str]:
     return [p.name for p in _list_images(_folder_path(folder, data_dir))]
 
 
+def list_folder_stamps(folder: str) -> dict[str, str]:
+    """Public: ``filename -> "size:mtime_ns"`` for a folder's images, in the
+    same order as :func:`list_folder_files`, from one scan of the folder with
+    one stat a file. The offline-album producer uses it to tell that a file
+    was replaced under the same name (#684) without reading any image."""
+    data_dir = _data_dir()
+    if folder and folder != ROOT_FOLDER_VALUE and not _FOLDER_NAME_RE.match(folder):
+        return {}
+    target = _folder_path(folder, data_dir)
+    if target is None:
+        return {}
+    found: dict[str, str] = {}
+    try:
+        with os.scandir(target) as entries:
+            for entry in entries:
+                if Path(entry.name).suffix.lower() not in ALLOWED_SUFFIXES:
+                    continue
+                try:
+                    if not entry.is_file():
+                        continue
+                    st = entry.stat()
+                except OSError:
+                    continue
+                found[entry.name] = f"{st.st_size}:{st.st_mtime_ns}"
+    except OSError:
+        return {}
+    return {p.name: found[p.name] for p in sorted(target / name for name in found)}
+
+
 # ----- storage adapter (public, for the Companion API) ----------------
 #
 # The Companion Gallery surface (#225) reads and writes the same storage

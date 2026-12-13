@@ -481,15 +481,17 @@ def test_a_resync_does_not_show_the_app_phantom_drift(app: Flask, auth: dict[str
     assert after["desired_version"] != before["desired_version"]
 
     # ...and it matches what the display is actually told to sync to.
-    from app.rest_api import _collection_frames
+    from app.rest_api import _collection_frames_and_stamps
 
     with app.test_request_context():
         album = app.config["ALBUM_STORE"].get("holidays")
         assert album is not None
+        frames, stamps = _collection_frames_and_stamps(album)
         device_facing = collection_sync.current_version(
             album,
-            _collection_frames(album),
+            frames,
             resync_token=app.config["COLLECTION_RESYNC_STORE"].token("frame01"),
+            stamps=stamps,
         )
     assert after["desired_version"] == device_facing
 

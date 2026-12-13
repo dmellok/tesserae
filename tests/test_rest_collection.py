@@ -688,6 +688,43 @@ def test_an_album_change_still_moves_the_version(app: Flask) -> None:
     assert _status_collection(app, client, token)["version"] != after_order, "fit"
 
 
+def test_a_file_replaced_under_the_same_name_reaches_a_synced_display(app: Flask) -> None:
+    """#684: a script replaces ``a.png`` with a new picture under the same
+    name. The frame id comes from the name, so nothing else moves. The version
+    on /status has to move, or a display with the album on its card never asks
+    for the manifest; the manifest has to carry the new picture's digest under
+    the same frame id; and the two versions have to agree, before and after."""
+    import os
+
+    client = app.test_client()
+    token = _register_esp32(app, client, "frame01")
+    _seed_real_images(app, ["a.png", "b.png"])
+    _bind_album(app, "frame01")
+
+    before = _status_collection(app, client, token)["version"]
+    first = client.get("/api/v1/device/frame01/collection", headers=_auth(token)).get_json()
+    assert first["version"] == before
+    assert _status_collection(app, client, token)["version"] == before, "settled"
+    old = {f["frame_id"]: f["digest"] for f in first["frames"]}
+
+    target = _gallery_dir(app, "holidays") / "a.png"
+    buf = io.BytesIO()
+    Image.new("RGB", (240, 160), (250, 240, 10)).save(buf, "PNG")
+    target.write_bytes(buf.getvalue())
+    stat = target.stat()
+    os.utime(target, ns=(stat.st_atime_ns, stat.st_mtime_ns + 5_000_000_000))
+
+    after = _status_collection(app, client, token)["version"]
+    assert after != before, "the display is never told to sync"
+    second = client.get("/api/v1/device/frame01/collection", headers=_auth(token)).get_json()
+    assert second["version"] == after
+    new = {f["frame_id"]: f["digest"] for f in second["frames"]}
+    assert list(new) == list(old), "frame ids stay put"
+    changed = [fid for fid in new if new[fid] != old[fid]]
+    assert len(changed) == 1, "only the replaced picture is fetched again"
+    assert _status_collection(app, client, token)["version"] == after, "and it settles"
+
+
 def test_a_device_with_smaller_caps_still_agrees_on_the_version(app: Flask) -> None:
     """Caps shape which frames are offered for caching, but they are not in the
     version, so a device advertising something other than the default must not
@@ -721,10 +758,17 @@ def _gate_album_warms(app: Flask, monkeypatch: pytest.MonkeyPatch) -> tuple[thre
     gate = threading.Event()
     calls: list[str] = []
 
-    def slow(frame_id: str, device_id: str, image_bytes: bytes, *, fit: str) -> bool:
+    def slow(
+        frame_id: str,
+        device_id: str,
+        image_bytes: bytes,
+        *,
+        fit: str,
+        source_stamp: str | None = None,
+    ) -> bool:
         assert gate.wait(20), "test never opened the gate"
         calls.append(frame_id)
-        return bool(real(frame_id, device_id, image_bytes, fit=fit))
+        return bool(real(frame_id, device_id, image_bytes, fit=fit, source_stamp=source_stamp))
 
     monkeypatch.setattr(push_mgr, "warm_album_frame", slow)
     return gate, calls
