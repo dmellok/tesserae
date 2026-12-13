@@ -243,6 +243,13 @@ def _quiet_sleep_through_s(device: Device) -> int | None:
     return min(int((ends - now).total_seconds()) + _QUIET_SLEEP_MARGIN_S, _QUIET_SLEEP_MAX_S)
 
 
+def quiet_sleep_through_s(device: Device) -> int | None:
+    """Seconds to the end of the quiet window this device is inside and was
+    asked to sleep through, or ``None``. For a caller that sets a sleep of
+    its own and must make the same stretch :func:`next_poll_decision` makes."""
+    return _quiet_sleep_through_s(device)
+
+
 def quiet_touch_off(device: Device) -> bool:
     """True when this device is inside a quiet window that asked for its
     touchscreen to be off. The REST status response then reports
