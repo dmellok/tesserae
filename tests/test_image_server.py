@@ -97,6 +97,9 @@ def app(tmp_path: Path) -> Flask:
         ("  http://nas:1234/v1/ ", "http://nas:1234/v1"),
         ("192.168.1.20:1234/v1", "http://192.168.1.20:1234/v1"),
         ("https://img.example/v1", "https://img.example/v1"),
+        ("HTTP://nas:1234/v1", "HTTP://nas:1234/v1"),
+        ("file:///etc/passwd", ""),
+        ("ftp://nas/v1", ""),
     ],
 )
 def test_an_address_is_cleaned(typed: str, clean: str) -> None:

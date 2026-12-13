@@ -93,10 +93,14 @@ def _setting(name: str) -> str:
 
 def clean_url(value: str) -> str:
     """An address as typed, made usable: no spaces or trailing slash, and
-    ``http://`` when no scheme was given. Empty stays empty."""
+    ``http://`` when no scheme was given. Empty stays empty, and so does
+    anything that is not a web address (``file://``, ``ftp://``): the server
+    is only ever asked over HTTP."""
     url = (value or "").strip().rstrip("/")
     if url and "://" not in url:
         url = f"http://{url}"
+    if not url.lower().startswith(("http://", "https://")):
+        return ""
     return url
 
 
