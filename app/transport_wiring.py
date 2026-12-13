@@ -34,6 +34,7 @@ from app import (
     overlay_sync,
     renderer_loader,
 )
+from app.device_loader import drop_battery_readings, marked_no_battery
 from app.device_service import awake_poll_interval_s
 from app.discovery import DiscoveryCache, device_id_from_status_topic
 from app.embedded_broker import EmbeddedBroker
@@ -366,6 +367,11 @@ def record_status_heartbeat(
     received_at = time.time()
     prev_entry = status_cache.get(device.id, {})
     prev = prev_entry.get("parsed", {})
+    # A display marked "No battery (powered)": neither this beat's reading nor
+    # the last one kept is carried on (#704).
+    if marked_no_battery(device):
+        prev = dict(prev)
+    drop_battery_readings(device, parsed, prev)
     merged = merge_status_parsed(prev, parsed)
     entry: dict[str, Any] = {"received_at": received_at, "parsed": merged}
     # OTA state report (#121): a device speaking OTA reports where it is in the

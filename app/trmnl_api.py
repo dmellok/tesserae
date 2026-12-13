@@ -44,7 +44,7 @@ from typing import Any
 from flask import Blueprint, Flask, Response, current_app, jsonify, request, url_for
 
 from app import device_poll
-from app.device_loader import Device, DeviceRegistry
+from app.device_loader import Device, DeviceRegistry, drop_battery_readings
 from app.discovery import record_trmnl_discovery
 from app.render_signing import sign_render_query
 
@@ -541,7 +541,8 @@ def _update_status_from_headers(device: Device) -> dict[str, Any]:
     payload = json.dumps(_headers_as_dict()).encode("utf-8")
     parsed = device.parse_status(payload)
     cache = _device_status()
-    prev = cache.get(device.id, {}).get("parsed", {})
+    prev = dict(cache.get(device.id, {}).get("parsed", {}))
+    drop_battery_readings(device, parsed, prev)  # "No battery (powered)", #704
     merged = merge_status_parsed(prev, parsed)
     received_at = time.time()
     cache[device.id] = {

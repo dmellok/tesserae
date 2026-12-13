@@ -577,9 +577,31 @@ def supports_capability(device: Any, name: str) -> bool:
 
 def has_battery(device: Any) -> bool:
     """Whether the device may run on a battery. ``"battery": false`` in its
-    kind's manifest says it is mains powered; absent means it may."""
+    kind's manifest says it is mains powered; absent means it may. A display
+    marked "No battery (powered)" carries the same ``false`` (#704)."""
     manifest = getattr(device, "manifest", None)
     return not (isinstance(manifest, dict) and manifest.get("battery") is False)
+
+
+def marked_no_battery(device: Any) -> bool:
+    """Whether the operator marked this display "No battery (powered)"."""
+    manifest = getattr(device, "manifest", None)
+    return isinstance(manifest, dict) and manifest.get("no_battery") is True
+
+
+# What a display says of its battery in a heartbeat.
+BATTERY_STATUS_KEYS = ("battery_pct", "battery_mv")
+
+
+def drop_battery_readings(device: Any, *parsed: dict[str, Any]) -> None:
+    """Take the battery out of each parsed heartbeat of a display marked
+    "No battery (powered)". A board with no cell fitted reads a floating pin
+    and reports whatever it finds there (#704)."""
+    if not marked_no_battery(device):
+        return
+    for block in parsed:
+        for key in BATTERY_STATUS_KEYS:
+            block.pop(key, None)
 
 
 def uses_renderer_settings(device: Any) -> bool:
@@ -717,6 +739,12 @@ def load_instance_file(
     # absent means no display correction applied to raw firmware readings.
     if isinstance(raw_inst.get("battery_offset"), dict):
         inst_manifest["battery_offset"] = dict(raw_inst["battery_offset"])
+    # "No battery (powered)" (#704): this display is wired, whatever its kind
+    # may run on. It then reads as a mains kind does everywhere has_battery()
+    # is asked, and its battery readings are dropped as they arrive.
+    if raw_inst.get("no_battery") is True:
+        inst_manifest["no_battery"] = True
+        inst_manifest["battery"] = False
     # Per-device access token, currently only TRMNL devices use this
     # (HTTP-polled clients identify themselves by token in lieu of MQTT
     # topics). Carry it through so app.trmnl_api can look up the

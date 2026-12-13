@@ -42,6 +42,7 @@ from app.device_loader import (
     Device,
     has_battery,
     has_buttons,
+    marked_no_battery,
     supports_capability,
     uses_renderer_settings,
 )
@@ -1424,9 +1425,12 @@ def _build_device_section(store: Any, device: Device) -> dict[str, Any] | None:
         "battery_offset": (device.manifest.get("battery_offset") or {} if is_instance else {}),
         "battery_offset_endpoint": (
             url_for("auth.devices_update_battery_offset", instance_id=device.id)
-            if is_instance and has_battery(device)
+            if is_instance and (has_battery(device) or marked_no_battery(device))
             else None
         ),
+        # "No battery (powered)" (#704): the Power section stays, with the
+        # switch alone, so it can be turned off again.
+        "no_battery": is_instance and marked_no_battery(device),
         # Per-device locale override (see app.locale_resolve).
         # Instances-only, same reasoning as quiet_hours /
         # battery_offset above: a kind's own manifest isn't
