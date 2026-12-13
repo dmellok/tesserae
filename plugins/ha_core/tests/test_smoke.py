@@ -8,6 +8,7 @@ import json
 import threading
 import urllib.error
 
+import pytest
 from flask import Flask
 
 _STATES = [
@@ -773,3 +774,60 @@ def test_dropped_event_stream_hands_back_to_rest(app, monkeypatch):
     app.config["SCHEDULER"]._ha_state_listener(_RetryStop(1))
     assert not evaluator._ha_streaming
     assert not evaluator._ha_fresh
+
+
+def test_statistics_are_read_over_the_websocket_api(app: Flask, monkeypatch) -> None:
+    """Long-term statistics (an hour's mean, lowest and highest) are only to
+    be had over HA's WebSocket API; a start in milliseconds or as an ISO time
+    reads as seconds, and an entity with none gives an empty list."""
+    core = _core(app)
+    core._history_cache.clear()
+    socket = _FakeSocket(
+        [
+            {"type": "auth_required"},
+            {"type": "auth_ok"},
+            {
+                "id": 1,
+                "type": "result",
+                "success": True,
+                "result": {
+                    "sensor.lounge_temp": [
+                        {"start": 1_700_003_600_000, "mean": 21.5, "min": 21.0, "max": 22.0},
+                        {"start": "2023-11-14T22:13:20+00:00", "mean": 20.0, "min": 19, "max": 21},
+                        "nonsense",
+                    ]
+                },
+            },
+        ]
+    )
+    _fake_connect(monkeypatch, socket)
+    with app.app_context():
+        _configure(app)
+        rows = core.statistics("sensor.lounge_temp", hours=72)
+        # Asked again inside the cache's time, HA is not asked again.
+        assert core.statistics("sensor.lounge_temp", hours=72) is rows
+    sent = socket.sent[1]
+    assert sent["type"] == "recorder/statistics_during_period"
+    assert sent["statistic_ids"] == ["sensor.lounge_temp"]
+    assert sent["period"] == "hour" and sent["types"] == ["mean", "min", "max"]
+    assert rows == [
+        {"start": 1_700_000_000.0, "mean": 20.0, "min": 19, "max": 21},
+        {"start": 1_700_003_600.0, "mean": 21.5, "min": 21.0, "max": 22.0},
+    ]
+
+
+def test_statistics_refused_raise(app: Flask, monkeypatch) -> None:
+    core = _core(app)
+    core._history_cache.clear()
+    socket = _FakeSocket(
+        [
+            {"type": "auth_required"},
+            {"type": "auth_ok"},
+            {"id": 1, "type": "result", "success": False, "error": {"message": "no recorder"}},
+        ]
+    )
+    _fake_connect(monkeypatch, socket)
+    with app.app_context():
+        _configure(app)
+        with pytest.raises(RuntimeError, match="no recorder"):
+            core.statistics("binary_sensor.door", hours=100)

@@ -6,6 +6,8 @@ The screen reports your touch; Tesserae runs the action on the server.
 - Add actions in the dashboard editor. Any dashboard can have them.
 - Build touch support into a client through the REST device API. See [Client side](#client-side-any-device).
 
+For a page the screen draws itself, so a tap answers at once, see [Control panels](control-panels.md).
+
 ## Requirements
 
 1. A touchscreen. The Seeed reTerminal E1003 is the reference device.

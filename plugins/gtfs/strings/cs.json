@@ -18,6 +18,8 @@
   "min_to_leave": "min do odchodu",
   "leave_now": "vyrazit teď",
   "arriving": "přijíždí",
+  "departs": "odjezd",
+  "leave_by": "vyrazit v",
   "cancelled": "Zrušeno",
   "to": "směr",
   "nothing_approaching": "Nic nejede"

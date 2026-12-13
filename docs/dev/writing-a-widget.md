@@ -308,7 +308,7 @@ and must not match a bundled widget.
 
 Uploading the same id again replaces it. **Remove** on the widget's row
 deletes it. A widget with an admin page (`blueprint()` in `server.py`) needs
-a restart before that page appears; the top bar offers one.
+a restart before that page appears; a **Restart required** button offers one.
 
 A widget's `server.py` runs on your server with the same access as Tesserae
 itself, so upload only code you wrote or have read.

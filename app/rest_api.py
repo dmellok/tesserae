@@ -1176,11 +1176,13 @@ def _pending_ota(device: Device, body: dict[str, Any]) -> dict[str, str] | None:
     return _staged_ota(device, advertised) or _released_ota(device, body)
 
 
-def _should_request_logs(device: Device, new_diag: dict[str, Any] | None) -> bool:
+def _should_request_logs(device: Device, new_report: bool) -> bool:
     """Whether this /status response carries ``logs.upload``. Only for a
     device that advertised ``logs.schema >= 1``; then either a wake of the
     operator's collection window (spent here, once per response that asks)
-    or a new ``diag`` with auto-collect on error switched on."""
+    or a new ``diag`` or ``restart`` (``new_report``) with auto-collect on
+    error switched on. The log a restart note comes with is the one kept
+    across that restart, which shows what used the memory up."""
     store = current_app.config.get("DEVICE_LOGS")
     if store is None:
         return False
@@ -1195,7 +1197,7 @@ def _should_request_logs(device: Device, new_diag: dict[str, Any] | None) -> boo
             return True
     except Exception:
         current_app.logger.exception("rest /status: log collection failed for device=%s", device.id)
-    if new_diag is None:
+    if not new_report:
         return False
     app_section = _settings().get_section("app") or {}
     return bool(app_section.get("device_logs_auto_on_error", True))
@@ -1899,9 +1901,9 @@ def post_status(device_id: str) -> Response:
     from app.transport_wiring import record_status_heartbeat
 
     events = _events()
-    new_diag = None
+    new_report = False
     if events is not None:
-        new_diag = record_status_heartbeat(
+        new_report = record_status_heartbeat(
             app=current_app._get_current_object(),  # type: ignore[attr-defined]
             device=device,
             payload=request.get_data() or b"",
@@ -2035,9 +2037,10 @@ def post_status(device_id: str) -> Response:
     if ota is not None:
         response["ota"] = ota
     # Device log upload: ask for this wake's log while the operator has
-    # collection running, or once for a new failure report on this beat.
-    # Top-level, never inside config (the device persists config to NVS).
-    if _should_request_logs(device, new_diag):
+    # collection running, or once for a new failure report or restart note
+    # on this beat. Top-level, never inside config (the device persists
+    # config to NVS).
+    if _should_request_logs(device, new_report):
         response["logs"] = {"upload": True}
     # Deck cache: repeat the bound deck's current version so a capable
     # device knows when its SD cache is stale and re-syncs the manifest.
@@ -2454,7 +2457,12 @@ def _build_manifest_for(device: Device, wanted: str) -> dict[str, Any] | None:
         # means lost: re-anchor rather than downgrade the device.
         recovered = _reanchored()
         if recovered is not None:
-            current_app.logger.warning(
+            # A page with no tap areas and no live text has an empty sidecar
+            # on every fetch, and its cached manifest is the same empty one a
+            # rebuild would give. Only a populated manifest was lost (#685).
+            lost = bool(recovered.get("regions") or recovered.get("text"))
+            current_app.logger.log(
+                logging.WARNING if lost else logging.DEBUG,
                 "rest: manifest sidecar missing for comp=%s; re-anchored cached "
                 "manifest for device=%s",
                 comp_digest,

@@ -510,7 +510,7 @@ def install() -> Response | tuple[Response, int]:
     return _outcome(
         True,
         f"Installed {entry.name} v{result.version}. Click "
-        '"Restart required" in the top bar when you\'re done installing '
+        '"Restart required" when you\'re done installing '
         "to load it (you can queue more installs first).",
         installed=True,
         version=result.version,
@@ -572,13 +572,13 @@ def update_all() -> Response:
     if updated and not failed:
         message = (
             f"Updated {len(updated)} widget{'s' if len(updated) != 1 else ''}: {names}. "
-            'Click "Restart required" in the top bar to load the new versions.'
+            'Click "Restart required" to load the new versions.'
         )
     elif updated:
         message = (
             f"Updated {len(updated)} ({names}); {len(failed)} failed: "
             + "; ".join(f"{f['name']}: {f['message']}" for f in failed)
-            + '. Click "Restart required" in the top bar to load the ones that worked.'
+            + '. Click "Restart required" to load the ones that worked.'
         )
     else:
         message = "No widget could be updated: " + "; ".join(
@@ -618,10 +618,7 @@ def uninstall() -> Response:
     msg = f"Uninstalled {catalog_id}."
     if delete_data:
         msg += " Plugin data dir(s) also removed."
-    msg += (
-        ' Click "Restart required" in the top bar when you\'re done'
-        " to drop it from the running registry."
-    )
+    msg += ' Click "Restart required" when you\'re done to drop it from the running registry.'
     return _outcome(True, msg, installed=False)
 
 
@@ -733,7 +730,7 @@ def upload_widget() -> Response:
     msg = f"Installed {result['name']} ({result['id']} v{result['version']})."
     if result["blueprint"]:
         _mark_restart_pending()
-        msg += ' Its admin page appears after a restart: click "Restart required" in the top bar.'
+        msg += ' Its admin page appears after a restart: click "Restart required".'
     flash(msg, "ok")
     return back
 

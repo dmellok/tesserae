@@ -93,3 +93,15 @@ def test_touches_reach_the_screen_only_while_demo_is_on(app: Flask) -> None:
     assert _parse(next(chunks)) == ("touch", {"touches": []})
     assert client.post(play, json={"script": "0 tap 10 10"}).status_code == 403
     assert json.dumps(client.get("/devices/native/sticky/demo.json").get_json())
+
+
+def test_demo_shows_where_the_screen_is_touched_until_it_is_turned_off(app: Flask) -> None:
+    client = app.test_client()
+    _register(app, client)
+    client.put("/devices/native/sticky/scene.json", json=SCENE)
+    hub = app.config["NATIVE_HUB"]
+    client.post("/devices/native/sticky/demo", json={"on": True})
+    # Held, so a screen that connects later is told it with the other values.
+    assert hub.local("sticky")["_touch_mark"] is True
+    client.post("/devices/native/sticky/demo", json={"on": False})
+    assert hub.local("sticky")["_touch_mark"] is False

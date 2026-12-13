@@ -259,12 +259,12 @@ APP_FIELDS: list[dict[str, Any]] = [
         "default": True,
         "group": "network",
         "help": (
-            "When a panel reports a failed paint or an abnormal reset on its next "
-            "check-in, ask it to upload its log on that same wake, so the device "
-            "page shows what happened without a USB cable. Only firmware that "
-            "supports log upload is asked, once per failure. The log holds "
-            "timings, the Wi-Fi network name, signal and IP address, never "
-            "passwords or tokens."
+            "When a panel reports a failed paint, an abnormal reset or a restart "
+            "from its screen on its next check-in, ask it to upload its log on "
+            "that same wake, so the device page shows what happened without a USB "
+            "cable. Only firmware that supports log upload is asked, once per "
+            "report. The log holds timings, the Wi-Fi network name, signal and IP "
+            "address, never passwords or tokens."
         ),
     },
     {
@@ -461,6 +461,20 @@ APP_FIELDS: list[dict[str, Any]] = [
             "Costs ~150 MB of idle RAM; turn off if you're on a constrained host "
             "(1 GB Pi, tight VM). Each render still runs in a fresh browser context "
             "so cookies / localStorage never leak between dashboards."
+        ),
+    },
+    {
+        "name": "crisp_text",
+        "type": "switch",
+        "label": "Crisp text (no anti-aliasing)",
+        "default": False,
+        "group": "display",
+        "help": (
+            "Draws text without the grey pixels round each letter, so on a black-and-white "
+            "or six-colour panel the strokes come out solid instead of frayed. It applies "
+            "to every dashboard this server draws, so a greyscale panel loses its smooth "
+            "text too. Takes effect from the next render. Linux and Docker only: Chromium "
+            "on macOS and Windows does not take it."
         ),
     },
     {

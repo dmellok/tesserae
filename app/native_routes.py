@@ -69,7 +69,7 @@ from flask import (
 )
 from werkzeug.wrappers import Response
 
-from app import experiments, native_credits, native_kit, native_pictures
+from app import experiments, native_convert, native_credits, native_kit, native_pictures
 from app.device_loader import Device, DeviceRegistry
 
 bp_device = Blueprint("native_device", __name__, url_prefix="/api/v1/device")
@@ -1074,11 +1074,15 @@ def start_timetable(app: Flask) -> None:
 SENT_PICTURE = "_sent"
 SENT_ON = "_sent_on"
 SENT_CLOSE = "_sent.close"
-# What a lit screen's own sheet sends: the panel chosen there, and the level
-# its light was set to (a share of what the scene's "rest" allows).
+# What a lit screen's own sheet sends: the panel chosen there, the level its
+# light was set to (a share of what the scene's "rest" allows), how firm a
+# touch is taken, and whether the ring where the glass is touched shows.
 SHEET_PANEL = "_panel"
 SHEET_LIGHT = "_light"
 SHEET_LIGHT_LEAST = 10
+SHEET_TOUCH = "_touch"
+SHEET_TOUCHES = ("light", "normal", "firm")
+SHEET_TOUCH_RING = "_touch_ring"
 SENT_FOR_S = 60
 _SENT_CLOSES = ("tap", "double", "none")
 # After its time on the glass, a little longer before the scene goes back, so
@@ -1194,9 +1198,23 @@ def device_scene(device: Device, *, seen: bool = False) -> dict[str, Any]:
     if len(listed) > 1:
         scene["_panels"] = [{"id": p["id"], "name": p["name"]} for p in listed]
     scene["_credits"] = native_credits.shown()
-    light = _state(device).get("light")
+    kept = _state(device)
+    light = kept.get("light")
     if isinstance(light, int) and not isinstance(light, bool) and SHEET_LIGHT_LEAST <= light < 100:
         scene["light"] = light
+    # And how firm a touch is taken there, and whether the ring where the glass
+    # is touched shows. What a hand chose wins over what the scene says; Normal
+    # and off are the renderer's own, said by leaving the key out.
+    touch = kept.get("touch")
+    if touch in ("light", "firm"):
+        scene["touch"] = touch
+    elif touch == "normal":
+        scene.pop("touch", None)
+    ring = kept.get("touch_ring")
+    if ring is True:
+        scene["touch_ring"] = True
+    elif ring is False:
+        scene.pop("touch_ring", None)
     # And how the glass hangs, for a lit screen that is turned: its firmware
     # lays the page out for that and turns the picture and the touches.
     if device_turn(device):
@@ -1303,7 +1321,25 @@ def _going_on(source: dict[str, Any], value: Any) -> bool | None:
 
 def _source_value(app: Flask, mod: Any | None, source: dict[str, Any]) -> tuple[bool, Any]:
     """One source's value now: (known, value). Not known means "leave the
-    device with what it shows"."""
+    device with what it shows".
+
+    What is fetched is cached as it came, and a source's "convert" is done
+    after the cache, so two keys that read one widget two ways share a fetch.
+    A widget's or an address's convert is done inside ``widget_value``,
+    before its "count" and "rows"; every other kind's here, last."""
+    known, value = _read_source(app, mod, source)
+    if (
+        known
+        and "convert" in source
+        and not any(kind in source for kind in ("picture", "widget", "json"))
+    ):
+        value = native_convert.convert(value, source["convert"], zone=native_pictures.app_zone(app))
+    return known, value
+
+
+def _read_source(app: Flask, mod: Any | None, source: dict[str, Any]) -> tuple[bool, Any]:
+    """A source's value as read, before its "convert" (but a widget's and an
+    address's with it: see ``_source_value``)."""
     hub = _hub(app)
     if "picture" in source:
         word = native_pictures.picture_word(app, source)
@@ -1319,7 +1355,7 @@ def _source_value(app: Flask, mod: Any | None, source: dict[str, Any]) -> tuple[
         )
         if state == "error":
             return False, None
-        return True, native_pictures.widget_value(data, source)
+        return True, native_pictures.widget_value(data, source, zone=native_pictures.app_zone(app))
     if "json" in source:
         # A public web API's answer: one fetch feeds every key that reads the address.
         url = str(source.get("json") or "")
@@ -1338,7 +1374,9 @@ def _source_value(app: Flask, mod: Any | None, source: dict[str, Any]) -> tuple[
         except Exception:
             app.logger.info("native: %s did not answer", url.split("?")[0], exc_info=True)
             return False, None
-        return True, native_pictures.widget_value(answer, source)
+        return True, native_pictures.widget_value(
+            answer, source, zone=native_pictures.app_zone(app)
+        )
     if "palette" in source:
         # The colours of an cover_entity's picture, worked out once a picture: the
         # word that names the picture names its palette too.
@@ -1362,9 +1400,7 @@ def _source_value(app: Flask, mod: Any | None, source: dict[str, Any]) -> tuple[
         "todo": lambda e: native_pictures.todo_items(app, e),
         "calendar": lambda e: native_pictures.calendar_events(app, e, days),
         "forecast": lambda e: native_pictures.forecast_days(app, e),
-        "history": lambda e: native_pictures.history_points(
-            app, e, int(source.get("hours") or 24), int(source.get("points") or 48)
-        ),
+        "history": lambda e: native_pictures.history_value(app, e, source),
     }
     for kind, read in readers.items():
         entity = source.get(kind)
@@ -1372,6 +1408,10 @@ def _source_value(app: Flask, mod: Any | None, source: dict[str, Any]) -> tuple[
             if mod is None:
                 return False, None
             name = f"{kind}:{entity}:{source.get('hours')}:{source.get('points')}"
+            if kind == "history":
+                # Held within bounds, and the detailed form kept apart from the list.
+                hours, points, detail = native_pictures.history_window(source)
+                name = f"history:{entity}:{hours}:{points}" + (":detail" if detail else "")
             return True, hub.cached(name, _SLOW_TTL_S[kind], lambda e=str(entity), r=read: r(e))
     entity = source.get("ha")
     if not entity or mod is None:
@@ -1571,6 +1611,20 @@ def run_action(app: Flask, device: Device, action_id: str, value: Any) -> str | 
             return "the light wants a number"
         doc = _state(device)
         doc["light"] = max(SHEET_LIGHT_LEAST, min(100, round(value)))
+        _write_state(device, doc)
+        return None
+    if action_id == SHEET_TOUCH:
+        if value not in SHEET_TOUCHES:
+            return "the touch wants light, normal or firm"
+        doc = _state(device)
+        doc["touch"] = value
+        _write_state(device, doc)
+        return None
+    if action_id == SHEET_TOUCH_RING:
+        if not isinstance(value, bool):
+            return "showing touches wants true or false"
+        doc = _state(device)
+        doc["touch_ring"] = value
         _write_state(device, doc)
         return None
     spec = (load_scene(device).get("actions") or {}).get(action_id)
@@ -2218,8 +2272,13 @@ def demo_allow(device_id: str) -> Response:
     device = _instance(device_id)
     on = bool((request.get_json(silent=True) or {}).get("on"))
     native_demo.allow(device.id, on)
+    hub = _hub()
     if not on:
-        _hub().publish(device.id, "touch", {"touches": []})
+        hub.publish(device.id, "touch", {"touches": []})
+    # While the screen is being filmed, a ring shows where it is touched, by a
+    # hand as well as by a played touch. Held here, so a screen that restarts
+    # or connects again is told it.
+    hub.set_local(device.id, "_touch_mark", on)
     current_app.logger.info(
         "native: played touches %s for %s", "allowed" if on else "stopped", device.id
     )
@@ -2557,6 +2616,26 @@ def editor_touches(device_id: str) -> Response:
     return jsonify({"ok": True, "scene": doc, **got})
 
 
+@bp_admin.post("/<device_id>/warnings.json")
+def editor_warnings(device_id: str) -> Response:
+    """What in the scene in the body will not draw or work as written
+    (app/native_lint.py), one line each, for the editor to list and to mark
+    on the parts they name. Advice only: nothing is saved or refused."""
+    from app import native_lint
+
+    _instance(device_id)
+    raw = request.get_data(cache=False)
+    if len(raw) > _SCENE_MAX_BYTES:
+        return jsonify({"ok": False, "error": "the scene is too large"}), 413  # type: ignore[return-value]
+    try:
+        doc = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        return jsonify({"ok": False, "error": "the scene is not JSON"}), 400  # type: ignore[return-value]
+    resp = jsonify({"ok": True, "warnings": native_lint.scene_warnings(doc)})
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
 @bp_admin.get("/<device_id>/entities.json")
 def editor_entities(device_id: str) -> Response:
     """Home Assistant's entities, for the editor's picker. Empty when Home
@@ -2641,9 +2720,25 @@ try {
     }));
   }
   step(2600);
+  if (job.frames > 1) {
+    // The scene over time: the clock is stepped to each frame's moment and
+    // the frames are laid out in a grid, which the server cuts up again.
+    c.width = job.w * job.cols; c.height = job.h * Math.ceil(job.frames / job.cols);
+    const ctx = c.getContext("2d");
+    let done = 0;
+    for (let i = 0; i < job.frames; i++) {
+      const want = job.times[i];
+      for (let left = want - done; left > 0; left -= 16) tn._tnw_step(Math.min(16, left));
+      done = want;
+      const at = tn._tnw_pixels();
+      const px = new Uint8ClampedArray(tn.HEAPU8.buffer, at, job.w * job.h * 4).slice();
+      ctx.putImageData(new ImageData(px, job.w, job.h), (i % job.cols) * job.w, Math.floor(i / job.cols) * job.h);
+    }
+  } else {
   const at = tn._tnw_pixels();
   const px = new Uint8ClampedArray(tn.HEAPU8.buffer, at, job.w * job.h * 4).slice();
   c.getContext("2d").putImageData(new ImageData(px, job.w, job.h), 0, 0);
+  }
 } catch (err) {
   document.body.dataset.error = String(err);
   document.body.append(String(err));
@@ -2652,39 +2747,76 @@ window.__tesseraeComposed = true;
 </script>"""
 
 
+def preview_size(device: Device, scene: dict[str, Any]) -> tuple[int, int]:
+    """The glass a preview of `scene` is drawn on, in glass pixels."""
+    long_side, short_side, _kind = _glass(device)
+    if scene.get("orientation") == "portrait":
+        return short_side, long_side
+    return long_side, short_side
+
+
+def design_size(w: int, h: int, scale: Any = 1) -> tuple[int, int]:
+    """A glass's size in design pixels, the units a scene's sizes are in: one
+    design pixel is a glass pixel on a glass 480 on its short side, and the
+    scene's own "scale" multiplies every size (tn_core.c, scale_pct)."""
+    try:
+        factor = float(scale) if scale is not None else 1.0
+    except (TypeError, ValueError):
+        factor = 1.0
+    if factor <= 0:
+        factor = 1.0
+    per = factor * min(w, h) / 480.0
+    return round(w / per), round(h / per)
+
+
 def render_preview(
-    app: Flask, device: Device, scene: dict[str, Any], *, page: int = 0, glass: str | None = None
+    app: Flask,
+    device: Device,
+    scene: dict[str, Any],
+    *,
+    page: int = 0,
+    glass: str | None = None,
+    times: list[int] | None = None,
 ) -> bytes:
     """A PNG of a scene as the device would draw it: the same renderer, the
     values its sources say now, its pictures. `glass` overrides the device's
-    own ("lcd", "ink4", "ink2")."""
+    own ("lcd", "ink4", "ink2").
+
+    With `times` (ms after the usual moment, one per frame, more than one)
+    the scene is drawn at each, its virtual clock stepped between them, and the
+    PNG is the frames in a grid of ``native_motion.grid_cols`` columns: cut it
+    up with ``native_motion.split_grid``. Without it the picture is the one
+    frame it always was."""
+    from app.native_motion import grid_cols
     from app.renderer import RenderRequest, render_to_png, to_loopback_url
 
-    long_side, short_side, kind = _glass(device)
-    w, h = (
-        (short_side, long_side)
-        if scene.get("orientation") == "portrait"
-        else (long_side, short_side)
-    )
+    _long, _short, kind = _glass(device)
+    w, h = preview_size(device, scene)
     if glass in _GLASS_KINDS:
         kind = _GLASS_KINDS[glass]
     hub = _hub(app)
-    ticket = hub.put_job(
-        {
-            "scene": scene,
-            "values": resolve_values(app, device, scene),
-            "w": w,
-            "h": h,
-            "kind": kind,
-            "page": max(0, int(page)),
-            "ready": False,
-        }
-    )
+    job_doc: dict[str, Any] = {
+        "scene": scene,
+        "values": resolve_values(app, device, scene),
+        "w": w,
+        "h": h,
+        "kind": kind,
+        "page": max(0, int(page)),
+        "ready": False,
+    }
+    view_w, view_h = w, h
+    if times and len(times) > 1:
+        cols = grid_cols(len(times))
+        job_doc.update({"frames": len(times), "times": list(times), "cols": cols})
+        view_w, view_h = w * cols, h * -(-len(times) // cols)
+    ticket = hub.put_job(job_doc)
     job = hub.job(ticket) or {}
     try:
         base = app.config["BASE_URL_FN"]().rstrip("/")
         request_ = RenderRequest(
-            url=to_loopback_url(f"{base}/compose/_native/{ticket}"), viewport_w=w, viewport_h=h
+            url=to_loopback_url(f"{base}/compose/_native/{ticket}"),
+            viewport_w=view_w,
+            viewport_h=view_h,
         )
         pool = app.config.get("BROWSER_POOL")
         png = bytes(render_to_png(request_, pool=pool))
@@ -2694,7 +2826,8 @@ def render_preview(
         # The page wanted pictures. They are made now, with the browser free
         # again (a dashboard shown as a picture is itself a render), and the
         # scene is drawn a second time with them to hand.
-        inks = {0: 0, 1: 4, 2: 2}[kind]
+        # As the page asks for them (six-colour paper takes full colour).
+        inks = {0: 0, 1: 4, 2: 2}.get(kind, 0)
         made: dict[str, bytes] = {}
         sources = scene.get("sources") or {}
         for key, pw, ph in asks[:12]:
@@ -2736,6 +2869,8 @@ def preview_page(ticket: str) -> Response:
 def preview_job(ticket: str) -> Response:
     job = _preview_job(ticket)
     told = {k: job[k] for k in ("scene", "values", "w", "h", "kind", "page", "ready")}
+    # A preview over time says how many frames, at which moments, in how many columns.
+    told.update({k: job[k] for k in ("frames", "times", "cols") if k in job})
     resp = Response(json.dumps(told), mimetype="application/json")
     resp.headers["Cache-Control"] = "no-store"
     return resp

@@ -238,7 +238,7 @@ def test_add_dashboard_offers_optional_conditions(real, conditional, width):
             tile.click()
         expect(page.locator('[data-panel="clock"]')).to_be_visible()
         page.keyboard.press("Escape")
-        assert page.locator("#dxe-live").inner_text() == "Added Clock."
+        expect(page.locator("#dxe-live")).to_have_text("Added Clock.")
         # Adding a conditioned dashboard never changes how the lineup picks,
         # and the legacy pick mode is not offered where it isn't already set.
         assert page.locator("[data-add-mode]").count() == 0

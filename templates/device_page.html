@@ -826,12 +826,22 @@
             </div>
           </div>
           {% endif %}
+          {% if lg.restart %}
+          <div class="dx-band" id="last-restart">
+            <i class="ph ph-arrow-clockwise" aria-hidden="true"></i>
+            <div class="dx-band-text">
+              <p class="dx-band-title">{{ lg.restart.title }}</p>
+              {% if lg.restart.memory %}<p class="dx-help">Memory just before: {{ lg.restart.memory }}.</p>{% endif %}
+              {% if lg.restart.received_at %}<p class="dx-help">Reported {{ lg.restart.relative }} ({{ lg.restart.received_at|fmt_time }}).</p>{% endif %}
+            </div>
+          </div>
+          {% endif %}
           {% if lg.capable %}
           <div class="dx-collect{% if lg.remaining %} is-active{% endif %}">
             <div class="dx-collect-text">
               <span class="dx-f-label">{% if lg.remaining %}Collecting: {{ lg.remaining }} wake{{ '' if lg.remaining == 1 else 's' }} left{% else %}Not collecting{% endif %}</span>
               <p class="dx-help">Collect logs for the next 1, 5 or 20 wakes; a sleeping panel starts on its next check-in.
-                {% if lg.auto_on_error %}A failed paint or an abnormal reset also pulls the log up once, on the wake that reports it.{% else %}Collecting after a failed paint is off in Settings › Server.{% endif %}</p>
+                {% if lg.auto_on_error %}A failed paint, an abnormal reset or a restart from the screen also pulls the log up once, on the wake that reports it.{% else %}Collecting after a failed paint is off in Settings › Server.{% endif %}</p>
             </div>
             <form method="post" action="{{ lg.collect_endpoint }}" class="dx-btn-row">
               {% if lg.remaining %}

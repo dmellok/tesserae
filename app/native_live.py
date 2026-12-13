@@ -53,7 +53,7 @@ _STILL_EVERY_S = 0.25
 _REOPEN_AFTER_S = 1.0
 _FRAME_MAX_BYTES = 8 * 1024 * 1024
 # Video: the most pictures a second handed on, and their longest side.
-_VIDEO_FPS = 15.0
+_VIDEO_FPS = 30.0
 _VIDEO_LONG_SIDE = 960
 # WebRTC: how long its first picture may take, and how long a camera it gave
 # nothing for is left to HLS before it is tried again.
@@ -95,10 +95,10 @@ def keeps(at: float, kept: float | None) -> bool:
     """Whether a video picture stamped `at` (seconds) is handed on, the last
     one handed on being stamped `kept`. A camera faster than _VIDEO_FPS has
     pictures left out, and which ones is told by their own stamps, with a
-    tenth of a picture's time to spare: a camera that gives 30 a second has
-    every second one kept, 15 a second. Told by the clock and to the
+    tenth of a picture's time to spare: a camera that gives 60 a second has
+    every second one kept, 30 a second. Told by the clock and to the
     millisecond, the second picture of each pair came a hair too soon and
-    it was every third that was kept, 10 a second."""
+    it was every third that was kept, 20 a second."""
     return kept is None or at < kept or at - kept >= 0.9 / _VIDEO_FPS
 
 

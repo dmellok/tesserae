@@ -71,7 +71,7 @@ jobs:
       - name: pytest (Chromium required)
         env:
           TESSERAE_REQUIRE_BROWSER_TESTS: "1"
-        run: pytest -n 3 -q tests/test_lineups_browser.py
+        run: pytest -n 3 -q tests/test_lineups_browser.py tests/test_crisp_text_browser.py
 
   pytest:
     name: pytest (${{ matrix.shard }}/3)

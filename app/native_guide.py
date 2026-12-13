@@ -19,6 +19,8 @@ DOCUMENT
   A page: {"id", "title"?, "root": node, "detail": true?, "background": "<picture key>"?}
   Sizes are design pixels: one is a glass pixel on a glass 480 on its short side.
   A paper glass draws in four greys or black and white and ignores theme and palette.
+  "light", "touch" and "touch_ring" are the server's: what a hand set on the screen's own sheet
+  (pulled down from the top edge of a lit glass). Leave them out of a scene you write.
 
 BATTERY
   A sleeping screen wakes every 15 minutes to read new values (every minute if the scene has a
@@ -33,9 +35,32 @@ LAYOUT NODES
 
 PARTS (lay these out yourself inside a card, a row or a col: any layout is a scene change)
   text   text | bind, style (caption label body strong title number hero), muted, align (left center right)
+         A time counted on the glass (firmware with a renderer newer than 63d3638; an older one
+         leaves these keys out). The key holds a time: unix seconds (a number or a string of digits)
+         or ISO 8601. ISO with a zone ("Z", "+11:00") is exact; without one it is the device's local
+         time; a date alone is local midnight. Missing, null or not a time: the node's "text" as is.
+         "until": key   whole minutes, rounded down: "14 min"; from 60 "1 h 20 min", "2 h" on the
+                        hour (no days: "25 h 3 min"); at 0 or past, "Now" ("now": "Due" says another word)
+         "since": key   "3 min ago", "1 h 5 min ago"; under a minute or in the future "just now" ("now")
+                        Both: "unit" stands for " min" ("unit": "m" gives "14m", "1 h 20m"; " ago" stays).
+         "clock_of": key + "format"   the time of day, "H:mm" by default. Tokens HH H h mm a ddd D MMM;
+                        anything else is written as is (no [ ] escapes), but a letter is read as a token even in a word
+                        ("Due" would turn its D into the day): put words in "prefix" or a text of their own.
+         "prefix" goes before the minutes or the time, never before "Now" or "just now". They take
+         "$" paths in an each ("until": "$.estimated"). Each is written again when its value changes and
+         as each minute turns, lit and paper (paper prints only when the text changed). Bind the raw
+         time (ISO with a zone, or epoch), not one a "convert" made into "H:mm".
   icon   icon, size, muted
   key    icon, size, action; with bind + icon_on it shows icon_on while the value is on or "playing"
-  bar    bind, min, max, size; with action (+ step) it can be dragged and sends the number.
+  bar    bind, min, max, size, color, track; with action (+ step) it can be dragged and sends the number.
+         Its ends are always round (square in the os7 look): "radius" does nothing on a bar.
+         "ends": "square" squares them on a renderer newer than 6971397.
+         "thumb": {"w": 12, "h": 12, + a box's look: fill, fill_to, grad, border, border_width,
+         radius, shadow} draws a thumb where the value is (renderer newer than b47a10b; an older
+         one draws the bar without it). w and h are its size as it lies on the glass, and it may
+         be wider than the bar. The fill ends under its middle; give the bar a "color" equal to
+         its "track" for a thumb on a plain groove.
+         In a free box, given more height than width, it stands up and fills from the foot: a fader.
          With "of" it goes on by itself, for how far a record has played: bind is the seconds it stood at
          when read, "of" a key holding the whole, "since" a key holding when it was read and "running" a
          key that is on while it goes on. The screen counts the seconds in between (paper shows the last word):
@@ -49,7 +74,9 @@ PARTS (lay these out yourself inside a card, a row or a col: any layout is a sce
 FREE DRAWING (a fully custom interface: a cassette player, a hi-fi, a console; nothing built in shows)
   Set "pad": 0 on the document and make the page's root a box.
   box    children, pad, clip, layout ("free" default | "row" | "col"), and a look:
-         fill, fill_to + grad ("v"|"h"), fill_opa, border + border_width, radius (number | "full"),
+         fill, fill_to + grad ("v"|"h"), fill_opa, fill_to_opa (with fill_to and a "v"|"h" grad: the
+         opacity goes from fill_opa to this along the way; one box shades a picture, never a stack of
+         faint boxes), border + border_width, radius (number | "full"),
          color (text and icons inside), shadow (a colour) + shadow_x, shadow_y, shadow_blur, shadow_opa.
          A circle is a box with radius "full". With "action" (and optional "value") it is a key;
          with an action and no fill it is an invisible place to tap over a picture.
@@ -63,8 +90,14 @@ FREE DRAWING (a fully custom interface: a cassette player, a hi-fi, a console; n
   bottom-right) says what x and y are measured from. A landscape 800x480 glass is 800x480 design pixels.
   ANY node takes "accent": "#RRGGBB": it and what is in it use that accent instead of the page's
   (the document's own "accent" or its palette's). What is written on it is kept readable.
-  ANY node takes: font (regular semibold display outfit pixel pixel-bold dot), font_size, letter_space,
+  ANY node may carry "id": it is for tools only (patch_native_scene finds a node by it); the
+  renderer never reads a node's id. Only "color" is a colour key ("colour" is ignored), and
+  only "font_size" sizes text ("size" is an icon's or a key's).
+  Firmware with a renderer up to 6971397 draws the pixel-bold C like an O.
+  ANY node takes: font (regular semibold display outfit pixel pixel-bold dot condensed chicago), font_size, letter_space,
   color; and "when": key / "unless": key (+ "is") to be there only while a value is on, or is not.
+  "is" may be any JSON value, a string included ("when": "mode", "is": "night"); it must match
+  exactly, type and all: "is": "3" does not match the number 3.
   "spin": {"bind": key, "period": ms, "origin": [x, y], "reverse": false} on a line or an arc turns it
   while the value is on (a tape reel is a round box with three lines that spin). Nothing moves on paper.
   "turn" stands a node at an angle instead: {"bind": key, "min": 0, "max": 100, "from": -135, "to": 135}
@@ -100,6 +133,8 @@ LIVE STACK (tiles that are only there while they matter)
     {"ha": "climate.x", "off_states": ["off"]}        anything but these words
     {"ha": "sensor.battery", "below": 20}            also "above"
   "linger": seconds it stays true after it stops, so a pause does not take the tile away.
+  A stack also stands in a free box (give the stack x, y, w, h): each child then fills the whole
+  stack, and a child's own x, y, w, h are ignored.
   A sleeping paper screen learns of a change at its next wake, so a stack there can lag by "wake_every".
   "settle": seconds a tile stays once shown (30 on paper, 0 lit), so paper does not print over and over.
 
@@ -206,14 +241,39 @@ RESTING, TIMERS, THE ALARM
   "alarm": {"at": "<key holding 07:30>", "on": "<key>", "title", "action", "snooze": 9} on the
   document rings over every page with Snooze and Stop, and sends the action "ringing" / "snoozed"
   / "stopped" so an automation can sound it.
-  text     "roll": true keeps a long line to one line that rolls round on a lit screen.
+  text     "roll": true keeps a long line to one line that rolls round on a lit screen (on paper
+           it ends in dots). The line stands at the TOP of the text's height, not in its middle.
+           Always give it "h" of at least one line: about 1.2 x font_size (the dot face 1.43 x,
+           chicago 1 x; regular 20 needs h 24). Shorter, a long line has its foot cut off and a
+           line that fits across goes BLANK (it scrolls upward instead). With no "h" it takes
+           the body height (about 23) whatever its face.
   ICONS    any Phosphor icon name works (phosphoricons.com), not only the common ones.
 
 MOVING ICONS (lit screens; paper stands still)
   "motion" on any node, an icon most of all: "spin" (a fan, a wait), "pulse", "beat" (a heart),
   "swing", "shake" (a bell), "bounce", "float". As a word it runs always; to run only while
-  something is on: {"kind": "spin", "bind": "<value key>", "is": <value>?, "period": ms?}.
+  something is on: {"kind": "spin", "bind": "<value key>", "is": <value>?, "period": ms?, "delay": ms?}.
     {"type": "icon", "icon": "fan", "size": 48, "motion": {"kind": "spin", "bind": "fan_on"}}
+  How far each goes, about the node's middle (default period in ms):
+    spin    a whole turn (1600)           pulse   swells to 14% larger and back (1800)
+    beat    two swells, 19% then 11% (1200)   swing   14 degrees each way (2400)
+    shake   20 degrees each way, dying away in the first half, then still (2200)
+    bounce  10 design px up and down in the first 3/5, then still (1500)
+    float   4 design px up and down (3200)
+  These are small: a pulse on a small icon is easy to miss. Check them with
+  render_native_preview(frames=...), which outlines what moved.
+  The period is at least 100 ms.
+  "blink" on any node flashes it: {"period": 1000, "on": period/2, "delay": 0, "low": 0,
+  "smooth": false, "bind": key?}: shown for "on" ms of every "period" (at least 40), at "low"
+  percent opacity the rest; "smooth": true breathes down and up instead; "delay" (first start
+  only) sets one behind another, so a row chases.
+  "drift" on any node moves it to and fro: {"x": 0, "y": 0, "period": 1000, "delay": 0,
+  "back": true, "bind": key?} (x, y in design px), eased; "back": false starts again from
+  where it began. Without "bind" either always runs; with one, only while the value is on
+  (true, a non-zero number, "on", "true"; not "playing", and no "is"). Never on paper.
+  "spin" on a line or an arc needs a "bind": it turns only while that value is on. Without
+  one an arc stands still and a LINE IS NOT DRAWN AT ALL. For something that always turns,
+  use "motion": "spin" instead.
   More icons: backspace arrow-fat-up keyboard magnifying-glass spinner circle-notch
   arrows-clockwise video-camera ("circle-notch" with "spin" is a wait).
 
@@ -222,6 +282,24 @@ MORE PARTS
             a ring with a knob to take round; sends the number where the finger lifts
   graph     history (a key holding a list of numbers), history2 (a second series behind it),
             kind ("line" | "bars"), range (true: its highest and lowest written beside it), unit, base
+            Several series, each its own (at most 6): "series": [{"history": key, "label",
+            "color": "#RRGGBB", "kind": "line" | "area" | "step" | "bars", "axis": "left" | "right",
+            "unit", "precision", "band": true (the lowest and highest of each stretch, shaded; the line
+            is drawn over it with no area fill), "average": true (a dashed line at the series' mean)}].
+            On the graph: "stacked": true (bars one on another, for 2+ bar series), "axes", "grid",
+            "legend", "scrub" (a finger along it reads each point: on by itself when "series" is
+            given; a graph of only history / history2 scrubs only with "scrub": true).
+            A word unit ("W", "kWh") is written on the top scale label only, a sign ("°", "%") on
+            every label. A series of only 0 and 1 gets an off / on scale. The mean is shown in the
+            legend, or with no legend as a pill at the end of its line. Over 720 points a series is
+            averaged down. A null is a gap in the line; the old history / history2 graph holds the
+            last value over it instead. Feed each series from a history source with "detail": true.
+            "step" suits on and off (a heater):
+              "sources": {"temp_h": {"history": "sensor.lounge_temp", "hours": 24, "points": 96, "detail": true},
+                          "heat_h": {"history": "switch.heater", "hours": 24, "points": 96, "detail": true}}
+              {"type": "graph", "w": 360, "h": 160, "axes": true, "legend": true, "series": [
+                {"history": "temp_h", "label": "Lounge", "kind": "area", "unit": "°", "band": true},
+                {"history": "heat_h", "label": "Heater", "kind": "step", "axis": "right", "color": "#12A594"}]}
   heatmap   bind (a list of numbers, or of lists: weeks of days), rows (7), gap, radius, color, empty:
             a year of days as squares, each as dark as it was busy
   stepper   bind, action, min, max, step, unit, size: a number with a large key either side
@@ -249,9 +327,15 @@ WHOLE CARDS (fixed layout, each takes label and icon)
   chips    bind, options | options_bind, action
   list     bind, max, action, scroll               with action, rows can be ticked; "scroll": true for a long one
   chart    bind, unit, history
-  clock    hours ("24" | "12"), date, caption_bind
+  clock    hours ("24" | "12"), date, caption_bind   the time fits the card's WIDTH only (112 down to
+           44 design px), never its height: a card 380 wide loses its date under about 150 high
+           and the foot of the time under about 120 (a narrower card has a smaller time). It
+           keeps its own face: font, font_size, letter_space and align do not reach it ("color"
+           tints it). For a small or styled clock use a text with "time", or (renderer newer than
+           6971397) "style": "text", a plain time label that takes align, muted, hours, flip,
+           flip_start, font, font_size and color.
   image    bind, frame, every, live                bind names a picture key; "every": seconds asks again (a camera's still);
-           "live": true (or frames a second, 5 by default, 15 at most) is a camera as it is on a lit
+           "live": true (or frames a second, 5 by default, 30 at most) is a camera as it is on a lit
            screen: the next picture is asked for as soon as the last has come. Paper takes one a minute.
            "quality": "medium" | "low" on a live one sends a smaller, lighter picture: more pictures a
            second, each a little softer (a screen that can scale brings it back up to size).
@@ -279,6 +363,15 @@ VALUES
     {"todo": "todo.x"}  {"calendar": "calendar.x", "days": 2}  {"forecast": "weather.x"}
     A calendar's items are {text, detail, icon, title, start, end, day, where, notes, all_day}.
     {"history": "sensor.x", "hours": 24, "points": 48}   a list of numbers, oldest first, for a graph
+    {"history": "sensor.x", "hours": 168, "points": 168, "detail": true}   the same as an object:
+        {"points": [n | null, ...], "from": <epoch s>, "to": <epoch s>, "tz": <s east of UTC>?,
+         "min": [...], "max": [...]}, evenly spaced from "from" to "to" (epoch seconds or ISO 8601
+        text, if you write one yourself); "tz" for the time labels (the server gives it when a zone
+        is set under Settings; without it the screen works the zone out from its clock, else UTC);
+        null while the entity was unavailable; min and max per point for a series' "band"; on/off,
+        open/closed, home/not_home, detected/clear and locked/unlocked as 1 and 0. "hours" 1 to 2160 (90 days), "points" 2 to 400. Past 48 hours
+        it is read from Home Assistant's hourly statistics where the entity has them. A firmware
+        older than "series" draws only a plain list: give it "history" from a source without detail.
     {"widget": "<widget key>", "options": {...}, "field": "current.temp", "every": 300}
         ANY Tesserae widget's own data, as a value: the same data a dashboard's data element binds.
         Find the key with list_widgets, its options with get_widget_options, and the paths with
@@ -301,6 +394,75 @@ VALUES
         and with "tint" only its shape is kept, in that colour
     {"ha": "light.x", "attribute": "rgb_color", "as": "color"}   the lamp's colour as "#RRGGBB":
         give a tile "accent": "@<that key>" and it takes the colour of its light
+
+CONVERTING A SOURCE'S VALUE
+  Any source (ha, widget, json, history, calendar, todo, forecast) takes "convert": one step or a
+  list of steps, done in order after its "field" and its own changes (percent_of, on_state ...)
+  and before "count" and "rows". A plain string is a time pattern: "H:mm" is {"time": "H:mm"}.
+  Null in is null out, and a step that cannot do what it says to a value (a time that is not one,
+  a word to scale) gives null, so the glass shows the key's "data" default. Steps:
+    TIME (from ISO 8601 text, or epoch seconds or milliseconds)
+    {"time": "ddd H:mm", "tz": "Europe/Paris"?}   the time as text, in the zone set under Settings
+        (or "tz"). Tokens: YYYY YY M MM MMM MMMM D DD ddd dddd H HH h hh m mm s ss a A; [text] as is
+    {"minutes_until": true}  {"minutes_since": true}   whole minutes, rounded down
+    {"relative": true}       "in 5 min", "3 h ago", "in 2 d", "now" (within a minute)
+    DURATION (from seconds)
+    {"duration": "m:ss" | "h:mm:ss" | "h:mm" | "words"}   "words" is "1 h 20 min", "45 s"
+    NUMBERS (on a list of numbers each one; on a history with "detail" its points, min and max)
+    {"scale": 0.5}  {"offset": -2}  {"round": 1}  {"clamp": [0, null]}  {"minutes": true} (seconds
+        to whole minutes, toward nought)
+    {"unit": "lb>kg"}   also kg>lb oz>g g>oz F>C C>F K>C C>K W>kW kW>W Wh>kWh kWh>Wh mi>km km>mi
+        m>ft ft>m cm>in in>cm mm>in in>mm km/h>mph mph>km/h m/s>km/h km/h>m/s hPa>inHg inHg>hPa
+        l>gal gal>l s>min min>s s>h h>s ms>s s>ms; B>KB B>MB B>GB KB>MB MB>GB (1000s), B>KiB B>MiB B>GiB (1024s)
+    TEXT
+    {"case": "upper" | "lower" | "title"}  {"truncate": 12} (at most 12 characters, the last an ...)
+    {"replace": ["from", "to"]}  {"regex": ["pattern", "replacement"]} ("\\\\1" in JSON for the first group)
+    {"map": {"on": "Open", "off": "Shut"}, "else": "{} ?"}   looked up as text; "else" ({} is the
+        value) for the rest; with no "else" the rest is left as it is
+    LISTS (of objects; a path as in "field", "" or "$" for the item itself)
+    {"filter": {"field": "kind", "equals": v | "not": v | "matches": "regex"}}   keeps the items that
+        pass ("equals" compares as text when the types differ: 2 matches "2")
+    {"sort": "start", "desc": false}   nulls last; ISO times sort as times
+    {"limit": 5}
+    {"fields": {"name": spec, ...}}   adds or replaces a field on each item (or on one object). spec:
+        "path", or {"field": "path" | ["path", "else this path"], "convert": steps}, or
+        {"minus": ["a", "b"], "convert": steps}: a less b, in seconds for two times
+  In "rows" an entry may be {"field": "path", "convert": steps}: that one keeps its type (a number
+  stays a number). A plain path is a line of text, as ever.
+  Warnings name a step that is not one, a bad pattern, zone or unit, a filter with no test.
+  WORKED EXAMPLE: the next trains. Each row gives the time it is due by the server's clock and
+  counts down on the glass from the raw time; above them the next train to the City, with how late it runs.
+  A time text in a row ignores "w": in an each's item lay them out in a free box by x and w.
+{
+  "sources": {
+    "trains": {"widget": "public_transport_times", "options": {"stop_id": 1226, "route_type": 0},
+      "field": "departures", "every": 60,
+      "convert": [{"sort": "scheduled"}, {"limit": 5},
+        {"fields": {"due": {"field": "scheduled", "convert": "H:mm"},
+                    "leaves": {"field": ["estimated", "scheduled"]}}}]},
+    "city": {"widget": "public_transport_times", "options": {"stop_id": 1226, "route_type": 0},
+      "field": "departures", "every": 60,
+      "convert": [{"filter": {"field": "direction_name", "equals": "City"}},
+        {"sort": "scheduled"}, {"limit": 1},
+        {"fields": {"leaves": {"field": ["estimated", "scheduled"]},
+                    "late": {"minus": ["estimated", "scheduled"],
+                             "convert": [{"minutes": true}, {"clamp": [0, null]}]}}}]}
+  },
+  "data": {"trains": [], "city": []},
+  "pages": [{"id": "trains", "title": "Trains", "root": {"type": "box", "children": [
+    {"type": "text", "clock_of": "city.0.leaves", "format": "H:mm", "text": "--:--",
+     "font": "display", "font_size": 64, "x": 16, "y": 12, "w": 200, "h": 80},
+    {"type": "text", "text": "To the City", "muted": true, "x": 232, "y": 16, "w": 200, "h": 20},
+    {"type": "text", "until": "city.0.leaves", "text": "", "font_size": 28, "x": 232, "y": 38, "w": 200, "h": 34},
+    {"type": "text", "bind": "city.0.late", "suffix": " min late", "when": "city.0.late",
+     "x": 232, "y": 74, "w": 200, "h": 20},
+    {"type": "each", "bind": "trains", "x": 16, "y": 110, "w": 400, "h": 220, "item": {"type": "box", "h": 40, "children": [
+      {"type": "text", "bind": "$.due", "x": 0, "y": 8, "w": 64, "h": 24},
+      {"type": "text", "bind": "$.direction_name", "x": 76, "y": 8, "w": 200, "h": 24},
+      {"type": "text", "until": "$.leaves", "align": "right", "x": 288, "y": 8, "w": 96, "h": 24}]}}]}}]
+}
+  "leaves" is the raw time (UTC, with its "Z"), so the glass counts it down; "due" is text for
+  reading only. "late" is null when the stop has no live time, and the "when" then hides the tag.
 
 ACTIONS
   A node's action is an id in "actions":
@@ -358,6 +520,16 @@ COLOURS THAT ARE VALUES
 WORKFLOW
   list_devices -> get_native_scene(device_id) -> edit -> render_native_preview(device_id, scene)
   -> LOOK and fix -> set_native_scene(device_id, scene). Always look before you save.
+  Both answer with WARNINGS: an unknown icon, type or key, a bind or action that names nothing,
+  an "opens" that names no page, each with its page and node path. The scene still saves and
+  draws; a warning is a part that will be blank or dead. Fix them.
+  A page that moves: render_native_preview(..., frames=4, span_ms=2000, glass="lcd") gives the
+  page at four moments with what moved outlined. Look at it for every blink, drift, motion,
+  spin and roll: one still picture cannot show them.
+  A LARGE SCENE: get_native_scene(save_path=...) writes it to a file, set_native_scene and
+  render_native_preview take scene_path=... in place of scene, and patch_native_scene changes
+  one page (by index, id or title) or one node (by its "id") without sending the rest.
+  Give the nodes you will come back to an "id".
   set_native_scene(device_id, scene, enabled=True) also sets the device to draw it: without that it
   keeps showing its dashboards (the result's "enabled" says how it stands). It changes over at its
   next check-in. Saving sends the scene to a connected screen at once. A type the device's firmware does not

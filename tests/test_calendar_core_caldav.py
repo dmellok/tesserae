@@ -220,6 +220,57 @@ def test_expand_events_leaves_series_and_overrides_folded(cc: Any) -> None:
     ]
 
 
+ICS_CANCELLED = b"""BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//test//EN
+BEGIN:VEVENT
+UID:standup@test
+DTSTART;VALUE=DATE:20260907
+DTEND;VALUE=DATE:20260908
+RRULE:FREQ=DAILY;COUNT=3
+SUMMARY:Standup
+DESCRIPTION:Room 4\\, as usual
+STATUS:CONFIRMED
+END:VEVENT
+BEGIN:VEVENT
+UID:standup@test
+RECURRENCE-ID;VALUE=DATE:20260908
+DTSTART;VALUE=DATE:20260908
+DTEND;VALUE=DATE:20260909
+SUMMARY:Standup
+STATUS:CANCELLED
+END:VEVENT
+BEGIN:VEVENT
+UID:lunch@test
+DTSTART;VALUE=DATE:20260910
+DTEND;VALUE=DATE:20260911
+SUMMARY:Lunch
+STATUS:MAYBE-LATER
+END:VEVENT
+END:VCALENDAR
+"""
+
+
+def test_expand_events_carries_status_and_description(cc: Any) -> None:
+    """calendar-schedule#17: a STATUS:CANCELLED occurrence used to reach the
+    widgets looking like any other. It is kept, with its status, so a widget
+    can strike it through; an unknown status reads as none."""
+    start, end = _september_window()
+    out = cc._expand_events_full(ICS_CANCELLED, start, end)
+    assert [(e["summary"], e["start"], e["status"]) for e in out] == [
+        ("Standup", "2026-09-07", "confirmed"),
+        ("Standup", "2026-09-08", "cancelled"),
+        ("Standup", "2026-09-09", "confirmed"),
+        ("Lunch", "2026-09-10", ""),
+    ]
+    assert out[0]["description"] == "Room 4, as usual"
+    assert out[1]["description"] == ""
+
+
+def test_a_long_description_is_cut(cc: Any) -> None:
+    assert len(cc._event_description("x" * 50_000)) == cc.DESCRIPTION_MAX_CHARS
+
+
 # -- load_todos (feeds.json + auth-aware fetch) --------------------------
 
 

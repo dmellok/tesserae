@@ -183,6 +183,9 @@ _STEPS: dict[str, StepSpec] = {
     "native_scene_put": StepSpec(
         "Write control panel", "Writing the control panel", "file-code", _BUILD
     ),
+    "native_scene_patch": StepSpec(
+        "Change control panel", "Changing the control panel", "file-code", _BUILD
+    ),
     "native_scene_preview": StepSpec(
         "Render control panel", "Rendering the control panel", "image", _RENDER
     ),
@@ -203,6 +206,7 @@ _READS_RESPONSE: frozenset[str] = frozenset(
         # which control panel was read or written, when the call named none
         "native_scene_get",
         "native_scene_put",
+        "native_scene_patch",
     }
 )
 

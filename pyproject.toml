@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tesserae"
-version = "0.539.1"
+version = "0.569.0"
 description = "E-ink dashboard companion. Compose tile-based dashboards, render headless, push frames over MQTT."
 requires-python = ">=3.11"
 license = { text = "AGPL-3.0-or-later" }
@@ -26,10 +26,10 @@ dependencies = [
     # Pinned to a minor: Playwright's Python client and the bundled
     # Chromium revision are coupled (the client looks for a specific
     # chromium_headless_shell-<rev>/ path at launch). The Docker base
-    # image is mcr.microsoft.com/playwright/python:v1.60.0-noble; the
+    # image is mcr.microsoft.com/playwright/python:v1.65.3-noble; the
     # pip range here MUST match that minor or the container errors at
     # first render. Bump both together when upgrading.
-    "playwright>=1.60,<1.61",
+    "playwright>=1.65,<1.66",
     "amqtt>=0.11,<1",
     # Home Assistant's WebSocket API, for the one thing its REST API cannot
     # do: take an uploaded OpenDisplay frame back out of the media folder.
@@ -71,7 +71,7 @@ dependencies = [
     # Tesserae can drive the signs with no Visionect Software Suite. MIT;
     # the imaging extra reuses the numpy + Pillow above and adds only the
     # cramjam (LZ4) and xxhash wheels.
-    "pyvisionect[imaging]>=0.1.1,<0.2",
+    "pyvisionect[imaging]>=0.2.0,<0.3",
     # Video decoding for a live camera on a native control panel
     # (app/native_live.py): reads the camera's HLS stream from Home
     # Assistant. The wheel carries FFmpeg's libraries (LGPL build), so

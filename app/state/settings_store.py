@@ -55,6 +55,19 @@ def _disk_key(field_name: str, *, secret: bool) -> str:
     return f"{field_name}_secret" if secret else field_name
 
 
+def _any_wrapped(node: Any) -> bool:
+    """True when a ``_secret`` key anywhere under ``node`` holds ciphertext."""
+    if not isinstance(node, dict):
+        return False
+    for key, value in node.items():
+        if isinstance(value, dict):
+            if _any_wrapped(value):
+                return True
+        elif isinstance(key, str) and key.endswith("_secret") and is_wrapped(value):
+            return True
+    return False
+
+
 class SettingsStore:
     """Thread-safe, file-backed settings store.
 
@@ -215,6 +228,63 @@ class SettingsStore:
             except SecretBoxError:
                 bad.add(key)
         return bad
+
+    def has_wrapped_secrets(self) -> bool:
+        """True when any stored ``_secret`` value is encrypted, at any depth.
+        Read before a SecretBox is wired, so it says whether the key the
+        app is about to pick already has secrets depending on it."""
+        with self._lock:
+            return _any_wrapped(self._data)
+
+    def adopt_secrets(self, old: SecretBox) -> tuple[int, list[str]]:
+        """Wrap again under the wired box every stored secret that only
+        ``old`` opens, and save once if any moved (#717).
+
+        For the start after ``TESSERAE_SECRET_KEY`` is first set: secrets
+        saved before then are wrapped with the key derived from the session
+        secret, and the new key can't open them. A value the wired box
+        already opens is left alone, so a later start writes nothing.
+        Returns how many moved and the dotted keys neither box opens."""
+        if self._secret_box is None:
+            return 0, []
+        unreadable: list[str] = []
+        with self._lock:
+            moved = self._adopt_tree(self._data, self._secret_box, old, "", unreadable)
+            if moved:
+                self._flush()
+        return moved, unreadable
+
+    def _adopt_tree(
+        self,
+        node: Any,
+        current: SecretBox,
+        old: SecretBox,
+        path: str,
+        unreadable: list[str],
+    ) -> int:
+        if not isinstance(node, dict):
+            return 0
+        moved = 0
+        for key, value in node.items():
+            here = f"{path}.{key}" if path else str(key)
+            if isinstance(value, dict):
+                moved += self._adopt_tree(value, current, old, here, unreadable)
+                continue
+            if not (isinstance(key, str) and key.endswith("_secret") and is_wrapped(value)):
+                continue
+            try:
+                current.unwrap(str(value))
+                continue
+            except SecretBoxError:
+                pass
+            try:
+                plain = old.unwrap(str(value))
+            except SecretBoxError:
+                unreadable.append(here)
+                continue
+            node[key] = current.wrap(plain)
+            moved += 1
+        return moved
 
     def raw_section(self, section: str) -> dict[str, Any]:
         """A section exactly as stored, secrets still wrapped. Only for

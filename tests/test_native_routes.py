@@ -449,6 +449,219 @@ def test_history_is_evenly_spaced_and_holds_the_last_reading(
     points = native_pictures.history_points(Flask(__name__), "sensor.t", hours=24, points=5)
     assert points == [10.0, 10.0, 20.0, 20.0, 30.5]
     assert native_routes.scene_entities({"sources": {"h": {"history": "sensor.t"}}}) == {"sensor.t"}
+    # Without "detail" a source still gives that very list, for older firmware.
+    source = {"history": "sensor.t", "hours": 24, "points": 5}
+    assert native_pictures.history_value(Flask(__name__), "sensor.t", source) == points
+
+
+def _ago(hours: float) -> str:
+    from datetime import UTC, datetime, timedelta
+
+    return (datetime.now(UTC) - timedelta(hours=hours)).isoformat()
+
+
+class _HistoryCore:
+    """Home Assistant's history and statistics, as a graph source reads them."""
+
+    def __init__(self, rows: list[dict[str, Any]], stats: Any = None) -> None:
+        self.rows, self.stats = rows, stats
+        self.asked: list[tuple[str, int]] = []
+
+    def history(self, entity_id: str, hours: int = 24) -> list[dict[str, Any]]:
+        self.asked.append(("history", hours))
+        return self.rows
+
+    def statistics(self, entity_id: str, hours: int = 24) -> list[dict[str, Any]]:
+        self.asked.append(("statistics", hours))
+        if isinstance(self.stats, Exception):
+            raise self.stats
+        return list(self.stats or [])
+
+
+def test_a_detailed_history_has_its_times_buckets_and_gaps(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app import native_pictures
+
+    core = _HistoryCore(
+        [
+            {"state": "10", "last_changed": _ago(30)},
+            {"state": "14", "last_changed": _ago(20)},
+            {"state": "12", "last_changed": _ago(19)},
+            {"state": "unavailable", "last_changed": _ago(15)},
+            {"state": "heat", "last_changed": _ago(13)},  # a word, passed over
+            {"state": "20", "last_changed": _ago(8)},
+            {"state": "25", "last_changed": _ago(5)},
+            {"state": "22", "last_changed": _ago(3)},
+        ]
+    )
+    monkeypatch.setattr(native_pictures, "_ha", lambda app: core)
+    before = time.time()
+    got = native_pictures.history_value(
+        Flask(__name__), "sensor.t", {"history": "sensor.t", "points": 5, "detail": True}
+    )
+    assert set(got) == {"from", "to", "points", "min", "max"}
+    assert abs(got["to"] - before) < 5 and got["to"] - got["from"] == pytest.approx(
+        24 * 3600, abs=1
+    )
+    # Each point is the last reading at or before its moment; null where the
+    # entity was unavailable; min and max are what the stretch since the
+    # moment before held, or the point where nothing was read in it.
+    assert got["points"] == [10.0, 12.0, None, 20.0, 22.0]
+    assert got["min"] == [10.0, 12.0, None, 20.0, 22.0]
+    assert got["max"] == [10.0, 14.0, None, 20.0, 25.0]
+    # A day is read from the raw states, never from the statistics.
+    assert core.asked == [("history", 24)]
+
+
+def test_on_and_off_states_graph_as_steps(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app import native_pictures
+
+    core = _HistoryCore(
+        [
+            {"state": "off", "last_changed": _ago(30)},
+            {"state": "on", "last_changed": _ago(10)},
+            {"state": "off", "last_changed": _ago(4)},
+            {"state": "on", "last_changed": _ago(3)},
+            {"state": "off", "last_changed": _ago(1)},
+        ]
+    )
+    monkeypatch.setattr(native_pictures, "_ha", lambda app: core)
+    got = native_pictures.history_detail(Flask(__name__), "binary_sensor.door", 24, 5)
+    assert got["points"] == [0.0, 0.0, 0.0, 1.0, 0.0]
+    assert got["max"][-1] == 1.0 and got["min"][-1] == 0.0
+    words = {
+        "on": 1.0,
+        "off": 0.0,
+        "open": 1.0,
+        "closed": 0.0,
+        "home": 1.0,
+        "not_home": 0.0,
+        "true": 1.0,
+        "false": 0.0,
+        "detected": 1.0,
+        "clear": 0.0,
+        "locked": 1.0,
+        "unlocked": 0.0,
+    }
+    for word, number in words.items():
+        assert native_pictures._reading(word) == (True, number)
+    assert native_pictures._reading("unknown") == (True, None)
+    assert native_pictures._reading("heat") == (False, None)
+
+
+def test_a_long_history_is_read_from_the_statistics(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app import native_pictures
+
+    now = time.time()
+    hours = [
+        {"start": now - 72 * 3600 + k * 3600 - 1, "mean": k, "min": k - 1, "max": k + 1}
+        for k in range(72)
+    ]
+    core = _HistoryCore([], hours)
+    monkeypatch.setattr(native_pictures, "_ha", lambda app: core)
+    got = native_pictures.history_detail(Flask(__name__), "sensor.t", 72, 4)
+    assert core.asked == [("statistics", 72)]
+    # The mean of the hours each stretch touches, their lowest and highest.
+    assert got["points"][0] == 0.0 and got["min"][0] == -1.0 and got["max"][0] == 1.0
+    assert got["points"][1] == 12.0 and got["min"][1] == -1.0 and got["max"][1] == 25.0
+    assert got["points"][3] == 59.5 and got["min"][3] == 47.0 and got["max"][3] == 72.0
+    # Milliseconds, as newer Home Assistant says them, read the same.
+    core.stats = [{**h, "start": h["start"] * 1000} for h in hours]
+    assert native_pictures.history_detail(Flask(__name__), "sensor.t", 72, 4) == got
+
+
+def test_a_long_history_without_statistics_reads_the_raw_states(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app import native_pictures
+
+    rows = [{"state": "5", "last_changed": _ago(100)}, {"state": "7", "last_changed": _ago(10)}]
+    for stats in ([], RuntimeError("no recorder")):
+        core = _HistoryCore(rows, stats)
+        monkeypatch.setattr(native_pictures, "_ha", lambda app, c=core: c)
+        got = native_pictures.history_detail(Flask(__name__), "binary_sensor.t", 24 * 7, 3)
+        assert core.asked == [("statistics", 168), ("history", 168)]
+        assert got["points"] == [5.0, 5.0, 7.0]
+    # A gap in the statistics is a gap, the hour not yet summed up is not.
+    now = time.time()
+    core = _HistoryCore([], [{"start": now - 72 * 3600 - 1, "mean": 3.0}])
+    monkeypatch.setattr(native_pictures, "_ha", lambda app: core)
+    got = native_pictures.history_detail(Flask(__name__), "sensor.t", 72, 4)
+    assert got["points"] == [3.0, 3.0, None, None]
+    core.stats = [{"start": now - 2.5 * 3600, "mean": 3.0}]
+    got = native_pictures.history_detail(Flask(__name__), "sensor.t", 72, 400)
+    assert got["points"][0] is None and got["points"][-1] == 3.0
+    assert got["points"].count(None) > 350
+
+
+def test_a_history_source_is_held_within_bounds() -> None:
+    from app import native_pictures
+
+    window = native_pictures.history_window
+    # The detailed form: an hour to ninety days, two to four hundred points.
+    assert window({"hours": 99999, "points": 1, "detail": True}) == (24 * 90, 2, True)
+    assert window({"hours": -3, "points": 9999, "detail": True}) == (1, 400, True)
+    # The list keeps the bounds it always had.
+    assert window({"hours": 99999, "points": 9999}) == (24 * 14, 200, False)
+    # Nothing, nought or nonsense is the default; only true asks for detail.
+    assert window({"hours": "abc", "points": 0, "detail": "yes"}) == (24, 48, False)
+    assert window({}) == (24, 48, False)
+
+
+def test_a_detailed_history_is_cached_apart_from_the_list(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app import native_pictures
+
+    calls: list[dict[str, Any]] = []
+
+    def value(_app: Flask, entity: str, source: dict[str, Any]) -> Any:
+        calls.append(source)
+        return {"points": [1, 2]} if source.get("detail") else [1, 2]
+
+    monkeypatch.setattr(native_pictures, "history_value", value)
+    plain = {"history": "sensor.t", "hours": 24, "points": 48}
+    detail = {**plain, "detail": True}
+    assert native_routes._source_value(app, object(), plain) == (True, [1, 2])
+    assert native_routes._source_value(app, object(), detail) == (True, {"points": [1, 2]})
+    # Asked again inside the time it is good for, neither is read again; a
+    # number written as text names the same reading.
+    assert native_routes._source_value(app, object(), dict(detail)) == (True, {"points": [1, 2]})
+    assert native_routes._source_value(app, object(), {**plain, "points": "48"})[0]
+    assert len(calls) == 2
+    assert native_routes._source_value(app, object(), {**detail, "hours": 72})[0]
+    assert len(calls) == 3
+
+
+def test_a_convert_on_history_and_ha_comes_after_the_cache_and_the_source_s_own(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app import native_pictures
+
+    calls: list[str] = []
+
+    def value(_app: Flask, entity: str, source: dict[str, Any]) -> Any:
+        calls.append(entity)
+        return [68, 86]
+
+    monkeypatch.setattr(native_pictures, "history_value", value)
+    plain = {"history": "sensor.f", "hours": 24, "points": 48}
+    assert native_routes._source_value(app, object(), plain) == (True, [68, 86])
+    celsius = {**plain, "convert": {"unit": "F>C"}}
+    assert native_routes._source_value(app, object(), celsius) == (True, [20, 30])
+    assert calls == ["sensor.f"]  # the reading is shared, the convert is not cached
+
+    class Ha:
+        def get_state(self, entity: str) -> dict[str, Any]:
+            return {"state": "on", "attributes": {"brightness": 128}}
+
+    lamp = {"ha": "light.x", "attribute": "brightness", "percent_of": 255}
+    assert native_routes._source_value(app, Ha(), lamp) == (True, 50)
+    halved = {**lamp, "convert": [{"scale": 0.5}, {"round": 0}]}
+    assert native_routes._source_value(app, Ha(), halved) == (True, 25)
+    door = {"ha": "light.x", "on_state": "on", "convert": {"map": {"true": "Lit"}}}
+    assert native_routes._source_value(app, Ha(), door) == (True, "Lit")
 
 
 def test_a_palette_from_a_picture_reads_on_itself() -> None:
@@ -552,6 +765,65 @@ def test_a_widget_feeds_a_scene_its_data(app: Flask, monkeypatch: pytest.MonkeyP
     )
     assert got.get_json()["values"] == {"out": 18.4, "out2": 18.4}
     assert calls == ["weather"]  # one fetch feeds every key that reads the widget
+
+
+def test_a_widget_source_with_a_convert_resolves(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from zoneinfo import ZoneInfo
+
+    from app import native_pictures
+
+    client = app.test_client()
+    _register(app, client)
+    calls = []
+    departures = [
+        {"scheduled": "2099-12-09T00:34:00Z", "estimated": None, "direction_name": "Mernda"},
+        {
+            "scheduled": "2099-12-09T00:24:00Z",
+            "estimated": "2099-12-09T00:25:00Z",
+            "direction_name": "City",
+        },
+    ]
+
+    def probe(app_: Flask, key: str, options: Any) -> tuple[Any, str, str | None]:
+        calls.append(key)
+        return {"departures": departures, "stop_id": 1226}, "live", None
+
+    monkeypatch.setattr(native_pictures, "widget_probe", probe)
+    monkeypatch.setitem(app.config, "RESOLVE_TIMEZONE", lambda: ZoneInfo("Australia/Melbourne"))
+    widget = {"widget": "public_transport_times", "options": {"stop_id": 1226, "route_type": 0}}
+    got = client.post(
+        "/devices/native/sticky/preview.json",
+        json={
+            "sources": {
+                "times": {**widget, "field": "departures[].scheduled", "convert": "H:mm"},
+                "city": {
+                    **widget,
+                    "field": "departures",
+                    "convert": [
+                        {"filter": {"field": "direction_name", "equals": "City"}},
+                        {
+                            "fields": {
+                                "late": {
+                                    "minus": ["estimated", "scheduled"],
+                                    "convert": {"minutes": True},
+                                }
+                            }
+                        },
+                    ],
+                    "rows": {"text": "direction_name", "late": {"field": "late"}},
+                },
+                "how_many": {**widget, "field": "departures", "count": True},
+            }
+        },
+    )
+    values = got.get_json()["values"]
+    assert values["times"] == ["11:34", "11:24"]
+    assert values["city"] == [{"text": "City", "late": 1}]
+    assert values["how_many"] == 2
+    # The fetch is cached as it came: three converts of one widget, one fetch.
+    assert calls == ["public_transport_times"]
 
 
 def test_a_picture_can_be_named_by_an_address_in_a_widget_s_data(
@@ -1546,8 +1818,9 @@ def test_a_video_camera_is_watched_over_webrtc(app: Flask, monkeypatch: pytest.M
 
 
 def test_a_fast_video_camera_has_every_second_picture_kept() -> None:
-    """A camera at 30 pictures a second is thinned to 15, not to 10: which
-    pictures are kept goes by their own stamps, with a little to spare."""
+    """A camera at 60 pictures a second is thinned to 30, not to 20, and one
+    at 30 keeps them all: which pictures are kept goes by their own stamps,
+    with a little to spare."""
     from app import native_live
 
     def kept_of(fps: float, seconds: int = 2) -> int:
@@ -1560,8 +1833,10 @@ def test_a_fast_video_camera_has_every_second_picture_kept() -> None:
                 count += 1
         return count
 
-    assert kept_of(30) == 30
-    assert kept_of(25) == 25
+    assert kept_of(60) == 60
+    assert kept_of(50) == 50
+    assert kept_of(30) == 60
+    assert kept_of(25) == 50
     assert kept_of(15) == 30
     assert kept_of(10) == 20
     # A stream that starts its stamps again is not held up by the old one.
@@ -1742,10 +2017,137 @@ def test_a_screen_s_own_sheet_changes_its_panel_and_its_light(app: Flask) -> Non
     assert "light" not in scene()
 
 
+def test_the_sheet_s_touch_settings_are_kept_and_handed_back(app: Flask) -> None:
+    client = app.test_client()
+    token = _register(app, client)
+    app.config["NATIVE_HUB"].note_firmware("sticky", True, True)
+    client.put("/devices/native/sticky/scene.json", json=SCENE)
+
+    def scene() -> dict[str, Any]:
+        return client.get("/api/v1/device/sticky/native/scene", headers=token).get_json()
+
+    def act(action: str, value: Any) -> int:
+        return client.post(
+            "/api/v1/device/sticky/native/action",
+            headers=token,
+            json={"id": action, "value": value},
+        ).status_code
+
+    # Nothing chosen: Normal, and no ring, which the scene says by saying nothing.
+    assert "touch" not in scene() and "touch_ring" not in scene()
+    # How firm a touch is taken, as chosen on the glass.
+    assert act("_touch", "firm") == 200
+    assert scene()["touch"] == "firm"
+    assert act("_touch", "light") == 200
+    assert scene()["touch"] == "light"
+    assert act("_touch", "hard") == 422
+    assert act("_touch", 2) == 422
+    assert act("_touch", None) == 422
+    assert scene()["touch"] == "light"
+    assert act("_touch", "normal") == 200
+    assert "touch" not in scene()
+    # The ring where the glass is touched, the person's own.
+    assert act("_touch_ring", True) == 200
+    assert scene()["touch_ring"] is True
+    assert act("_touch_ring", "yes") == 422
+    assert act("_touch_ring", 1) == 422
+    assert scene()["touch_ring"] is True
+    assert act("_touch_ring", False) == 200
+    assert "touch_ring" not in scene()
+
+
+def test_what_a_hand_chose_on_the_sheet_wins_over_the_scene(app: Flask) -> None:
+    client = app.test_client()
+    token = _register(app, client)
+    app.config["NATIVE_HUB"].note_firmware("sticky", True, True)
+    client.put(
+        "/devices/native/sticky/scene.json",
+        json={**SCENE, "touch": "firm", "touch_ring": True},
+    )
+
+    def scene() -> dict[str, Any]:
+        return client.get("/api/v1/device/sticky/native/scene", headers=token).get_json()
+
+    def act(action: str, value: Any) -> int:
+        return client.post(
+            "/api/v1/device/sticky/native/action",
+            headers=token,
+            json={"id": action, "value": value},
+        ).status_code
+
+    # Until a hand chooses, the scene's own words stand.
+    assert scene()["touch"] == "firm" and scene()["touch_ring"] is True
+    assert act("_touch", "normal") == 200
+    assert act("_touch_ring", False) == 200
+    assert "touch" not in scene() and "touch_ring" not in scene()
+
+
 def test_the_sheet_s_credits_are_names_with_an_at_before_them() -> None:
     shown = native_credits.shown()
-    assert len(shown) == len(native_credits.CREDITS) > 0
+    makers = shown[: len(native_credits.CREDITS)]
+    assert len(native_credits.CREDITS) > 0
     assert all(
         name.startswith("@") and name[1:] == plain
-        for name, plain in zip(shown, native_credits.CREDITS, strict=True)
+        for name, plain in zip(makers, native_credits.CREDITS, strict=True)
     )
+
+
+def test_the_sponsors_follow_the_makers_under_a_line_of_their_own() -> None:
+    shown = native_credits.shown()
+    rest = shown[len(native_credits.CREDITS) :]
+    assert rest[:2] == [" ", native_credits.SPONSORS_HEAD]
+    assert rest[2:] == [f"@{name}" for name in native_credits.SPONSORS]
+    # The sheet leaves out an empty line: the gap must be a space, not "".
+    assert all(line for line in shown)
+
+
+def test_a_detailed_history_says_its_zone_only_when_one_is_set(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    from app import native_pictures
+
+    monkeypatch.setattr(native_pictures, "_ha", lambda app: None)
+    flask_app = Flask(__name__)
+    # Left to the system: no "tz", and the device works its zone out itself.
+    assert "tz" not in native_pictures.history_detail(flask_app, "sensor.t", 24, 4)
+    flask_app.config["RESOLVE_TIMEZONE"] = lambda: None
+    assert "tz" not in native_pictures.history_detail(flask_app, "sensor.t", 24, 4)
+    # Set under Settings: its offset at the end of the graph, in seconds east of UTC.
+    zone = ZoneInfo("Australia/Adelaide")
+    flask_app.config["RESOLVE_TIMEZONE"] = lambda: zone
+    got = native_pictures.history_detail(flask_app, "sensor.t", 24, 4)
+    offset = datetime.fromtimestamp(got["to"], zone).utcoffset()
+    assert offset is not None and got["tz"] == int(offset.total_seconds())
+    assert got["tz"] in (9 * 3600 + 1800, 10 * 3600 + 1800)
+
+
+def test_the_editor_is_told_what_will_not_draw(app: Flask) -> None:
+    client = app.test_client()
+    _register(app, client)
+    scene = {
+        "scene": 0,
+        "pages": [
+            {
+                "id": "home",
+                "root": {
+                    "type": "box",
+                    "children": [{"type": "text", "text": "Hi", "colour": "#fff"}],
+                },
+            }
+        ],
+    }
+    got = client.post("/devices/native/sticky/warnings.json", json=scene).get_json()
+    assert got["ok"] is True
+    assert got["warnings"] == [
+        'page[0] "home" > box > text[0]: unknown key "colour" on a text: it is ignored'
+        ' (did you mean "color"?)'
+    ]
+    # Nothing is saved, and what is not JSON is said so.
+    assert "colour" not in json.dumps(client.get("/devices/native/sticky/scene.json").get_json())
+    bad = client.post(
+        "/devices/native/sticky/warnings.json", data="{", content_type="application/json"
+    )
+    assert bad.status_code == 400

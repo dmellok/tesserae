@@ -703,6 +703,61 @@ def history(entity_id: str, *, hours: int = 24, timeout: int = 12) -> list[dict[
     return samples
 
 
+def statistics(
+    entity_id: str, *, hours: int = 24 * 7, period: str = "hour", timeout: float = 15.0
+) -> list[dict[str, Any]]:
+    """Home Assistant's long-term statistics for one entity over the last
+    ``hours``: ``[{start, mean, min, max}, ...]`` oldest first, ``start`` in
+    seconds since the epoch, one row a ``period`` ("5minute", "hour", "day").
+
+    Read over the WebSocket API (``recorder/statistics_during_period``), which
+    is the only way HA offers them. An entity HA keeps no statistics for (one
+    with no ``state_class``: a door, a switch) gives ``[]``. Cached as history
+    is; raises when HA refuses or cannot be reached (errors are not cached)."""
+    key = (base_url(), token(), f"statistics:{period}:{entity_id}", hours)
+    with _history_lock:
+        hit = _history_cache.get(key)
+        if hit is not None and time.monotonic() - hit[0] < _HISTORY_TTL_S:
+            return hit[1]
+    now = datetime.now(UTC)
+    result = ws_command(
+        {
+            "type": "recorder/statistics_during_period",
+            "start_time": (now - timedelta(hours=hours)).isoformat(),
+            "end_time": now.isoformat(),
+            "statistic_ids": [entity_id],
+            "period": period,
+            "types": ["mean", "min", "max"],
+        },
+        timeout=timeout,
+    )
+    if not result.get("success"):
+        error = result.get("error") or {}
+        raise RuntimeError(str(error.get("message") or error.get("code") or "refused"))
+    rows: list[dict[str, Any]] = []
+    for row in (result.get("result") or {}).get(entity_id) or []:
+        if not isinstance(row, dict):
+            continue
+        start = row.get("start")
+        if isinstance(start, (int, float)) and not isinstance(start, bool):
+            # Newer HA says milliseconds since the epoch, older an ISO time.
+            at = float(start) / 1000.0 if start > 1e11 else float(start)
+        else:
+            try:
+                at = datetime.fromisoformat(str(start).replace("Z", "+00:00")).timestamp()
+            except ValueError:
+                continue
+        rows.append(
+            {"start": at, "mean": row.get("mean"), "min": row.get("min"), "max": row.get("max")}
+        )
+    rows.sort(key=lambda r: float(r["start"]))
+    with _history_lock:
+        if len(_history_cache) >= _HISTORY_CACHE_MAX:
+            _history_cache.clear()
+        _history_cache[key] = (time.monotonic(), rows)
+    return rows
+
+
 def friendly_name(state: dict[str, Any]) -> str:
     """Best label for an entity: its friendly_name, else the entity_id."""
     attrs = state.get("attributes") or {}

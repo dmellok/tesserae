@@ -6,10 +6,88 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+### Added
+
+- A bar on a control panel can have a thumb: `"thumb": {"w": 12, "h": 12, ...}` with a box's look, lying or standing as a fader. The fill ends under the thumb and a finger takes it by its middle. The editor's preview draws it (renderer at tesserae-native 120a684); a screen draws it once its firmware carries that renderer, and an older one draws the bar without the thumb.
+
+### Fixed
+
+- The Home Assistant history widget no longer goes blank when one of its sensors is unavailable, a flat battery for instance. The whole fetch failed with `UnboundLocalError: ... 'current_f'`, so the sensors that were working disappeared with it. The dead one now shows its last reading in the window, or a dash if it has none. `ha_history` 0.8.3.
+- In the dashboard editor, a code block's data source can be set to "API URL (no widget)" again. The picker went straight back to "Choose widget..." and the address box never showed, so a raw API address could only be given by an agent or by hand in the page's file.
+- After a widget install, update or removal, the message says to click "Restart required" without saying it is in the top bar. In the new design the button is in the sidebar, or in the notices at the top of the page on a phone; only the classic design has it in the top bar. The catalog's introduction and the widget guide say the same.
+- In the new design, the sidebar no longer shows a second "new devices" entry with the list of device ids, which ran past the sidebar's edge and showed as stray text when the sidebar was folded. That list is for the phone menu. The "New devices" notice at the sidebar's foot is now a full-width row like "Restart required", with its count at the right.
+- The control panel editor's preview carries the renderer the screens' firmware will carry, tesserae-native b47a10b. Its change is for a lit board, where a live camera in a box with rounded corners now goes straight to the glass; the preview draws such a camera as it did.
+- The control panel editor's preview draws with the renderer the screens' firmware will carry, tesserae-native 9772f56. A page is scaled to the glass by its exact share, not by a percent rounded to a whole one, so on an 800 pixel glass such as the reTerminal D1001's it no longer reaches a few pixels past the edge. A picture that takes another's place on a lit glass fades in over the one it replaces, where it faded in over nothing and blinked. A finger read along a graph draws the graph again only where the reading was and where it comes to.
+- The control panel editor's preview draws with the renderer the screens' firmware will carry, tesserae-native d4f5240. A picture shown in two places of two sizes shows whole in each: a cover in a tile and on the page it opens used to show the middle of the larger one in the tile.
+- The control panel editor's preview rolls a title whose words come from a value at its reading pace, with the renderer the screens' firmware will carry, tesserae-native 5df3815. Each such title went round in the time worked out for the words before it, so the first one after the preview started went round in 2 seconds.
+- The Docker image, and with it the Home Assistant App, upgrades Ubuntu's time zone data on every build, as it does the CA bundle. The image's data was the Playwright base's, tzdb 2026a, so the server's own times for a zone changed since, such as America/Edmonton in 2026c, were an hour off.
+- Dashboards drawn in the renderer's Chromium show the right time for a zone whose rules changed this year, such as America/Edmonton, which was an hour behind (#705). The image, and a native install, move to Playwright 1.65.3, with Chromium 159 in place of 148. Chromium keeps its own time zone data apart from the system's, and 148's predated tzdb 2026c, where Alberta stopped changing its clocks. This also brings eleven Chromium versions of security fixes.
+- A page with no tap areas and no live text no longer logs "manifest sidecar missing" on every repeat fetch from a touch panel. Its record of tap areas is empty by design, and the warning now comes only when a page that had some loses it (discussion #685).
+- Setting `TESSERAE_SECRET_KEY` on an install that already has secrets no longer empties them. They were encrypted with the key derived from the session secret, which the new key can't open; the first start with the variable set now opens them with the old key, saves them under the new one and logs how many moved, and names any that open with neither. The startup warning prints a ready-made key only while no secret is stored, and otherwise says how to make one (discussion #717).
+- A hold on something sent (`hold_minutes` on a webhook push, Hold for on the Send page) keeps a lineup that refreshes one dashboard on a timer ("Keep one dashboard fresh", or a daily one) off the display as well, not only a lineup that cycles (#663). Such a refresh replaced the picture at its next slot though the push had been told it was held. The display takes the lineup again at its first refresh after the hold. The Send page now offers Hold for on those displays too. A button's hold is unchanged.
+- A Visionect sign whose display type Tesserae did not know, such as the Joan 6, is drawn at the size it reports about itself, where it was drawn at the 32 inch sign's size and refused the picture. Tesserae moves to pyvisionect 0.2.0, which also lists the Joan 6 at 1024x758 and the 6 inch types 8 and 9 at the vendor's 1024x758 where they were 1200x825; a sign of those types already paired is drawn at the new size from its next connection (#683).
+
+### Added
+
+- `fill_to_opa` on a control panel box with `fill_to` and a `v` or `h` `grad`: the colour's opacity goes from `fill_opa` to `fill_to_opa` along the gradient. One box shades a picture where a stack of faint boxes did, at a fraction of the drawing. The scene guide that AI tools read lists it.
+- The GTFS / GTFS-RT widget has a **Show times as** choice: Minutes to go, as before, or Clock time (#701). A countdown is only true for the minute the panel was drawn, so on a panel that refreshes every quarter hour "4 min" stays up long after the train has gone; the clock time stays true. With Clock time, each row shows when the vehicle comes (the realtime time where the feed gives one, with its delay beside it), the small sizes show it large with "arrives" or "departs", and a walk time turns it into the time to leave by. The urgency colours stay with the countdown.
+- Calendar events carry their status and description to the calendar widgets. An event marked `STATUS:CANCELLED` in its feed used to reach a widget looking like any other; it now arrives as cancelled, so a widget can strike it through, and a widget can match its description as well as its title (calendar-schedule#17).
+- **Crisp text (no anti-aliasing)**, a switch in Settings beside Keep the renderer browser warm, off by default (#682). Text is drawn without the grey pixels round each letter, so on a black-and-white or six-colour panel the strokes come out solid instead of frayed by the quantiser. Chromium on Linux takes anti-aliasing from fontconfig and not from the page, so with the switch on the renderer's Chromium starts with a fontconfig of its own: the system's, then anti-aliasing off with full hinting, as in the report. It applies to every dashboard the server draws; the warm browser restarts at the next render after the switch changes. Linux and Docker only.
+- A page in the docs for control panels, the pages a touch screen draws itself (discussion #715): which screens take them and from which firmware, how to make one and switch a screen to it, where its values come from, what a touch does with and without the server, pictures and cameras, how e-paper and lit screens differ, sharing, and the limits. It is under Control panels (experimental), beside Touch interactions.
+
+## [0.551.0], 2026-12-10
+
+### Fixed
+
+- The control panel editor's preview draws with the renderer the screens' firmware now carries, tesserae-native 3636c11: an opacity past 100 percent is drawn as 100, as the screens draw it, where the preview drew it at about half; a rolling title goes round at a reading pace; and text keeps its size however many times the preview is drawn again with new sizes, where after many edits a new size came out a few pixels high.
+
+### Added
+
+- A lit screen restarted from its sheet's Restart key tells the server how much memory it had just before: free memory and the lowest it fell, and the free memory and largest free block in the chip's own RAM and in PSRAM. Each restart is one ordinary entry in Events, not a failure, the device page shows the last one under Logs, and the log from before the restart is uploaded once when "Collect a device's log after a failed paint" is on. Needs firmware that sends the note; an older board sends nothing and nothing changes.
+- The What's new dialog shows this release and 0.547.0: the D1001 taking firmware updates over the air, the sheet's Restart key, cameras at 30 a second, an alert that stays away once dismissed, steadier glass, and from 0.547.0 graphs, Show when, converted sources, the editor's warnings, arranging by hand and the sheet's Touch card. An install that never closed the dialog for 0.547.0 sees both.
+- The reTerminal D1001's hardware page says it is in the browser flasher (experimental) from firmware 1.72.0 and takes firmware updates over the air from then on; a board flashed by hand before 1.72.0 needs one USB flash of it first.
+
 ### Changed
+
+- A video camera on a lit control panel is handed on at up to 30 pictures a second, where it was 15, to go with the renderer's own limit moving from 15 to 30 (`"live": 30` on an `image`). A camera at 30 a second now has every picture kept; a faster one has every second one kept. It is only as fast as the board asks: a board that cannot show 30 asks for fewer, as before. The server decodes and scales twice as many pictures for a camera at 30 while a screen shows it.
+
+## [0.547.0], 2026-12-09
+
+### Added
+
+- On a wide lit screen the pull-down sheet balances its two columns, the panel keys and the screen's details on the left, the light and touch on the right, so it covers less of the page; with up to two rows' worth of panels the keys wrap into a grid instead of a row that scrolls. A drag across the keys no longer chooses one. Renderer at tesserae-native c617a35.
+- A lit screen's pull-down sheet has a Touch card: how firm a touch is taken (Light, Normal, Firm: how far a finger goes before a swipe or scroll instead of a tap, and how long before a hold) and a Show touches switch for the ring where the glass is touched. The server keeps both, as it keeps the sheet's light, and hands them back in the scene, so they last over a restart. Normal and off change nothing for a screen nobody sets. The panel keys are one row that scrolls sideways. Renderer at tesserae-native 7701082; an older renderer leaves the keys out.
+- A control panel's sources can convert what they read before the screen gets it: a time as "H:mm" in the server's zone, minutes until or since, "in 5 min", a duration, numbers scaled, rounded, held within bounds or turned from one unit to another, text cased, cut short, replaced or looked up, and a list filtered, sorted, cut to a few and given fields of its own (a train's minutes late from its two times). A row of a list can keep a number as a number. A step that is not one, a bad pattern, zone or unit, or a filter with no test is warned of. The guide describes the steps and the text keys "until", "since" and "clock_of", which count on the glass with new firmware.
+- The control panel editor has a "Show when" section for every part: Always, Show when or Hide when, a thing from Home Assistant, and "is on" or one of its states, written as the part's `when`, `unless` and `is`. The preview can be shown as if the rule were met or not, without telling the house, and the layers mark each part that has a rule.
+- The control panel editor counts what on the panel will not draw or work as written, in its top bar. The list picks the part a warning names, the part is marked in the layers and the inspector, and a misspelt key, an icon that is not there or a page that is not there is fixed in a click.
+- The control panel editor's preview can be paused and played: playing, as before, what blinks, drifts, spins or rolls moves; paused, the page holds still. Nothing moves on paper.
+- An agent saving or previewing a control panel is told what will not draw or work as written: an unknown icon, type or key, a bind or an action that names nothing, a page opened that is not there, a spin with nothing to turn it. Each warning names the page and the node. The scene is saved and drawn as before.
+- An agent can see a control panel move: the preview draws the page at up to 12 moments over up to ten seconds and lays them out as one picture, each labelled with its time and what moved outlined, or as an animated GIF.
+- An agent can change one page or one node of a control panel without sending the whole of it, and can hand a large scene over as a file.
+- The device list an agent reads gives each screen's firmware version and, for a screen that draws its own page, its size in the design pixels a page is written in (a 1280x800 glass is 768x480).
+- Arranging a control panel by hand. On a page drawn freely a part dragged or sized snaps to the page's edges, padding and middle, to the edges and middles of the parts beside it and to an even gap between two of them, and else to steps of eight; thin lines show what it snapped to and a label gives its place and size. Alt places it freely and Shift keeps a move to one line. Shift-click, a rectangle dragged round, or Ctrl/Cmd-A picks several, which move together and are lined up, spread evenly, made the same width or height or tidied from a bar over the stage, each as one step to undo. On a grid page a tile is sized by its right or bottom edge as well as its corner, swaps with a tile of its size it is dropped on, and an empty cell has a + to put something there. A finger picks a tile first and drags it after, so a swipe still scrolls.
+
+### Fixed
+
+- The preview of a control panel for six-colour paper with a picture on it failed to draw.
+
+### Changed
+
+- The guide an agent reads for control panels says how far each motion goes (a pulse swells 14%), adds blink and drift, and says where roll, the clock card, a bar's radius, a stack in a free box and "is" behave other than they read.
 
 - The control panel editor's preview draws with the renderer at tesserae-native ae043d8: a page that slides, and the screen's sheet as it comes and goes, slide as pictures taken once, and the pull that brings the sheet is read from the pointer itself, down in the top sixth of the glass and a tenth of its height down.
 - The names a lit screen's sheet rolls when its mark is tapped have an @ before them, as they are written on GitHub.
+- The control panel editor's preview draws with the renderer at tesserae-native f9b248f, which keeps pages built and writes slides straight onto a lit glass where its host can.
+- The control panel editor's preview draws with the renderer at tesserae-native 6971397: the sheet's credits are headed "Credits" and roll by once.
+- The control panel editor's preview draws with the renderer at tesserae-native 20aee2b, which has graphs with several series.
+- The control panel editor's preview draws with the renderer at tesserae-native 63d3638: a clock that is only its time, square bar ends, and a pixel-bold C that no longer reads as O.
+- The control panel editor's preview draws with the renderer at tesserae-native ceefc5b: a text can count to or from a time a value holds, or say its clock time.
+
+### Added
+
+- The names a lit screen's sheet rolls when its mark is tapped end with those who sponsor Tesserae on GitHub, under "Sponsored by". Only sponsors who sponsor in public are named.
+- While Demo is on for a lit screen, it shows a ring where it is touched, by a hand as well as by a played touch, for filming. It goes when Demo is turned off.
+- Graphs on a control panel take several series, each from its own Home Assistant entity, with a name, a colour, a way of being drawn (a line, a filled area, steps or bars), a side for its scale, and the lowest and highest of each stretch shaded or its average drawn as a line. The graph can show its scales, a grid, a key to its series, and read out each point under a finger. In the editor a graph's series are added, ordered and taken away from a list, each picked from Home Assistant, and a time range (6 hours to 30 days) is one tap. A history source given `"detail": true` says when its points are, where the entity was unavailable, and the lowest and highest in each stretch; a door, a switch or a presence graphs as 1 and 0; and past two days it is read from Home Assistant's hourly statistics where the entity has them. A source without `"detail"` gives the list it always did. Drawing them needs firmware with the renderer that has them.
 
 ### Added
 

@@ -2450,6 +2450,32 @@ class Scheduler:
             and deck.device_ids
         ):
             device_filter = set(deck.device_ids)
+        # A hold set by a send (#663) keeps an interval or daily lineup off
+        # the display too, as it does a cycling lineup's steps. Without this
+        # a "keep one dashboard fresh" refresh replaced the picture at its
+        # next slot, though the send had been told it was held. Nothing is
+        # caught up when the hold ends: the display takes the lineup again
+        # at its next slot, as a held display takes the next step.
+        held = set(self._sent_held(now))
+        exclude: set[str] | None = None
+        if held:
+            targets = (
+                device_filter if device_filter is not None else self._page_devices(schedule.page_id)
+            )
+            for device_id in sorted(targets & held):
+                self._log_deck_skip(device_id, schedule.id, schedule.page_id, "held by a send")
+            if targets and targets <= held:
+                # Every display is held: the slot counts, so it is not tried
+                # again on every tick, and the next one comes round as usual.
+                with self._lock:
+                    self._last_fired[schedule.id] = now.timestamp()
+                    self._last_status[schedule.id] = "held"
+                    self._last_reason[schedule.id] = "every display is held by a send"
+                return
+            if device_filter is not None:
+                device_filter = device_filter - held
+            else:
+                exclude = held
         self._fire(
             schedule,
             now,
@@ -2457,6 +2483,7 @@ class Scheduler:
             device_ids=device_filter,
             nav_deck=deck if device_filter is not None else None,
             paused=self._paused_or_read(now, paused),
+            exclude_device_ids=exclude,
         )
 
     def _fire_deck_advance(
@@ -3335,10 +3362,20 @@ class Scheduler:
         ]
 
     def lineup_device_ids(self) -> set[str]:
-        """Every display some enabled lineup steps on. The Send page offers
-        "Hold for" only for these: on any other display nothing would
-        replace the picture anyway."""
+        """Every display some enabled lineup steps on or refreshes. The Send
+        page offers "Hold for" only for these: on any other display nothing
+        would replace the picture anyway. An interval or daily lineup ("keep
+        one dashboard fresh") counts: its refresh replaces a picture as a
+        step does (#663)."""
         out: set[str] = set()
+        for record in self._timed_records():
+            if not record.enabled:
+                continue
+            deck = self._deck_store.get(record.id) if self._deck_store is not None else None
+            if deck is not None and deck.device_ids:
+                out.update(deck.device_ids)
+            else:
+                out.update(self._page_devices(record.page_id))
         for rotation in self._cycle_records():
             if not rotation.enabled or not rotation.steps:
                 continue
@@ -3914,6 +3951,7 @@ class Scheduler:
         device_ids: set[str] | None = None,
         nav_deck: Deck | None = None,
         paused: set[str] | None = None,
+        exclude_device_ids: set[str] | None = None,
     ) -> PushResult:
         # Per-display pauses (tick-driven fires only, which pass ``paused``):
         # the fire goes to the displays that aren't paused, and each paused
@@ -3939,6 +3977,9 @@ class Scheduler:
                     # Unknown or partly paused bindings: the push manager
                     # drops the paused displays itself.
                     exclude = paused
+        if exclude_device_ids:
+            # Displays the caller has already ruled out (held by a send).
+            exclude = exclude | exclude_device_ids
         # Conditional-schedule gate (v0.48). Evaluated before the push
         # so a held schedule incurs zero rendering cost. ``fire_now``
         # passes ``bypass_conditions=True`` because manual intent
