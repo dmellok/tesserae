@@ -48,6 +48,8 @@ def advance(app: Flask, device: Device, latest: dict[str, Any]) -> bool:
         render = _item_render(page, device.id, chosen) if chosen is not None else None
         if render is None:
             return False
+        from app.renderer import active_browser_pool
+
         _note(app, device.id, "note", "Swipe on the frame: next item")
         preview_cache.render_now(
             base_url=app.config["BASE_URL_FN"](),
@@ -55,7 +57,7 @@ def advance(app: Flask, device: Device, latest: dict[str, Any]) -> bool:
             width=render.width,
             height=render.height,
             cache_path=render.path,
-            pool=app.config.get("BROWSER_POOL"),
+            pool=active_browser_pool(app),
             timezone_id=_preview_timezone_id(),
             query=render.query,
         )

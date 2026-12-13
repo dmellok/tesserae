@@ -2160,6 +2160,7 @@ def compose_preview(page_id: str) -> WerkzeugResponse:
 
     if not cache_path.exists():
         from app import preview_cache
+        from app.renderer import active_browser_pool
 
         preview_cache.submit(
             key=f"{page_id}__{token}",
@@ -2169,7 +2170,7 @@ def compose_preview(page_id: str) -> WerkzeugResponse:
             height=height,
             cache_path=cache_path,
             thumb_max=PREVIEW_MAX_DIM,
-            pool=current_app.config.get("BROWSER_POOL"),
+            pool=active_browser_pool(current_app),
             timezone_id=_preview_timezone_id(),
         )
         # Not ready yet: tell the client to fall back to the iframe now, and
@@ -2182,6 +2183,7 @@ def compose_preview(page_id: str) -> WerkzeugResponse:
     mtime = cache_path.stat().st_mtime
     if refresh_after is not None and refresh_after > 0 and time.time() - mtime > refresh_after:
         from app import preview_cache
+        from app.renderer import active_browser_pool
 
         preview_cache.submit(
             key=f"{page_id}__{token}",
@@ -2191,7 +2193,7 @@ def compose_preview(page_id: str) -> WerkzeugResponse:
             height=height,
             cache_path=cache_path,
             thumb_max=PREVIEW_MAX_DIM,
-            pool=current_app.config.get("BROWSER_POOL"),
+            pool=active_browser_pool(current_app),
             force=True,
             timezone_id=_preview_timezone_id(),
         )
@@ -2315,6 +2317,7 @@ def _panel_preview_response(page_id: str) -> Response:
     comp_path = cache_dir / f"{prefix}__{token}.png"
     if not comp_path.exists():
         from app import preview_cache
+        from app.renderer import active_browser_pool
 
         preview_cache.submit(
             key=f"{prefix}__{token}",
@@ -2323,7 +2326,7 @@ def _panel_preview_response(page_id: str) -> Response:
             width=width,
             height=height,
             cache_path=comp_path,
-            pool=current_app.config.get("BROWSER_POOL"),
+            pool=active_browser_pool(current_app),
             timezone_id=_preview_timezone_id(),
             # Leading "&": the queue appends this to "?w=..&h=..". Without it
             # the height read "240device_id=..", the size was dropped and the

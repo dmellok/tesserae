@@ -459,7 +459,9 @@ APP_FIELDS: list[dict[str, Any]] = [
             "push reuses it rather than launching cold. Cuts per-push render time "
             "from ~1–2 s to ~200 ms, noticeable on schedule fires and the editor. "
             "Costs ~150 MB of idle RAM; turn off if you're on a constrained host "
-            "(1 GB Pi, tight VM). Each render still runs in a fresh browser context "
+            "(1 GB Pi, tight VM). When off, RSS and Reddit feeds behind bot "
+            "protection fall back to plain HTTP (urllib) fetches instead of using "
+            "Chromium. Each render still runs in a fresh browser context "
             "so cookies / localStorage never leak between dashboards."
         ),
     },

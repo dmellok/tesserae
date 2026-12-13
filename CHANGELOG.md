@@ -13,6 +13,7 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ### Fixed
 
+- Turning **Keep the renderer browser warm** off now keeps previews, Send, lineups, touch-area reads, MCP renders, control panel previews, and RSS/Reddit feed fetches from starting a warm Chromium process, and turning it off handles string-stored values consistently when stopping the pool. (With the setting off, RSS and Reddit feeds behind bot protection fall back to plain HTTP fetches.)
 - The Home Assistant history widget no longer goes blank when one of its sensors is unavailable, a flat battery for instance. The whole fetch failed with `UnboundLocalError: ... 'current_f'`, so the sensors that were working disappeared with it. The dead one now shows its last reading in the window, or a dash if it has none. `ha_history` 0.8.3.
 - In the dashboard editor, a code block's data source can be set to "API URL (no widget)" again. The picker went straight back to "Choose widget..." and the address box never showed, so a raw API address could only be given by an agent or by hand in the page's file.
 - After a widget install, update or removal, the message says to click "Restart required" without saying it is in the top bar. In the new design the button is in the sidebar, or in the notices at the top of the page on a phone; only the classic design has it in the top bar. The catalog's introduction and the widget guide say the same.

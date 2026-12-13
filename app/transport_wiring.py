@@ -43,10 +43,10 @@ from app.network import detect_base_url
 from app.ota import report as ota_report_module
 from app.palette_profiles import PaletteProfileStore
 from app.push import PushManager
-from app.renderer import BrowserPool
+from app.renderer import BrowserPool, active_browser_pool
 from app.state.event_log import EventLog
 from app.state.page_store import PageStore
-from app.state.settings_store import SettingsStore
+from app.state.settings_store import SettingsStore, is_truthy
 from app.transport import BrokerConfig, MqttTransport
 
 logger = logging.getLogger(__name__)
@@ -78,14 +78,9 @@ def _current_browser_pool(app: Flask) -> BrowserPool | None:
     """Return the warm BrowserPool when the App-settings toggle is on,
     else None. PushManager calls this per render so a live toggle change
     switches the pipeline without a rebuild. When the toggle is flipped
-    off, ``_apply_app_settings_change`` stops the pool to free the
+    off, ``_apply_broker_change`` stops the pool to free the
     resident Chromium memory."""
-    pool: BrowserPool | None = app.config.get("BROWSER_POOL")
-    if pool is None:
-        return None
-    settings: SettingsStore = app.config["SETTINGS_STORE"]
-    app_section = settings.get_section("app")
-    return pool if _truthy(app_section.get("keep_browser_warm", True)) else None
+    return active_browser_pool(app)
 
 
 def _under_pytest(app: Flask) -> bool:
@@ -93,14 +88,6 @@ def _under_pytest(app: Flask) -> bool:
     built with ``testing=True`` or (to keep the auth gate) ``testing=False``
     and then flagged. Same check the heartbeat uses."""
     return bool(app.testing or app.config.get("TESTING") or os.environ.get("PYTEST_CURRENT_TEST"))
-
-
-def _truthy(value: object) -> bool:
-    if isinstance(value, bool):
-        return value
-    if isinstance(value, str):
-        return value.strip().lower() in ("1", "true", "yes", "on")
-    return bool(value)
 
 
 def _is_reloader_watcher(dev: bool) -> bool:
@@ -799,7 +786,7 @@ def _rebuild_transport(
     # set, default the transport to talk to it on the embedded bind
     # address. When the operator's also set credentials we feed them
     # back into the transport so it can auth against its own broker.
-    embedded_enabled = _truthy(broker_raw.get("embedded_enabled"))
+    embedded_enabled = is_truthy(broker_raw.get("embedded_enabled"))
     # Inside HA the bundled Mosquitto add-on is already listening on
     # 1883; bringing up our own broker on the same host causes pointless
     # confusion (which one are devices actually talking to?) and, when
@@ -1165,7 +1152,7 @@ def _rebuild_transport(
         except Exception:
             logger.exception("stopping previous mDNS advertiser")
         app.config.pop("MDNS_ADVERTISER", None)
-    if _truthy(app_section.get("mdns_enabled")) and not testing:
+    if is_truthy(app_section.get("mdns_enabled")) and not testing:
         # DETECTED_HTTP_PORT is captured on the first request; at boot fall
         # back to the env/default. Only the SRV record cares about the port
         # , the tesserae.local A record resolves regardless.

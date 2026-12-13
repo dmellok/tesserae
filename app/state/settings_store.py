@@ -49,6 +49,15 @@ SECRET_MASK = "********"
 logger = logging.getLogger(__name__)
 
 
+def is_truthy(value: object) -> bool:
+    """Interpret a persisted boolean setting (native bool or string like ``"false"``)."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        return value.strip().lower() in ("1", "true", "yes", "on")
+    return bool(value)
+
+
 def _disk_key(field_name: str, *, secret: bool) -> str:
     """Translate manifest field name to disk key. Secret fields gain the
     ``_secret`` suffix; non-secret fields keep their name as-is."""
