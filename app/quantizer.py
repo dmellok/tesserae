@@ -1089,7 +1089,62 @@ _CIRCUITPYTHON_MONO_PALETTE: tuple[tuple[int, int, int], ...] = (
 _CIRCUITPYTHON_DEFAULTS: dict[str, object] = {
     "dither": "floyd-steinberg",
     "contrast": 1.0,
+    "saturation": 1.0,
 }
+
+
+def _circuitpython_tone(
+    img: Image.Image,
+    settings: dict[str, object],
+    palette: tuple[tuple[int, int, int], ...] | None,
+) -> Image.Image:
+    """Pre-dither tone for the CircuitPython path, in the ``.bin`` packers'
+    order: exposure -> S-curve (both from the palette profile's
+    ``_profile_tone``) -> saturation -> contrast (both renderer settings).
+
+    Every step is a no-op at its default and skips the conversion
+    entirely, so a device that has never moved a slider keeps a
+    byte-identical file.
+
+    Contrast runs on the RGB image, as it does in ``pack_to_panel_bin``,
+    except on an achromatic palette (mono, ``gray_4``): those keep the
+    luminance-only path they have always had, so their output does not
+    change. Before this, the luminance path ran for every gamut, so a
+    colour panel with contrast away from 1.0 was dithered from a greyscale
+    image.
+    """
+    tone = settings.get("_profile_tone") or {}
+    if not isinstance(tone, dict):
+        tone = {}
+
+    def _tone_int(key: str) -> int:
+        try:
+            return max(-100, min(100, int(tone.get(key, 0) or 0)))
+        except (TypeError, ValueError):
+            return 0
+
+    exposure = _tone_int("exposure")
+    if exposure:
+        img = _apply_exposure(img.convert("RGB"), exposure)
+    s_curve = _tone_int("s_curve")
+    if s_curve:
+        img = _apply_s_curve(img.convert("RGB"), s_curve)
+
+    saturation = float(settings.get("saturation", _CIRCUITPYTHON_DEFAULTS["saturation"]))  # type: ignore[arg-type]
+    if abs(saturation - 1.0) > 1e-6:
+        img = ImageEnhance.Color(img.convert("RGB")).enhance(saturation)
+
+    contrast = float(settings.get("contrast", _CIRCUITPYTHON_DEFAULTS["contrast"]))  # type: ignore[arg-type]
+    if abs(contrast - 1.0) > 1e-6:
+        # Pre-dither contrast push: forces more pixels toward definite
+        # dark or light before the dither, which reads better on
+        # text-heavy dashboards.
+        achromatic = palette is not None and all(r == g == b for r, g, b in palette)
+        if achromatic:
+            img = ImageEnhance.Contrast(img.convert("L")).enhance(contrast).convert("RGB")
+        else:
+            img = ImageEnhance.Contrast(img.convert("RGB")).enhance(contrast)
+    return img
 
 
 def palette_for_circuitpython_gamut(
@@ -1143,7 +1198,7 @@ def circuitpython_indexed_image(
     settings: dict[str, object] | None = None,
     native_size: tuple[int, int] | None = None,
 ) -> Image.Image:
-    """Fit, contrast-adjust, and quantise a composition PNG for a
+    """Fit, tone-adjust, and quantise a composition PNG for a
     CircuitPython client, returning the ready-to-save Pillow image.
 
     The result is palette-mode (``"P"``) for every quantised gamut, so a
@@ -1171,12 +1226,17 @@ def circuitpython_indexed_image(
     that has never touched the Calibration tab's edge block gets a
     byte-identical file to before.
 
-    The rest of a palette profile is still not applied here: the palette
-    stays the gamut's nominal one and the tone / dither knobs are ignored,
-    both because the wire palette is a per-gamut contract with the client
-    and because changing it would repaint every existing CircuitPython
-    panel. Wiring those is the follow-up the module docstring has always
-    promised, and wants to be opt-in per device when it lands.
+    Tone is honoured too (:func:`_circuitpython_tone`), in the ``.bin``
+    packers' order: the profile's exposure and S-curve, then the
+    ``saturation`` and ``contrast`` renderer settings. It runs before the
+    ``rgb24`` / ``rgb16`` passthrough, so a panel that dithers for itself
+    gets it as well. Every step is a no-op at its default, which is what
+    keeps it opt-in per device.
+
+    The profile's measured palette and dither extras are still not applied:
+    the palette stays the gamut's nominal one, because the wire palette is
+    a per-gamut contract with the client and changing it would repaint
+    every existing CircuitPython panel.
     """
     settings = settings or {}
     img: Image.Image = Image.open(io.BytesIO(png_bytes))
@@ -1257,14 +1317,8 @@ def circuitpython_indexed_image(
         # noisy tail along each antialiased letterform.
         img = _apply_smoothing(img.convert("RGB"), smoothing)
 
-    contrast = float(settings.get("contrast", _CIRCUITPYTHON_DEFAULTS["contrast"]))  # type: ignore[arg-type]
-    if abs(contrast - 1.0) > 1e-6:
-        # Pre-dither contrast push: bumping contrast forces more pixels to
-        # definite black or definite white before the dither pass, which
-        # tends to read better on text-heavy dashboards.
-        img = ImageEnhance.Contrast(img.convert("L")).enhance(contrast).convert("RGB")
-
     palette = palette_for_circuitpython_gamut(gamut)
+    img = _circuitpython_tone(img, settings, palette)
     if palette is None:
         # rgb24 / rgb16: full-colour passthrough, no quantise or dither.
         return img.convert("RGB")
