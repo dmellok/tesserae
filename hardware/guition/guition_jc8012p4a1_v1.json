@@ -4,7 +4,7 @@
   "name": "Guition JC8012P4A1 V1",
   "vendor": "Guition",
   "icon": "device-tablet",
-  "description": "Experimental 10.1-inch colour touchscreen for native control panels. Use the `guition-jc8012p4a1-v1` USB build for the original JC8012P4A1 LCD on an ESP32-P4 revision 1.3.",
+  "description": "Experimental 10.1-inch colour touchscreen for native control panels. For the original JC8012P4A1 LCD on an ESP32-P4 revision 1.3, with the tesserae-device-firmware build `guition-jc8012p4a1-v1`. That build is made from source and flashed over USB: it is not in a firmware release or the browser flasher.",
   "protocol": "esp32_client",
   "renderers": [
     "circuitpython_png"
