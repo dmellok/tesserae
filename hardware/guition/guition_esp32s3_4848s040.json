@@ -1,0 +1,27 @@
+{
+  "tesserae_compat": "1.x",
+  "id": "guition_esp32s3_4848s040",
+  "name": "Guition ESP32-S3-4848S040",
+  "vendor": "Guition",
+  "icon": "device-tablet",
+  "description": "Guition's ESP32-S3 wall panel with a 4 inch square 480x480 colour LCD and capacitive touch (ST7701S panel, GT911 touch, 16 MB flash and 8 MB PSRAM). Experimental and not yet seen working on a unit. It is a lit screen, not e-paper, and it draws its own page: a native control panel written for it, with the tesserae-device-firmware build `guition-esp32s3-4848s040`. From the firmware release after 1.72.0 it is in the browser flasher, marked experimental, and takes firmware updates over the air. It does not show dashboard frames; a dashboard reaches it as a picture inside a control panel.",
+  "protocol": "esp32_client",
+  "renderers": [
+    "circuitpython_png"
+  ],
+  "panel": {
+    "w": 480,
+    "h": 480,
+    "orientation": "landscape",
+    "name": "4 inch colour LCD (480x480)",
+    "gamut": "rgb16",
+    "native_w": 480,
+    "native_h": 480
+  },
+  "refresh_floor_s": 60,
+  "image_format": "png",
+  "touch": true,
+  "buttons": false,
+  "auto_select": false,
+  "notes_md": "Select this profile manually. The firmware for this board was written from its published pins and start-up commands, without a unit to try it on. It builds, and that is all that is known. A first unit has to show which way up the picture is, whether a touch lands under the finger, whether the colours are right, and whether the backlight dims without flicker. Flash the `guition-esp32s3-4848s040-selftest` build first: it shows colour bars and needs no network.\n\nThe board's relays are not used.\n\nThe firmware has no way to show a dashboard frame on this board. Turn on Native screens (Settings, System, Experiments) and give the device a control panel; to show a dashboard, put it in the panel as a picture (`\"picture\": {\"page\": \"<dashboard id>\"}`)."
+}
