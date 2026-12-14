@@ -126,6 +126,17 @@ python3 -m venv .venv
 It works on a Raspberry Pi; a single-user install needs no nginx.
 Use `--dev` for Flask's development server.
 
+To update a manual install by hand, pull, reinstall and fetch the browser again.
+A new Playwright version needs its own Chromium build:
+
+```sh
+git pull
+.venv/bin/pip install -e .
+.venv/bin/playwright install chromium
+```
+
+If the last step is skipped, Tesserae downloads the browser itself the first time a render needs it.
+
 !!! note "Windows line endings"
     If `.\install.ps1` fails to parse on PowerShell 5.1, your checkout may have
     LF line endings. `git pull` to get the `.gitattributes` fix, or run the
