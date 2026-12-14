@@ -1,10 +1,8 @@
 """Companion API previews (additive `previews` feature, discussion #147).
 
-Two read-only PNG endpoints, exercised through the real Flask app. No
-Playwright: the device preview serves an existing logical-screen PNG (seeded
-on disk + a fake PushManager pointing at it), and the dashboard preview's
-cached path is pre-seeded while the cache-miss path only needs to return
-202 (the background render is a no-op without a browser pool).
+Exercise read-only PNG endpoints through the real Flask app without Playwright.
+Device previews use a seeded frame or a stubbed native renderer. Dashboard
+previews use a seeded cache entry or return 202 while a render is pending.
 """
 
 from __future__ import annotations
@@ -13,11 +11,15 @@ import json
 from pathlib import Path
 from typing import Any
 
+import jsonschema
 import pytest
 from flask import Flask
 
+from app import native_routes
 from app.main import REPO_ROOT, create_app
 from app.state.page_store import Page
+
+from ._schema import schema_for
 
 _PNG = (
     b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
@@ -334,6 +336,139 @@ def test_device_preview_requires_auth(app: Flask) -> None:
     resp = app.test_client().get("/api/app/v1/devices/kitchen/preview")
     # No credential at all is still 401; only a scope miss became 403.
     assert resp.status_code == 401
+
+
+# -- native panel preview ------------------------------------------------
+
+
+def _device_summary(app: Flask, token: str, device_id: str) -> dict[str, Any]:
+    body = app.test_client().get("/api/app/v1/devices", headers=_auth(token)).get_json()
+    jsonschema.validate(body, schema_for("DevicesResponse"))
+    return next(d for d in body["devices"] if d["id"] == device_id)
+
+
+def test_native_preview_requires_both_scopes_and_a_renderer(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    device_id = _seed_device(app)
+    device = app.config["DEVICE_REGISTRY"].get(device_id)
+    token = _token(app)
+    client = app.test_client()
+    url = f"/api/app/v1/devices/{device_id}/native-preview"
+
+    assert "native_preview" not in _device_summary(app, token, device_id)
+    app.config["SETTINGS_STORE"].patch_section("experiments", {"native_screens": True})
+    native_routes.set_device_enabled(device, True)
+    preview = _device_summary(app, token, device_id)["native_preview"]
+    query = {"revision": preview["revision"]}
+    assert client.get(url, query_string=query).status_code == 401
+    assert client.get(url, headers=_auth(token)).status_code == 404
+    for scope in ("devices:read", "dashboards:read"):
+        limited, _ = app.config["COMPANION_TOKENS"].issue(client=_CLIENT, scopes=[scope])
+        if scope == "devices:read":
+            assert "native_preview" not in _device_summary(app, limited, device_id)
+        assert client.get(url, query_string=query, headers=_auth(limited)).status_code == 403
+    monkeypatch.setitem(app.config, "BROWSER_POOL", None)
+    assert "native_preview" not in _device_summary(app, token, device_id)
+    assert client.get(url, query_string=query, headers=_auth(token)).status_code == 404
+
+
+def test_native_preview_uses_panel_orientation_and_revalidates(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    device_id = _seed_device(app)
+    device = app.config["DEVICE_REGISTRY"].get(device_id)
+    token = _token(app)
+    client = app.test_client()
+    url = f"/api/app/v1/devices/{device_id}/native-preview"
+    app.config["SETTINGS_STORE"].patch_section("experiments", {"native_screens": True})
+    native_routes.set_device_enabled(device, True)
+    scene = {"scene": 0, "pages": [{"id": "home"}], "orientation": "portrait"}
+    native_routes.save_scene(device, scene)
+    draws = []
+
+    def draw(a: Flask, target: Any, doc: dict[str, Any]) -> bytes:
+        draws.append((target.id, doc))
+        return _PNG
+
+    monkeypatch.setattr(native_routes, "render_preview", draw)
+    preview = _device_summary(app, token, device_id)["native_preview"]
+    assert (preview["width"], preview["height"]) == (1200, 1600)
+    assert set(preview) == {"revision", "width", "height"}
+    assert not draws
+    query = {"revision": preview["revision"]}
+    frame_url = f"/api/app/v1/devices/{device_id}/preview"
+    assert client.get(frame_url, headers=_auth(token)).status_code == 404
+    response = client.get(url, query_string=query, headers=_auth(token))
+    assert response.status_code == 200 and response.mimetype == "image/png"
+    assert response.data == _PNG
+    assert response.headers["Cache-Control"] == "private, no-cache"
+    headers = {**_auth(token), "If-None-Match": response.headers["ETag"]}
+    assert client.get(url, query_string=query, headers=headers).status_code == 304
+    assert draws == [(device_id, scene)]
+    app.config["NATIVE_HUB"].forget("companion-preview:")
+    monkeypatch.setattr(native_routes, "render_preview", lambda *_: b"updated image")
+    updated = client.get(url, query_string=query, headers=headers)
+    assert updated.status_code == 200 and updated.data == b"updated image"
+    assert updated.headers["ETag"] != response.headers["ETag"]
+    native_routes.save_scene(device, {**scene, "orientation": "landscape"})
+    assert client.get(url, query_string=query, headers=headers).status_code == 404
+    assert (
+        _device_summary(app, token, device_id)["native_preview"]["revision"] != preview["revision"]
+    )
+
+
+def test_native_preview_rejects_a_switch_during_render(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    device_id = _seed_device(app)
+    device = app.config["DEVICE_REGISTRY"].get(device_id)
+    app.config["SETTINGS_STORE"].patch_section("experiments", {"native_screens": True})
+    native_routes.set_device_enabled(device, True)
+    native_routes.add_panel(device, "Day")
+    night = native_routes.add_panel(device, "Night")
+    token = _token(app)
+    preview = _device_summary(app, token, device_id)["native_preview"]
+
+    def switch(*args: Any) -> bytes:
+        assert native_routes.show_panel(device, night)
+        return _PNG
+
+    monkeypatch.setattr(native_routes, "render_preview", switch)
+    response = app.test_client().get(
+        f"/api/app/v1/devices/{device_id}/native-preview",
+        headers=_auth(token),
+        query_string={"revision": preview["revision"]},
+    )
+    assert response.status_code == 404
+    assert (
+        _device_summary(app, token, device_id)["native_preview"]["revision"] != preview["revision"]
+    )
+
+
+def test_native_preview_never_falls_back_to_an_old_frame(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    device_id = _seed_device(app)
+    device = app.config["DEVICE_REGISTRY"].get(device_id)
+    _seed_render(app, "deadbeefcafe0001")
+    app.config["PUSH_MANAGER"] = _FakePush("deadbeefcafe0001")
+    app.config["SETTINGS_STORE"].patch_section("experiments", {"native_screens": True})
+    native_routes.set_device_enabled(device, True)
+    token = _token(app)
+    headers = _auth(token)
+    client = app.test_client()
+    url = f"/api/app/v1/devices/{device_id}/native-preview"
+    revision = _device_summary(app, token, device_id)["native_preview"]["revision"]
+
+    def fail(*args: Any) -> bytes:
+        raise RuntimeError("No renderer")
+
+    monkeypatch.setattr(native_routes, "render_preview", fail)
+    assert client.get(url, headers=headers, query_string={"revision": revision}).status_code == 404
+    native_routes.set_device_enabled(device, False)
+    assert client.get(url, headers=headers, query_string={"revision": revision}).status_code == 404
+    assert client.get(f"/api/app/v1/devices/{device_id}/preview", headers=headers).data == _PNG
 
 
 # -- dashboard preview ---------------------------------------------------

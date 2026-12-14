@@ -6,6 +6,12 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+### Added
+
+- Companion can preview the first page of an active native panel with current
+  data. The preview is separate from delivered frames and does not track
+  touches or the page selected on the display.
+
 ## [0.574.0], 2026-12-14
 
 ### Added
