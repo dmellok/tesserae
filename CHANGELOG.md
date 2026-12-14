@@ -6,6 +6,8 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+## [0.574.0], 2026-12-14
+
 ### Added
 
 - **Guition ESP32-S3-4848S040** (a 4 inch 480x480 lit touch panel sold as a wall switch) and **Elecrow CrowPanel Advance 7.0** (a 7 inch 800x480 lit touch panel) can be selected for native control panels. Both are experimental: their firmware builds, `guition-esp32s3-4848s040` and `elecrow-crowpanel-advance-70`, were written from published pins without a unit to try them on. They are offered in the browser flasher, marked experimental, from the firmware release after 1.72.0.
