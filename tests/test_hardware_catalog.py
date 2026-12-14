@@ -749,3 +749,35 @@ def test_guition_v1_is_a_manual_colour_touch_panel(
     assert board.panel["orientation"] == "landscape"
     assert board.panel["gamut"] == "rgb16"
     assert native_routes._glass(board) == (1280, 800, 0)
+
+
+def test_two_unseen_lit_boards_are_manual_colour_glasses(
+    tmp_path: Path, device_schema_path: Path, hardware_schema_path: Path
+) -> None:
+    """The Guition ESP32-S3-4848S040 is a 4 inch square lit touch glass, the
+    same size as the Waveshare one. It is chosen by hand and never inferred."""
+    from app import native_routes
+    from app.device_service import kind_protocol
+
+    registry = device_loader.discover(
+        REPO_ROOT / "devices",
+        schema_path=device_schema_path,
+        data_root=tmp_path,
+        hardware_dir=REPO_ROOT / "hardware",
+        hardware_schema_path=hardware_schema_path,
+    )
+    assert registry.errors == []
+    board = registry.devices["guition_esp32s3_4848s040"]
+    assert board.kind_of is None
+    assert kind_protocol(board) == kind_protocol(registry.devices["esp32_client"])
+    assert board.manifest["_catalog_entry"]["auto_select"] is False
+    assert board.manifest.get("touch") is True
+    assert board.panel is not None
+    assert board.panel["gamut"] == "rgb16"
+    assert native_routes._glass(board) == (480, 480, 0)
+    # The Elecrow CrowPanel Advance 7.0, a wide one of the same kind.
+    wide = registry.devices["elecrow_crowpanel_advance_70"]
+    assert wide.kind_of is None and wide.manifest.get("touch") is True
+    assert kind_protocol(wide) == kind_protocol(registry.devices["esp32_client"])
+    assert wide.manifest["_catalog_entry"]["auto_select"] is False
+    assert native_routes._glass(wide) == (800, 480, 0)
