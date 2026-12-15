@@ -45,6 +45,7 @@ from playwright.sync_api import Browser, Playwright, sync_playwright
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
+from app import browser_install
 from app.state.settings_store import is_truthy
 
 logger = logging.getLogger(__name__)
@@ -236,6 +237,26 @@ def _chromium_launch_kwargs(crisp: bool | None = None) -> dict[str, Any]:
         else:
             kwargs["env"] = {**os.environ, "FONTCONFIG_FILE": str(fontconfig)}
     return kwargs
+
+
+def _launch_chromium(playwright: Playwright, crisp: bool | None = None) -> Browser:
+    """Start Chromium. When Playwright's own browser build is not on disk
+    (the Playwright package moved and nothing fetched the build it now asks
+    for, #773), start one download in the background and fail with words a
+    person can act on, in place of a path into a cache folder. A browser
+    named by ``TESSERAE_CHROMIUM_PATH`` or the sidecar is the host's to
+    look after, so nothing is downloaded for it."""
+    kwargs = _chromium_launch_kwargs(crisp)
+    try:
+        return playwright.chromium.launch(**kwargs)
+    except PlaywrightError as err:
+        if "executable_path" in kwargs or not browser_install.is_missing_browser(err):
+            raise
+        state = browser_install.start_background_install()
+        raise PlaywrightError(
+            "the renderer's browser (Chromium) is not installed for this version "
+            f"of Playwright, which happens after an update. {state}."
+        ) from err
 
 
 def _strip_script_root(path: str) -> str:
@@ -1462,7 +1483,7 @@ def capture_composed(
     if pool is not None:
         return pool.capture(request)
     with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(**_chromium_launch_kwargs())
+        browser = _launch_chromium(playwright)
         try:
             return _capture_one(browser, request)
         finally:
@@ -1490,7 +1511,7 @@ def inspect_composed(request: InspectRequest, *, pool: BrowserPool | None = None
     if pool is not None:
         return pool.inspect(request)
     with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(**_chromium_launch_kwargs())
+        browser = _launch_chromium(playwright)
         try:
             return _inspect_one(browser, request)
         finally:
@@ -1510,7 +1531,7 @@ def render_to_png(request: RenderRequest, *, pool: BrowserPool | None = None) ->
     if pool is not None:
         return pool.render(request)
     with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(**_chromium_launch_kwargs())
+        browser = _launch_chromium(playwright)
         try:
             return _screenshot_one(browser, request)
         finally:
@@ -1728,7 +1749,7 @@ class BrowserPool:
                         if browser is not None:
                             with contextlib.suppress(Exception):
                                 browser.close()
-                        browser = pw.chromium.launch(**_chromium_launch_kwargs(crisp))
+                        browser = _launch_chromium(pw, crisp)
                         launched_crisp = crisp
                     if isinstance(request, FetchRequest):
                         fut.set_result(_fetch_one(browser, request))

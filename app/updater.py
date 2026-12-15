@@ -40,6 +40,7 @@ from importlib import metadata
 from pathlib import Path
 
 from app import backup as _backup
+from app import browser_install
 
 logger = logging.getLogger(__name__)
 
@@ -656,6 +657,30 @@ class Updater:
             raise UpdaterError(f"pip install failed (exit {err.returncode})") from err
         except subprocess.TimeoutExpired as err:
             raise UpdaterError(f"pip install timed out after {PIP_TIMEOUT_S}s") from err
+        self._install_browser()
+
+    def _install_browser(self) -> None:
+        """Fetch the Chromium build the Playwright just installed asks for.
+        A new Playwright minor looks for a new build, and without it every
+        render fails after the restart (#773). A failure here is logged and
+        the update stands: the renderer tries the download again itself the
+        first time it finds no browser. A host that renders with a browser
+        of its own (``TESSERAE_CHROMIUM_PATH`` or the ``.chromium`` sidecar,
+        where Playwright ships none) is left alone."""
+        if os.environ.get("TESSERAE_CHROMIUM_PATH", "").strip():
+            return
+        try:
+            if (self._data / "core" / ".chromium").read_text(encoding="utf-8").strip():
+                return
+        except OSError:
+            pass
+        ok, detail = browser_install.install_chromium()
+        if not ok:
+            logger.warning(
+                "update: could not download Chromium (%s). If renders fail, run: %s",
+                detail,
+                browser_install.install_hint(),
+            )
 
     def _history_path(self) -> Path:
         return self._data / "core" / HISTORY_FILENAME

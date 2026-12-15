@@ -12,6 +12,12 @@ All notable changes to Tesserae are recorded here. Format loosely follows
   data. The preview is separate from delivered frames and does not track
   touches or the page selected on the display.
 
+## [0.574.1], 2026-12-15
+
+### Fixed
+
+- An update that moves Playwright no longer leaves the server unable to render. Each Playwright version looks for its own Chromium build, and an update from **Settings → System**, or one done by hand with `git pull` and `pip install`, reinstalled the packages without fetching it; every push then failed with `BrowserType.launch: Executable doesn't exist at ...` until `playwright install chromium` was run by hand (seen on the move to Playwright 1.65 in 0.560.0). The updater now downloads the browser straight after the packages. A server that still finds no browser downloads it in the background the first time a render needs it, and the failed push says so and to try again in a few minutes; if the download fails, the message gives the command to run. Docker and the Proxmox `update` script already carried the right browser and are unchanged (#773).
+
 ## [0.574.0], 2026-12-14
 
 ### Added
