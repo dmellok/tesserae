@@ -133,12 +133,66 @@ def test_a_new_token_is_written_into_the_text_once(app: Flask) -> None:
 
     first = client.get("/agent").get_data(as_text=True)
     assert f"TESSERAE_MCP_TOKEN={token}" in first
-    assert "will not show it again" in first
+    assert "A new token is in the text below" in first
 
     second = client.get("/agent").get_data(as_text=True)
     assert token not in second
     assert "TESSERAE_MCP_TOKEN=&lt;your-token&gt;" in second
     assert "Make a new token" in second
+
+
+def test_show_token_writes_the_same_token_in_for_one_load(app: Flask) -> None:
+    client = _admin(app)
+    client.post("/settings/system/mcp/regenerate")
+    token = _app_section(app)["mcp_token_secret"]
+    client.get("/agent")  # the load that shows the new token uses it up
+
+    hidden = client.get("/agent").get_data(as_text=True)
+    assert token not in hidden
+    assert "Show token" in hidden
+
+    resp = client.post(
+        "/settings/system/mcp/show", data={"next": "/agent?connect=1"}, follow_redirects=False
+    )
+    assert resp.status_code == 302
+    assert resp.location.endswith("/agent?connect=1")
+    # Showing it makes no new one: an agent already set up keeps working.
+    assert _app_section(app)["mcp_token_secret"] == token
+
+    shown = client.get("/agent?connect=1").get_data(as_text=True)
+    assert f"TESSERAE_MCP_TOKEN={token}" in shown
+    assert "Your token is in the text below" in shown
+    assert "A new token" not in shown
+
+    after = client.get("/agent?connect=1").get_data(as_text=True)
+    assert token not in after
+
+
+def test_show_token_with_no_token_shows_nothing(app: Flask) -> None:
+    client = _admin(app)
+    assert client.post("/settings/system/mcp/show").status_code == 302
+    html = client.get("/agent").get_data(as_text=True)
+    assert "TESSERAE_MCP_TOKEN=&lt;your-token&gt;" in html
+    assert "Create a token" in html
+
+
+def test_show_token_needs_the_admin_session(app: Flask) -> None:
+    _admin(app).post("/settings/system/mcp/regenerate")
+    token = _app_section(app)["mcp_token_secret"]
+    stranger = app.test_client()
+    stranger.post("/settings/system/mcp/show")
+    assert token not in stranger.get("/agent", follow_redirects=True).get_data(as_text=True)
+
+
+def test_a_new_token_after_show_reads_as_new(app: Flask) -> None:
+    client = _admin(app)
+    client.post("/settings/system/mcp/regenerate")
+    client.post("/settings/system/mcp/show")
+    client.post("/settings/system/mcp/regenerate")
+    token = _app_section(app)["mcp_token_secret"]
+    html = client.get("/agent").get_data(as_text=True)
+    assert f"TESSERAE_MCP_TOKEN={token}" in html
+    assert "A new token is in the text below" in html
 
 
 def test_token_form_returns_to_the_page_it_was_on(app: Flask) -> None:

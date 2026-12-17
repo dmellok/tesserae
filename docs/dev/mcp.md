@@ -32,8 +32,9 @@ Skip this step for a direct loopback connection on Tesserae's machine; it is tru
 For remote or reverse-proxy connections, open **Agent** in the sidebar and
 click **Create a token**. The page writes it into the text for your agent
 (Claude Code, Claude Desktop, Codex, Gemini CLI, Kimi Code, Cursor, VS Code,
-Windsurf, OpenCode), ready to copy; it is shown once. The steps below say the
-same thing by hand.
+Windsurf, OpenCode), ready to copy. It is hidden when you leave the page;
+**Show token** writes it in again, so a second computer can use the same
+token. The steps below say the same thing by hand.
 
 To turn off agent access, click **Turn off** under Access on the same page (or
 set `TESSERAE_EXPERIMENT_MCP=0`), and `/api/mcp` returns 404.
