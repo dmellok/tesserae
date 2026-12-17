@@ -8,11 +8,13 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ### Added
 
+- **Elecrow CrowPanel 7.0 (Basic)**, the ESP32 Display 7.0 inch HMI (a 7 inch 800x480 lit touch panel with 4 MB of flash), can be selected for native control panels. It is experimental: its firmware build, `elecrow-crowpanel-70`, was written from Elecrow's schematics and examples for board version 3.0 without a unit to try it on. It is offered in the browser flasher, marked experimental, from the firmware release after 1.73.1. The board holds one copy of the firmware, so it takes no firmware updates over the air: a new version is flashed by cable. It is not the CrowPanel Advance 7.0, which keeps its own profile and build (#746).
 - A slider on a canvas whose **Entity** is a light (`ha:light.desk`) shows the light's brightness and follows it when the light is changed somewhere else. It read the light's state, which is `on` or `off` and not a number, so it always sat at 0. The brightness is scaled to the slider's Min and Max, so 0 to 100 is per cent, and the slider sits at Min while the light is off. A fan, a cover and a media player work the same way, reading the percentage, the position and the volume. A slider that names an attribute (`ha:light.desk:attributes.brightness`) reads it as before, unscaled. The editor says this under the Entity field, and **Make this a slider** on a slider bound to a light with a 0 to 100 range fills in the action that sets the brightness (#781).
 - The Agent page can show the token again. A token was shown once, when it was made, so setting up an agent on a second computer meant making a new token and giving it to the first computer too. **Show token** in the connect steps, and **Show** under Access, write the token that exists into the text to copy, for that one page load. It is still hidden on every other visit. Making a new token still replaces the old one.
 - Companion can preview the first page of an active native panel with current
   data. The preview is separate from delivered frames and does not track
   touches or the page selected on the display.
+- The Home Assistant, Dashboard widget has a **Language** option, under Advanced, for the language Home Assistant's own text is captured in. A capture came out in the language saved in the profile of the user the token belongs to, or in English when none was saved, whatever language the people reading the panel use. Pick one of Home Assistant's languages and the states, dates and built-in card text are captured in it, with number and date formats to match. Only the capture uses it: your own browsers and that user's profile keep theirs. Left as it is, nothing changes (#779).
 
 ## [0.574.1], 2026-12-15
 
