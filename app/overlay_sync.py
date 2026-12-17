@@ -21,8 +21,9 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 from pathlib import Path
-from typing import Any
+from typing import Any, Final
 
 from app.panel import is_flipped_orientation
 
@@ -467,6 +468,113 @@ def browser_rasterizer(base_url: str, timezone_id: str | None = None) -> Any:
     return rasterize
 
 
+# -- slider levels ---------------------------------------------------------
+#
+# A slider bound to a bare ``ha:<entity_id>`` would read the entity's state,
+# and for these domains the state is a word ("on", "open", "playing"), never
+# the number a slider can sit at. Each has one obvious number instead: the
+# attribute below, given on the scale 0..full. This table and the three
+# functions under it are the only place that rule lives: the frame spec, the
+# values documents and the renderer's seeded value all come through here.
+LEVEL_SOURCES: Final[dict[str, tuple[str, float]]] = {
+    "light": ("brightness", 255.0),
+    "fan": ("percentage", 100.0),
+    "cover": ("current_position", 100.0),
+    "media_player": ("volume_level", 1.0),
+}
+
+# The values path that asks for an entity's level scaled into a range:
+# ``ha:<entity_id>:level:<min>:<max>``. It is written by :func:`slider_key`,
+# never typed; the range is in the key because one values document holds one
+# string per key, and a switch on the same light (bare key, wants "on") or a
+# second slider with another range must not be handed this slider's number.
+_LEVEL_PATH: Final[str] = "level"
+
+# Firmware keeps a primitive's key in a 64-byte buffer; a longer key is cut
+# short there and then matches nothing, so such a slider keeps its bare key.
+_MAX_KEY_CHARS: Final[int] = 63
+
+
+def _num(value: float) -> str:
+    """A number as short text: ``50``, ``50.2``, ``0.35``."""
+    text = f"{value:.2f}".rstrip("0").rstrip(".")
+    return "0" if text in ("", "-0") else text
+
+
+def slider_key(value_key: str, value_min: float, value_max: float) -> str:
+    """The key a slider's value is read under.
+
+    A bare ``ha:<entity_id>`` on a domain in :data:`LEVEL_SOURCES` becomes
+    ``ha:<entity_id>:level:<min>:<max>``, which resolves to the entity's
+    level scaled to the slider's own range. Every other key, an explicit
+    attribute path included, is returned as it was given."""
+    if not value_key.startswith("ha:") or value_key.count(":") != 1:
+        return value_key
+    entity_id = value_key[3:]
+    domain, dot, name = entity_id.partition(".")
+    if not dot or not name or domain not in LEVEL_SOURCES:
+        return value_key
+    try:
+        lo, hi = float(value_min), float(value_max)
+    except (TypeError, ValueError):
+        return value_key
+    if not (math.isfinite(lo) and math.isfinite(hi)) or hi <= lo:
+        return value_key
+    key = f"ha:{entity_id}:{_LEVEL_PATH}:{_num(lo)}:{_num(hi)}"
+    return key if len(key) <= _MAX_KEY_CHARS else value_key
+
+
+def _level_from_state(entity_id: str, state: dict[str, Any], lo: float, hi: float) -> float | None:
+    """An entity's level scaled into ``lo..hi``. The bottom of the range when
+    the entity is off or has no such number (a light with no dimmer); None
+    when its domain has no level or its state is unknown / unavailable."""
+    source = LEVEL_SOURCES.get(entity_id.partition(".")[0])
+    raw_state = state.get("state")
+    if source is None or raw_state in ("unknown", "unavailable"):
+        return None
+    attr, full = source
+    attrs = state.get("attributes")
+    raw = attrs.get(attr) if isinstance(attrs, dict) else None
+    if raw_state == "off" or raw is None or isinstance(raw, bool):
+        return lo
+    try:
+        level = float(raw)
+    except (TypeError, ValueError):
+        return lo
+    if not math.isfinite(level):
+        return lo
+    return lo + min(max(level / full, 0.0), 1.0) * (hi - lo)
+
+
+def slider_level(
+    value_key: str, value_min: float, value_max: float, ha_get_state: Any
+) -> float | None:
+    """The number a slider bound to ``value_key`` should sit at now, or None
+    when the key is not a bare level entity (see :func:`slider_key`) or the
+    entity cannot be read. For seeding a drawn slider; live updates go through
+    :func:`resolve_slot_value` under the same key."""
+    key = slider_key(value_key, value_min, value_max)
+    if key == value_key:
+        return None
+    raw = resolve_slot_value(key, ha_get_state)
+    return None if raw is None else float(raw)
+
+
+def _resolve_level(entity_id: str, path: str, state: dict[str, Any]) -> str | None:
+    """``level:<min>:<max>`` against a fetched state, as display text."""
+    parts = path.split(":")
+    if len(parts) != 3:
+        return None
+    try:
+        lo, hi = float(parts[1]), float(parts[2])
+    except ValueError:
+        return None
+    if not (math.isfinite(lo) and math.isfinite(hi)) or hi <= lo:
+        return None
+    level = _level_from_state(entity_id, state, lo, hi)
+    return None if level is None else _num(level)
+
+
 def resolve_slot_value(key: str, ha_get_state: Any) -> str | None:
     """The raw display string for one slot key, or None (unknown key
     grammar, fetch failure, missing entity / attribute).
@@ -476,7 +584,8 @@ def resolve_slot_value(key: str, ha_get_state: Any) -> str | None:
     state object (``ha:light.desk:attributes.brightness``,
     ``ha:climate.den:attributes.hvac_action``). ``unknown`` /
     ``unavailable`` states yield None so the firmware keeps the baked-in
-    render."""
+    render. ``ha:<entity_id>:level:<min>:<max>`` is a slider's key (see
+    :func:`slider_key`): the entity's level scaled into that range."""
     if not key.startswith("ha:") or len(key) <= 3:
         return None
     _prefix, entity_id, *rest = key.split(":", 2)
@@ -493,6 +602,8 @@ def resolve_slot_value(key: str, ha_get_state: Any) -> str | None:
         if not isinstance(raw, str) or raw in ("unknown", "unavailable"):
             return None
         return raw
+    if path == _LEVEL_PATH or path.startswith(_LEVEL_PATH + ":"):
+        return _resolve_level(entity_id, path, state)
     node: Any = state
     for part in path.split("."):
         if not isinstance(node, dict) or part not in node:
