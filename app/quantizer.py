@@ -536,7 +536,8 @@ def _lab_to_srgb(lab_arr: np.ndarray) -> np.ndarray:
     delta = 6.0 / 29.0
 
     def _finv(t: np.ndarray) -> np.ndarray:
-        return np.where(t > delta, t**3, 3 * delta**2 * (t - 4.0 / 29.0))
+        out: np.ndarray = np.where(t > delta, t**3, 3 * delta**2 * (t - 4.0 / 29.0))
+        return out
 
     ref = np.array([0.95047, 1.00000, 1.08883], dtype=np.float32)
     xyz = np.stack([_finv(fx) * ref[0], _finv(fy) * ref[1], _finv(fz) * ref[2]], axis=-1)
@@ -553,7 +554,8 @@ def _lab_to_srgb(lab_arr: np.ndarray) -> np.ndarray:
     srgb = np.where(
         lin <= 0.0031308, lin * 12.92, 1.055 * np.clip(lin, 1e-8, None) ** (1.0 / 2.4) - 0.055
     )
-    return np.clip(srgb * 255.0, 0.0, 255.0).astype(np.uint8)
+    rgb: np.ndarray = np.clip(srgb * 255.0, 0.0, 255.0).astype(np.uint8)
+    return rgb
 
 
 def _compress_lab_range(img: Image.Image, min_pct: int, max_pct: int) -> Image.Image:

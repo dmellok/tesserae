@@ -10,6 +10,9 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 - An OpenDisplay tag sent through Home Assistant, with Colour conversion set to Tesserae, now gets the steps a display on any other connection gets before its picture is reduced to the tag's inks. The tag's page has **Contrast** and **Saturation** under Tone; the exposure, S-curve, smoothing, line-art and own-colour settings of the palette profile on its Calibrate page are applied; and a dashboard cell set to Flat is drawn in its nearest ink with no dither. Each does nothing at its default, so a tag you have not touched is sent the same picture as before, and after a change the picture is sent again at the tag's next update. The tag's **Dither** setting stays where it is. A profile's measured colours and dither variants are not used for a tag, and a tag whose colour Home Assistant converts is unchanged (#782).
 - The Agent page can show the token again. A token was shown once, when it was made, so setting up an agent on a second computer meant making a new token and giving it to the first computer too. **Show token** in the connect steps, and **Show** under Access, write the token that exists into the text to copy, for that one page load. It is still hidden on every other visit. Making a new token still replaces the old one.
+- Companion can preview the first page of an active native panel with current
+  data. The preview is separate from delivered frames and does not track
+  touches or the page selected on the display.
 
 ## [0.574.1], 2026-12-15
 
