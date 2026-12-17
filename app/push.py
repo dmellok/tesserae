@@ -3310,6 +3310,14 @@ class PushManager:
                 # field unchanged; the digest / filename / renderer_id
                 # already point at the correct artefact.
                 last["timestamp"] = time.time()
+                # The Flat cells are not part of every renderer's signature
+                # (see above), so the same frame can come back with a
+                # different map; a sender that reduces the frame itself
+                # reads it from here (#782).
+                if dither_regions is not None:
+                    last["dither_regions"] = dither_regions
+                else:
+                    last.pop("dither_regions", None)
                 self._save_latest_renders()
                 self._event_log.record(
                     type="renderer",
@@ -3383,6 +3391,13 @@ class PushManager:
                     # no rotation and no deck (a directly-pushed page).
                     "page_id": page_id,
                 }
+                if dither_regions is not None:
+                    # The cells set to Flat, in composition pixels, for a
+                    # sender that reduces the composition itself (an
+                    # OpenDisplay tag through Home Assistant, #782). Left
+                    # out when no cell is Flat, so other records keep
+                    # their shape.
+                    render_info["dither_regions"] = dither_regions
                 if stamp_into is not None:
                     # Silent warm: record the frame for the caller (Decks) without
                     # touching the live map, so the device keeps serving its

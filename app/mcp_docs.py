@@ -188,7 +188,12 @@ TOUCH PRIMITIVES (button / switch / slider / stepper -- the DEFAULT for interact
     {"kind":"switch",  <box>, "label":"Desk", "value_key":"ha:<entity>", "state":"on"|"off"?} -- taps
       toggle the bound entity and reflect its live state (no on_tap; the toggle is derived).
     {"kind":"slider",  <box>, "axis":"x"|"y", "value_key":"ha:<entity>[:<attr>]",
-      "value_min":0, "value_max":100, "value_step":5} -- drag sets the bound value.
+      "value_min":0, "value_max":100, "value_step":5} -- drag sets the bound value. A bare
+      "ha:light.<x>" reads the light's brightness scaled to value_min..value_max (value_min while
+      off); fan / cover / media_player read percentage / position / volume the same way. For any
+      other entity give the attribute, unscaled: "ha:climate.den:attributes.temperature". The drag's
+      action is on_slide, e.g. {"axis":"x","action":{"action":"ha","domain":"light",
+      "service":"turn_on","data":{"entity_id":"light.<x>","brightness_pct":"{value}"}}}.
     {"kind":"stepper", <box>, "value_key":"ha:<entity>", "value_min":0, "value_max":30, "value_step":1}.
   On-device: a touch panel running the touch-v3 firmware draws the control itself (and only there is
   the rect blank in the frame); anywhere else the composition carries a painted control that simply

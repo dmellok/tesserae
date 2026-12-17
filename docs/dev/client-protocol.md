@@ -1373,6 +1373,19 @@ strings the numeric glyph charset can draw; unmapped values use the
 raw string. Code-element sandboxes also export slots with touch regions,
 so full-bleed code dashboards get the same live values as widgets.
 
+A slider primitive bound to a bare light, fan, cover or media player
+(`ha:light.desk`) is given the key `ha:light.desk:level:<min>:<max>` in
+the frame spec, and `values` carries that key. Its value is the entity's
+level scaled into the slider's own range: a light's `brightness` (0 to
+255), a fan's `percentage`, a cover's `current_position` or a media
+player's `volume_level` (0 to 1). It is the range's minimum while the
+entity is off or has no such attribute, and absent while the entity is
+`unknown` / `unavailable`. On a 0 to 100 slider a brightness of 128
+arrives as `"50.2"`. A client treats the key as an opaque string, as it
+does every other; a slider with an explicit attribute path keeps the key
+it was given and the raw attribute value. A key that would pass 63
+characters is left bare.
+
 ### Patch documents (schema 2)
 
 Boards advertising `"overlay": {"schema": 2, ...}` receive patches

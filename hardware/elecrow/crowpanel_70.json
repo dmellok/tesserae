@@ -1,0 +1,28 @@
+{
+  "tesserae_compat": "1.x",
+  "id": "elecrow_crowpanel_70",
+  "name": "Elecrow CrowPanel 7.0 (Basic)",
+  "vendor": "Elecrow",
+  "url": "https://www.elecrow.com/esp32-display-7-inch-hmi-display-rgb-tft-lcd-touch-screen-support-lvgl.html",
+  "icon": "device-tablet",
+  "description": "Elecrow's ESP32 Display 7.0 inch HMI (DIS08070H), an ESP32-S3 board with a 7 inch 800x480 colour LCD and capacitive touch (GT911 touch, ESP32-S3-WROOM-1-N4R8 with 4 MB flash and 8 MB PSRAM). Experimental and not yet seen working on a unit. It is a lit screen, not e-paper, and it draws its own page: a native control panel written for it, with the tesserae-device-firmware build `elecrow-crowpanel-70`. From the firmware release after 1.73.1 it is in the browser flasher, marked experimental. Its 4 MB of flash hold one copy of the firmware, so it takes no firmware updates over the air: a new version is flashed by cable. It does not show dashboard frames; a dashboard reaches it as a picture inside a control panel.",
+  "protocol": "esp32_client",
+  "renderers": [
+    "circuitpython_png"
+  ],
+  "panel": {
+    "w": 800,
+    "h": 480,
+    "orientation": "landscape",
+    "name": "7 inch colour LCD (800x480)",
+    "gamut": "rgb16",
+    "native_w": 800,
+    "native_h": 480
+  },
+  "refresh_floor_s": 60,
+  "image_format": "png",
+  "touch": true,
+  "buttons": false,
+  "auto_select": false,
+  "notes_md": "Select this profile manually. This is the CrowPanel 7.0 that Elecrow sells as the ESP32 Display 7.0 inch HMI (the Basic one), not the CrowPanel Advance 7.0, which is wired differently and has a profile and a build of its own. Do not flash one board's build on the other.\n\nThe firmware for this board was written from Elecrow's schematics and examples for board version 3.0, without a unit to try it on. It builds, and that is all that is known. A first unit has to show that the picture is steady and its colours are right, that the backlight comes on and dims, and that a touch lands under the finger. Flash the `elecrow-crowpanel-70-selftest` build first: it shows colour bars and needs no network.\n\nThe board's version is printed on its back. Version 3.0 added a chip that resets the touch layer, and the firmware uses it when it finds it. By their schematics versions 1.0, 2.0 and 3.1 have the picture on the same pins, so the same build may work on them; none has been tried.\n\nThe board has 4 MB of flash, which holds one copy of the firmware. There are no firmware updates over the air: flash a new version by cable, from the browser flasher. The speaker, the card slot and the GPIO socket are not used.\n\nThe firmware has no way to show a dashboard frame on this board. Turn on Native screens (Settings, System, Experiments) and give the device a control panel; to show a dashboard, put it in the panel as a picture (`\"picture\": {\"page\": \"<dashboard id>\"}`)."
+}
