@@ -9,6 +9,7 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 ### Added
 
 - The Agent page can show the token again. A token was shown once, when it was made, so setting up an agent on a second computer meant making a new token and giving it to the first computer too. **Show token** in the connect steps, and **Show** under Access, write the token that exists into the text to copy, for that one page load. It is still hidden on every other visit. Making a new token still replaces the old one.
+- The Home Assistant, Dashboard widget has a **Language** option, under Advanced, for the language Home Assistant's own text is captured in. A capture came out in the language saved in the profile of the user the token belongs to, or in English when none was saved, whatever language the people reading the panel use. Pick one of Home Assistant's languages and the states, dates and built-in card text are captured in it, with number and date formats to match. Only the capture uses it: your own browsers and that user's profile keep theirs. Left as it is, nothing changes (#779).
 
 ## [0.574.1], 2026-12-15
 
