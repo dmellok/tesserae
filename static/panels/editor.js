@@ -410,6 +410,20 @@
     var pages = S.cfg.pagesUrl || "";
     return { pagesUrl: pages, haActionsUrl: pages.replace(/pages\.json$/, "ha-actions.json") };
   }
+  // The action "Make this a slider" starts with, for a slider bound to a bare
+  // light on a 0 to 100 range: set its brightness to the stroke's value. Null
+  // for anything else, which starts with no action as before (#781).
+  function lightSlideAction(e) {
+    var m = /^ha:(light\.[a-z0-9_]+)$/.exec(e.value_key || "");
+    if (e.kind !== "slider" || !m) return null;
+    if (Number(e.value_min) !== 0 || Number(e.value_max) !== 100) return null;
+    return {
+      action: "ha",
+      domain: "light",
+      service: "turn_on",
+      data: { brightness_pct: "{value}", entity_id: m[1] },
+    };
+  }
   // The per-element Interaction section: On tap + per-direction swipe +
   // slider, rendered by the shared TouchInteraction module (the same picker
   // the grid editor uses) so the two editors can't drift. The module owns the
@@ -438,6 +452,9 @@
         pagesUrl: tiUrls().pagesUrl,
         haActionsUrl: tiUrls().haActionsUrl,
         defaultAxis: e.w >= e.h ? "x" : "y",
+        defaultSlideAction: function () {
+          return lightSlideAction(e);
+        },
         onChange: function (v) {
           pushHistory();
           e.on_tap = v.on_tap;
@@ -526,6 +543,16 @@
         "A bound button is drawn filled while the entity is on. Tap still fires the action.";
       hint.style.cssText = "font-size:11px;color:var(--t-muted, #6b6b6b);margin:-2px 0 6px 100px";
       mount.appendChild(hint);
+    }
+    if (e.kind === "slider") {
+      var shint = el("div");
+      shint.textContent =
+        "ha:light.desk reads the light's brightness, scaled to Min and Max (Min while it is off). " +
+        "A fan reads its percentage, a cover its position and a media player its volume the " +
+        "same way. For anything else, name the number to read: " +
+        "ha:climate.den:attributes.temperature.";
+      shint.style.cssText = "font-size:11px;color:var(--t-muted, #6b6b6b);margin:-2px 0 6px 100px";
+      mount.appendChild(shint);
     }
     if (e.kind === "slider" || e.kind === "stepper") {
       row(

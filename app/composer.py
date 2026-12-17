@@ -1289,6 +1289,27 @@ def _crop_layout(e: Any) -> dict[str, float] | None:
     }
 
 
+def _slider_value_now(e: Any, registry: PluginRegistry) -> float:
+    """The value a touch primitive is painted at. A slider bound to a bare
+    light, fan, cover or media player is painted at that entity's level in
+    the slider's own range (:func:`app.overlay_sync.slider_level`, #781);
+    everything else, and any slider whose entity cannot be read, keeps the
+    saved ``value_now``."""
+    saved = float(e.value_now)
+    if e.kind != "slider" or not e.value_key:
+        return saved
+    from app.overlay_sync import slider_key, slider_level
+
+    if slider_key(e.value_key, e.value_min, e.value_max) == e.value_key:
+        return saved  # not a level entity: no Home Assistant call at all
+    plugin = registry.get("ha_core")
+    mod = getattr(plugin, "server_module", None) if plugin is not None else None
+    if mod is None or not getattr(mod, "is_configured", lambda: False)():
+        return saved
+    level = slider_level(e.value_key, e.value_min, e.value_max, mod.get_state)
+    return saved if level is None else level
+
+
 def _build_canvas_els(
     els: list[Any],
     cw: int,
@@ -1553,7 +1574,7 @@ def _build_canvas_els(
                         "value_min": e.value_min,
                         "value_max": e.value_max,
                         "value_step": e.value_step,
-                        "value_now": e.value_now,
+                        "value_now": _slider_value_now(e, registry),
                         # Whether the firmware will draw it: only primitives the
                         # frame spec carries. The rest (a button with no action)
                         # are painted here even for a device that draws its own
