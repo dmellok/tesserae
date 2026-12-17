@@ -2856,10 +2856,15 @@ def _touch_value_key_slots(app_obj: Any, page_id: str) -> list[dict[str, Any]]:
     page = store.get(page_id) if store is not None else None
     if page is None or page.layout_kind != "canvas" or page.canvas is None:
         return []
+    from app.overlay_sync import slider_key
+
     slots: list[dict[str, Any]] = []
     seen: set[str] = set()
     for el in page.canvas.els:
         vk = getattr(el, "value_key", "")
+        if el.kind == "slider" and vk:
+            # The key the frame spec gave the firmware for this slider (#781).
+            vk = slider_key(vk, el.value_min, el.value_max)
         if el.kind in ("button", "switch", "slider", "stepper") and vk and vk not in seen:
             seen.add(vk)
             slots.append({"key": vk})

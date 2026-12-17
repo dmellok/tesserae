@@ -19,7 +19,7 @@ import json
 from collections.abc import Callable, Iterable
 from typing import Any
 
-from app.overlay_sync import _panel_geometry, rect_to_wire
+from app.overlay_sync import _panel_geometry, rect_to_wire, slider_key
 from app.state.panel_store import Element
 
 # A canvas-space -> device-framebuffer rect transform, or None if the rect
@@ -212,7 +212,9 @@ def _primitive_for(el: Element, wire: WireFn | None) -> dict[str, Any] | None:
         base["step"] = el.value_step
         base["value"] = el.value_now
         if el.value_key:
-            base["value_key"] = el.value_key
+            # A bare light / fan / cover / media player reads as its level in
+            # the slider's own range, under a key of its own (#781).
+            base["value_key"] = slider_key(el.value_key, el.value_min, el.value_max)
         base["value_text"] = _text_ref(ATLAS_VALUE, max_chars=4)
         base["action"] = {"tier": 1, "type": "ha"}
         return base

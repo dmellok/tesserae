@@ -75,6 +75,23 @@ A slider uses the end of your drag to set the action's `{value}`.
 It follows the selected axis; vertical sliders increase upward.
 Drag and release to set a light's brightness.
 
+### A slider that follows a light
+
+The canvas editor's **Slider** element has an **Entity** field, which is where the slider reads its position from.
+
+- `ha:light.desk` reads the light's brightness, scaled to the slider's **Min** and **Max**.
+  With 0 and 100 the slider shows per cent. It sits at **Min** while the light is off.
+- A fan (`ha:fan.study`), a cover (`ha:cover.blind`) and a media player (`ha:media_player.lounge`) work the same way,
+  reading the fan's percentage, the cover's position and the player's volume.
+- For anything else, name the number to read: `ha:climate.den:attributes.temperature`.
+  An attribute read this way is not scaled, so set **Min** and **Max** to the attribute's own range.
+
+The slider follows the entity when it is changed somewhere else.
+
+**Entity** only says what the slider shows. What a drag does is its action.
+For a light, with **Min** 0 and **Max** 100, choose **Make this a slider** after filling in **Entity**:
+the action is filled in as `light.turn_on` on that light with `{"brightness_pct": "{value}"}`.
+
 ### The action types
 
 | Action | What it does |

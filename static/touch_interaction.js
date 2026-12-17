@@ -11,6 +11,7 @@
  *     pagesUrl:     "…/dashboards.json",              // for the "go to page" picker
  *     haActionsUrl: "…/ha-actions.json",              // for the HA form
  *     allowSlide:   true,                             // show the "make a slider" control
+ *     defaultSlideAction: function () {},             // optional: the action a new slider starts with
  *     onChange:     (value) => { … },                 // fires on every edit
  *   });
  *
@@ -416,7 +417,11 @@
         );
         mk.style.cssText = "width:100%;justify-content:center";
         mk.addEventListener("click", function () {
-          on_slide = { axis: opts.defaultAxis === "x" ? "x" : "y", action: "" };
+          // The caller may know the matching action (a slider bound to a
+          // light); otherwise the slider starts with none, as before.
+          var preset = opts.defaultSlideAction ? opts.defaultSlideAction() : null;
+          on_slide = { axis: opts.defaultAxis === "x" ? "x" : "y", action: preset || "" };
+          if (preset) emit();
           rebuild();
         });
         mkrow.appendChild(mk);

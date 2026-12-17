@@ -19,9 +19,9 @@ the frontend expects to be driven.
 Timing is the constraint that shapes the rest. A widget ``fetch()`` runs
 inside the composer's 6 s hydrate budget and a cold Chromium plus a
 dashboard load does not fit, so the render runs on its own thread and the
-result is cached per (path, size, zoom, fit, theme, light or dark). ``fetch()`` returns the
-cached frame when it is younger than ``refresh_seconds``, otherwise it
-starts a render and returns the previous frame while that runs. Only the
+result is cached per (path, size, zoom, fit, theme, language, light or dark).
+``fetch()`` returns the cached frame when it is younger than
+``refresh_seconds``, otherwise it starts a render and returns the previous frame while that runs. Only the
 very first render for a cell is waited for, and only up to ``FIRST_WAIT_S``,
 so a panel's first paint never stalls on it. A cold render rarely fits in
 that window, so the first fetch for a cell size usually goes out as
@@ -44,6 +44,7 @@ import base64
 import io
 import json
 import logging
+import re
 import threading
 import time
 from typing import Any, NamedTuple
@@ -80,6 +81,12 @@ THREAD_NAME = "ha-dashboard-render"
 # Home Assistant puts no limit on a theme name; this only stops a pasted
 # essay from ending up in the cache key and the init script.
 THEME_MAX_LEN = 100
+# The shape of a Home Assistant language code: ``de``, ``gsw``, ``pt-BR``,
+# ``es-419``, ``zh-Hans``, ``sr-Latn``. The frontend matches the code against
+# the translations it ships without regard to case, and falls back to the
+# browser's language for one it does not have, so the shape is all that is
+# checked here: a language Home Assistant adds later needs no change.
+LANGUAGE_RE = re.compile(r"[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8}){0,2}")
 
 # Polled after networkidle until the frontend reports its panel resolved
 # and loaded. Lifted from Puppet's wait, which tracks the frontend's own
@@ -161,12 +168,15 @@ RESULT_JS = "({href: location.href, zoom: window.__tesseraeFit ? window.__tesser
 
 
 # Runs inside the init script, before any page script. Rewrites the key on
-# the frontend's per-user theme messages (get, subscribe and, should one ever
-# be sent, set) so the capture neither follows nor touches the theme the
-# token's owner picked for themselves. Outgoing frames can be one message or
-# a coalesced array of them. See ``init_script``.
+# the frontend's per-user data messages (get, subscribe and, should one ever
+# be sent, set) so the capture neither follows nor touches what the token's
+# owner saved for themselves. ``__KEYS__`` maps each key to redirect to the
+# key that stands in for it, one nothing writes. Outgoing frames can be one
+# message or a coalesced array of them. See ``init_script``.
 THEME_USER_DATA_KEY = "tesserae_capture_theme"
-THEME_REDIRECT_JS = """  const nativeSend = WebSocket.prototype.send;
+LANGUAGE_USER_DATA_KEY = "tesserae_capture_language"
+USER_DATA_REDIRECT_JS = """  const redirect = __KEYS__;
+  const nativeSend = WebSocket.prototype.send;
   WebSocket.prototype.send = function (data) {
     if (typeof data === "string" && data.includes("_user_data")) {
       try {
@@ -176,9 +186,10 @@ THEME_REDIRECT_JS = """  const nativeSend = WebSocket.prototype.send;
           if (
             msg &&
             /^frontend\\/(get|subscribe|set)_user_data$/.test(String(msg.type)) &&
-            msg.key === "theme"
+            typeof msg.key === "string" &&
+            Object.prototype.hasOwnProperty.call(redirect, msg.key)
           ) {
-            msg.key = "__KEY__";
+            msg.key = redirect[msg.key];
             changed = true;
           }
         }
@@ -186,7 +197,17 @@ THEME_REDIRECT_JS = """  const nativeSend = WebSocket.prototype.send;
       } catch (err) {}
     }
     return nativeSend.call(this, data);
-  };""".replace("__KEY__", THEME_USER_DATA_KEY)
+  };"""
+
+
+def user_data_redirect_js(params: Params) -> str:
+    """The redirect for this capture: the theme always, and the language
+    (which carries the number and date formats with it) only when the cell
+    names one, so a cell that names none is captured as it was before."""
+    keys = {"theme": THEME_USER_DATA_KEY}
+    if params.language:
+        keys["language"] = LANGUAGE_USER_DATA_KEY
+    return USER_DATA_REDIRECT_JS.replace("__KEYS__", json.dumps(keys))
 
 
 class Params(NamedTuple):
@@ -208,6 +229,9 @@ class Params(NamedTuple):
     # The dashboard already hides Home Assistant's header (kiosk-mode, a theme):
     # nothing to crop, or the crop would cut the top of the dashboard off.
     header_hidden: bool = False
+    # A Home Assistant language code, or blank for the language the frontend
+    # would pick by itself.
+    language: str = ""
 
     def header_at(self, zoom: float) -> int:
         return 0 if self.header_hidden else round(HEADER_PX * zoom)
@@ -259,7 +283,8 @@ def _core() -> Any:
 
 
 def choices(name: str) -> list[dict[str, str]]:
-    """Theme picker for the editor: the themes Home Assistant has installed."""
+    """Theme picker for the editor: the themes Home Assistant has installed.
+    The language list is fixed and lives in ``plugin.json``."""
     core = _core()
     if name == "theme" and core is not None:
         return list(core.theme_choices())
@@ -293,6 +318,13 @@ def normalise_theme(raw: Any) -> str:
     return "" if text.lower() == "default" else text
 
 
+def normalise_language(raw: Any) -> str:
+    """The chosen language code, trimmed. Blank, or anything that is not
+    shaped like a language code, means "as Home Assistant chooses"."""
+    text = str(raw or "").strip()
+    return text if LANGUAGE_RE.fullmatch(text) else ""
+
+
 def _float_option(
     options: dict[str, Any], name: str, default: float, lo: float, hi: float
 ) -> float:
@@ -317,6 +349,7 @@ def _params(options: dict[str, Any], ctx: dict[str, Any]) -> Params:
         theme=normalise_theme(options.get("theme")),
         fit=options.get("fit") is True,
         header_hidden=options.get("header_hidden") is True,
+        language=normalise_language(options.get("language")),
     )
 
 
@@ -351,6 +384,17 @@ def init_script(base_url: str, token: str, params: Params) -> str:
     frontend keeps the seeded record, and the owner's saved theme is never
     read or changed. Frontends from before the sync never send the message.
 
+    The language works the same way. ``selectedLanguage`` is the record the
+    frontend reads before it looks at the browser's languages, and it is only
+    written when the cell names a language: without it the frontend chooses
+    as it always has. The signed-in user's saved locale (user data key
+    ``language``: the language plus number, time and date formats, time zone
+    and first weekday) replaces it once the socket connects, so that key is
+    redirected too, and again only when the cell names a language. The
+    formats then follow the chosen language instead of the owner's saved
+    ones, and times are in the renderer's time zone, which is the frontend's
+    own default for a user who saved none.
+
     The zoom is applied on ``<body>`` once it exists, matching Puppet, so
     the header stays ``HEADER_PX * zoom`` tall and the crop below lines up."""
     root = base_url.rstrip("/") + "/"
@@ -371,13 +415,15 @@ def init_script(base_url: str, token: str, params: Params) -> str:
         "dockedSidebar": json.dumps("always_hidden"),
         "selectedTheme": json.dumps(selected_theme),
     }
+    if params.language:
+        entries["selectedLanguage"] = json.dumps(params.language)
     return (
         "(() => {\n"
         f"  const entries = {json.dumps(entries)};\n"
         "  for (const [key, value] of Object.entries(entries)) {\n"
         "    try { localStorage.setItem(key, value); } catch (err) {}\n"
         "  }\n"
-        f"{THEME_REDIRECT_JS}\n"
+        f"{user_data_redirect_js(params)}\n"
         f"  const zoom = {json.dumps(params.zoom)};\n"
         "  const applyZoom = () => { if (document.body) document.body.style.zoom = String(zoom); };\n"
         "  if (document.readyState === 'loading') {\n"
