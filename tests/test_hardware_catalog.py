@@ -781,3 +781,39 @@ def test_two_unseen_lit_boards_are_manual_colour_glasses(
     assert kind_protocol(wide) == kind_protocol(registry.devices["esp32_client"])
     assert wide.manifest["_catalog_entry"]["auto_select"] is False
     assert native_routes._glass(wide) == (800, 480, 0)
+
+
+def test_crowpanel_70_basic_is_a_manual_colour_glass_with_no_ota(
+    tmp_path: Path, device_schema_path: Path, hardware_schema_path: Path
+) -> None:
+    """The Elecrow CrowPanel 7.0 (the Basic one) is a lit touch glass the size
+    of the Advance 7.0 and a different board: it has a kind of its own, is
+    chosen by hand, and says that its 4 MB of flash take no update over the
+    air."""
+    from app import native_routes
+    from app.device_service import kind_protocol
+
+    registry = device_loader.discover(
+        REPO_ROOT / "devices",
+        schema_path=device_schema_path,
+        data_root=tmp_path,
+        hardware_dir=REPO_ROOT / "hardware",
+        hardware_schema_path=hardware_schema_path,
+    )
+    assert registry.errors == []
+    board = registry.devices["elecrow_crowpanel_70"]
+    assert board.kind_of is None
+    assert kind_protocol(board) == kind_protocol(registry.devices["esp32_client"])
+    entry = board.manifest["_catalog_entry"]
+    assert entry["auto_select"] is False
+    assert board.manifest.get("touch") is True
+    assert board.panel is not None
+    assert board.panel["orientation"] == "landscape"
+    assert board.panel["gamut"] == "rgb16"
+    assert native_routes._glass(board) == (800, 480, 0)
+    # Its own build, never the Advance's, and no promise of an update over the air.
+    said = json.loads(Path(entry["file"]).read_text(encoding="utf-8"))["description"]
+    assert "`elecrow-crowpanel-70`" in said
+    assert "elecrow-crowpanel-advance-70" not in said
+    assert "no firmware updates over the air" in said
+    assert registry.devices["elecrow_crowpanel_advance_70"] is not board
