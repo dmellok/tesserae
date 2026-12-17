@@ -10,6 +10,9 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 - A slider on a canvas whose **Entity** is a light (`ha:light.desk`) shows the light's brightness and follows it when the light is changed somewhere else. It read the light's state, which is `on` or `off` and not a number, so it always sat at 0. The brightness is scaled to the slider's Min and Max, so 0 to 100 is per cent, and the slider sits at Min while the light is off. A fan, a cover and a media player work the same way, reading the percentage, the position and the volume. A slider that names an attribute (`ha:light.desk:attributes.brightness`) reads it as before, unscaled. The editor says this under the Entity field, and **Make this a slider** on a slider bound to a light with a 0 to 100 range fills in the action that sets the brightness (#781).
 - The Agent page can show the token again. A token was shown once, when it was made, so setting up an agent on a second computer meant making a new token and giving it to the first computer too. **Show token** in the connect steps, and **Show** under Access, write the token that exists into the text to copy, for that one page load. It is still hidden on every other visit. Making a new token still replaces the old one.
+- Companion can preview the first page of an active native panel with current
+  data. The preview is separate from delivered frames and does not track
+  touches or the page selected on the display.
 
 ## [0.574.1], 2026-12-15
 

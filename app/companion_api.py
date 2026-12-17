@@ -36,7 +36,7 @@ from collections.abc import Callable, Iterable
 from datetime import UTC, date, datetime, timedelta
 from functools import wraps
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from flask import Blueprint, Flask, current_app, g, jsonify, request, url_for
@@ -398,9 +398,8 @@ def _instance() -> dict[str, Any]:
 
 def _features() -> list[str]:
     """Advertised features. ``previews`` is additive and only offered when a
-    browser pool exists to prepare on-demand dashboard renders (device
-    previews serve existing renders, but the pair is advertised together so
-    the client enables the whole preview surface at once)."""
+    browser pool exists to render dashboards and native panels on demand.
+    Delivered frames are served from disk under the same feature flag."""
     feats = list(FEATURES)
     if current_app.config.get("BROWSER_POOL") is not None:
         # Both need a browser pool: previews to prepare on-demand renders,
@@ -957,6 +956,32 @@ def _nullable_int(value: Any, *, lo: int | None = None, hi: int | None = None) -
     return out
 
 
+class _NativePreview(NamedTuple):
+    metadata: dict[str, Any]
+    scene: dict[str, Any]
+
+
+def _native_preview(device: Device) -> _NativePreview | None:
+    """Describe the active native panel without resolving sources or drawing it."""
+    from app import native_routes
+
+    if current_app.config.get("BROWSER_POOL") is None or not native_routes.status_native(device):
+        return None
+    panel_id = native_routes.active_panel(device)
+    mark = native_routes.scene_mark(device, panel_id)
+    scene = native_routes.load_scene(device, panel_id)
+    width, height = native_routes.preview_size(device, scene)
+    identity = f"{device.id}:{panel_id}:{mark}:{width}x{height}"
+    return _NativePreview(
+        metadata={
+            "revision": hashlib.sha256(identity.encode()).hexdigest()[:24],
+            "width": width,
+            "height": height,
+        },
+        scene=scene,
+    )
+
+
 def _device_view(
     device: Device,
     status: dict[str, Any] | None,
@@ -1054,11 +1079,15 @@ def _device_view(
 def list_devices() -> Any:
     status_cache = _device_status()
     manager = _push_manager()
-    devices = [
-        _device_view(d, status_cache.get(d.id), manager)
-        for d in _devices().all()
-        if d.kind_of is not None  # instances only, never built-in kinds
-    ]
+    can_preview_native = "dashboards:read" in g.companion.scopes
+    devices = []
+    for device in _devices().all():
+        if device.kind_of is None:  # instances only, never built-in kinds
+            continue
+        view = _device_view(device, status_cache.get(device.id), manager)
+        if can_preview_native and (native := _native_preview(device)) is not None:
+            view["native_preview"] = native.metadata
+        devices.append(view)
     return jsonify({"devices": devices})
 
 
@@ -2505,10 +2534,59 @@ def get_job(job_id: str) -> Any:
 # -- previews ------------------------------------------------------------
 #
 # Read-only PNG previews for the app's Displays / Dashboards cards
-# (additive `previews` feature, discussion #147). Both reuse the same
-# render machinery the internal `/preview/<device>` and
-# `/compose/<page>/preview.png` routes use, but under companion bearer auth
+# (additive `previews` feature, discussion #147). Reuse the internal
+# frame, native panel and dashboard previews under Companion bearer auth
 # and off the LAN/session-gated internal routes. No token appears in a URL.
+
+
+@bp.get("/devices/<device_id>/native-preview")
+@_require_companion("devices:read", "dashboards:read")
+def native_device_preview(device_id: str) -> Any:
+    """Render page one of the configured panel. The device navigates locally.
+
+    Never acknowledge a sent picture, publish a frame, or return the scene,
+    its sources or action definitions. A previous REST frame stays separate.
+    """
+    from app import native_routes
+
+    device = _devices().get(device_id)
+    if device is None or device.kind_of is None:
+        return _error("not_found", "No display with that id.", 404)
+    revision = request.args.get("revision")
+    native = _native_preview(device)
+    if native is None or native.metadata["revision"] != revision:
+        return _error("not_found", "No matching native panel.", 404)
+    app = current_app._get_current_object()  # type: ignore[attr-defined]
+
+    def draw() -> tuple[str, bytes]:
+        return native.metadata["revision"], native_routes.render_preview(app, device, native.scene)
+
+    hub = app.config["NATIVE_HUB"]
+    # One picture kept per display, with the revision it was drawn for. Keyed
+    # by revision, every save of the scene left its picture behind until the
+    # hub's cache was full.
+    key = f"companion-preview:{device.id}:"
+    try:
+        # Short in-memory reuse for the list and detail. The scene revision
+        # changes on edits, panel switches and changes to logical geometry.
+        drawn_for, png = hub.cached(key, 15.0, draw)
+        if drawn_for != revision:
+            hub.forget(key)
+            drawn_for, png = hub.cached(key, 15.0, draw)
+    except Exception:
+        logger.warning("Native panel preview unavailable for %s", device_id, exc_info=True)
+        return _error("not_found", "No panel preview is available.", 404)
+    current = _native_preview(device)
+    if current is None or current.metadata != native.metadata:
+        return _error("not_found", "The active native panel changed.", 404)
+    etag = hashlib.sha256(png).hexdigest()
+    if request.if_none_match.contains_weak(etag):
+        response = current_app.response_class(status=304)
+    else:
+        response = current_app.response_class(png, mimetype="image/png")
+    response.set_etag(etag)
+    response.headers["Cache-Control"] = "private, no-cache"
+    return response
 
 
 @bp.get("/devices/<device_id>/preview")
