@@ -1367,6 +1367,78 @@ def circuitpython_indexed_image(
     return quantised
 
 
+def toned_for_gamut_to_png(
+    src: bytes | Image.Image,
+    *,
+    gamut: str,
+    dither: DitherMode = "floyd-steinberg",
+    settings: dict[str, object] | None = None,
+    flat_mask: Image.Image | None = None,
+) -> bytes:
+    """:func:`quantize_for_gamut_to_png` with the pre-dither steps a
+    renderer applies, for a sender that reduces a frame itself (an
+    OpenDisplay tag whose colour Tesserae converts, #782).
+
+    ``settings`` carries the keys the PNG renderers read, with the same
+    meaning and in the ``.bin`` packers' order: ``_profile_edges``
+    (``smoothing_radius`` first, then ``preserve_line_art`` and
+    ``protect_native_colours`` as a nearest-colour overlay after the
+    dither), ``_profile_tone`` (``exposure``, ``s_curve``), then
+    ``saturation`` and ``contrast``. ``flat_mask`` is the per-cell Flat map
+    (an "L" image at the frame's size, already turned and inset like the
+    frame): where it is set the pixel takes its nearest ink, with no dither.
+
+    Every step is skipped at its default, so with no settings and no mask
+    the bytes are exactly :func:`quantize_for_gamut_to_png`'s. The palette
+    is the gamut's nominal one: a profile's measured colours are not used,
+    because the receiver maps each pixel to an ink by its nominal colour.
+    ``kaleido3`` has no ink palette and is passed straight through.
+    """
+    g = canonicalise_gamut(gamut)
+    if g == "kaleido3":
+        return quantize_kaleido3_to_png(src, dither=dither)
+    settings = settings or {}
+    palette = palette_for_gamut(g)
+    img: Image.Image = src if isinstance(src, Image.Image) else Image.open(io.BytesIO(src))
+
+    edges = settings.get("_profile_edges") or {}
+    if not isinstance(edges, dict):
+        edges = {}
+
+    def _edge_int(key: str, lo: int, hi: int) -> int:
+        try:
+            return max(lo, min(hi, int(edges.get(key, 0) or 0)))
+        except (TypeError, ValueError):
+            return 0
+
+    smoothing = _edge_int("smoothing_radius", 0, 3)
+    if smoothing:
+        img = _apply_smoothing(img.convert("RGB"), smoothing)
+    img = _circuitpython_tone(img, settings, palette)
+    out = quantize(img, dither=dither, palette=palette)
+
+    rgb = img.convert("RGB")
+    width, height = rgb.size
+    override = np.zeros(width * height, dtype=bool)
+    if flat_mask is not None:
+        override |= _as_pixel_mask(flat_mask, width, height)
+    if edges.get("preserve_line_art"):
+        override |= _line_art_mask(rgb)
+    tolerance = _edge_int("protect_native_colours", 0, MAX_NATIVE_TOLERANCE)
+    if tolerance > 0:
+        override |= _native_colour_mask(rgb, palette, tolerance)
+    if override.any() and dither != "none":
+        # The same overlay the packers use: the nearest-ink quantise of the
+        # frame the dither saw, laid over the pixels a mask holds.
+        nearest = quantize(rgb, dither="none", palette=palette)
+        hold = Image.fromarray(override.reshape((height, width)).astype(np.uint8) * 255)
+        out = Image.composite(nearest, out, hold)
+
+    buf = io.BytesIO()
+    out.save(buf, format="PNG", optimize=True)
+    return buf.getvalue()
+
+
 # --- numpy-backed dither for the panel-bin packer ---------------------
 
 
