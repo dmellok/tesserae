@@ -115,6 +115,7 @@ def test_openapi_shape_and_operation_ids_are_stable() -> None:
         "/api/app/v1/devices",
         "/api/app/v1/devices/lookup",
         "/api/app/v1/devices/{device_id}/mode-observation",
+        "/api/app/v1/devices/{device_id}/native-preview",
         "/api/app/v1/devices/{device_id}/preview",
         "/api/app/v1/gallery/folders",
         "/api/app/v1/gallery/folders/{folder_id}",
@@ -191,15 +192,21 @@ def test_all_write_operations_require_idempotency_key() -> None:
 def test_preview_endpoints_are_read_only_and_conditional() -> None:
     paths = SPEC["paths"]
     device = paths["/api/app/v1/devices/{device_id}/preview"]
+    native = paths["/api/app/v1/devices/{device_id}/native-preview"]
     dashboard = paths["/api/app/v1/dashboards/{dashboard_id}/preview"]
     history = paths["/api/app/v1/history/{history_id}/preview"]
 
     assert set(device) == {"parameters", "get"}
+    assert set(native) == {"parameters", "get"}
+    assert native["get"]["parameters"][0]["$ref"] == "#/components/parameters/IfNoneMatch"
+    revision = native["get"]["parameters"][1]
+    assert revision["name"] == "revision" and revision["required"] is True
     assert set(dashboard) == {"parameters", "get"}
     assert set(history) == {"parameters", "get"}
     # 403 is a valid credential without the scope, distinct from the 401 that
     # sends a client off to re-pair when the remedy is an operator toggle.
     assert set(device["get"]["responses"]) == {"200", "304", "401", "403", "404"}
+    assert set(native["get"]["responses"]) == {"200", "304", "401", "403", "404"}
     assert set(dashboard["get"]["responses"]) == {
         "200",
         "202",

@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import re
 import time
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from datetime import UTC, datetime
 from typing import Any
 
@@ -114,7 +114,7 @@ def _parse_steps(form: Any) -> list[RotationStep]:
     RotationSteps. Empty rows (blank page_id) are dropped; the model
     validator catches "no steps" with a useful message. Per-step
     conditions JSON is parsed inline (empty = no conditions)."""
-    getlist = form.getlist if hasattr(form, "getlist") else lambda _: []
+    getlist: Callable[[str], list[str]] = form.getlist if hasattr(form, "getlist") else lambda _: []
     pages = getlist("step_page_ids[]")
     dwells = getlist("step_dwell_minutes[]")
     conditions = getlist("step_conditions_json[]")
@@ -145,7 +145,9 @@ def _parse_form(form: Any, *, existing_id: str | None = None) -> Rotation:
     mode_raw = (form.get("mode") or "scheduled").strip()
     if mode_raw not in ("scheduled", "priority"):
         mode_raw = "scheduled"
-    getlist = form.getlist if hasattr(form, "getlist") else (lambda _k: [])
+    getlist: Callable[[str], list[str]] = (
+        form.getlist if hasattr(form, "getlist") else (lambda _k: [])
+    )
     payload: dict[str, Any] = {
         "id": rotation_id,
         "name": name,

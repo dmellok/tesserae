@@ -132,7 +132,23 @@ _DEVICE_MODE = yaml.safe_load(
     Path(__file__).with_name("device_mode.openapi.yaml").read_text(encoding="utf-8")
 )
 
+_NATIVE_PREVIEW = yaml.safe_load(
+    Path(__file__).with_name("native_preview.openapi.yaml").read_text(encoding="utf-8")
+)
+
 SCHEMA_ERRATA: tuple[SchemaErratum, ...] = (
+    SchemaErratum(
+        pointer="paths",
+        patch=_NATIVE_PREVIEW["paths"],
+        since="vNext (unreleased)",
+        why="Let paired clients request a PNG of the active native panel by revision.",
+    ),
+    SchemaErratum(
+        pointer="components/schemas/Device/properties",
+        patch=_NATIVE_PREVIEW["device_fields"],
+        since="vNext (unreleased)",
+        why="Advertise a native panel preview independently of previously served frames.",
+    ),
     SchemaErratum(
         pointer="paths",
         patch=_DEVICE_MODE["paths"],
