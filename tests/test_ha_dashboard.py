@@ -163,6 +163,18 @@ def _selected_theme(script: str) -> dict[str, Any]:
     return json.loads(json.loads(literal)["selectedTheme"])
 
 
+def _entries(script: str) -> dict[str, str]:
+    """Everything the init script writes to localStorage, still JSON-encoded."""
+    literal = script.split("const entries = ", 1)[1].split(";\n", 1)[0]
+    return json.loads(literal)
+
+
+def _redirected_keys(script: str) -> dict[str, str]:
+    """The per-user data keys the init script points somewhere else."""
+    literal = script.split("const redirect = ", 1)[1].split(";\n", 1)[0]
+    return json.loads(literal)
+
+
 def test_init_script_names_no_theme_by_default(widget: Any) -> None:
     p = widget.Params("/lovelace/0", 800, 480, 1.0, False, True, 2.0)
     assert _selected_theme(widget.init_script(BASE, TOKEN, p)) == {"dark": False}
@@ -193,11 +205,13 @@ def test_init_script_keeps_the_token_owners_saved_theme_out_of_the_capture(widge
     script = widget.init_script(BASE, TOKEN, p)
     assert "WebSocket.prototype.send = function" in script
     assert "/^frontend\\/(get|subscribe|set)_user_data$/" in script
-    assert 'msg.key === "theme"' in script
-    assert f'msg.key = "{widget.THEME_USER_DATA_KEY}"' in script
+    assert _redirected_keys(script) == {"theme": widget.THEME_USER_DATA_KEY}
+    assert "msg.key = redirect[msg.key];" in script
     # Applies with no theme chosen too: light/dark alone must also hold.
     plain = widget.Params("/lovelace/0", 800, 480, 1.0, False, True, 2.0)
-    assert widget.THEME_REDIRECT_JS in widget.init_script(BASE, TOKEN, plain)
+    assert _redirected_keys(widget.init_script(BASE, TOKEN, plain)) == {
+        "theme": widget.THEME_USER_DATA_KEY
+    }
 
 
 def test_theme_choices_come_from_ha_core(widget: Any, app: Flask) -> None:
@@ -218,6 +232,100 @@ def test_theme_change_renders_a_new_frame(widget: Any, browser: _FakeBrowser, ap
         widget.fetch({"theme": "Graphite"}, {}, ctx=_ctx())
     assert len(browser.requests) == 2
     assert _selected_theme(browser.requests[1].init_script)["theme"] == "Graphite"
+
+
+# -- language ---------------------------------------------------------------
+
+
+def test_init_script_leaves_the_language_alone_by_default(widget: Any) -> None:
+    """No language chosen: nothing is seeded and the saved locale of the
+    token's owner is still read, so a saved cell is captured as before."""
+    p = widget.Params("/lovelace/0", 800, 480, 1.0, False, True, 2.0)
+    script = widget.init_script(BASE, TOKEN, p)
+    assert "selectedLanguage" not in script
+    assert "language" not in _redirected_keys(script)
+
+
+def test_init_script_selects_the_chosen_language(widget: Any) -> None:
+    p = widget.Params("/lovelace/0", 800, 480, 1.0, False, True, 2.0, language="de")
+    script = widget.init_script(BASE, TOKEN, p)
+    # The frontend parses the stored value as JSON and expects a string.
+    assert json.loads(_entries(script)["selectedLanguage"]) == "de"
+
+
+def test_init_script_keeps_the_token_owners_saved_language_out_of_the_capture(
+    widget: Any,
+) -> None:
+    """The frontend takes the signed-in user's saved locale once the socket
+    connects, and that beats localStorage. With a language chosen the capture
+    must not read (or write) it."""
+    p = widget.Params("/lovelace/0", 800, 480, 1.0, False, True, 2.0, language="pt-BR")
+    assert _redirected_keys(widget.init_script(BASE, TOKEN, p)) == {
+        "theme": widget.THEME_USER_DATA_KEY,
+        "language": widget.LANGUAGE_USER_DATA_KEY,
+    }
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        (None, ""),
+        ("", ""),
+        ("  de  ", "de"),
+        ("pt-BR", "pt-BR"),
+        ("es-419", "es-419"),
+        ("zh-Hans", "zh-Hans"),
+        ("gsw", "gsw"),
+        ("German", ""),
+        ("d", ""),
+        ('de"; alert(1); "', ""),
+        ("de\nfr", ""),
+        ("de_DE", ""),
+        (7, ""),
+        (True, ""),
+    ],
+)
+def test_language_option_is_trimmed_and_a_bad_value_means_none(
+    widget: Any, raw: Any, expected: str
+) -> None:
+    assert widget._params({"language": raw}, _ctx()).language == expected
+
+
+def test_every_offered_language_is_accepted(widget: Any) -> None:
+    manifest = json.loads(
+        (REPO_ROOT / "plugins" / "ha_dashboard" / "plugin.json").read_text(encoding="utf-8")
+    )
+    option = next(o for o in manifest["cell_options"] if o["name"] == "language")
+    values = [c["value"] for c in option["choices"]]
+    assert option["default"] == "" and values[0] == ""
+    assert len(values) == len(set(values))
+    for value in values:
+        assert widget.normalise_language(value) == value
+
+
+def test_language_is_part_of_the_cache_key(widget: Any) -> None:
+    plain = widget._params({}, _ctx())
+    german = widget._params({"language": "de"}, _ctx())
+    assert plain != german
+    assert german == widget._params({"language": " de "}, _ctx())
+    assert plain == widget._params({"language": "not a language"}, _ctx())
+
+
+def test_language_change_renders_a_new_frame(
+    widget: Any, browser: _FakeBrowser, app: Flask
+) -> None:
+    with app.app_context():
+        widget.fetch({}, {}, ctx=_ctx())
+        widget.fetch({"language": ""}, {}, ctx=_ctx())
+        assert len(browser.requests) == 1
+        widget.fetch({"language": "de"}, {}, ctx=_ctx())
+        widget.fetch({"language": "de"}, {}, ctx=_ctx())
+        assert len(browser.requests) == 2
+        widget.fetch({"language": "fr"}, {}, ctx=_ctx())
+    assert len(browser.requests) == 3
+    assert "selectedLanguage" not in browser.requests[0].init_script
+    assert json.loads(_entries(browser.requests[1].init_script)["selectedLanguage"]) == "de"
+    assert json.loads(_entries(browser.requests[2].init_script)["selectedLanguage"]) == "fr"
 
 
 # -- the render -------------------------------------------------------------

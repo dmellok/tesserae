@@ -13,6 +13,7 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 - Companion can preview the first page of an active native panel with current
   data. The preview is separate from delivered frames and does not track
   touches or the page selected on the display.
+- The Home Assistant, Dashboard widget has a **Language** option, under Advanced, for the language Home Assistant's own text is captured in. A capture came out in the language saved in the profile of the user the token belongs to, or in English when none was saved, whatever language the people reading the panel use. Pick one of Home Assistant's languages and the states, dates and built-in card text are captured in it, with number and date formats to match. Only the capture uses it: your own browsers and that user's profile keep theirs. Left as it is, nothing changes (#779).
 
 ## [0.574.1], 2026-12-15
 
