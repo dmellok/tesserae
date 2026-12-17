@@ -270,6 +270,7 @@ Kobo readers run KOReader without a jailbreak. Use the same [Tesserae KOReader p
 | SKU | Panel | Gamut | Protocol / Renderer | Kind id |
 |---|---|---|---|---|
 | [Elecrow CrowPanel 5.79" E-Paper](https://www.elecrow.com/crowpanel-esp32-5-79-e-paper-hmi-display-with-272-792-resolution-black-white-color-driven-by-spi-interface.html) | 792×272 | `mono` / `gray_4` | `esp32_bw_client` <br> `esp32_bw_bin`, `esp32_gray2_bin` | `elecrow_crowpanel_579` |
+| [Elecrow CrowPanel 7.0 (Basic)](https://www.elecrow.com/esp32-display-7-inch-hmi-display-rgb-tft-lcd-touch-screen-support-lvgl.html) | 800×480 | `rgb16` | `esp32_client` <br> `circuitpython_png` | `elecrow_crowpanel_70` |
 | [Elecrow CrowPanel Advance 7.0](https://www.elecrow.com/crowpanel-advance-7-hmi-esp32-ai-display-800x480-ai-ips-touch-screen.html) | 800×480 | `rgb16` | `esp32_client` <br> `circuitpython_png` | `elecrow_crowpanel_advance_70` |
 
 ### [epdiy](https://github.com/vroland/epdiy)
