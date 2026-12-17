@@ -14,6 +14,7 @@ import re
 import tempfile
 import time
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from flask import (
     current_app,
@@ -44,6 +45,9 @@ from ._shared import (
     system_redirect,
     updater,
 )
+
+if TYPE_CHECKING:
+    from app.mcp_tokens import Token
 
 # -- updates ------------------------------------------------------------
 
@@ -527,38 +531,128 @@ def system_mcp_toggle() -> Response:
     return _agent_redirect()
 
 
+def _reveal(token_id: str, *, again: bool) -> None:
+    """Leave a token for the Agent page that follows the redirect to write
+    into its snippets, once. The session holds the token's id and never its
+    value: the session is a cookie, signed but readable."""
+    session["_mcp_token_reveal"] = token_id
+    if again:
+        session["_mcp_token_again"] = True
+    else:
+        session.pop("_mcp_token_again", None)
+
+
+def _asked_token() -> tuple[Token | None, bool]:
+    """The token a form means: the one it names, or the only one there is.
+
+    Returns the token (None when there is none to act on) and whether the
+    form had to name one and did not, which the caller says so about. A form
+    from before tokens had names carries no ``token`` field, and still means
+    the only token."""
+    from app import mcp_tokens
+
+    store = settings_store()
+    asked = str(request.form.get("token") or "").strip()
+    if asked:
+        return mcp_tokens.get_token(store, asked), False
+    tokens = mcp_tokens.list_tokens(store)
+    if len(tokens) == 1:
+        return tokens[0], False
+    return None, len(tokens) > 1
+
+
+@bp.post("/settings/system/mcp/add")
+def system_mcp_add() -> Response:
+    """Make one more token, named for the computer it is for, and stash its
+    id in the session so the Agent page that follows writes it into its
+    snippets, once. The tokens that exist are not touched."""
+    from app import mcp_tokens
+
+    try:
+        made = mcp_tokens.add_token(settings_store(), request.form.get("name"))
+    except mcp_tokens.TooManyTokensError:
+        flash(f"There are {mcp_tokens.TOKENS_MAX} tokens already. Revoke one first.", "error")
+        return _agent_redirect()
+    _reveal(made.id, again=False)
+    return _agent_redirect()
+
+
 @bp.post("/settings/system/mcp/regenerate")
 def system_mcp_regenerate() -> Response:
-    """Mint a fresh MCP token, persist it, and stash it in the session so the
-    Agent page that follows the redirect can put it in its snippets, once."""
-    from app.mcp_api import rotate_token
+    """Make the first token, or give one that exists a new value: the one
+    named in the form, or the only one. With several and none named, nothing
+    changes. The new value is shown once on the Agent page that follows."""
+    from app import mcp_tokens
 
-    session["_mcp_token_reveal"] = rotate_token(settings_store())
-    session.pop("_mcp_token_again", None)
+    store = settings_store()
+    if not mcp_tokens.list_tokens(store):
+        made = mcp_tokens.add_token(store, request.form.get("name"))
+        _reveal(made.id, again=False)
+        return _agent_redirect()
+    token, unnamed = _asked_token()
+    replaced = mcp_tokens.replace_token(store, token.id) if token else None
+    if replaced is not None:
+        _reveal(replaced.id, again=False)
+    elif unnamed:
+        flash("There are several tokens. Choose which one to replace under Access.", "error")
     return _agent_redirect()
 
 
 @bp.post("/settings/system/mcp/show")
 def system_mcp_show() -> Response:
-    """Put the token that exists in the session, so the Agent page that follows
-    the redirect writes it into its snippets for that one load. Setting up a
-    second computer no longer means making a new token and breaking the first.
-    Whoever can post here can already make a new token and read that one."""
-    from app.mcp_api import mcp_token
+    """Leave a token that exists (the one named in the form, or the only one)
+    for the Agent page that follows the redirect to write into its snippets
+    for that one load. Setting up a second computer no longer means making a
+    new token and breaking the first. Whoever can post here can already make
+    a new token and read that one."""
+    token, unnamed = _asked_token()
+    if token is not None:
+        _reveal(token.id, again=True)
+    elif unnamed:
+        flash("There are several tokens. Choose which one to show.", "error")
+    return _agent_redirect()
 
-    token = mcp_token(settings_store())
-    if token:
-        session["_mcp_token_reveal"] = token
-        session["_mcp_token_again"] = True
+
+@bp.post("/settings/system/mcp/rename")
+def system_mcp_rename() -> Response:
+    """Give a token another name. Its value does not change."""
+    from app import mcp_tokens
+
+    token_id = str(request.form.get("token") or "").strip()
+    renamed = mcp_tokens.rename_token(settings_store(), token_id, request.form.get("name"))
+    if renamed is None:
+        flash("That token was not renamed: it needs a name.", "error")
+    else:
+        flash(f"Token renamed to {renamed.name}.", "ok")
+    return _agent_redirect()
+
+
+@bp.post("/settings/system/mcp/revoke")
+def system_mcp_revoke() -> Response:
+    """Remove one token. The agent that used it can no longer connect; the
+    other tokens keep working."""
+    from app import mcp_tokens
+
+    token_id = str(request.form.get("token") or "").strip()
+    gone = mcp_tokens.revoke_token(settings_store(), token_id)
+    if gone is not None:
+        flash(
+            f"The token {gone.name} is revoked. The agent that used it can no longer connect.", "ok"
+        )
     return _agent_redirect()
 
 
 @bp.post("/settings/system/mcp/clear")
 def system_mcp_clear() -> Response:
-    """Clear the MCP token. Remote agents can no longer authenticate; loopback
-    callers still work while the feature is on."""
-    settings_store().patch_section("app", {"mcp_token_secret": ""})
-    flash("Token cleared. Agents on other computers can no longer connect.", "ok")
+    """Revoke every MCP token. Remote agents can no longer authenticate;
+    loopback callers still work while the feature is on."""
+    from app import mcp_tokens
+
+    count = mcp_tokens.revoke_all(settings_store())
+    if count > 1:
+        flash("Every token is revoked. Agents on other computers can no longer connect.", "ok")
+    else:
+        flash("Token cleared. Agents on other computers can no longer connect.", "ok")
     return _agent_redirect()
 
 

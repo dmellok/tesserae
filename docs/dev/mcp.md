@@ -33,8 +33,34 @@ For remote or reverse-proxy connections, open **Agent** in the sidebar and
 click **Create a token**. The page writes it into the text for your agent
 (Claude Code, Claude Desktop, Codex, Gemini CLI, Kimi Code, Cursor, VS Code,
 Windsurf, OpenCode), ready to copy. It is hidden when you leave the page;
-**Show token** writes it in again, so a second computer can use the same
-token. The steps below say the same thing by hand.
+**Show token** writes it in again. The steps below say the same thing by hand.
+
+### A token for each computer
+
+Give each computer its own token, so one can be taken away without touching
+the rest. With a token made, the connect steps offer **Add a token for this
+computer**: type a name ("Laptop", "Work Mac") and the new token is written
+into the text. Under **Access** the page lists every token with its name, when
+it was made and when it was last used (to the minute), and for each:
+
+- **Show** writes that token into the connect text for one page load.
+- **Rename** changes its name. The token itself does not change.
+- **Revoke** removes it. The agent that used it gets HTTP 401 from then on; the
+  other tokens keep working.
+
+**Revoke all** removes every token. An agent on the same computer as Tesserae
+needs none and is not affected. There can be up to 24 tokens.
+
+A token made before tokens had names keeps working and is listed as
+**First token**. Nothing needs doing after an upgrade.
+
+Where they are kept: `app.mcp_tokens` in `data/core/settings.json`, an object
+keyed by each token's id (`name`, `token_secret`, `created_at`,
+`last_used_at`). The older single key, `app.mcp_token_secret`, is still read
+as one more token while it holds a value, and is emptied the first time the
+list changes. Both are stored as text in that file, so protect the file as you
+would the tokens. A backup carries them; an import that keeps this server's
+identity keeps this server's tokens.
 
 To turn off agent access, click **Turn off** under Access on the same page (or
 set `TESSERAE_EXPERIMENT_MCP=0`), and `/api/mcp` returns 404.
@@ -341,7 +367,7 @@ Set it `false` for sensitive values that need to stay readable, such as URLs.
 
 - The API **404s** entirely while MCP is switched off (the Agent page,
   or `TESSERAE_EXPERIMENT_MCP=0`).
-- Remote callers need the token; a direct loopback connection is trusted so a
+- Remote callers need a token (any one in the list); a direct loopback connection is trusted so a
   co-located agent works with zero config. A request that arrives through a
   reverse proxy (any `X-Forwarded-For`, `Forwarded` or `X-Real-IP` header)
   always needs the token.

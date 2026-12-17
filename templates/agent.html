@@ -216,29 +216,69 @@
       {% endif %}
     </div>
 
-    <div class="agent-access-row">
+    <div class="agent-access-row agent-access-row--tokens" id="agent-tokens">
       <div>
-        <p class="agent-access-name">Token {% if agent_token_state == 'none' %}<span class="tg">none</span>{% else %}<span class="tg tg--ok">set</span>{% endif %}</p>
-        <p class="field-help">An agent on another computer presents it. One on the same computer as Tesserae works without.</p>
+        <p class="agent-access-name">Tokens {% if not agent_tokens %}<span class="tg">none</span>{% else %}<span class="tg tg--ok">{{ agent_tokens | length }}</span>{% endif %}</p>
+        <p class="field-help">An agent on another computer presents one. Give each computer its own, so one can be revoked without touching the rest. An agent on the same computer as Tesserae works without.</p>
       </div>
-      <div class="agent-access-actions">
-        {% if agent_token_state != 'none' %}
-        <form method="post" action="{{ url_for('auth.system_mcp_show') }}">
-          {# Back to the connect steps, where the token is written into the text. #}
+
+      {% if agent_tokens %}
+      <ul class="agent-token-list">
+        {% for t in agent_tokens %}
+        <li class="agent-token-item">
+          <div class="agent-token-what">
+            <p class="agent-access-name">{{ t.name }}{% if t.shown %} <span class="tg tg--ok">in the text above</span>{% endif %}</p>
+            <p class="field-help">{% if t.made %}Made {{ t.made }}{% else %}Made in an earlier version{% endif %} · {% if t.used %}Last used {{ t.used }}{% else %}Not used yet{% endif %}</p>
+          </div>
+          <div class="agent-access-actions">
+            <form method="post" action="{{ url_for('auth.system_mcp_show') }}">
+              {# Back to the connect steps, where the token is written into the text. #}
+              <input type="hidden" name="next" value="/agent?connect=1">
+              <input type="hidden" name="token" value="{{ t.id }}">
+              {{ button('Show', icon='eye', variant='ghost') }}
+            </form>
+            <details class="agent-token-rename">
+              <summary><i class="ph ph-pencil-simple" aria-hidden="true"></i><span>Rename</span></summary>
+              <form method="post" action="{{ url_for('auth.system_mcp_rename') }}" class="agent-token-form">
+                <input type="hidden" name="token" value="{{ t.id }}">
+                <input type="text" name="name" value="{{ t.name }}" maxlength="{{ agent_token_name_max }}" required
+                       aria-label="New name for {{ t.name }}" autocomplete="off">
+                {{ button('Save', variant='ghost') }}
+              </form>
+            </details>
+            <form method="post" action="{{ url_for('auth.system_mcp_revoke') }}"
+                  data-agent-confirm="Revoke the token {{ t.name }}? The agent that uses it can no longer connect. Your other tokens keep working.">
+              <input type="hidden" name="token" value="{{ t.id }}">
+              {{ button('Revoke', icon='x', variant='ghost') }}
+            </form>
+          </div>
+        </li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+
+      <div class="agent-token-foot">
+        {% if agent_tokens %}
+        <form method="post" action="{{ url_for('auth.system_mcp_add') }}" class="agent-token-form">
+          {# Back to the connect steps, where the new token is written into the text. #}
           <input type="hidden" name="next" value="/agent?connect=1">
-          {{ button('Show', icon='eye', variant='ghost') }}
+          <input type="text" name="name" maxlength="{{ agent_token_name_max }}" placeholder="Name, such as Laptop"
+                 aria-label="Name for the new token" autocomplete="off">
+          {{ button('Add a token', icon='plus', variant='ghost') }}
         </form>
+        {% if agent_tokens | length > 1 %}
         <form method="post" action="{{ url_for('auth.system_mcp_clear') }}"
-              onsubmit="return confirm('Clear the token? Agents on other computers can no longer connect.');">
-          {{ button('Clear', icon='x', variant='ghost') }}
+              data-agent-confirm="Revoke all {{ agent_tokens | length }} tokens? No agent on another computer can connect until it is given a new one.">
+          {{ button('Revoke all', icon='x', variant='ghost') }}
         </form>
         {% endif %}
-        <form method="post" action="{{ url_for('auth.system_mcp_regenerate') }}"
-              {% if agent_token_state != 'none' %}onsubmit="return confirm('Make a new token? Any agent using the old one stops working until it is given the new one.');"{% endif %}>
+        {% else %}
+        <form method="post" action="{{ url_for('auth.system_mcp_regenerate') }}">
           {# Back to the connect steps, where a new token is written into the text. #}
           <input type="hidden" name="next" value="/agent?connect=1">
-          {{ button('New token' if agent_token_state != 'none' else 'Create a token', icon='key', variant='ghost') }}
+          {{ button('Create a token', icon='key', variant='ghost') }}
         </form>
+        {% endif %}
       </div>
     </div>
 

@@ -11,8 +11,9 @@ Everything here reuses the panels editor's own helpers (:mod:`app.panels_routes`
 so the agent path and the UI path stay identical; nothing is reimplemented.
 
 Auth (checked in :func:`_gate`): the surface is reachable from a direct loopback
-connection without a token (a co-located agent needs zero config), OR with the
-stored MCP token presented as ``Authorization: Bearer <token>`` (a remote agent).
+connection without a token (a co-located agent needs zero config), OR with one
+of the stored MCP tokens presented as ``Authorization: Bearer <token>`` (a remote
+agent; one token for each computer, see :mod:`app.mcp_tokens`).
 A request relayed by a proxy (any forwarding header) always needs the token. The
 whole blueprint is gated behind the ``mcp`` feature switch, on by default and
 switchable off in Settings → System, in which case it 404s.
@@ -23,7 +24,6 @@ from __future__ import annotations
 import json
 import logging
 import re
-import secrets
 import time
 import uuid
 from pathlib import Path
@@ -33,23 +33,23 @@ from flask import Blueprint, Flask, abort, current_app, g, jsonify, request, url
 from pydantic import ValidationError
 from werkzeug.wrappers import Response
 
-from app import agent_activity, agent_log, experiments, mcp_bridge
+from app import agent_activity, agent_log, experiments, mcp_bridge, mcp_tokens
 from app import panels_routes as _pr
 from app.auth import _is_loopback
 from app.panels_schema import CATALOG_FIELDS, build_catalog
 from app.state.panel_store import CanvasLayout, CanvasPage, ConfigInput
 from app.state.settings_store import SettingsStore
 from app.touch_spec import PRIMITIVE_KINDS
-from app.webhook_routes import _presented_token, generate_token
+from app.webhook_routes import _presented_token
 
 bp = Blueprint("mcp_api", __name__, url_prefix="/api/mcp")
 
 logger = logging.getLogger(__name__)
 
 _EXPERIMENT = "mcp"
-# Where the MCP token lives in settings. ``_secret`` suffix → SecretBox-encrypted
-# at rest, same convention as the webhook token.
-_TOKEN_KEY = "mcp_token_secret"
+# The key the single MCP token lived under. It is still read: see
+# :mod:`app.mcp_tokens`, which holds the list that replaced it.
+_TOKEN_KEY = mcp_tokens.LEGACY_KEY
 
 
 # -- token storage ------------------------------------------------------
@@ -61,16 +61,21 @@ def _settings() -> SettingsStore:
 
 
 def mcp_token(settings: SettingsStore) -> str | None:
-    """The stored MCP token, or None when one hasn't been generated yet."""
-    raw = settings.get_section("app").get(_TOKEN_KEY) or ""
-    return raw.strip() or None
+    """The oldest stored MCP token, or None when none has been made.
+
+    From when there was one token. Any token in :func:`app.mcp_tokens.list_tokens`
+    authorises; this is for a caller that wants one, or to know there is one.
+    """
+    tokens = mcp_tokens.list_tokens(settings)
+    return tokens[0].token if tokens else None
 
 
 def rotate_token(settings: SettingsStore) -> str:
-    """Generate a fresh MCP token, persist it, and return it."""
-    token = generate_token()
-    settings.patch_section("app", {_TOKEN_KEY: token})
-    return token
+    """Make a fresh value for the oldest token, or the first token when there
+    is none, persist it, and return it. The other tokens are not touched."""
+    tokens = mcp_tokens.list_tokens(settings)
+    made = mcp_tokens.replace_token(settings, tokens[0].id) if tokens else None
+    return (made or mcp_tokens.add_token(settings)).token
 
 
 # -- auth + feature gate ---------------------------------------------
@@ -93,6 +98,10 @@ def _gate() -> Response | None:
             "(make one on the Agent page), or call from localhost.",
         )
     mcp_bridge.record_request(_settings(), request.headers.get("User-Agent", ""))
+    used = g.get("mcp_token_used")
+    if used is not None:
+        # At most one settings write a minute for each token.
+        mcp_tokens.note_used(_settings(), used)
     g.mcp_started = time.monotonic()
     return None
 
@@ -208,22 +217,22 @@ def token_is_authorised() -> bool:
     Shared with CSRF protection: loopback alone cannot exempt a browser's
     cross-origin request, even though it authenticates a native local agent.
     """
-    stored = mcp_token(_settings())
-    presented = _presented_token(request)
-    # compare_digest accepts only ASCII strings, including a hand-edited key.
-    return bool(
-        stored
-        and presented
-        and stored.isascii()
-        and presented.isascii()
-        and secrets.compare_digest(presented, stored)
-    )
+    # Any listed token authorises: constant time against each, and the ASCII
+    # guard, are in mcp_tokens.match. The one that matched is kept for the
+    # gate, which records when it was last used.
+    found = mcp_tokens.match(_settings(), _presented_token(request))
+    if found is not None:
+        g.mcp_token_used = found
+    return found is not None
 
 
 def _authorised() -> bool:
     """A direct loopback caller is trusted (a co-located agent needs zero
-    config); anything else presents the stored MCP token as a bearer token."""
-    return _direct_loopback() or token_is_authorised()
+    config); anything else presents a stored MCP token as a bearer token."""
+    # The token is looked at first, so one presented from this computer still
+    # has its time of use recorded.
+    by_token = token_is_authorised()
+    return _direct_loopback() or by_token
 
 
 def _err(status: int, message: str, **extra: Any) -> Response:

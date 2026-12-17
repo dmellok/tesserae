@@ -46,22 +46,39 @@
       <p class="agent-token agent-token--ok" role="status" data-agent-token-shown>
         <i class="ph-bold ph-check-circle" aria-hidden="true"></i>
         {% if agent_token_again %}
-        <span>Your token is in the text below. It is hidden again when you leave this page.</span>
+        <span>The token <strong>{{ agent_token_shown_name }}</strong> is in the text below. It is hidden again when you leave this page.</span>
         {% else %}
-        <span>A new token is in the text below. It is hidden when you leave this page; <strong>Show token</strong> brings it back.</span>
+        <span>A new token, <strong>{{ agent_token_shown_name }}</strong>, is in the text below. It is hidden when you leave this page; <strong>Show token</strong> brings it back.</span>
         {% endif %}
       </p>
       {% elif agent_token_state == 'set' %}
-      <div class="agent-token">
-        <span>A token exists. The text below says <code>&lt;your-token&gt;</code>: show yours to have it written in, for this computer or another one.</span>
+      {# One token: show it. Several: choose which. Either way a computer that
+         has none yet can be given its own, and the others are not touched. #}
+      <div class="agent-token agent-token--pick">
+        {% if agent_tokens | length == 1 %}
+        <span>A token exists. The text below says <code>&lt;your-token&gt;</code>: show yours to have it written in, or add one for this computer alone.</span>
         <form method="post" action="{{ url_for('auth.system_mcp_show') }}">
           <input type="hidden" name="next" value="{{ _next }}">
+          <input type="hidden" name="token" value="{{ agent_tokens[0].id }}">
           {{ button('Show token', icon='eye') }}
         </form>
-        <form method="post" action="{{ url_for('auth.system_mcp_regenerate') }}"
-              onsubmit="return confirm('Make a new token? Any agent using the old one stops working until it is given the new one.');">
+        {% else %}
+        <span>{{ agent_tokens | length }} tokens exist. The text below says <code>&lt;your-token&gt;</code>: show one to have it written in, or add one for this computer alone.</span>
+        <form method="post" action="{{ url_for('auth.system_mcp_show') }}" class="agent-token-form">
           <input type="hidden" name="next" value="{{ _next }}">
-          {{ button('Make a new token', icon='arrows-clockwise', variant='ghost') }}
+          <select name="token" aria-label="Token to show">
+            {% for t in agent_tokens %}
+            <option value="{{ t.id }}">{{ t.name }}</option>
+            {% endfor %}
+          </select>
+          {{ button('Show token', icon='eye') }}
+        </form>
+        {% endif %}
+        <form method="post" action="{{ url_for('auth.system_mcp_add') }}" class="agent-token-form">
+          <input type="hidden" name="next" value="{{ _next }}">
+          <input type="text" name="name" maxlength="{{ agent_token_name_max }}" placeholder="Name, such as Laptop"
+                 aria-label="Name for the new token" autocomplete="off">
+          {{ button('Add a token for this computer', icon='plus', variant='ghost') }}
         </form>
       </div>
       {% else %}

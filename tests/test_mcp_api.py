@@ -82,6 +82,109 @@ def test_remote_with_token_ok(app: Flask) -> None:
     assert resp.status_code == 200
 
 
+def _remote_get(app: Flask, token: str) -> int:
+    resp = app.test_client().get(
+        "/api/mcp/catalog",
+        headers={"Authorization": f"Bearer {token}"},
+        environ_overrides=_REMOTE,
+    )
+    return int(resp.status_code)
+
+
+def test_each_listed_token_authorises_and_a_revoked_one_stops(app: Flask) -> None:
+    from app import mcp_tokens
+
+    _enable(app)
+    store = app.config["SETTINGS_STORE"]
+    # The single token from before, then one for each of two more computers.
+    _set_token(app, "s3cret-token")
+    laptop = mcp_tokens.add_token(store, "Laptop")
+    work = mcp_tokens.add_token(store, "Work Mac")
+
+    assert _remote_get(app, "s3cret-token") == 200
+    assert _remote_get(app, laptop.token) == 200
+    assert _remote_get(app, work.token) == 200
+    assert _remote_get(app, laptop.token + work.token) == 401
+
+    mcp_tokens.revoke_token(store, laptop.id)
+    assert _remote_get(app, laptop.token) == 401
+    assert _remote_get(app, "s3cret-token") == 200
+    assert _remote_get(app, work.token) == 200
+
+
+def test_a_call_records_when_its_token_was_last_used_once_a_minute(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app import mcp_tokens
+
+    _enable(app)
+    store = app.config["SETTINGS_STORE"]
+    laptop = mcp_tokens.add_token(store, "Laptop")
+    work = mcp_tokens.add_token(store, "Work Mac")
+    clock = {"now": 2_000_000_000.0}
+    monkeypatch.setattr(mcp_tokens.time, "time", lambda: clock["now"])
+
+    # A call that is refused records nothing.
+    assert _remote_get(app, "wrong") == 401
+    assert mcp_tokens.get_token(store, laptop.id).last_used_at == 0.0
+
+    assert _remote_get(app, laptop.token) == 200
+    assert mcp_tokens.get_token(store, laptop.id).last_used_at == clock["now"]
+    assert mcp_tokens.get_token(store, work.id).last_used_at == 0.0
+
+    # A burst inside the minute does not write the tokens again.
+    written: list[dict] = []
+    real = store.patch_section
+
+    def counting(section: str, values: dict) -> None:
+        if mcp_tokens.TOKENS_KEY in values:
+            written.append(values)
+        real(section, values)
+
+    monkeypatch.setattr(store, "patch_section", counting)
+    first_use = clock["now"]
+    for step in (1.0, 20.0, 59.0):
+        clock["now"] = first_use + step
+        assert _remote_get(app, laptop.token) == 200
+    assert written == []
+    assert mcp_tokens.get_token(store, laptop.id).last_used_at == first_use
+
+    clock["now"] = first_use + 61.0
+    assert _remote_get(app, laptop.token) == 200
+    assert len(written) == 1
+    assert mcp_tokens.get_token(store, laptop.id).last_used_at == first_use + 61.0
+
+
+def test_a_token_presented_from_this_computer_is_still_recorded(app: Flask) -> None:
+    from app import mcp_tokens
+
+    _enable(app)
+    store = app.config["SETTINGS_STORE"]
+    laptop = mcp_tokens.add_token(store, "Laptop")
+    resp = app.test_client().get(
+        "/api/mcp/catalog", headers={"Authorization": f"Bearer {laptop.token}"}
+    )
+    assert resp.status_code == 200
+    assert mcp_tokens.get_token(store, laptop.id).last_used_at > 0
+
+
+def test_no_token_reaches_a_log_line(app: Flask, caplog: pytest.LogCaptureFixture) -> None:
+    import logging
+
+    from app import mcp_tokens
+
+    _enable(app)
+    store = app.config["SETTINGS_STORE"]
+    with caplog.at_level(logging.DEBUG):
+        laptop = mcp_tokens.add_token(store, "Laptop")
+        assert _remote_get(app, laptop.token) == 200
+        assert _remote_get(app, "wrong-token-value") == 401
+        mcp_tokens.rename_token(store, laptop.id, "Old laptop")
+        mcp_tokens.revoke_token(store, laptop.id)
+    assert laptop.token not in caplog.text
+    assert "wrong-token-value" not in caplog.text
+
+
 def test_remote_with_bad_token_401(app: Flask) -> None:
     _enable(app)
     _set_token(app, "s3cret-token")

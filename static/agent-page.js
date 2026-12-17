@@ -1,9 +1,9 @@
 // The Agent page and the setup wizard's connect steps
 // (templates/agent.html, templates/partials/_agent_connect.html).
 //
-// Three small jobs: show one agent's instructions at a time, copy a block of
-// text, and reload the page when what it was drawn from has changed (the
-// first connection, a run starting, a new dashboard).
+// Small jobs: show one agent's instructions at a time, copy a block of text,
+// ask before a token is revoked, and reload the page when what it was drawn
+// from has changed (the first connection, a run starting, a new dashboard).
 (function () {
   "use strict";
 
@@ -121,6 +121,15 @@
     });
   }
 
+  // A form that takes something away asks first, in words that name it.
+  function wireConfirm(scope) {
+    scope.querySelectorAll("form[data-agent-confirm]").forEach((form) => {
+      form.addEventListener("submit", (ev) => {
+        if (!window.confirm(form.dataset.agentConfirm)) ev.preventDefault();
+      });
+    });
+  }
+
   function wirePoll(root) {
     const url = root.dataset.statusUrl;
     if (!url) return;
@@ -153,6 +162,7 @@
 
   document.querySelectorAll("[data-agent-connect]").forEach(wireTabs);
   wireCopy(document);
+  wireConfirm(document);
   wirePeriods(document);
   document.querySelectorAll("[data-agent-poll]").forEach(wirePoll);
 })();

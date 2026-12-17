@@ -238,6 +238,18 @@ def test_restore_preserves_users_gallery_photos(tmp_path: Path) -> None:
 # ----- import keeps this server's identity (#349) ------------------------
 
 
+def _mcp_list(name: str) -> dict:
+    """One named MCP token, as ``app.mcp_tokens`` stores the list."""
+    return {
+        f"id{name}": {
+            "name": f"Laptop {name}",
+            "token_secret": f"mcp-list-{name}",
+            "created_at": 1.0,
+            "last_used_at": 0.0,
+        }
+    }
+
+
 def _seed_server(root: Path, *, name: str, session: bytes, token: str) -> None:
     """A data/ tree for one server: identity in settings + identity files,
     content (devices, a plugin secret wrapped with this server's key)."""
@@ -253,6 +265,7 @@ def _seed_server(root: Path, *, name: str, session: bytes, token: str) -> None:
             "server_colour": "red" if name == "A" else "blue",
             "public_url": f"http://{name.lower()}.lan:8765",
             "mcp_token_secret": f"mcp-{name}",
+            "mcp_tokens": _mcp_list(name),
             "webhook_token_secret": f"hook-{name}",
             "timezone": f"tz-{name}",
         },
@@ -321,8 +334,9 @@ def test_restore_keep_identity_keeps_this_servers_identity(
     assert result.unreadable_secrets == ()
 
 
-def _expected_b_app() -> dict[str, str]:
+def _expected_b_app() -> dict:
     return {
+        "mcp_tokens": _mcp_list("B"),
         "session_secret_secret": (b"B" * 32).hex(),
         "instance_name": "B",
         "server_colour": "blue",
@@ -423,3 +437,71 @@ def test_restore_keep_identity_with_shared_env_key(
     result = bk.restore(b, export.id, keep_identity=True)
     assert result.unreadable_secrets == ()
     assert env_box.unwrap(_settings(b)["plugins"]["ha"]["token_secret"]) == "env-tok"
+
+
+def _mcp_values(root: Path) -> list[tuple[str, str]]:
+    """The MCP tokens a server at ``root`` would accept, as (name, value)."""
+    from app import mcp_tokens
+    from app.state.settings_store import SettingsStore
+
+    store = SettingsStore(root / "core" / "settings.json")
+    return [(t.name, t.token) for t in mcp_tokens.list_tokens(store)]
+
+
+def test_backup_round_trip_carries_the_mcp_tokens(tmp_path: Path) -> None:
+    from app import mcp_tokens
+    from app.state.settings_store import SettingsStore
+
+    root = tmp_path / "data"
+    store = SettingsStore(root / "core" / "settings.json")
+    laptop = mcp_tokens.add_token(store, "Laptop")
+    work = mcp_tokens.add_token(store, "Work Mac")
+    snap = bk.create(root, label="manual")
+
+    # Everything is revoked and another made; the backup brings the two back.
+    mcp_tokens.revoke_all(store)
+    mcp_tokens.add_token(store, "Shed")
+    bk.restore(root, snap.id)
+
+    assert _mcp_values(root) == [("Laptop", laptop.token), ("Work Mac", work.token)]
+
+
+def test_restoring_a_backup_from_before_named_tokens_still_works(tmp_path: Path) -> None:
+    """An old backup has only ``mcp_token_secret``. After a restore that
+    token authorises, as the first token."""
+    import json
+
+    from app import mcp_tokens
+    from app.state.settings_store import SettingsStore
+
+    root = tmp_path / "data"
+    (root / "core").mkdir(parents=True)
+    (root / "core" / "settings.json").write_text(
+        json.dumps({"app": {"mcp_token_secret": "old-token"}}), encoding="utf-8"
+    )
+    snap = bk.create(root, label="manual")
+
+    store = SettingsStore(root / "core" / "settings.json")
+    mcp_tokens.add_token(store, "Laptop")  # moves the old key into the list
+    assert len(_mcp_values(root)) == 2
+    bk.restore(root, snap.id)
+
+    assert _mcp_values(root) == [("First token", "old-token")]
+    fresh = SettingsStore(root / "core" / "settings.json")
+    assert mcp_tokens.match(fresh, "old-token") is not None
+
+
+def test_import_keeping_identity_keeps_this_servers_mcp_tokens(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("TESSERAE_SECRET_KEY", raising=False)
+    b, _ = _import_a_into_b(tmp_path, keep_identity=True)
+    assert _mcp_values(b) == [("First token", "mcp-B"), ("Laptop B", "mcp-list-B")]
+
+
+def test_plain_restore_takes_the_exports_mcp_tokens(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("TESSERAE_SECRET_KEY", raising=False)
+    b, _ = _import_a_into_b(tmp_path, keep_identity=False)
+    assert _mcp_values(b) == [("First token", "mcp-A"), ("Laptop A", "mcp-list-A")]
