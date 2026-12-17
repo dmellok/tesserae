@@ -41,9 +41,13 @@ it was and HA does the turning.
 
 Colour conversion is the device's choice. By default the frame goes out in
 full colour and HA's SDK dithers it for the tag. With ``colour_conversion``
-set to ``tesserae`` the frame is reduced to the device's palette here, by
-the same call that draws the previews, and HA is told not to dither, so the
-tag shows what the preview showed.
+set to ``tesserae`` the frame is reduced to the device's palette here and
+HA is told not to dither, so the tag shows what the preview showed. That
+reduction takes the steps a renderer applies for any other display, each
+skipped at its default: the tag's Contrast and Saturation, its palette
+profile's exposure, S-curve and edge handling, the tag's Dither, and the
+dashboard's cells set to Flat (``toned_for_gamut_to_png``, #782). With
+nothing moved it is the bare reduction the previews use, byte for byte.
 
 Each tag's last delivery (sent, or failed and why) is kept for its device
 page. A failed upload is tried again on a backoff, since the usual cause is
@@ -62,6 +66,7 @@ the one frame that did change. mypy
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
 import logging
 import os
@@ -73,12 +78,15 @@ from pathlib import Path
 from typing import Any, cast, get_args
 
 from flask import Flask
+from PIL import Image
 
 from app import background_loops, ha_telemetry, opendisplay_tags
 from app.device_loader import Device, DeviceRegistry
+from app.dither_regions import has_nearest_region, rasterize_region_mask, transform_mask
 from app.ha_options import is_ha_addon
+from app.palette_profiles import PaletteProfile, PaletteProfileStore, bundled_profile
 from app.panel import device_panel
-from app.quantizer import DitherMode, apply_underscan, quantize_for_gamut_to_png, rotate_png
+from app.quantizer import DitherMode, apply_underscan, rotate_png, toned_for_gamut_to_png
 
 logger = logging.getLogger(__name__)
 
@@ -101,6 +109,9 @@ RETRY_DELAYS_S: tuple[int, ...] = (60, 300, 900, 1800)
 # Gamuts with no ink palette to reduce to: the frame stays full colour.
 _UNQUANTISED_GAMUTS = frozenset({"rgb24", "rgb16", "kaleido3"})
 _DEFAULT_DITHER: DitherMode = "floyd-steinberg"
+# The tag's Contrast and Saturation: (low, high), as the PNG renderers offer.
+_CONTRAST_RANGE = (0.5, 2.5)
+_SATURATION_RANGE = (0.0, 3.0)
 
 
 def _ha_core_module(app: Flask) -> Any:
@@ -360,6 +371,13 @@ class OpenDisplayHaPublisher:
         sent_key = f"{digest}:{quarters}:{underscan}:{rotate}:{gamut or 'ha'}"
         if gamut and dither != _DEFAULT_DITHER:
             sent_key += f":{dither}"
+        # Tone and the Flat cells change the reduced frame too. They are in
+        # the key only once one of them is set, for the same reason.
+        tone = self._tone_settings(cfg) if gamut else {}
+        flat = self._flat_regions(latest) if gamut and dither != "none" else []
+        if tone or flat:
+            blob = json.dumps({"tone": tone, "flat": flat}, sort_keys=True, default=str)
+            sent_key += ":t" + hashlib.sha256(blob.encode("utf-8")).hexdigest()[:10]
         with self._lock:
             if self._last_sent.get(device.id) == sent_key:
                 return
@@ -381,7 +399,13 @@ class OpenDisplayHaPublisher:
         if underscan:
             frame = apply_underscan(frame, underscan=underscan)
         if gamut:
-            frame = quantize_for_gamut_to_png(frame, gamut=gamut, dither=dither)
+            frame = toned_for_gamut_to_png(
+                frame,
+                gamut=gamut,
+                dither=dither,
+                settings=tone,
+                flat_mask=self._flat_mask(flat, src, quarters, underscan),
+            )
         media_id, problem = self._stage_frame(device.id, frame)
         if media_id is None:
             self._record_failure(device.id, sent_key, problem)
@@ -428,6 +452,89 @@ class OpenDisplayHaPublisher:
         tag's Dither setting, Floyd-Steinberg unless it names another."""
         asked = str(cfg.get("dither") or "").strip().lower()
         return cast(DitherMode, asked) if asked in get_args(DitherMode) else _DEFAULT_DITHER
+
+    def _tone_settings(self, cfg: dict[str, Any]) -> dict[str, object]:
+        """The pre-dither steps to apply when Tesserae converts the colour,
+        under the keys the PNG renderers read. Only what is away from its
+        default is listed, so an untouched tag gives ``{}`` and its frame is
+        reduced exactly as before.
+
+        Contrast and Saturation are the tag's own settings. Exposure, the
+        S-curve and the edge handling come from the palette profile picked
+        on its Calibration page; every bundled profile leaves them neutral.
+        The profile's measured colours and its dither variants are not
+        used: Home Assistant matches each pixel to an ink by its nominal
+        colour."""
+        out: dict[str, object] = {}
+        for key, (low, high) in (("contrast", _CONTRAST_RANGE), ("saturation", _SATURATION_RANGE)):
+            try:
+                value = float(cfg.get(key, 1.0))
+            except (TypeError, ValueError):
+                continue
+            value = max(low, min(high, value))
+            if abs(value - 1.0) > 1e-6:
+                out[key] = round(value, 4)
+        profile = self._profile(cfg)
+        if profile is not None:
+            if profile.tone.exposure or profile.tone.s_curve:
+                out["_profile_tone"] = {
+                    "exposure": profile.tone.exposure,
+                    "s_curve": profile.tone.s_curve,
+                }
+            edges = profile.edges
+            if edges.smoothing_radius or edges.preserve_line_art or edges.protect_native_colours:
+                out["_profile_edges"] = {
+                    "smoothing_radius": edges.smoothing_radius,
+                    "preserve_line_art": edges.preserve_line_art,
+                    "protect_native_colours": edges.protect_native_colours,
+                }
+        return out
+
+    def _profile(self, cfg: dict[str, Any]) -> PaletteProfile | None:
+        """The palette profile applied to the tag, a bundled one first, as
+        the push pipeline resolves it for a renderer."""
+        slug = str(cfg.get("palette_profile_slug") or "").strip()
+        if not slug:
+            return None
+        bundled = bundled_profile(slug)
+        if bundled is not None:
+            return bundled
+        data_root = self._app.config.get("DATA_ROOT")
+        if data_root is None:
+            return None
+        try:
+            return PaletteProfileStore(Path(data_root)).load(slug)
+        except Exception:
+            logger.debug("opendisplay_ha: profile %s unreadable", slug, exc_info=True)
+            return None
+
+    @staticmethod
+    def _flat_regions(latest: dict[str, Any]) -> list[dict[str, Any]]:
+        """The render's cell map when some cell is set to Flat, else ``[]``."""
+        raw = latest.get("dither_regions")
+        regions = [r for r in raw if isinstance(r, dict)] if isinstance(raw, list) else []
+        return regions if has_nearest_region(regions) else []
+
+    @staticmethod
+    def _flat_mask(
+        regions: list[dict[str, Any]], src: Path, quarters: int, underscan: int
+    ) -> Image.Image | None:
+        """The Flat cells as a mask on the frame that is sent: drawn at the
+        composition's size, then turned and inset as the frame was."""
+        if not regions:
+            return None
+        with Image.open(src) as comp:
+            comp_w, comp_h = comp.size
+        mask = rasterize_region_mask(regions, comp_w, comp_h)
+        turned_w, turned_h = (comp_h, comp_w) if quarters % 2 else (comp_w, comp_h)
+        return transform_mask(
+            mask,
+            native_w=turned_w,
+            native_h=turned_h,
+            # ``rotate_png`` turns clockwise; PIL's angle is counter-clockwise.
+            rotate=-90 * (quarters % 4),
+            underscan=underscan,
+        )
 
     @staticmethod
     def _conversion_gamut(device: Device, cfg: dict[str, Any]) -> str | None:

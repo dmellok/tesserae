@@ -98,6 +98,27 @@ Three settings under **Rendering** on the tag's page:
 - **Refresh** is **Full** or **Fast**.
   Fast flashes less on panels that support it and can leave faint ghosting.
 
+### Tone, when Tesserae converts the colour
+
+With Colour conversion set to **Tesserae**, the picture goes through the same steps before the dither that a display on any other connection gets.
+Each one does nothing until you move it, so a tag you have not touched is sent exactly the picture it was sent before.
+
+- **Contrast** and **Saturation** are under **Tone** on the tag's page.
+  1.0 leaves the picture alone.
+  More contrast pushes greys toward black or white, which firms up small text on a tag with few inks.
+  More saturation strengthens colour on a six-colour tag, where 1.3 to 1.6 is a typical start.
+- **Exposure**, **S-curve** and the edge settings (smoothing, **Preserve line-art edges**, **Protect the panel's own colours**) come from the palette profile on the tag's **Calibrate** page.
+  The bundled profiles leave all of them neutral; change one and the page saves a profile of your own.
+  A black and white tag has no palette profile, so it has Contrast, Dither and Flat cells only.
+- A dashboard cell set to **Flat** (Advanced, "Override dithering for this cell") is drawn in its nearest ink with no dither, as on other displays.
+
+After a change the picture is sent again at the tag's next update, without **Send again**.
+
+Not used for a tag: the profile's measured colours, and its diffusion strength, serpentine scan, LAB range and colour match.
+Home Assistant matches each pixel to an ink by its nominal colour, so the picture is reduced to the nominal palette.
+The Panel preview in the editor shows the reduction without these tone steps.
+None of this applies while Home Assistant converts the colour.
+
 ### Telemetry
 
 The device card reads battery, signal strength, temperature, and firmware version from HA.

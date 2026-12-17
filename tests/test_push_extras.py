@@ -12,7 +12,7 @@ from unittest.mock import patch
 import pytest
 from PIL import Image
 
-from app.push import PushManager
+from app.push import PushManager, PushResult
 from app.renderer_loader import Renderer, RendererRegistry
 from app.state.event_log import EventLog
 from app.state.page_store import Page, PageStore, Panel
@@ -229,6 +229,44 @@ def test_republish_preserves_image_fit_and_can_narrow_original_targets(
     assert replay.source == "resend"
     assert replay.extra["device_ids"] == ["dev2"]
     assert replay.extra["fit"] == "blur"
+
+
+def test_the_flat_cell_map_is_kept_with_the_devices_render(
+    tmp_path: Path, panel_png: bytes
+) -> None:
+    """A sender that reduces the composition itself (an OpenDisplay tag
+    through Home Assistant, #782) reads the Flat cells from the device's
+    latest render. The map follows the page even when the frame itself did
+    not change, since it is not part of every renderer's signature."""
+    clone = _stub_renderer(tmp_path, "pi_png__dev1", "png", False, device="dev1")
+    manager, _log, _client, _ = _wire(tmp_path, panel_png, renderers=[clone])
+    cells = [{"x": 0, "y": 0, "w": 50, "h": 80, "nearest": True}]
+
+    def push(regions: list[dict[str, object]] | None) -> PushResult:
+        return manager._fan_out(
+            panel_png,
+            {"w": 100, "h": 80},
+            source="page",
+            target="p1",
+            started=0.0,
+            device_filters={"dev1"},
+            dither_regions=regions,  # type: ignore[arg-type]
+        )
+
+    push(None)
+    assert "dither_regions" not in manager.latest_render_for("dev1")
+    # The same frame, now with a Flat cell: nothing is rendered again, and
+    # the record still learns the map.
+    second = push(cells)
+    assert second.renderers[0].unchanged is True
+    assert manager.latest_render_for("dev1")["dither_regions"] == cells
+    # And loses it when the cell goes back to the frame's dither.
+    push(None)
+    assert "dither_regions" not in manager.latest_render_for("dev1")
+    # A fresh render carries it from the start.
+    manager.forget_device("dev1")
+    push(cells)
+    assert manager.latest_render_for("dev1")["dither_regions"] == cells
 
 
 def test_republish_fails_when_thumbnail_evicted(tmp_path: Path, panel_png: bytes) -> None:
