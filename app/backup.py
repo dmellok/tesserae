@@ -56,6 +56,8 @@ IDENTITY_SECTIONS: tuple[str, ...] = ("auth", "relay")
 IDENTITY_APP_KEYS: tuple[str, ...] = (
     "session_secret_secret",
     "mcp_token_secret",
+    # The named MCP tokens; ``mcp_token_secret`` is the single one from before.
+    "mcp_tokens",
     "webhook_token_secret",
     "instance_name",
     "server_colour",

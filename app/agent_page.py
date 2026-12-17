@@ -40,7 +40,7 @@ from flask import (
 )
 from werkzeug.wrappers import Response
 
-from app import agent_activity, agent_clients, agent_log, experiments, mcp_bridge
+from app import agent_activity, agent_clients, agent_log, experiments, mcp_bridge, mcp_tokens
 from app.state.settings_store import SettingsStore
 
 # Same prefix as the activity feed (``/agent/activity.json``): one place in
@@ -49,8 +49,9 @@ bp = Blueprint("agent_page", __name__, url_prefix="/agent")
 
 _EXPERIMENT = "mcp"
 
-# Where the token routes leave a token for the next page to show: a new one,
-# or the one that exists when Show token was pressed (AGAIN_KEY says which).
+# Where the token routes leave the id of a token for the next page to show: a
+# new one, or one that exists when Show was pressed (AGAIN_KEY says which).
+# The id and not the value: the session is a cookie.
 REVEAL_KEY = "_mcp_token_reveal"
 AGAIN_KEY = "_mcp_token_again"
 
@@ -91,15 +92,16 @@ def connect_context(*, back_to: str, keep: dict[str, str] | None = None) -> dict
 
     ``back_to`` is the path the token and switch forms return to, and ``keep``
     the query the page needs to stay as it is (``connect=1``). Reading this
-    consumes a token left for it (one just made, or the one that exists after
-    Show token): it is put in the snippets this once and is gone on the next
-    load.
+    consumes a token left for it (one just made, or one that exists after
+    Show): it is put in the snippets this once and is gone on the next load.
     """
     settings = _settings()
-    app_section = settings.get_section("app")
-    token_set = bool(str(app_section.get("mcp_token_secret") or "").strip())
-    revealed = str(session.pop(REVEAL_KEY, "") or "")
+    tokens = mcp_tokens.list_tokens(settings)
+    asked = str(session.pop(REVEAL_KEY, "") or "")
+    shown = next((t for t in tokens if t.id == asked), None)
+    revealed = shown.token if shown else ""
     again = bool(session.pop(AGAIN_KEY, False)) and bool(revealed)
+    now = time.time()
 
     same_computer = request.args.get("where") == "same"
     server_url = _server_url()
@@ -124,8 +126,22 @@ def connect_context(*, back_to: str, keep: dict[str, str] | None = None) -> dict
         # none: nothing to paste yet; set: one exists and is not on this page;
         # shown: this page load carries it in its snippets, a new one or
         # (agent_token_again) the one that was already there.
-        "agent_token_state": "shown" if revealed else ("set" if token_set else "none"),
+        "agent_token_state": "shown" if revealed else ("set" if tokens else "none"),
         "agent_token_again": again,
+        # The tokens without their values: a value reaches the page only in
+        # the snippets, for the one that is shown.
+        "agent_tokens": [
+            {
+                "id": t.id,
+                "name": t.name,
+                "made": _when(t.created_at, now) if t.created_at else "",
+                "used": _when(t.last_used_at, now) if t.last_used_at else "",
+                "shown": shown is not None and t.id == shown.id,
+            }
+            for t in tokens
+        ],
+        "agent_token_shown_name": shown.name if shown else "",
+        "agent_token_name_max": mcp_tokens.NAME_MAX,
         "agent_bridge": mcp_bridge.status(settings),
         "agent_enabled": experiments.is_enabled(_EXPERIMENT),
         "agent_forced": experiments.env_override(_EXPERIMENT) is not None,

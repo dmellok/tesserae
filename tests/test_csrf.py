@@ -533,6 +533,35 @@ def test_explicit_mcp_token_allows_cross_origin_clients(gated_app, token_header,
     assert len(gated_app.config["PAGE_STORE"].list()) == before + 1
 
 
+@pytest.mark.parametrize("which", [0, 1])
+def test_each_named_mcp_token_allows_cross_origin_clients(gated_app, which) -> None:
+    from app import mcp_tokens
+
+    store = gated_app.config["SETTINGS_STORE"]
+    tokens = [mcp_tokens.add_token(store, "Laptop"), mcp_tokens.add_token(store, "Work Mac")]
+    headers = {"Origin": "http://elsewhere.test", "Sec-Fetch-Site": "cross-site"}
+    before = len(gated_app.config["PAGE_STORE"].list())
+    response = gated_app.test_client().post(
+        "/api/mcp/pages",
+        headers={**headers, "Authorization": f"Bearer {tokens[which].token}"},
+        environ_overrides={"REMOTE_ADDR": "203.0.113.9"},
+        json={"name": "Token client"},
+    )
+    assert response.status_code == 200
+    assert len(gated_app.config["PAGE_STORE"].list()) == before + 1
+
+    # Revoked, the same request is a cross-origin write with no credential.
+    mcp_tokens.revoke_token(store, tokens[which].id)
+    response = gated_app.test_client().post(
+        "/api/mcp/pages",
+        headers={**headers, "Authorization": f"Bearer {tokens[which].token}"},
+        environ_overrides={"REMOTE_ADDR": "203.0.113.9"},
+        json={"name": "Token client"},
+    )
+    assert response.status_code in (401, 403)
+    assert len(gated_app.config["PAGE_STORE"].list()) == before + 1
+
+
 @pytest.mark.parametrize(
     "token_headers",
     [

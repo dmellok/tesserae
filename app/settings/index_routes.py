@@ -255,7 +255,9 @@ def settings_area(area: str) -> str | Response:
         system_webhook_token_set = bool(
             (_app_raw.get("webhook_token_secret") or _app_raw.get("webhook_token") or "").strip()
         )
-        system_mcp_token_set = bool((_app_raw.get("mcp_token_secret") or "").strip())
+        from app import mcp_tokens as _mcp_tokens
+
+        system_mcp_token_set = bool(_mcp_tokens.list_tokens(settings_store()))
 
     # Auth state for the System → Authentication card. Cheap to compute,
     # so we read it for any tab, the template only uses it on System.

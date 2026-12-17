@@ -364,6 +364,104 @@
   flex-wrap: wrap;
   gap: 8px;
 }
+/* The tokens: one row each, and under them the form that adds one. */
+.agent-access-row--tokens {
+  display: block;
+}
+.agent-token-list {
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--t-border);
+  border-radius: var(--t-radius-sm);
+}
+.agent-token-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 10px 14px;
+}
+.agent-token-item + .agent-token-item {
+  border-top: 1px solid var(--t-border);
+}
+.agent-token-what {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+.agent-token-what .agent-access-name {
+  overflow-wrap: anywhere;
+}
+.agent-token-item .agent-access-actions {
+  align-items: center;
+}
+.agent-token-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-top: 12px;
+}
+/* A name and the button that sends it, on one line. */
+.agent-token-form {
+  display: flex;
+  flex: 1 1 340px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  max-width: 520px;
+}
+.agent-token-form input[type="text"],
+.agent-token-form select {
+  width: auto;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 1px solid var(--t-border-strong);
+  border-radius: var(--t-radius-sm);
+  background: var(--t-surface);
+  color: var(--t-fg);
+  font: inherit;
+  font-size: var(--t-size-sm);
+}
+.agent-token-form input[type="text"],
+.agent-token-form select {
+  flex: 1 1 140px;
+}
+/* Rename opens in place: the summary reads as one more quiet button. */
+.agent-token-rename > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: var(--t-radius-sm);
+  color: var(--t-fg-soft);
+  cursor: pointer;
+  list-style: none;
+}
+.agent-token-rename > summary::-webkit-details-marker {
+  display: none;
+}
+.agent-token-rename > summary:hover {
+  background: color-mix(in oklab, var(--t-fg) 5%, transparent);
+  color: var(--t-accent);
+}
+.agent-token-rename[open] {
+  flex: 1 1 100%;
+  order: 9;
+}
+.agent-token-rename[open] > summary {
+  display: none;
+}
+.agent-token--pick > span,
+.agent-token--pick > .agent-token-form {
+  flex: 1 1 100%;
+}
+
 .agent-access .agent-code {
   margin-top: 8px;
 }
