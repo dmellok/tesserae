@@ -45,15 +45,25 @@
       {% elif agent_token_state == 'shown' %}
       <p class="agent-token agent-token--ok" role="status" data-agent-token-shown>
         <i class="ph-bold ph-check-circle" aria-hidden="true"></i>
-        <span>A new token is in the text below. Copy it now: this page will not show it again.</span>
+        {% if agent_token_again %}
+        <span>Your token is in the text below. It is hidden again when you leave this page.</span>
+        {% else %}
+        <span>A new token is in the text below. It is hidden when you leave this page; <strong>Show token</strong> brings it back.</span>
+        {% endif %}
       </p>
       {% elif agent_token_state == 'set' %}
-      <form method="post" action="{{ url_for('auth.system_mcp_regenerate') }}" class="agent-token"
-            onsubmit="return confirm('Make a new token? Any agent using the old one stops working until it is given the new one.');">
-        <input type="hidden" name="next" value="{{ _next }}">
-        <span>A token exists and was shown once, when it was made. The text below says <code>&lt;your-token&gt;</code>: put yours there, or make a new one.</span>
-        {{ button('Make a new token', icon='arrows-clockwise', variant='ghost') }}
-      </form>
+      <div class="agent-token">
+        <span>A token exists. The text below says <code>&lt;your-token&gt;</code>: show yours to have it written in, for this computer or another one.</span>
+        <form method="post" action="{{ url_for('auth.system_mcp_show') }}">
+          <input type="hidden" name="next" value="{{ _next }}">
+          {{ button('Show token', icon='eye') }}
+        </form>
+        <form method="post" action="{{ url_for('auth.system_mcp_regenerate') }}"
+              onsubmit="return confirm('Make a new token? Any agent using the old one stops working until it is given the new one.');">
+          <input type="hidden" name="next" value="{{ _next }}">
+          {{ button('Make a new token', icon='arrows-clockwise', variant='ghost') }}
+        </form>
+      </div>
       {% else %}
       <form method="post" action="{{ url_for('auth.system_mcp_regenerate') }}" class="agent-token">
         <input type="hidden" name="next" value="{{ _next }}">

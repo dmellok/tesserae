@@ -139,7 +139,7 @@
         return;
       }
       if (doc.state === drawnFrom) return;
-      // A token on screen is shown once. Reloading would lose it, so the
+      // A token is on screen for one load. Reloading would lose it, so the
       // page stays put unless this is the connection it was made for.
       const tokenShown = document.querySelector("[data-agent-token-shown]");
       if (tokenShown && wasSeen) return;

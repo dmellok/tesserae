@@ -49,8 +49,10 @@ bp = Blueprint("agent_page", __name__, url_prefix="/agent")
 
 _EXPERIMENT = "mcp"
 
-# Where the token routes leave a new token for the next page to show once.
+# Where the token routes leave a token for the next page to show: a new one,
+# or the one that exists when Show token was pressed (AGAIN_KEY says which).
 REVEAL_KEY = "_mcp_token_reveal"
+AGAIN_KEY = "_mcp_token_again"
 
 _BUILT_MAX = 6
 _PROMPTS_MAX = 4
@@ -89,13 +91,15 @@ def connect_context(*, back_to: str, keep: dict[str, str] | None = None) -> dict
 
     ``back_to`` is the path the token and switch forms return to, and ``keep``
     the query the page needs to stay as it is (``connect=1``). Reading this
-    consumes a token that was just made: it is put in the snippets this once
-    and is gone on the next load.
+    consumes a token left for it (one just made, or the one that exists after
+    Show token): it is put in the snippets this once and is gone on the next
+    load.
     """
     settings = _settings()
     app_section = settings.get_section("app")
     token_set = bool(str(app_section.get("mcp_token_secret") or "").strip())
     revealed = str(session.pop(REVEAL_KEY, "") or "")
+    again = bool(session.pop(AGAIN_KEY, False)) and bool(revealed)
 
     same_computer = request.args.get("where") == "same"
     server_url = _server_url()
@@ -117,9 +121,11 @@ def connect_context(*, back_to: str, keep: dict[str, str] | None = None) -> dict
         "agent_snippets": found,
         "agent_current": current,
         "agent_same_computer": same_computer,
-        # none: nothing to paste yet; set: one exists but is not shown again;
-        # shown: this page load carries a new one in its snippets.
+        # none: nothing to paste yet; set: one exists and is not on this page;
+        # shown: this page load carries it in its snippets, a new one or
+        # (agent_token_again) the one that was already there.
         "agent_token_state": "shown" if revealed else ("set" if token_set else "none"),
+        "agent_token_again": again,
         "agent_bridge": mcp_bridge.status(settings),
         "agent_enabled": experiments.is_enabled(_EXPERIMENT),
         "agent_forced": experiments.env_override(_EXPERIMENT) is not None,

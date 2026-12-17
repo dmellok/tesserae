@@ -534,6 +534,22 @@ def system_mcp_regenerate() -> Response:
     from app.mcp_api import rotate_token
 
     session["_mcp_token_reveal"] = rotate_token(settings_store())
+    session.pop("_mcp_token_again", None)
+    return _agent_redirect()
+
+
+@bp.post("/settings/system/mcp/show")
+def system_mcp_show() -> Response:
+    """Put the token that exists in the session, so the Agent page that follows
+    the redirect writes it into its snippets for that one load. Setting up a
+    second computer no longer means making a new token and breaking the first.
+    Whoever can post here can already make a new token and read that one."""
+    from app.mcp_api import mcp_token
+
+    token = mcp_token(settings_store())
+    if token:
+        session["_mcp_token_reveal"] = token
+        session["_mcp_token_again"] = True
     return _agent_redirect()
 
 
