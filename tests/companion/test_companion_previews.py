@@ -413,6 +413,14 @@ def test_native_preview_uses_panel_orientation_and_revalidates(
     assert updated.headers["ETag"] != response.headers["ETag"]
     native_routes.save_scene(device, {**scene, "orientation": "landscape"})
     assert client.get(url, query_string=query, headers=headers).status_code == 404
+    # A saved scene is drawn again at once under its new revision, and the
+    # picture kept for the display is replaced, not added to.
+    monkeypatch.setattr(native_routes, "render_preview", lambda *_: b"after the save")
+    fresh = _device_summary(app, token, device_id)["native_preview"]["revision"]
+    again = client.get(url, query_string={"revision": fresh}, headers=_auth(token))
+    assert again.status_code == 200 and again.data == b"after the save"
+    kept = [n for n in app.config["NATIVE_HUB"]._cache if n.startswith("companion-preview:")]
+    assert len(kept) == 1
     assert (
         _device_summary(app, token, device_id)["native_preview"]["revision"] != preview["revision"]
     )

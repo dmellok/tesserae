@@ -2558,13 +2558,21 @@ def native_device_preview(device_id: str) -> Any:
         return _error("not_found", "No matching native panel.", 404)
     app = current_app._get_current_object()  # type: ignore[attr-defined]
 
-    def draw() -> bytes:
-        return native_routes.render_preview(app, device, native.scene)
+    def draw() -> tuple[str, bytes]:
+        return native.metadata["revision"], native_routes.render_preview(app, device, native.scene)
 
+    hub = app.config["NATIVE_HUB"]
+    # One picture kept per display, with the revision it was drawn for. Keyed
+    # by revision, every save of the scene left its picture behind until the
+    # hub's cache was full.
+    key = f"companion-preview:{device.id}:"
     try:
         # Short in-memory reuse for the list and detail. The scene revision
         # changes on edits, panel switches and changes to logical geometry.
-        png: bytes = app.config["NATIVE_HUB"].cached(f"companion-preview:{revision}", 15.0, draw)
+        drawn_for, png = hub.cached(key, 15.0, draw)
+        if drawn_for != revision:
+            hub.forget(key)
+            drawn_for, png = hub.cached(key, 15.0, draw)
     except Exception:
         logger.warning("Native panel preview unavailable for %s", device_id, exc_info=True)
         return _error("not_found", "No panel preview is available.", 404)

@@ -24,7 +24,7 @@ from dataclasses import dataclass
 INSTALL_COMMAND = "pipx install tesserae-mcp"
 
 # What a snippet carries where the token goes while the real one is not on
-# hand: the stored token is shown once, when it is made, and never again.
+# hand: the stored token is on the page only when it is made or asked for.
 TOKEN_PLACEHOLDER = "<your-token>"
 
 _SERVER_NAME = "tesserae"

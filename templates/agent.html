@@ -223,6 +223,11 @@
       </div>
       <div class="agent-access-actions">
         {% if agent_token_state != 'none' %}
+        <form method="post" action="{{ url_for('auth.system_mcp_show') }}">
+          {# Back to the connect steps, where the token is written into the text. #}
+          <input type="hidden" name="next" value="/agent?connect=1">
+          {{ button('Show', icon='eye', variant='ghost') }}
+        </form>
         <form method="post" action="{{ url_for('auth.system_mcp_clear') }}"
               onsubmit="return confirm('Clear the token? Agents on other computers can no longer connect.');">
           {{ button('Clear', icon='x', variant='ghost') }}
