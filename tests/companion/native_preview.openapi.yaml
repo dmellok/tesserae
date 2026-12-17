@@ -1,0 +1,64 @@
+# Companion native panel preview extension from the iOS app-v1 contract.
+# Layered through contract_errata.py until the next contract refresh.
+paths:
+  /api/app/v1/devices/{device_id}/native-preview:
+    parameters:
+      - $ref: "#/components/parameters/DeviceID"
+    get:
+      tags: [Displays]
+      operationId: getCompanionNativePanelPreview
+      summary: Preview the first page of an active device-rendered panel
+      description: >-
+        Requires devices:read and dashboards:read. Request only when previews
+        and device.native_preview are present. The PNG shows the panel's
+        first page with recent values. It does not report local navigation.
+      parameters:
+        - $ref: "#/components/parameters/IfNoneMatch"
+        - in: query
+          name: revision
+          required: true
+          description: Configuration revision from the device's native_preview.
+          schema:
+            type: string
+            minLength: 1
+      responses:
+        "200":
+          description: Panel preview in logical display orientation
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+        "304":
+          description: The cached panel preview is still current
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: No active panel, mismatched revision or unavailable preview
+device_fields:
+  native_preview:
+    description: >-
+      Optional preview of a device-rendered panel. Takes precedence over
+      served and pending frames for the screen preview only. Live values
+      may change while the configuration revision stays the same.
+    type: object
+    additionalProperties: false
+    required: [width, height, revision]
+    properties:
+      width:
+        type: integer
+        minimum: 1
+      height:
+        type: integer
+        minimum: 1
+      revision:
+        type: string
+        minLength: 1

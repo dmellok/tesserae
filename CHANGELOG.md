@@ -10,6 +10,9 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 - The Agent page keeps a token for each computer. There was one token, so a second computer shared it, and making a new one for either broke the other. Under **Access** there is now a list: each token has a name ("Laptop", "Work Mac"), when it was made and when it was last used, with **Show**, **Rename** and **Revoke** of its own, and **Add a token** makes another without touching the rest. Revoking one leaves the others working. The connect steps, on the Agent page and at the end of setup, offer **Show token** and **Add a token for this computer**. The token you already have keeps working with nothing to do and is listed as **First token**. Backups carry the list.
 - The Agent page can show the token again. A token was shown once, when it was made, so setting up an agent on a second computer meant making a new token and giving it to the first computer too. **Show token** in the connect steps, and **Show** under Access, write the token that exists into the text to copy, for that one page load. It is still hidden on every other visit. Making a new token still replaces the old one.
+- Companion can preview the first page of an active native panel with current
+  data. The preview is separate from delivered frames and does not track
+  touches or the page selected on the display.
 
 ## [0.574.1], 2026-12-15
 
