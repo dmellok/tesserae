@@ -75,12 +75,15 @@ NODE_KEYS: dict[str, frozenset[str]] = {
             "max",
             "min",
             "of",
+            "power_key",
+            "preview",
             "running",
             "since",
             "size",
             "step",
-            "track",
             "thumb",
+            "times",
+            "track",
         }
     ),
     "box": frozenset(
@@ -340,7 +343,7 @@ NODE_KEYS: dict[str, frozenset[str]] = {
 # sets itself), by node type. "*" applies to every type.
 VALUE_KEY_FIELDS: dict[str, tuple[str, ...]] = {
     "*": ("bind", "caption_bind", "options_bind", "history", "history2", "when", "unless", "while"),
-    "bar": ("of", "since", "running"),
+    "bar": ("of", "since", "running", "power_key"),
     "climate": ("target",),
     "light": ("level",),
     "media": ("title", "artist", "art"),
