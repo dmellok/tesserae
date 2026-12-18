@@ -327,6 +327,7 @@ def test_default_button_map_covers_conventional_names() -> None:
     assert DEFAULT_BUTTON_MAP["left"] == "rotate_prev"
     assert DEFAULT_BUTTON_MAP["right"] == "rotate_next"
     assert DEFAULT_BUTTON_MAP["refresh"] == "refresh"
+    assert DEFAULT_BUTTON_MAP["power"] == "rotate_next"
 
 
 # -- provenance gate (#242) ------------------------------------------
