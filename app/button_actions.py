@@ -368,6 +368,9 @@ DEFAULT_BUTTON_MAP: dict[str, str] = {
     "left": "rotate_prev",
     "right": "rotate_next",
     "refresh": "refresh",
+    # A reader whose power key is its one wake key (the Xteink X4) sends
+    # "power" for it, so a short press goes on to the next step.
+    "power": "rotate_next",
 }
 
 DEFAULT_DEBOUNCE_SECONDS: float = 3.0

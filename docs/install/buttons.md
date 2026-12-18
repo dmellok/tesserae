@@ -18,6 +18,7 @@ The default map, applied to any device that doesn't override it, is:
 | `left` | `rotate_prev` | Move back one step in the device's rotation |
 | `right` | `rotate_next` | Advance one step in the device's rotation |
 | `refresh` | `refresh` | Re-render + re-push the current step |
+| `power` | `rotate_next` | Advance one step. Sent by a reader whose power key doubles as a button, such as the Xteink X4 |
 
 Configure other button names or extra buttons on the device.
 
