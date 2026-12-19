@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300" width="480" height="300" role="img" aria-label="A colour wheel on a touch screen with a finger choosing a colour, beside a brightness bar whose number follows the finger">
+  <title>A colour wheel on a touch screen with a finger choosing a colour, beside a brightness bar whose number follows the finger</title>
+  <rect width="480" height="300" fill="#f1ece1"/>
+  <rect x="40" y="34" width="400" height="232" fill="#111111"/>
+  <rect x="54" y="48" width="372" height="204" fill="#55524b"/>
+  <path d="M160 150L160.0 72.0A78 78 0 0 1 215.2 94.8Z" fill="#c0392b"/>
+  <path d="M160 150L215.2 94.8A78 78 0 0 1 238.0 150.0Z" fill="#e67e22"/>
+  <path d="M160 150L238.0 150.0A78 78 0 0 1 215.2 205.2Z" fill="#f5d400"/>
+  <path d="M160 150L215.2 205.2A78 78 0 0 1 160.0 228.0Z" fill="#27ae60"/>
+  <path d="M160 150L160.0 228.0A78 78 0 0 1 104.8 205.2Z" fill="#16a085"/>
+  <path d="M160 150L104.8 205.2A78 78 0 0 1 82.0 150.0Z" fill="#2980b9"/>
+  <path d="M160 150L82.0 150.0A78 78 0 0 1 104.8 94.8Z" fill="#8e44ad"/>
+  <path d="M160 150L104.8 94.8A78 78 0 0 1 160.0 72.0Z" fill="#d6336c"/>
+  <circle cx="160" cy="150" r="26" fill="#fffdf8"/>
+  <circle cx="196" cy="106" r="12" fill="none" stroke="#fffdf8" stroke-width="5"/>
+  <circle cx="196" cy="106" r="16" fill="none" stroke="#111111" stroke-width="3"/>
+  <text x="270" y="104" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="800" fill="#fffdf8" text-anchor="start">Brightness</text>
+  <text x="404" y="104" font-family="Helvetica, Arial, sans-serif" font-size="16" font-weight="800" fill="#f5d400" text-anchor="end">72%</text>
+  <rect x="270" y="120" width="134" height="16" fill="#111111"/>
+  <rect x="270" y="120" width="96" height="16" fill="#f5d400"/>
+  <circle cx="366" cy="150" r="14" fill="#fffdf8" fill-opacity="0.55" stroke="#111111" stroke-width="3"/>
+  <rect x="270" y="186" width="62" height="40" fill="#fffdf8"/>
+  <rect x="342" y="186" width="62" height="40" fill="#f5d400"/>
+</svg>

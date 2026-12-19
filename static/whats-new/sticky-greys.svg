@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300" width="480" height="300" role="img" aria-label="A small paper screen that went black and white when one tile changed now keeps its four greys, with only the changed tile redrawn">
+  <title>A small paper screen that went black and white when one tile changed now keeps its four greys, with only the changed tile redrawn</title>
+  <rect width="480" height="300" fill="#f1ece1"/>
+  <rect x="50" y="24" width="150" height="252" fill="#111111"/>
+  <rect x="60" y="34" width="130" height="232" fill="#fffdf8"/>
+  <rect x="60" y="34" width="130" height="34" fill="#111111"/>
+  <rect x="68" y="78" width="54" height="48" fill="#fffdf8" stroke="#111111" stroke-width="2"/>
+  <rect x="128" y="78" width="54" height="48" fill="#fffdf8" stroke="#111111" stroke-width="2"/>
+  <rect x="68" y="134" width="54" height="48" fill="#fffdf8" stroke="#111111" stroke-width="2"/>
+  <rect x="128" y="134" width="54" height="48" fill="#111111"/>
+  <rect x="68" y="190" width="54" height="48" fill="#fffdf8" stroke="#111111" stroke-width="2"/>
+  <rect x="128" y="190" width="54" height="48" fill="#fffdf8" stroke="#111111" stroke-width="2"/>
+  <rect x="68" y="246" width="114" height="10" fill="#fffdf8" stroke="#111111" stroke-width="2"/>
+  <rect x="68" y="246" width="60" height="10" fill="#111111"/>
+  <path d="M214 150h40M242 138l12 12-12 12" fill="none" stroke="#111111" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="280" y="24" width="150" height="252" fill="#111111"/>
+  <rect x="290" y="34" width="130" height="232" fill="#fffdf8"/>
+  <rect x="290" y="34" width="130" height="34" fill="#55524b"/>
+  <rect x="298" y="78" width="54" height="48" fill="#cfc8b8"/>
+  <rect x="358" y="78" width="54" height="48" fill="#cfc8b8"/>
+  <rect x="298" y="134" width="54" height="48" fill="#cfc8b8"/>
+  <rect x="358" y="134" width="54" height="48" fill="#111111"/>
+  <rect x="298" y="190" width="54" height="48" fill="#55524b"/>
+  <rect x="358" y="190" width="54" height="48" fill="#cfc8b8"/>
+  <rect x="298" y="246" width="114" height="10" fill="#cfc8b8"/>
+  <rect x="298" y="246" width="60" height="10" fill="#55524b"/>
+  <rect x="354" y="130" width="62" height="56" fill="none" stroke="#f5d400" stroke-width="4"/>
+</svg>
