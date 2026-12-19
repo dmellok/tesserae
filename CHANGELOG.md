@@ -6,6 +6,10 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+### Fixed
+
+- A battery display that wakes on the clock no longer wakes twice for every lineup change. With Wake on the clock on and a lineup that changes at the same moments (a 30 minute sleep and 30 minutes a dashboard, say), the display checked in just before the new dashboard could be sent, collected the old one, and was called back about a minute later for the new one, so the battery chart showed two wakes each time. A lineup that sends just before a wake now sends the dashboard whose turn starts as the display paints, when the wake falls within two minutes before the change. The display wakes once and shows the new dashboard on the clock.
+
 ## [0.579.0], 2026-12-19
 
 ### Added

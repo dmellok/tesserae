@@ -64,6 +64,15 @@ UPDATE_REFRESH_FAILURE_BACKOFF_SECONDS = 5 * 60
 # window go (see ``Scheduler._fire_cycle``).
 _CYCLE_SEND_ATTEMPTS = 3
 
+# Smart sync may send a lineup's next step before its window opens, when the
+# display it is aiming at wakes this close ahead of the boundary. A display
+# that wakes on the clock checks in on the boundary itself, a few seconds
+# after it fetched, so a step that could only go once the window had opened
+# was always one wake late: the display collected the old dashboard and was
+# called back about a minute later for the new one. The ceiling matches the
+# longest lead wake alignment subtracts (``wake_alignment.LEAD_MAX_S``).
+SMART_SYNC_AHEAD_MAX_S = 120.0
+
 
 class ScheduleSource(Protocol):
     """What the scheduler needs from a schedule store: the file-backed
@@ -567,6 +576,15 @@ class Scheduler:
         # showing went up: what the min-hold gate measures a scheduled
         # advance from. A same-step re-fire (a refresh) leaves it alone.
         self._rotation_last_window_start: dict[str, float] = {}
+        # rotation_id -> the boundary the find pass is sending ahead of on
+        # this tick (see ``SMART_SYNC_AHEAD_MAX_S``). Set when the find
+        # pass returns the record, read by the fire for its window, and
+        # dropped once the fire is done.
+        self._cycle_ahead_at: dict[str, datetime] = {}
+        # rotation_id -> start of a dwell window whose step went out before
+        # the window opened. Until that window is over the find pass and the
+        # projection count the step as sent in it.
+        self._rotation_served_ahead: dict[str, float] = {}
         # v0.48 running-state pills. Tracks the most recent PushStatus
         # the scheduler observed for each schedule / rotation, plus a
         # human-readable reason string (e.g. "conditions not met") so
@@ -2296,7 +2314,10 @@ class Scheduler:
         at_wake: bool = False,
     ) -> None:
         if rotation.mode != "priority":
-            self._fire_cycle_locked(rotation, step_index, now, paused)
+            try:
+                self._fire_cycle_locked(rotation, step_index, now, paused)
+            finally:
+                self._settle_ahead(rotation.id, now)
             return
         with self._priority_lock:
             state = self.compute_step_state(rotation, now)
@@ -2307,6 +2328,23 @@ class Scheduler:
             self._fire_cycle_locked(
                 rotation, step_index, now, paused, only_device=only_device, at_wake=at_wake
             )
+
+    def _settle_ahead(self, rotation_id: str, now: datetime) -> None:
+        """After a fire the find pass aimed ahead of a boundary: when the
+        fire was recorded, the window that boundary opens counts as served."""
+        with self._lock:
+            ahead = self._cycle_ahead_at.pop(rotation_id, None)
+            if ahead is None:
+                return
+            if self._rotation_last_pushed_at.get(rotation_id) == now.timestamp():
+                self._rotation_served_ahead[rotation_id] = ahead.timestamp()
+
+    def _fire_step_state(self, rotation: Rotation, now: datetime) -> StepState | None:
+        """The dwell window a fire belongs to: the one ``now`` is in, or the
+        one about to open when the find pass sent the step ahead of it."""
+        with self._lock:
+            ahead = self._cycle_ahead_at.get(rotation.id)
+        return self.compute_step_state(rotation, ahead if ahead is not None else now)
 
     def _fire_cycle_locked(
         self,
@@ -2340,7 +2378,7 @@ class Scheduler:
             # can't swallow the next one (#167). ``_fire_rotation`` records
             # it for a sent step; this also covers the fires it only stamps
             # the moment for (every display held or paused).
-            scheduled_state = self.compute_step_state(rotation, now)
+            scheduled_state = self._fire_step_state(rotation, now)
             if scheduled_state is not None:
                 with self._lock:
                     if self._rotation_last_pushed_at.get(rotation.id) == now.timestamp():
@@ -2351,7 +2389,7 @@ class Scheduler:
                             scheduled_state.step_started_at.timestamp(),
                         )
             return
-        state = self.compute_step_state(rotation, now)
+        state = self._fire_step_state(rotation, now)
         if state is None:
             return  # window closed between find and fire; next tick recovers
         with self._lock:
@@ -2960,6 +2998,7 @@ class Scheduler:
             # Drop the window basis too, or the gate would measure the next
             # advance from a window this manual play just superseded.
             self._rotation_last_window_start.pop(rotation.id, None)
+            self._rotation_served_ahead.pop(rotation.id, None)
         return self.compute_step_state(rotation, now)
 
     def resync_cycle(self, rotation_id: str) -> None:
@@ -2972,6 +3011,7 @@ class Scheduler:
         min-hold gate still applies."""
         with self._lock:
             self._rotation_last_step.pop(rotation_id, None)
+            self._rotation_served_ahead.pop(rotation_id, None)
 
     def clear_anchor_override(self, rotation_id: str) -> None:
         """Drop any manual override for ``rotation_id``. Used by tests
@@ -2996,10 +3036,29 @@ class Scheduler:
                 # rather than waiting for the next transition.
                 with self._lock:
                     self._rotation_last_step.pop(rotation.id, None)
+                    self._rotation_served_ahead.pop(rotation.id, None)
+                    self._cycle_ahead_at.pop(rotation.id, None)
                 continue
             state = self.compute_step_state(rotation, now)
+            with self._lock:
+                self._cycle_ahead_at.pop(rotation.id, None)
+                served_ahead = self._rotation_served_ahead.get(rotation.id)
+                if served_ahead is not None and (
+                    state is None or state.step_started_at.timestamp() > served_ahead
+                ):
+                    # That window is over (or the record went dormant).
+                    self._rotation_served_ahead.pop(rotation.id, None)
+                    served_ahead = None
             if state is None:
                 continue
+            if served_ahead is not None and now.timestamp() < served_ahead:
+                # The next window's step is already out, sent just before
+                # the display woke for it. Nothing more is due until that
+                # window opens, least of all the step it replaced.
+                continue
+            ahead_state = self._smart_sync_step_ahead(rotation, state, now)
+            if ahead_state is not None:
+                state = ahead_state
             # v0.48: route through the conditional / priority picker so
             # an unmet condition on the current step advances to the
             # next eligible one (scheduled mode) or so the highest-
@@ -3038,6 +3097,13 @@ class Scheduler:
             with self._lock:
                 last_step = self._rotation_last_step.get(rotation.id)
                 last_pushed_at = self._rotation_last_pushed_at.get(rotation.id)
+            if (
+                last_step == step_index
+                and served_ahead is not None
+                and served_ahead >= state.step_started_at.timestamp()
+            ):
+                # Sent ahead of this window: that was this window's fire.
+                continue
             if last_step == step_index:
                 # Same step as last fired. A rotation "rotates onto
                 # itself" (discussion #140): when a NEW dwell window for
@@ -3136,6 +3202,9 @@ class Scheduler:
                         "smart sync is waiting for a bound display to wake"
                     )
                 continue
+            if ahead_state is not None:
+                with self._lock:
+                    self._cycle_ahead_at[rotation.id] = ahead_state.step_started_at
             out.append((rotation, step_index))
         out.sort(key=lambda pair: (-pair[0].priority, pair[0].id))
         return out
@@ -3752,7 +3821,7 @@ class Scheduler:
         if result.status in ("sent", "quiet", "no_change"):
             # The dwell window this fire landed in, for the min-hold gate.
             # Read before taking the lock (``compute_step_state`` takes it).
-            fired_state = self.compute_step_state(rotation, now)
+            fired_state = self._fire_step_state(rotation, now)
             with self._lock:
                 prev_step = self._rotation_last_step.get(rotation.id)
                 self._rotation_last_step[rotation.id] = step_index
@@ -3812,6 +3881,68 @@ class Scheduler:
             return None
         return list(deck.device_ids)
 
+    def _smart_sync_predictions(
+        self, page_id: str, device_ids: list[str] | None
+    ) -> list[tuple[float, int]]:
+        """``(predicted wake, how early the last check-in was against its
+        own)`` for each trusted display smart sync can aim at. Empty when
+        there is nothing to aim at: no telemetry wired, no displays, none
+        trusted yet, or one of them stays awake."""
+        if self._device_telemetry is None:
+            return []
+        if device_ids is None:
+            # Not a bound lineup: the displays the page is bound to.
+            if self._device_ids_for_page is None:
+                return []
+            device_ids = self._device_ids_for_page(page_id)
+        if not device_ids:
+            return []
+        trusted_predictions: list[tuple[float, int]] = []
+        for device_id in device_ids:
+            entry = self._device_telemetry.get(device_id)
+            if entry is None:
+                continue
+            if entry.always_on:
+                return []
+            if not entry.is_trusted:
+                continue
+            if entry.predicted_next_wake_at is None:
+                continue
+            early_s = max(0, -(getattr(entry, "last_wake_offset_s", None) or 0))
+            trusted_predictions.append((entry.predicted_next_wake_at, early_s))
+        return trusted_predictions
+
+    def _smart_sync_step_ahead(
+        self, rotation: Rotation, state: StepState, now: datetime
+    ) -> StepState | None:
+        """The next dwell window's state, when smart sync should send that
+        window's step now, or ``None`` for the ordinary find.
+
+        That is when the display the lineup is aiming at wakes shortly
+        before the boundary (within ``SMART_SYNC_AHEAD_MAX_S``) and the
+        gate for that wake is open. The frame it fetches is then the
+        dashboard whose turn starts as it paints, and it has no reason to
+        wake again a minute later. Priority lineups are left out: they are
+        re-evaluated at the wake itself."""
+        if not rotation.smart_sync or rotation.mode == "priority":
+            return None
+        boundary = state.next_transition_at
+        boundary_ts = boundary.timestamp()
+        if boundary_ts <= now.timestamp():
+            return None
+        predictions = self._smart_sync_predictions(
+            rotation.steps[state.step_index].page_id,
+            self._lineup_target_devices(rotation.id, cycle=True),
+        )
+        if not predictions:
+            return None
+        wake, early_s = min(predictions, key=lambda pair: pair[0] - pair[1])
+        if not 0 <= boundary_ts - wake <= SMART_SYNC_AHEAD_MAX_S:
+            return None
+        if now.timestamp() + self._tick < wake - early_s - rotation.smart_sync_lead_s:
+            return None  # too soon: the frame would sit and go stale
+        return self.compute_step_state(rotation, boundary)
+
     def _smart_sync_should_wait(
         self,
         page_id: str,
@@ -3840,29 +3971,7 @@ class Scheduler:
             only delay a frame it could already have collected.
           - At least one trusted device is inside the lead window.
         """
-        if self._device_telemetry is None:
-            return False
-        if device_ids is None:
-            # Not a bound lineup: the displays the page is bound to.
-            if self._device_ids_for_page is None:
-                return False
-            device_ids = self._device_ids_for_page(page_id)
-        if not device_ids:
-            return False
-        # (predicted wake, how early the last check-in was against its own)
-        trusted_predictions: list[tuple[float, int]] = []
-        for device_id in device_ids:
-            entry = self._device_telemetry.get(device_id)
-            if entry is None:
-                continue
-            if entry.always_on:
-                return False
-            if not entry.is_trusted:
-                continue
-            if entry.predicted_next_wake_at is None:
-                continue
-            early_s = max(0, -(getattr(entry, "last_wake_offset_s", None) or 0))
-            trusted_predictions.append((entry.predicted_next_wake_at, early_s))
+        trusted_predictions = self._smart_sync_predictions(page_id, device_ids)
         if not trusted_predictions:
             # No trusted bindings: smart-sync hasn't warmed up. Fall
             # through to the natural cadence so the page still pushes
@@ -4237,6 +4346,7 @@ class Scheduler:
                         last_step=self._rotation_last_step.get(rotation.id),
                         last_pushed_at=self._rotation_last_pushed_at.get(rotation.id),
                         last_window_start=self._rotation_last_window_start.get(rotation.id),
+                        served_ahead=self._rotation_served_ahead.get(rotation.id),
                         forced=self._rotation_force_state.get(rotation.id),
                         device_pages=device_pages,
                     )
