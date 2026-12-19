@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300" width="480" height="300" role="img" aria-label="A small colour tag showing a picture, beside Contrast and Saturation sliders under Tone">
+  <title>A small colour tag showing a picture, beside Contrast and Saturation sliders under Tone</title>
+  <rect width="480" height="300" fill="#f1ece1"/>
+  <rect x="40" y="60" width="190" height="180" fill="#111111"/>
+  <rect x="50" y="70" width="170" height="130" fill="#fffdf8"/>
+  <path d="M50 200l44-58 34 38 26-28 66 48z" fill="#c0392b"/>
+  <circle cx="188" cy="98" r="16" fill="#f5d400"/>
+  <rect x="50" y="200" width="170" height="30" fill="#fffdf8"/>
+  <text x="60" y="220" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="800" fill="#111111" text-anchor="start">Kitchen tag</text>
+  <text x="262" y="96" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="800" fill="#111111" text-anchor="start">Tone</text>
+  <text x="262" y="120" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="800" fill="#55524b" text-anchor="start">Contrast</text>
+  <rect x="262" y="132" width="178" height="10" fill="#cfc8b8"/>
+  <rect x="262" y="132" width="110.36" height="10" fill="#111111"/>
+  <circle cx="372" cy="137" r="11" fill="#f5d400" stroke="#111111" stroke-width="3"/>
+  <text x="262" y="182" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="800" fill="#55524b" text-anchor="start">Saturation</text>
+  <rect x="262" y="194" width="178" height="10" fill="#cfc8b8"/>
+  <rect x="262" y="194" width="138.84" height="10" fill="#111111"/>
+  <circle cx="401" cy="199" r="11" fill="#f5d400" stroke="#111111" stroke-width="3"/>
+</svg>

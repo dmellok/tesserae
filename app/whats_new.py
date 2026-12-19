@@ -77,6 +77,100 @@ class Entry:
 # Newest release first; within a release, in the order they are shown.
 ENTRIES: tuple[Entry, ...] = (
     Entry(
+        version="0.579.0",
+        key="sticky-greys",
+        tag="Experimental",
+        title="The Sticky keeps its greys",
+        body=(
+            "A control panel on a reTerminal Sticky with the later display "
+            "controller is printed in four greys, and stays that way when one "
+            "part changes. It used to be cut to black and white there. Small "
+            "changes are also quicker on every Sticky. Needs firmware 1.74.0."
+        ),
+        where="A control panel on a reTerminal Sticky.",
+        image="sticky-greys.svg",
+        alt="A small paper screen that was black and white keeps its four greys, with only the changed tile redrawn.",
+    ),
+    Entry(
+        version="0.579.0",
+        key="agent-tokens",
+        tag="Agent",
+        title="A token for each computer",
+        body=(
+            "The Agent page keeps a list of tokens, each with a name, when it "
+            "was made and when it was last used. Add one for a second computer "
+            "without touching the first, show one again to copy it, and revoke "
+            "one while the others go on working. The token you have is listed "
+            "as First token."
+        ),
+        where="Agent, under Access.",
+        image="agent-tokens.svg",
+        alt="The Agent page lists a token for each computer, each with its own Revoke button, and a button to add another.",
+        endpoint="agent_page.index",
+        link="Open the Agent page",
+    ),
+    Entry(
+        version="0.579.0",
+        key="slider-light",
+        tag="Dashboards",
+        title="A slider follows its light",
+        body=(
+            "A slider on a dashboard whose Entity is a light shows the light's "
+            "brightness and moves when the light is changed somewhere else. It "
+            "used to sit at 0. A fan, a cover and a media player work the same "
+            "way, with their speed, position and volume."
+        ),
+        where="A slider's Entity, in the dashboard editor.",
+        image="slider-light.svg",
+        alt="A slider on a dashboard bound to a lamp sits at 60 per cent, the brightness of the lamp.",
+    ),
+    Entry(
+        version="0.579.0",
+        key="colour-wheel",
+        tag="Experimental",
+        title="A colour wheel, and a bar that counts as you drag",
+        body=(
+            "A control panel can have a round colour wheel for a light's hue "
+            "and saturation. A level bar can move its number while the finger "
+            "drags and send once on release, and rest while a separate switch "
+            "is off. A playback bar can write its times under it. On a screen "
+            "these need firmware 1.74.0."
+        ),
+        where="Ask an agent, or Scene JSON in a control panel's editor.",
+        image="colour-wheel.svg",
+        alt="A colour wheel on a touch screen with a finger choosing a colour, beside a brightness bar whose number follows the finger.",
+    ),
+    Entry(
+        version="0.579.0",
+        key="ha-language",
+        tag="Widgets",
+        title="Home Assistant dashboards in your language",
+        body=(
+            "The Home Assistant, Dashboard widget has a Language option. Pick "
+            "one and the states, dates and built-in card text are captured in "
+            "it, with numbers and dates to match, whatever language the "
+            "token's user has saved."
+        ),
+        where="Language, under Advanced in the widget's options.",
+        image="ha-language.svg",
+        alt="A Home Assistant dashboard captured for a paper screen in German, chosen from a Language list.",
+    ),
+    Entry(
+        version="0.579.0",
+        key="opendisplay-tone",
+        tag="Displays",
+        title="Contrast and saturation for OpenDisplay tags",
+        body=(
+            "A tag sent through Home Assistant with Colour conversion set to "
+            "Tesserae has Contrast and Saturation under Tone, and takes its "
+            "palette profile's settings from the Calibrate page. A tag you "
+            "have not touched is sent the same picture as before."
+        ),
+        where="Tone, on the tag's page.",
+        image="opendisplay-tone.svg",
+        alt="A small colour tag showing a picture, beside Contrast and Saturation sliders under Tone.",
+    ),
+    Entry(
         version="0.551.0",
         key="d1001-ota",
         tag="Experimental",

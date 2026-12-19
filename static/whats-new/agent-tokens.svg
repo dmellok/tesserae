@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300" width="480" height="300" role="img" aria-label="The Agent page lists a token for each computer, each with its own name, last use and Revoke button, and a button to add another">
+  <title>The Agent page lists a token for each computer, each with its own name, last use and Revoke button, and a button to add another</title>
+  <rect width="480" height="300" fill="#f1ece1"/>
+  <rect x="50" y="40" width="380" height="220" fill="#fffdf8"/>
+  <text x="70" y="72" font-family="Helvetica, Arial, sans-serif" font-size="16" font-weight="800" fill="#111111" text-anchor="start">Access</text>
+  <rect x="70" y="90" width="340" height="40" fill="#f1ece1"/>
+  <circle cx="92" cy="110" r="7" fill="none" stroke="#111111" stroke-width="3"/>
+  <path d="M99 110h18M111 110v6M117 110v5" stroke="#111111" stroke-width="3" stroke-linecap="round"/>
+  <text x="130" y="108" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="800" fill="#111111" text-anchor="start">Laptop</text>
+  <text x="130" y="122" font-family="Helvetica, Arial, sans-serif" font-size="10" font-weight="700" fill="#55524b" text-anchor="start">used today</text>
+  <rect x="338" y="99" width="60" height="22" fill="#cfc8b8"/>
+  <text x="368" y="114" font-family="Helvetica, Arial, sans-serif" font-size="10" font-weight="800" fill="#111111" text-anchor="middle">Revoke</text>
+  <rect x="70" y="140" width="340" height="40" fill="#f1ece1"/>
+  <circle cx="92" cy="160" r="7" fill="none" stroke="#111111" stroke-width="3"/>
+  <path d="M99 160h18M111 160v6M117 160v5" stroke="#111111" stroke-width="3" stroke-linecap="round"/>
+  <text x="130" y="158" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="800" fill="#111111" text-anchor="start">Work Mac</text>
+  <text x="130" y="172" font-family="Helvetica, Arial, sans-serif" font-size="10" font-weight="700" fill="#55524b" text-anchor="start">used 3 days ago</text>
+  <rect x="338" y="149" width="60" height="22" fill="#c0392b"/>
+  <text x="368" y="164" font-family="Helvetica, Arial, sans-serif" font-size="10" font-weight="800" fill="#fffdf8" text-anchor="middle">Revoke</text>
+  <rect x="70" y="190" width="340" height="40" fill="#f1ece1"/>
+  <circle cx="92" cy="210" r="7" fill="none" stroke="#111111" stroke-width="3"/>
+  <path d="M99 210h18M111 210v6M117 210v5" stroke="#111111" stroke-width="3" stroke-linecap="round"/>
+  <text x="130" y="208" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="800" fill="#111111" text-anchor="start">First token</text>
+  <text x="130" y="222" font-family="Helvetica, Arial, sans-serif" font-size="10" font-weight="700" fill="#55524b" text-anchor="start">used last week</text>
+  <rect x="338" y="199" width="60" height="22" fill="#cfc8b8"/>
+  <text x="368" y="214" font-family="Helvetica, Arial, sans-serif" font-size="10" font-weight="800" fill="#111111" text-anchor="middle">Revoke</text>
+  <rect x="290" y="52" width="120" height="26" fill="#f5d400"/>
+  <text x="350" y="69" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="800" fill="#111111" text-anchor="middle">Add a token</text>
+</svg>

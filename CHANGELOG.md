@@ -6,8 +6,11 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+## [0.579.0], 2026-12-19
+
 ### Added
 
+- The What's new dialog shows this release: four greys kept on a reTerminal Sticky's control panel (with firmware 1.74.0), a token for each computer on the Agent page, a slider that follows its light, the colour wheel and the bar that counts as it is dragged, the Home Assistant Dashboard widget's Language, and Contrast and Saturation for OpenDisplay tags.
 - A button named `power` advances the rotation by default, as `right` does. The Xteink X4 firmware after 1.73.1 reports all seven of its buttons, and its Power key, which used to be sent as `right`, is now sent as `power`; with this default a short press on Power goes on to the next step as before, with no button map to write. A server older than this one does nothing on that press until `"power": "rotate_next"` is added to the device's button map. A map that already names `power` is unchanged.
 - Native control panels gain four things from the renderer, all opt-in, in the preview now and on a display with the firmware release after 1.73.1. A **colour wheel** (`"kind": "wheel"` on a `hue`) picks hue and saturation on a round disc. A bar with `"preview": true` moves the number written beside it as the finger drags, and still sends once on release; with `"power_key"` it rests at its minimum while a separate switch is off and keeps its level for when the switch comes back. A spinning icon can turn faster as a level rises (`"speed_key"` and `"period_at_100"` in its `motion`). A playback bar with `"times": true` writes the elapsed and total time under it. The scene guide an agent reads describes each.
 - **Elecrow CrowPanel 7.0 (Basic)**, the ESP32 Display 7.0 inch HMI (a 7 inch 800x480 lit touch panel with 4 MB of flash), can be selected for native control panels. It is experimental: its firmware build, `elecrow-crowpanel-70`, was written from Elecrow's schematics and examples for board version 3.0 without a unit to try it on. It is offered in the browser flasher, marked experimental, from the firmware release after 1.73.1. The board holds one copy of the firmware, so it takes no firmware updates over the air: a new version is flashed by cable. It is not the CrowPanel Advance 7.0, which keeps its own profile and build (#746).

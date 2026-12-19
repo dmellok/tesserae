@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300" width="480" height="300" role="img" aria-label="A Home Assistant dashboard captured for a paper screen in German, chosen from a Language list">
+  <title>A Home Assistant dashboard captured for a paper screen in German, chosen from a Language list</title>
+  <rect width="480" height="300" fill="#f1ece1"/>
+  <rect x="40" y="40" width="250" height="220" fill="#111111"/>
+  <rect x="52" y="52" width="226" height="196" fill="#fffdf8"/>
+  <text x="68" y="84" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="800" fill="#111111" text-anchor="start">Wohnzimmer</text>
+  <text x="68" y="120" font-family="Helvetica, Arial, sans-serif" font-size="26" font-weight="800" fill="#111111" text-anchor="start">21,5 °C</text>
+  <text x="68" y="146" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="700" fill="#55524b" text-anchor="start">Luftfeuchtigkeit 48 %</text>
+  <rect x="68" y="164" width="194" height="1.5" fill="#cfc8b8"/>
+  <text x="68" y="190" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="800" fill="#111111" text-anchor="start">Haustür</text>
+  <text x="262" y="190" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="700" fill="#55524b" text-anchor="end">Geschlossen</text>
+  <text x="68" y="216" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="800" fill="#111111" text-anchor="start">Licht Flur</text>
+  <text x="262" y="216" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="700" fill="#55524b" text-anchor="end">Aus</text>
+  <text x="316" y="100" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="800" fill="#55524b" text-anchor="start">Language</text>
+  <rect x="316" y="110" width="124" height="34" fill="#fffdf8" stroke="#111111" stroke-width="2.5"/>
+  <text x="328" y="132" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="800" fill="#111111" text-anchor="start">Deutsch</text>
+  <path d="M418 123l7 8 7-8" fill="none" stroke="#111111" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="316" y="152" width="124" height="26" fill="#f1ece1"/>
+  <text x="328" y="170" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="700" fill="#55524b" text-anchor="start">English</text>
+  <rect x="316" y="180" width="124" height="26" fill="#f5d400"/>
+  <text x="328" y="198" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="800" fill="#111111" text-anchor="start">Deutsch</text>
+  <rect x="316" y="208" width="124" height="26" fill="#f1ece1"/>
+  <text x="328" y="226" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="700" fill="#55524b" text-anchor="start">Français</text>
+</svg>
