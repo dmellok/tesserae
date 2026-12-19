@@ -6,6 +6,10 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+### Fixed
+
+- A TRMNL bound to a dashboard shows how often it wakes. The Dashboards page said its **Display sleep interval** "stays on", although a TRMNL sleeps between polls, because only a `sleep_interval_s` setting counted as a wake interval and a TRMNL sets its cadence with **Refresh rate** (`refresh_rate_s`). It now reads "every 5 min" for a refresh rate of 300 s, and the warning that a dashboard is sent or redrawn more often than the display wakes (#629) covers a TRMNL too (#793).
+
 ## [0.579.0], 2026-12-19
 
 ### Added
