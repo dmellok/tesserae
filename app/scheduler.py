@@ -2649,7 +2649,9 @@ class Scheduler:
         promoted = (
             not fresh
             and callable(promoter)
-            and not self._warm_frame_is_stale(pusher, deck, device_id, target, now)
+            and not self._warm_frame_is_stale(
+                pusher, deck, device_id, target, now, state.step_started_at.timestamp()
+            )
             and promoter(device_id, target, extra={"deck_id": deck.id})
         )
         if not promoted:
@@ -2739,15 +2741,26 @@ class Scheduler:
 
     @staticmethod
     def _warm_frame_is_stale(
-        pusher: Any, deck: Deck, device_id: str, page_id: str, now: datetime
+        pusher: Any,
+        deck: Deck,
+        device_id: str,
+        page_id: str,
+        now: datetime,
+        window_start: float | None = None,
     ) -> bool:
         """True when the pre-warmed frame for ``page_id`` is older than twice
         the page's warm cadence. A healthy warm is at most one cadence plus a
         tick old when the advance comes round, so anything past that means
         the background warms have been failing; promoting it would flip the
         panel to a frame that is already hours stale, which is exactly what a
-        person sees as "the display is frozen". Pages with cadence 0 never
-        re-warm by design and are always promotable."""
+        person sees as "the display is frozen".
+
+        A page with cadence 0 is never re-warmed, so nothing keeps its saved
+        frame young: one drawn once (a display asking for the lineup's
+        frames, a send) would be promoted at every turn from then on, and
+        the dashboard would never be drawn again. Such a frame is stale
+        unless it was drawn inside the turn being sent (``window_start``,
+        the start of that dwell window)."""
         render_for = getattr(pusher, "deck_render_for", None)
         if not callable(render_for):
             return False
@@ -2760,7 +2773,7 @@ class Scheduler:
         page = next((p for p in deck.pages if p.page_id == page_id), None)
         cadence_min = page.effective_refresh_minutes(deck.refresh_interval_minutes) if page else 0
         if cadence_min <= 0:
-            return False
+            return window_start is not None and float(rendered) < window_start
         age_s = now.timestamp() - float(rendered)
         if age_s <= 2 * cadence_min * 60:
             return False
