@@ -4,7 +4,7 @@ that used to leave a frozen panel with nothing in the log."""
 from __future__ import annotations
 
 import logging
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -75,11 +75,26 @@ def test_stale_warm_frame_renders_live_instead(wiring, caplog) -> None:
     assert "180 min old" in caplog.text and "rendering live" in caplog.text
 
 
-def test_page_without_warm_cadence_is_always_promotable(wiring) -> None:
+def test_page_without_warm_cadence_is_drawn_afresh_each_turn(wiring) -> None:
+    """Keep-ready off: nothing re-warms the saved frame, so a turn must not
+    promote one drawn before it. It was promoted at every turn, and the
+    dashboard was never drawn again."""
     scheduler, push, store = wiring
     store.upsert(_deck(refresh_interval_minutes=0))
     push.deck_render_for.return_value = {"timestamp": T0.timestamp() - 3 * 3600}
     scheduler._tick_once(T0)
+    push.promote_deck_page.assert_not_called()
+    assert push.push.call_args[0][0] == "a"
+
+
+def test_page_without_warm_cadence_keeps_a_frame_drawn_this_turn(wiring) -> None:
+    """A frame drawn inside the turn being sent (a send a moment ago) is
+    still the one to use."""
+    scheduler, push, store = wiring
+    store.upsert(_deck(refresh_interval_minutes=0))
+    now = T0 + timedelta(minutes=5)
+    push.deck_render_for.return_value = {"timestamp": T0.timestamp() + 60}
+    scheduler._tick_once(now)
     push.promote_deck_page.assert_called_once_with("panel", "a", extra={"deck_id": "d1"})
     push.push.assert_not_called()
 

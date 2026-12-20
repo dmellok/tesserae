@@ -8,6 +8,7 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ### Fixed
 
+- A lineup with **Ready for button presses** off draws each dashboard again when its turn comes. It kept one picture of each dashboard, drawn the first time a display asked for the lineup's frames or the lineup was sent, and showed that same picture at every turn from then on, so a dashboard taking turns every 6 hours could still be showing a picture drawn days before. A lineup with Ready for button presses set to a time was not affected.
 - A battery display that wakes on the clock no longer wakes twice for every lineup change. With Wake on the clock on and a lineup that changes at the same moments (a 30 minute sleep and 30 minutes a dashboard, say), the display checked in just before the new dashboard could be sent, collected the old one, and was called back about a minute later for the new one, so the battery chart showed two wakes each time. A lineup that sends just before a wake now sends the dashboard whose turn starts as the display paints, when the wake falls within two minutes before the change. The display wakes once and shows the new dashboard on the clock.
 
 ## [0.579.0], 2026-12-19
