@@ -120,6 +120,9 @@ class CycleRecord:
     last_step: int | None = None
     last_pushed_at: float | None = None
     last_window_start: float | None = None
+    # Start of a dwell window whose step smart sync sent before the window
+    # opened (``Scheduler._rotation_served_ahead``), or ``None``.
+    served_ahead: float | None = None
     forced: tuple[datetime, int] | None = None
     # Which of this record's dashboards actually reach the display being
     # projected. ``None`` for a record with its own display binding, where
@@ -364,6 +367,10 @@ def _project_cycle(record: CycleRecord, inputs: ProjectionInputs) -> list[_Candi
     prev_step = record.last_step
     prev_fire_ts = record.last_pushed_at
     base_ts = record.last_window_start
+    served_ahead = record.served_ahead
+    if served_ahead is not None and prev_fire_ts is not None:
+        # The step went out just before its window: count it as sent in it.
+        prev_fire_ts = max(prev_fire_ts, served_ahead)
     out: list[_Candidate] = []
 
     def candidate(at: datetime, page: str) -> _Candidate:
@@ -385,6 +392,10 @@ def _project_cycle(record: CycleRecord, inputs: ProjectionInputs) -> list[_Candi
         fire_at = max(window_start, inputs.now)
         if fire_at > inputs.through:
             break
+        if served_ahead is not None and window_start.timestamp() < served_ahead:
+            # The window still open, whose successor is already on its way
+            # to the display: nothing more goes out in it.
+            continue
         # The step the scheduler sends for this window: the clock's slot run
         # through its condition / priority picker. None holds the panel.
         picked = pick(rotation, clock_step, fire_at)

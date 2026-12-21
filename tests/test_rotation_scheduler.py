@@ -652,10 +652,11 @@ def test_rotation_smart_sync_lead_narrower_than_tick_still_fires(tmp_path: Path)
         t += 30
 
     assert [page for page, _ in fires] == ["a", "b"]
-    # Step "b" is due at 00:15 and must be rendered before the 00:20 wake,
-    # not held past it.
+    # Step "b" is due at 00:15, the moment the panel wakes, so it goes out
+    # on the last tick before that wake and the panel collects it then
+    # (not the 00:20 wake, and never held past that one).
     _, fired_b = fires[1]
-    assert base + 15 * 60 <= fired_b < base + 20 * 60
+    assert base + 14 * 60 <= fired_b < base + 15 * 60
 
 
 def test_rotation_smart_sync_hold_is_visible(tmp_path: Path) -> None:
