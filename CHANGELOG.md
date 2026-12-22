@@ -6,6 +6,12 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+### Added
+
+- Paired Companion apps can switch a reTerminal E1003 or Sticky between
+  ordinary frames and its saved native panel. The display applies the change
+  on its next check-in and keeps the panel for later.
+
 ### Fixed
 
 - A lineup with **Ready for button presses** off draws each dashboard again when its turn comes. It kept one picture of each dashboard, drawn the first time a display asked for the lineup's frames or the lineup was sent, and showed that same picture at every turn from then on, so a dashboard taking turns every 6 hours could still be showing a picture drawn days before. A lineup with Ready for button presses set to a time was not affected.
