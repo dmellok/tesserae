@@ -322,3 +322,95 @@ def test_dead_sensor_with_history_shows_its_last_reading(app: Flask, monkeypatch
     it = out["items"][0]
     assert it["current"] == "18.5"
     assert it["values"] == [19.0, 18.5]
+
+
+def test_points_carry_the_time_they_were_taken(app: Flask, monkeypatch) -> None:
+    """#798: Home Assistant only records a sample when the value changes, so
+    a solar sensor has nothing between dusk and dawn. Each plotted point says
+    when it was taken, so the chart can leave that gap as wide as it was."""
+    hist, core = _mods(app)
+    samples = [
+        {"state": "120", "last_changed": "2026-12-20T16:00:00+00:00"},
+        {"state": "0", "last_changed": "2026-12-20T16:15:00+00:00"},
+        {"state": "40", "last_changed": "2026-12-21T08:35:00+00:00"},
+        {"state": "90", "last_changed": "2026-12-21T08:40:00+00:00"},
+    ]
+    with app.app_context():
+        app.config["SETTINGS_STORE"].patch_section("app", {"timezone": "UTC"})
+        monkeypatch.setattr(core, "get_states", lambda: _STATES)
+        monkeypatch.setattr(core, "history", lambda eid, hours=24: samples)
+        item = hist.fetch({"entities": "sensor.temp", "window": "24"}, {}, ctx={})["items"][0]
+
+    minutes = [(at - item["at"][0]) / 60_000 for at in item["at"]]
+    assert minutes == [0, 15, 995, 1000]
+    # The labels are spread over the time covered, not over the samples, so
+    # the long quiet stretch gets its share of them.
+    ticks = item["ticks"]
+    assert [t["label"] for t in ticks] == ["16:00", "19:20", "22:40", "02:00", "05:20", "08:40"]
+    assert ticks[0]["at"] == item["at"][0] and ticks[-1]["at"] == item["at"][-1]
+
+
+def test_no_time_axis_without_usable_timestamps(app: Flask, monkeypatch) -> None:
+    """One bad timestamp, or samples that all share one, leaves nothing to
+    space the points by: the client keeps its evenly spaced fallback."""
+    hist, core = _mods(app)
+    stamp = "2026-12-20T16:00:00+00:00"
+    broken = [{"state": "1", "last_changed": stamp}, {"state": "2", "last_changed": "soon"}]
+    same = [{"state": "1", "last_changed": stamp}, {"state": "2", "last_changed": stamp}]
+    with app.app_context():
+        monkeypatch.setattr(core, "get_states", lambda: _STATES)
+        for samples in (broken, same):
+            monkeypatch.setattr(core, "history", lambda eid, hours=24, s=samples: s)
+            item = hist.fetch({"entities": "sensor.temp"}, {}, ctx={})["items"][0]
+            assert item["values"] == [1.0, 2.0]
+            assert item["at"] == [] and item["ticks"] == []
+
+
+def _solar_item(app: Flask, monkeypatch, samples: list[dict[str, str]], state: str, now: str):
+    from datetime import datetime
+
+    hist, core = _mods(app)
+    live = [{"entity_id": "sensor.sun", "state": state, "attributes": {}}]
+    with app.app_context():
+        app.config["SETTINGS_STORE"].patch_section("app", {"timezone": "UTC"})
+        monkeypatch.setattr(hist, "_now", lambda: datetime.fromisoformat(now))
+        monkeypatch.setattr(core, "get_states", lambda: live)
+        monkeypatch.setattr(core, "history", lambda eid, hours=24: samples)
+        return hist.fetch({"entities": "sensor.sun"}, {}, ctx={})["items"][0]
+
+
+def test_long_gap_holds_its_value_and_survives_downsampling(app: Flask, monkeypatch) -> None:
+    """No sample means no change, so the value before a long gap lasts until
+    the sample after it. Both ends are plotted even when the series is
+    downsampled, or the line would slope from some earlier reading."""
+    evening = _stamped([float(v) for v in range(200, -1, -1)], "2026-12-20T12:55:00+00:00", 1)
+    morning = _stamped([float(v) for v in range(5, 205)], "2026-12-21T08:35:00+00:00", 1)
+    item = _solar_item(app, monkeypatch, evening + morning, "204", "2026-12-21T11:54:00+00:00")
+    assert len(item["values"]) < 90
+    (i,) = item["held"]
+    assert item["values"][i : i + 2] == [0.0, 5.0]
+    assert item["at"][i + 1] - item["at"][i] == (16 * 60 + 20) * 60_000
+
+
+def test_gap_from_an_unavailable_sensor_is_not_held(app: Flask, monkeypatch) -> None:
+    samples = [
+        {"state": "3", "last_changed": "2026-12-20T12:00:00+00:00"},
+        {"state": "unavailable", "last_changed": "2026-12-20T13:00:00+00:00"},
+        {"state": "7", "last_changed": "2026-12-20T20:00:00+00:00"},
+    ]
+    item = _solar_item(app, monkeypatch, samples, "7", "2026-12-20T20:00:00+00:00")
+    assert item["held"] == []
+
+
+def test_axis_runs_to_now_while_the_last_value_still_stands(app: Flask, monkeypatch) -> None:
+    """In the evening a solar sensor last changed at dusk: the hours since
+    then are part of the window too. A dead sensor's last value isn't current,
+    so its axis stops at the last sample."""
+    samples = _stamped([50.0, 0.0], "2026-12-20T16:00:00+00:00", 15)
+    now = "2026-12-20T21:00:00+00:00"
+    live = _solar_item(app, monkeypatch, samples, "0", now)
+    assert live["until"] - live["at"][0] == 5 * 60 * 60_000
+    assert live["ticks"][-1] == {"at": live["until"], "label": "21:00"}
+    dead = _solar_item(app, monkeypatch, samples, "unavailable", now)
+    assert dead["until"] == dead["at"][-1]
+    assert dead["ticks"][-1]["label"] == "16:15"

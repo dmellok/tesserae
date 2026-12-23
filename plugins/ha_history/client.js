@@ -236,6 +236,11 @@ export default function render(shadow, ctx) {
         tokens: tok,
         labels: axis,
         values: item.values,
+        // Sample times, so a stretch with no change keeps its real width.
+        at: item.at,
+        until: item.until,
+        held: item.held,
+        ticks: item.ticks,
         color: accent,
         markers,
         overlay,
