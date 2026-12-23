@@ -43,6 +43,8 @@ In the dashboard's **Schedules** card:
 
 The OG's default wake interval is 60 minutes, for several months of battery life. The X is similar.
 
+A press on the device's button goes on to the next dashboard in its lineup, without waiting for its turn.
+
 ## Next steps
 
 - [Bind a second TRMNL device](../install/devices.md#multiple-panels) and target a different dashboard per device.
