@@ -101,6 +101,23 @@ def test_a_scene_sleeps_through_quiet_hours_and_is_told_touch_is_off(app: Flask)
     assert config["touch_quiet"] is True
 
 
+@pytest.mark.parametrize("touch_off", [False, True])
+def test_a_scene_does_not_wake_in_quiet_hours_that_start_first(
+    app: Flask, monkeypatch: pytest.MonkeyPatch, touch_off: bool
+) -> None:
+    """The window opens in two hours and the scene wakes in two and a half:
+    it sleeps to the end, an hour later (#797). To turn touch off the screen
+    has to be told inside the window, so then it keeps that wake."""
+    pace = 9000
+    monkeypatch.setattr(native_routes, "wake_every_s", lambda _scene: pace)
+    _quiet_now(app, sleep=True, touch_off=touch_off, inside=False)
+    asleep = _native_heartbeat_config(app)["sleep_interval_s"]
+    if touch_off:
+        assert asleep == pace
+    else:
+        assert 3 * 3600 - 120 <= asleep <= 3 * 3600 + 120
+
+
 def test_a_scene_keeps_its_pace_and_its_touch_when_quiet_hours_do_not_ask(app: Flask) -> None:
     _quiet_now(app, sleep=False, touch_off=False)
     config = _native_heartbeat_config(app)

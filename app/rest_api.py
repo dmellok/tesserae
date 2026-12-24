@@ -1131,7 +1131,9 @@ def _status_config(device: Device) -> dict[str, Any]:
         # from next_poll_s, so the stretch to the end of a quiet window it was
         # asked to sleep through has to be made here as well.
         try:
-            through = device_poll.quiet_sleep_through_s(device)
+            through = device_poll.quiet_sleep_through_s(
+                device, config["sleep_interval_s"], touch=True
+            )
         except Exception:
             current_app.logger.exception(
                 "rest /status: quiet-hours sleep-through failed for device=%s", device.id
