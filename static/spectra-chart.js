@@ -413,9 +413,7 @@ export function lineChart(canvas, opts) {
     const ov = opts.overlay.values;
     datasets.push({
       // Overlay values carry no times of their own: spread them evenly.
-      data: at
-        ? ov.map((y, i) => ({ x: at[0] + ((end - at[0]) * i) / (ov.length - 1), y }))
-        : ov,
+      data: at ? ov.map((y, i) => ({ x: at[0] + ((end - at[0]) * i) / (ov.length - 1), y })) : ov,
       borderColor: opts.overlay.color || t.textMuted,
       borderWidth: 1.5,
       borderDash: [3, 3],

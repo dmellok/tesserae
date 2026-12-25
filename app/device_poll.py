@@ -12,8 +12,8 @@ staleness the operator signed up for, and the only cover for the update
 causes that can't be projected — manual Send, webhooks, HA events).
 Within that, the soonest *known* change pulls the wake earlier so the
 client lands on the new frame; wake alignment reshapes the ceiling onto a
-wall-clock grid; and a device inside a quiet window it asked to sleep
-through is told to sleep until the window reopens.
+wall-clock grid; and a device that would wake inside a quiet window it
+asked to sleep through is told to sleep until the window reopens.
 
 Historically this lived in ``app.rest_api`` and only the REST path had
 it; ``app.trmnl_api`` echoed the static configured value. This module is
@@ -35,7 +35,7 @@ from typing import Any
 from flask import current_app
 
 from app.device_loader import Device
-from app.device_service import AWAKE_POLL_MIN_S, awake_poll_interval_s
+from app.device_service import AWAKE_POLL_MIN_S, awake_poll_interval_s, device_config_doc
 from app.state.settings_store import SettingsStore
 
 logger = logging.getLogger(__name__)
@@ -220,34 +220,47 @@ def _aligned_wake_epoch(device: Device, alignment: Any, configured: int) -> floa
     )
 
 
-def _quiet_sleep_through_s(device: Device) -> int | None:
-    """Seconds until this device's quiet window *ends*, when it is inside
-    the window now and its effective quiet-hours layer asked it to sleep
-    through. ``None`` otherwise, and for always-on panels: those never
-    sleep, so the saving does not exist and holding their polls would only
-    delay a manual push."""
+def quiet_sleep_through_s(device: Device, planned_s: int, *, touch: bool = False) -> int | None:
+    """Seconds until the quiet window *ends* that this device would wake
+    inside if it slept for ``planned_s``, when its effective quiet-hours
+    layer asked it to sleep through. ``None`` otherwise, and for always-on
+    panels: those never sleep, so the saving does not exist and holding
+    their polls would only delay a manual push.
+
+    It is the wake that counts, not this check-in: a display that sleeps a
+    day at a time checks in on Saturday morning, outside the window, and
+    would wake on a Sunday that is quiet all day (#797).
+
+    Two wakes just inside the window are kept when the check-in is before
+    it. One is the wake that collects a change sent in the last moments
+    before the window: it comes a render margin after the change. The other
+    is the first wake of a touch panel whose window also turns touch off, as
+    that is when it is told (:func:`quiet_touch_off`). ``touch`` is for a
+    caller whose screen takes taps whatever ``touch_enabled`` says.
+    """
     if device_awake_poll_s(device) is not None:
         return None
-    from datetime import UTC, datetime
+    from datetime import UTC, datetime, timedelta
 
-    from app.quiet_hours import quiet_ends_at, resolve_quiet_hours
+    from app.quiet_hours import is_in_window, quiet_ends_at, resolve_quiet_hours
     from app.tz_resolve import app_timezone
 
     window = resolve_quiet_hours(_settings().get_section("app") or {}, device)
     if window is None or not window.sleep_through:
         return None
     now = datetime.now(UTC)
-    ends = quiet_ends_at(window, now, app_timezone())
-    if ends is None or ends <= now:
+    tz = app_timezone()
+    wake = now + timedelta(seconds=planned_s)
+    if not is_in_window(window, now, tz):
+        if not is_in_window(window, wake - timedelta(seconds=_PROJECTED_POLL_MARGIN_S), tz):
+            return None
+        touch = touch or device_config_doc(_settings(), device).get("touch_enabled") is True
+        if touch and window.touch_off:
+            return None
+    ends = quiet_ends_at(window, wake, tz)
+    if ends is None or ends <= wake:
         return None
     return min(int((ends - now).total_seconds()) + _QUIET_SLEEP_MARGIN_S, _QUIET_SLEEP_MAX_S)
-
-
-def quiet_sleep_through_s(device: Device) -> int | None:
-    """Seconds to the end of the quiet window this device is inside and was
-    asked to sleep through, or ``None``. For a caller that sets a sleep of
-    its own and must make the same stretch :func:`next_poll_decision` makes."""
-    return _quiet_sleep_through_s(device)
 
 
 def quiet_touch_off(device: Device) -> bool:
@@ -292,8 +305,8 @@ def next_poll_decision(device: Device, *, configured_s: int) -> tuple[int, int |
     reshapes the ceiling: ``interval`` mode makes it "seconds to the
     next wall-clock grid point" (projected pulls still apply); ``times``
     mode wakes only at the listed moments (nothing pulls it earlier). A
-    device inside a quiet window it asked to sleep through is stretched
-    to the window's end (#299).
+    wake that would land inside a quiet window the device asked to sleep
+    through is stretched to the window's end (#299).
 
     The second element is ``None`` unless alignment or the sleep-through
     stretch issued an absolute instant; when set it is the same instant
@@ -303,7 +316,7 @@ def next_poll_decision(device: Device, *, configured_s: int) -> tuple[int, int |
     """
     result, wake_at = _decision_inner(device, configured_s)
     try:
-        through = _quiet_sleep_through_s(device)
+        through = quiet_sleep_through_s(device, result)
     except Exception:
         logger.exception("device_poll: quiet-hours sleep-through failed for device=%s", device.id)
         through = None

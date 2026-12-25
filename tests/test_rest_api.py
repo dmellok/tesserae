@@ -2966,6 +2966,92 @@ def test_next_poll_s_ignores_sleep_through_when_quiet_never_ends(app: Flask) -> 
     assert _poll_after_status(app, client, token) == 300
 
 
+def _poll_at(
+    app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+    now_iso: str,
+    *,
+    touch_off: bool = False,
+    **config: Any,
+) -> int:
+    """``next_poll_s`` for a check-in at ``now_iso`` (UTC), with the quiet
+    hours of #797: 21:30 to 07:55 every day, and Sunday quiet all day."""
+    import datetime as dt
+
+    now = dt.datetime.fromisoformat(now_iso).replace(tzinfo=ZoneInfo("UTC"))
+
+    class FixedDateTime(dt.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return now.astimezone(tz)
+
+    client, token = _paired_client(app)
+    _set_device_config(app, "poll_panel", **config)
+    app.config["SETTINGS_STORE"].patch_section(
+        "app",
+        {
+            "timezone": "UTC",
+            "quiet_hours_enabled": True,
+            "quiet_hours_start": "21:30",
+            "quiet_hours_end": "07:55",
+            "quiet_hours_all_day": ["sun"],
+            "quiet_hours_sleep": True,
+            "quiet_hours_touch_off": touch_off,
+        },
+    )
+    monkeypatch.setattr(dt, "datetime", FixedDateTime)
+    monkeypatch.setattr(time, "time", lambda: now.timestamp())
+    return _poll_after_status(app, client, token)
+
+
+@pytest.mark.parametrize(
+    ("now", "interval_s", "expected_s"),
+    [
+        # Saturday morning, a day's sleep: Monday 07:56:30, not Sunday 08:00.
+        ("2026-01-17T08:00:00", 86400, 47 * 3600 + 56 * 60 + 30),
+        # A quarter past nine in the evening, half an hour's sleep.
+        ("2026-01-15T21:15:00", 1800, 10 * 3600 + 41 * 60 + 30),
+        # Inside the window, a sleep that ends inside the next one.
+        ("2026-01-15T07:00:00", 86400, 24 * 3600 + 56 * 60 + 30),
+        # The wake is outside the window, before it and after it.
+        ("2026-01-15T21:15:00", 600, 600),
+        ("2026-01-15T21:15:00", 43200, 43200),
+    ],
+)
+def test_next_poll_s_moves_a_wake_out_of_quiet_hours(
+    app: Flask, monkeypatch: pytest.MonkeyPatch, now: str, interval_s: int, expected_s: int
+) -> None:
+    """#797: the display checked in before the window and was told to wake
+    inside it, on a day its Wi-Fi was off."""
+    assert _poll_at(app, monkeypatch, now, sleep_interval_s=interval_s) == expected_s
+
+
+def test_a_change_sent_just_before_quiet_hours_is_still_collected(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The lineup changes at 21:29:30 and the display is called back 70 s
+    later, in the first minute of the window: it wakes for that picture."""
+    from datetime import UTC, datetime
+
+    event = _StubEvent(in_seconds=0)
+    event.scheduled_at = datetime(2026, 1, 15, 21, 29, 30, tzinfo=UTC)
+    app.config["SCHEDULER"] = _StubScheduler([event])
+    assert _poll_at(app, monkeypatch, "2026-01-15T21:15:00", sleep_interval_s=1800) == 940
+
+
+@pytest.mark.parametrize(
+    ("touch_enabled", "expected_s"), [(True, 1800), (False, 10 * 3600 + 41 * 60 + 30)]
+)
+def test_a_touch_panel_checks_in_once_to_be_told_touch_is_off(
+    app: Flask, monkeypatch: pytest.MonkeyPatch, touch_enabled: bool, expected_s: int
+) -> None:
+    """Touch off is delivered by a wake inside the window, so a window that
+    asks for it keeps that wake, on a panel whose touch is on."""
+    config = {"sleep_interval_s": 1800, "touch_enabled": touch_enabled}
+    poll = _poll_at(app, monkeypatch, "2026-01-15T21:15:00", touch_off=True, **config)
+    assert poll == expected_s
+
+
 # -- #327: touchscreen off inside a quiet window ---------------------------
 
 
