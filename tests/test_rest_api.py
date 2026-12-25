@@ -1670,6 +1670,48 @@ def test_frame_returns_content_location_on_200(app: Flask) -> None:
     assert resp.get_json()["url"] == resp.headers["Content-Location"]
 
 
+def _frame_url_with_public_url(app: Flask, host: str | None) -> str:
+    client = app.test_client()
+    _sign_in(client)
+    code = _issue_pairing(app)
+    resp = _register_via_api(client, code=code, device_id="bedroom_pico")
+    token = resp.get_json()["device_token"]
+    app.config["SETTINGS_STORE"].patch_section(
+        "app", {"public_url": "https://tesserae.example.org"}
+    )
+    app.config["PUSH_MANAGER"]._latest_renders["bedroom_pico"] = {
+        "digest": "def456",
+        "ext": "png",
+        "filename": "def456.png",
+        "renderer_id": "circuitpython_png",
+        "timestamp": time.time(),
+        "composition_digest": "comp456",
+    }
+    resp = client.get(
+        "/api/v1/device/bedroom_pico/frame",
+        headers={"Authorization": f"Bearer {token}"},
+        base_url=f"http://{host}" if host else None,
+    )
+    assert resp.status_code == 200
+    assert resp.get_json()["url"] == resp.headers["Content-Location"]
+    return str(resp.get_json()["url"])
+
+
+def test_frame_url_is_the_polled_address_when_public_url_names_a_proxy(app: Flask) -> None:
+    """A display that polls the server's own address is sent back to that
+    address for its picture, not to the Public URL: the proxy there may
+    answer with a sign-in page."""
+    url = _frame_url_with_public_url(app, "192.168.1.50:8765")
+    assert url.startswith("http://192.168.1.50:8765/renders/def456.png")
+
+
+def test_frame_url_keeps_public_url_for_a_device_that_polls_it(app: Flask) -> None:
+    """A device that came in on the Public URL's host keeps the Public URL,
+    scheme and port included, as before."""
+    url = _frame_url_with_public_url(app, "tesserae.example.org")
+    assert url.startswith("https://tesserae.example.org/renders/def456.png")
+
+
 # -- status ------------------------------------------------------------
 
 
