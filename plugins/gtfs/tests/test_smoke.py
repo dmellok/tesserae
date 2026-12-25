@@ -19,6 +19,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import quote
+from zoneinfo import ZoneInfo
 
 import pytest
 from flask.testing import FlaskClient
@@ -934,3 +935,268 @@ def test_limit_option_sets_how_many_arrivals_ship(tmp_path: Path) -> None:
     assert len(huge["arrivals"]) == 2
     assert gtfs_server.MAX_ARRIVALS == 12
     assert gtfs_server.MAX_ARRIVALS_CAP == 60
+
+
+def _minimal_table(
+    tz: str, times: list[list[object]], *, days: list[int] | None = None
+) -> dict[str, object]:
+    """Minimal distilled timetable for deterministic clock / DST tests."""
+    return {
+        "tz": tz,
+        "stop_name": "Canal St",
+        "stop_ids": ["S1N"],
+        "stop_names": {"S1N": "Canal St North"},
+        "stop_coords": {},
+        "routes": {
+            "R1": {"short": "A", "long": "Express", "type": 1, "color": "", "text_color": ""}
+        },
+        "services": {
+            "ALL": {
+                "days": days if days is not None else [1, 1, 1, 1, 1, 1, 1],
+                "start": "20200101",
+                "end": "20991231",
+                "add": [],
+                "rem": [],
+            }
+        },
+        "trips": {f"T{i}": ["R1", "North", "0", "ALL", "S1N", 0] for i in range(1, len(times) + 1)},
+        "times": times,
+    }
+
+
+def test_scheduled_arrival_carries_iso8601_at_with_offset_and_basis() -> None:
+    """Every scheduled arrival ships an ISO 8601 ``at`` timestamp with its
+    agency UTC offset, following ``time_basis`` and feeding native ``until``."""
+    from app import native_convert
+
+    paris = ZoneInfo("Europe/Paris")
+    now = datetime(2026, 12, 23, 10, 33, 0, tzinfo=paris)
+    # T1 arrives 10:37:00, departs 10:39:00.
+    table = _minimal_table("Europe/Paris", [["T1", 10 * 3600 + 37 * 60, 1, 10 * 3600 + 39 * 60]])
+
+    by_arr = gtfs_server._scheduled(table, now, horizon=60, walk=0, basis="arrival")
+    assert len(by_arr) == 1
+    assert by_arr[0]["time"] == "10:37"
+    assert by_arr[0]["at"] == "2026-12-23T10:37:00+01:00"
+    assert by_arr[0]["minutes"] == 4
+    assert (
+        native_convert.instant(by_arr[0]["at"])
+        == datetime(2026, 12, 23, 10, 37, tzinfo=paris).timestamp()
+    )
+    assert (
+        native_convert.convert(by_arr[0]["at"], {"minutes_until": True}, now=now.timestamp()) == 4
+    )
+
+    by_dep = gtfs_server._scheduled(table, now, horizon=60, walk=0, basis="departure")
+    assert len(by_dep) == 1
+    assert by_dep[0]["time"] == "10:39"
+    assert by_dep[0]["at"] == "2026-12-23T10:39:00+01:00"
+    assert by_dep[0]["minutes"] == 6
+
+
+def test_after_midnight_gtfs_trip_uses_real_calendar_date_in_at() -> None:
+    """GTFS times >= 24:00:00 roll ``at`` onto the real next calendar date,
+    both before midnight (today's service day) and after midnight (yesterday's)."""
+    paris = ZoneInfo("Europe/Paris")
+    # Runs only on Wednesday 2026-12-23 (weekday index 2) at GTFS 24:30:00 -> 2026-12-24 00:30+01:00.
+    wed_only = [0, 0, 1, 0, 0, 0, 0]
+    table = _minimal_table("Europe/Paris", [["T1", 24 * 3600 + 30 * 60, 1]], days=wed_only)
+
+    before_midnight = datetime(2026, 12, 23, 23, 55, 0, tzinfo=paris)
+    got_before = gtfs_server._scheduled(table, before_midnight, horizon=90, walk=0)
+    assert len(got_before) == 1
+    assert got_before[0]["time"] == "00:30"
+    assert got_before[0]["at"] == "2026-12-24T00:30:00+01:00"
+    assert got_before[0]["minutes"] == 35
+
+    after_midnight = datetime(2026, 12, 24, 0, 10, 0, tzinfo=paris)
+    got_after = gtfs_server._scheduled(table, after_midnight, horizon=90, walk=0)
+    assert len(got_after) == 1
+    assert got_after[0]["time"] == "00:30"
+    assert got_after[0]["at"] == "2026-12-24T00:30:00+01:00"
+    assert got_after[0]["minutes"] == 20
+
+
+def test_dst_transitions_keep_at_offset_and_elapsed_minutes_aligned() -> None:
+    """Across DST spring-forward and fall-back, GTFS 'noon minus 12h' emits exact
+    offsets with no nonexistent wall hour, and ``minutes`` matches ``at``."""
+    from app import native_convert
+
+    berlin = ZoneInfo("Europe/Berlin")
+
+    # Spring-forward 2026-03-29 (02:00 jumps to 03:00):
+    # GTFS 03:10:00 on 2026-03-29 (noon 12:00+02 - 12h = 22:00Z Mar 28; + 3h10m = 01:10Z = 03:10+02:00).
+    # At 01:50+01:00 (00:50Z), that train is 20 real minutes away, inside a 60-minute horizon.
+    now_spring = datetime(2026, 3, 29, 1, 50, 0, tzinfo=berlin)
+    table_spring = _minimal_table("Europe/Berlin", [["T1", 3 * 3600 + 10 * 60, 1]])
+    spring = gtfs_server._scheduled(table_spring, now_spring, horizon=60, walk=0)
+    assert len(spring) == 1
+    assert spring[0]["time"] == "03:10"
+    assert spring[0]["at"] == "2026-03-29T03:10:00+02:00"
+    assert spring[0]["minutes"] == 20
+    assert (
+        native_convert.convert(spring[0]["at"], {"minutes_until": True}, now=now_spring.timestamp())
+        == 20
+    )
+
+    # Fall-back 2026-10-25 (02:00-02:59 repeats as +02:00 then +01:00):
+    # GTFS 01:30:00 -> 02:30+02:00 (first 02:30); GTFS 02:30:00 -> 02:30+01:00 (second 02:30).
+    now_fall = datetime(2026, 10, 25, 2, 10, 0, tzinfo=berlin, fold=0)
+    table_fall = _minimal_table(
+        "Europe/Berlin", [["T1", 1 * 3600 + 30 * 60, 1], ["T2", 2 * 3600 + 30 * 60, 1]]
+    )
+    fall = gtfs_server._scheduled(table_fall, now_fall, horizon=120, walk=0)
+    assert [(a["trip_id"], a["at"], a["minutes"]) for a in fall] == [
+        ("T1", "2026-10-25T02:30:00+02:00", 20),
+        ("T2", "2026-10-25T02:30:00+01:00", 80),
+    ]
+
+
+def test_realtime_overlay_updates_at_and_keeps_canceled_scheduled_at() -> None:
+    """Live RT predictions update ``at`` (including midnight roll-over, non-zero
+    seconds, and DST elapsed minutes), while canceled and vehicle-only rows keep
+    their scheduled ``time``, ``at``, and ``minutes``."""
+    paris = ZoneInfo("Europe/Paris")
+    now = datetime(2026, 12, 23, 23, 50, 0, tzinfo=paris)
+    table = _minimal_table(
+        "Europe/Paris",
+        [
+            ["T1", 23 * 3600 + 58 * 60, 1],
+            ["T2", 23 * 3600 + 59 * 60, 1],
+            ["T3", 24 * 3600 + 5 * 60, 5],
+        ],
+    )
+    arrivals = gtfs_server._scheduled(table, now, horizon=60, walk=0)
+    assert arrivals[0]["at"] == "2026-12-23T23:58:00+01:00"
+    assert arrivals[1]["at"] == "2026-12-23T23:59:00+01:00"
+    assert arrivals[2]["at"] == "2026-12-24T00:05:00+01:00"
+
+    # T1 delayed past midnight to 2026-12-24 00:03:45+01:00 (non-whole minute);
+    # T2 canceled; T3 has only a vehicle position report (no arrival override).
+    live_epoch = int(datetime(2026, 12, 24, 0, 3, 45, tzinfo=paris).timestamp())
+    live = gtfs_server._apply_realtime(
+        arrivals,
+        {"T1|S1N": live_epoch},
+        now,
+        canceled={"T2"},
+        vehicles={"T3": {"seq": 1, "ts": int(now.timestamp())}},
+    )
+    assert live is True
+    assert arrivals[0]["time"] == "00:03"
+    assert arrivals[0]["at"] == "2026-12-24T00:03:45+01:00"
+    assert arrivals[0]["minutes"] == 13
+    assert arrivals[0]["delay"] == 6
+    # Canceled row preserves its scheduled time, at, and minutes.
+    assert arrivals[1]["canceled"] is True
+    assert arrivals[1]["time"] == "23:59"
+    assert arrivals[1]["at"] == "2026-12-23T23:59:00+01:00"
+    assert arrivals[1]["minutes"] == 9
+    # Vehicle-only row gets stops_away while keeping its scheduled time, at, and minutes.
+    assert arrivals[2]["live"] is True
+    assert arrivals[2]["stops_away"] == 4
+    assert arrivals[2]["time"] == "00:05"
+    assert arrivals[2]["at"] == "2026-12-24T00:05:00+01:00"
+    assert arrivals[2]["minutes"] == 15
+
+    # RT prediction across DST spring-forward, built via _scheduled so sched_epoch
+    # and delay math are exercised alongside real elapsed minutes.
+    berlin = ZoneInfo("Europe/Berlin")
+    now_spring = datetime(2026, 3, 29, 1, 50, 0, tzinfo=berlin)
+    table_spring = _minimal_table("Europe/Berlin", [["T1", 3 * 3600 + 15 * 60, 1]])
+    spring_rows = gtfs_server._scheduled(table_spring, now_spring, horizon=60, walk=0)
+    assert len(spring_rows) == 1
+    assert spring_rows[0]["at"] == "2026-03-29T03:15:00+02:00"
+    assert spring_rows[0]["minutes"] == 25
+
+    rt_spring_epoch = int(now_spring.timestamp()) + 20 * 60
+    gtfs_server._apply_realtime(spring_rows, {"T1|S1N": rt_spring_epoch}, now_spring)
+    assert spring_rows[0]["time"] == "03:10"
+    assert spring_rows[0]["at"] == "2026-03-29T03:10:00+02:00"
+    assert spring_rows[0]["minutes"] == 20
+    assert spring_rows[0]["delay"] == -5
+
+
+def test_invalid_agency_timezone_falls_back_to_utc_at(tmp_path: Path) -> None:
+    """An unrecognised ``agency_timezone`` falls back to UTC and still emits
+    valid ISO 8601 ``at`` timestamps with a ``+00:00`` offset."""
+    raw = io.BytesIO(_feed())
+    rebuilt = io.BytesIO()
+    with zipfile.ZipFile(raw, "r") as zin, zipfile.ZipFile(rebuilt, "w") as zout:
+        for info in zin.infolist():
+            if info.filename == "agency.txt":
+                zout.writestr(info, "agency_id,agency_name,agency_timezone\nT,Test,Mars/Olympus\n")
+            else:
+                zout.writestr(info, zin.read(info.filename))
+
+    base = {"gtfs_url": "https://example.test/bad-tz.zip", "stop_id": "S1"}
+    with patch(_OPEN, return_value=_FakeResp(rebuilt.getvalue())):
+        payload = gtfs_server.fetch(base, {}, ctx={"data_dir": str(tmp_path)})
+    assert len(payload["arrivals"]) == 2
+    for a in payload["arrivals"]:
+        assert a["at"].endswith("+00:00")
+        parsed = datetime.fromisoformat(a["at"])
+        assert parsed.utcoffset() == timedelta(0)
+        assert parsed.strftime("%H:%M") == a["time"]
+
+
+def test_demo_fixtures_emit_iso8601_at() -> None:
+    """Demo fixtures emit aware ISO 8601 ``at`` timestamps with offset matching ``time``."""
+    from app import native_convert
+
+    demo = gtfs_server._demo("on_time", "")
+    assert demo["arrivals"]
+    for a in demo["arrivals"]:
+        parsed = datetime.fromisoformat(a["at"])
+        assert parsed.utcoffset() is not None
+        assert parsed.strftime("%H:%M") == a["time"]
+        assert native_convert.instant(a["at"]) is not None
+
+
+def test_widget_sample_gtfs_emits_iso8601_at() -> None:
+    """The frozen dev-gallery sample for gtfs carries ISO 8601 ``at`` with offset."""
+    from app import native_convert, widget_samples
+
+    sample = widget_samples.get_sample("gtfs")
+    assert sample is not None and sample["arrivals"]
+    for a in sample["arrivals"]:
+        parsed = datetime.fromisoformat(a["at"])
+        assert parsed.utcoffset() is not None
+        assert parsed.strftime("%H:%M") == a["time"]
+        assert native_convert.instant(a["at"]) is not None
+
+
+def test_fetch_emits_at_compatible_with_native_until(tmp_path: Path) -> None:
+    """End-to-end ``fetch()`` arrivals expose ``at`` (and strip ``sched_epoch``)
+    so a native scene using ``"until": "$.at"`` validates with zero warnings."""
+    from app import native_convert, native_lint
+
+    base = {"gtfs_url": "https://example.test/gtfs.zip", "stop_id": "S1"}
+    with patch(_OPEN, return_value=_FakeResp(_feed())):
+        payload = gtfs_server.fetch(base, {}, ctx={"data_dir": str(tmp_path)})
+    assert len(payload["arrivals"]) == 2
+    for a in payload["arrivals"]:
+        parsed = datetime.fromisoformat(a["at"])
+        assert parsed.utcoffset() is not None
+        assert parsed.strftime("%H:%M") == a["time"]
+        assert native_convert.instant(a["at"]) is not None
+        assert "sched_epoch" not in a
+
+    scene = {
+        "scene": 0,
+        "data": {"arrivals": payload["arrivals"]},
+        "pages": [
+            {
+                "id": "transit",
+                "root": {
+                    "type": "each",
+                    "bind": "arrivals",
+                    "item": {
+                        "type": "box",
+                        "h": 36,
+                        "children": [{"type": "text", "until": "$.at", "text": "--"}],
+                    },
+                },
+            }
+        ],
+    }
+    assert native_lint.scene_warnings(scene, frozenset()) == []
