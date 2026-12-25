@@ -166,7 +166,12 @@ jobs:
         # --skip-editable: the app itself is installed editable and isn't on
         # PyPI; auditing it asked pypi.org about "tesserae <version>", which
         # failed the job on a PyPI 503 (2026-10-20).
-        run: pip-audit --progress-spinner off --skip-editable
+        # GHSA-rr9w-vmjp-9cg9 (CVE-2026-137940, published 22 Dec 2026): Pillow's
+        # ImageMath integer divide and modulo can trap on INT32_MIN by -1. Every
+        # release up to 13.0.0 is affected and no fixed one is out, so there is
+        # nothing to upgrade to. The app never calls ImageMath. Take this
+        # ignore out when a fixed Pillow is in uv.lock.
+        run: pip-audit --progress-spinner off --skip-editable --ignore-vuln GHSA-rr9w-vmjp-9cg9
 
   mypy:
     name: mypy (strict modules)
