@@ -317,6 +317,14 @@ export function barChart(canvas, opts) {
   return chart;
 }
 
+// ``at`` when it can place ``n`` points on a time axis (one finite number
+// each, never going backwards, some time covered by ``end``), else null.
+function timePositions(at, n, end) {
+  if (!Array.isArray(at) || at.length !== n || !at.every(Number.isFinite)) return null;
+  if (at.some((v, i) => i > 0 && v < at[i - 1]) || end <= at[0]) return null;
+  return at;
+}
+
 // Line chart with axis labels. Used by ha_history (single sensor
 // time-series). Default styling matches the sparkline, 3px stroke
 // with the area filled at 18% alpha, so the chart reads as a
@@ -328,6 +336,15 @@ export function barChart(canvas, opts) {
 //   markers: [{ index, color, label, position }], point markers on the line
 //   overlay: { values, color, label }, secondary series rendered behind
 //     the main line as a thin dashed ghost
+//
+// Points are spread evenly unless the caller says when each was taken:
+//   at: one timestamp (ms) per value, oldest first; the x axis is then
+//     proportional to time.
+//   until: where that axis ends, the last value held up to it. Defaults to
+//     the last point.
+//   held: indexes of points whose value lasts until the next point, drawn
+//     flat instead of sloping towards it.
+//   ticks: [{ at, label }], the labels for that axis.
 export function lineChart(canvas, opts) {
   if (!ensureChart(canvas) || !opts || !Array.isArray(opts.values) || opts.values.length < 2)
     return null;
@@ -335,6 +352,11 @@ export function lineChart(canvas, opts) {
   const labels = opts.labels || opts.values.map((_, i) => i);
   const color = opts.color || t.accent4;
   const wantsFill = opts.fill !== false;
+  const n = opts.values.length;
+  const lastAt = Array.isArray(opts.at) ? opts.at[n - 1] : NaN;
+  const end = opts.until > lastAt ? opts.until : lastAt;
+  const at = timePositions(opts.at, n, end);
+  const ticks = at && Array.isArray(opts.ticks) ? opts.ticks : [];
 
   // Per-point radius array. Most points are size 0 (hidden); marker
   // indexes get a chunky pip.
@@ -349,13 +371,32 @@ export function lineChart(canvas, opts) {
     }
   }
 
+  let data = opts.values;
+  if (at) {
+    // Holding a value adds a point, so the per-point arrays grow with it.
+    data = opts.values.map((y, i) => ({ x: at[i], y }));
+    const hold = (i, x) => {
+      data.splice(i + 1, 0, { x, y: opts.values[i] });
+      pointRadiusArr.splice(i + 1, 0, 0);
+      pointBgArr.splice(i + 1, 0, color);
+      pointBorderArr.splice(i + 1, 0, t.surface);
+    };
+    // Back to front, so an insertion never moves an index still to come.
+    if (end > lastAt) hold(n - 1, end);
+    const held = Array.isArray(opts.held) ? opts.held : [];
+    for (let i = n - 2; i >= 0; i--) if (held.includes(i)) hold(i, at[i + 1]);
+  }
+
   const datasets = [
     {
-      data: opts.values,
+      data,
       borderColor: color,
       backgroundColor: wantsFill ? withAlpha(color, 0.18) : "transparent",
       borderWidth: 3,
       tension: 0.25,
+      // Unevenly spaced points make the default curve dip past the data
+      // where a long flat stretch meets a quick change.
+      ...(at ? { cubicInterpolationMode: "monotone" } : {}),
       pointRadius: pointRadiusArr,
       pointBackgroundColor: pointBgArr,
       pointBorderColor: pointBorderArr,
@@ -369,8 +410,10 @@ export function lineChart(canvas, opts) {
   // of a multi-day window. Always thin + dashed + muted so it reads
   // as background context, not data the eye should track first.
   if (opts.overlay && Array.isArray(opts.overlay.values) && opts.overlay.values.length >= 2) {
+    const ov = opts.overlay.values;
     datasets.push({
-      data: opts.overlay.values,
+      // Overlay values carry no times of their own: spread them evenly.
+      data: at ? ov.map((y, i) => ({ x: at[0] + ((end - at[0]) * i) / (ov.length - 1), y })) : ov,
       borderColor: opts.overlay.color || t.textMuted,
       borderWidth: 1.5,
       borderDash: [3, 3],
@@ -446,7 +489,7 @@ export function lineChart(canvas, opts) {
             ctx.textBaseline = "middle";
             for (const m of markers) {
               if (!Number.isFinite(m.index) || !m.label) continue;
-              const x = xScale.getPixelForValue(m.index);
+              const x = xScale.getPixelForValue(at ? at[m.index] : m.index);
               const y = yScale.getPixelForValue(opts.values[m.index]);
               const placeAbove = m.position === "above";
               const label = String(m.label);
@@ -489,6 +532,16 @@ export function lineChart(canvas, opts) {
       layout: { padding: { top: hasAboveMarker ? MARKER_LABEL_H + MARKER_LABEL_GAP : 0 } },
       scales: {
         x: {
+          ...(at
+            ? {
+                type: "linear",
+                min: at[0],
+                max: end,
+                afterBuildTicks(axis) {
+                  axis.ticks = ticks.map((k) => ({ value: k.at }));
+                },
+              }
+            : {}),
           ticks: {
             color: t.textMuted,
             font: { family: t.fontFamily, weight: 700, size: 10 },
@@ -499,8 +552,8 @@ export function lineChart(canvas, opts) {
             autoSkip: false,
             maxRotation: 0,
             callback(value, index) {
-              const lbl = this.getLabelForValue(value);
-              const total = opts.values.length;
+              const lbl = at ? (ticks[index]?.label ?? "") : this.getLabelForValue(value);
+              const total = at ? ticks.length : opts.values.length;
               // Show roughly 6 labels evenly across the axis so a long
               // series doesn't get one tick per point, and fewer than
               // that when the labels are wide (dates, weekday + clock)
