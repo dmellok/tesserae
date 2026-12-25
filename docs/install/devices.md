@@ -117,6 +117,7 @@ This keeps the office quiet from Friday 20:00 through Monday 08:00.
 **Sleep through quiet hours** keeps battery-powered screens asleep until the window ends.
 By default, they keep waking at their normal interval even when there are no updates.
 The trade-off: with this on, a manual push made during the window isn't seen until the window ends.
+That includes a push made after the screen's last check-in before the window.
 
 Always-on screens are unaffected. Any client that follows `next_poll_s` supports this without extra device setup.
 
