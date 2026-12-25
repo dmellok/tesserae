@@ -184,9 +184,16 @@ def _broker_configured() -> bool:
     return bool(url)
 
 
-def _firmware_updates_available() -> int:
-    """Count device kinds where at least one registered instance is on an
-    older firmware than the aggregator reports.
+def _firmware_updates_available(target_device_id: str = "") -> int:
+    """Count device kinds with a registered instance on an older firmware
+    than the aggregator reports.
+
+    When ``target_device_id`` is set (per-device push render), only that
+    display counts, so the mark on a bar is about the display it is drawn
+    on: another display a version behind, or an old entry left by a
+    re-flash, no longer raises it there. Empty target (editor preview /
+    virtual panel push) keeps the count across every registered display,
+    as the battery and Wi-Fi chips do.
 
     Skips the lookup entirely when the master ``settings.app.online_features``
     switch is off (no outbound api.tesserae.ink calls). Otherwise reads the
@@ -203,6 +210,8 @@ def _firmware_updates_available() -> int:
     outdated_kinds: set[str] = set()
     for device in devices.all():
         if device.kind_of is None:
+            continue
+        if target_device_id and device.id != target_device_id:
             continue
         parsed = (status_cache.get(device.id) or {}).get("parsed") or {}
         current_fw = parsed.get("fw_version")
@@ -294,7 +303,9 @@ def fetch(
         "broker_available": _broker_configured() if _bool("show_broker", True) else False,
         "version": version,
         "firmware_updates": (
-            _firmware_updates_available() if _bool("show_firmware_updates", True) else 0
+            _firmware_updates_available(target_device_id)
+            if _bool("show_firmware_updates", True)
+            else 0
         ),
         # Aggregate-only install identifier for the update-check fetch. Withheld
         # entirely when online features are off.

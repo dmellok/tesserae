@@ -132,3 +132,52 @@ def test_fetch_defaults_environment_visibility_to_on() -> None:
     assert payload["units"] == "metric"
     assert payload["temperature_c"] == 25.4
     assert payload["humidity_pct"] == 58.2
+
+
+class _Dev:
+    def __init__(self, device_id: str, kind: str | None) -> None:
+        self.id, self.kind_of = device_id, kind
+
+
+class _Registry:
+    def __init__(self, devices: list[_Dev]) -> None:
+        self._devices = devices
+
+    def all(self) -> list[_Dev]:
+        return self._devices
+
+
+def _fw_app(monkeypatch: Any) -> Flask:
+    from app import firmware_check
+
+    app = _app(
+        {
+            "hall": {"parsed": {"fw_version": "1.74.0"}},
+            "old_entry": {"parsed": {"fw_version": "1.72.0"}},
+        }
+    )
+    app.config["DEVICE_REGISTRY"] = _Registry(
+        [_Dev("hall", "seeed_reterminal_e1004"), _Dev("old_entry", "seeed_reterminal_e1004")]
+    )
+    latest = firmware_check.FirmwareInfo(
+        version="1.74.0", released_at="", url="", notes_headline="", assets=(), descriptor_url=""
+    )
+    monkeypatch.setattr(firmware_check, "latest_for_kind", lambda kind, **kw: latest)
+    monkeypatch.setattr(server, "_online_enabled", lambda: True)
+    return app
+
+
+def test_the_firmware_mark_is_about_the_display_the_bar_is_sent_to(monkeypatch: Any) -> None:
+    # A display on the newest firmware showed the mark because another entry,
+    # left by a re-flash, still said an older one.
+    app = _fw_app(monkeypatch)
+    with app.app_context():
+        assert server._firmware_updates_available("hall") == 0
+        assert server._firmware_updates_available("old_entry") == 1
+        assert server._firmware_updates_available("nobody") == 0
+
+
+def test_the_firmware_mark_in_a_preview_counts_every_display(monkeypatch: Any) -> None:
+    app = _fw_app(monkeypatch)
+    with app.app_context():
+        assert server._firmware_updates_available() == 1

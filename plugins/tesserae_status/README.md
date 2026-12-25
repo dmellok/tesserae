@@ -132,4 +132,6 @@ derived from the request IP. See
 disclosure.
 
 The *firmware updates* chip reads Tesserae's in-process firmware
-cache, so this widget makes no additional network calls for it.
+cache, so this widget makes no additional network calls for it. On a
+display it is about that display alone; the editor preview counts every
+registered display.
