@@ -6,8 +6,11 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+## [0.580.0], 2026-12-26
+
 ### Added
 
+- The What's new dialog shows this release: the TRMNL button going on to the next dashboard, History charts spaced by time, quiet hours covering the next wake, a lineup drawing each dashboard at its turn, and the firmware mark on the status bar being about its own display.
 - Paired Companion apps can switch a reTerminal E1003 or Sticky between
   ordinary frames and its saved native panel. The display applies the change
   on its next check-in and keeps the panel for later.
