@@ -54,7 +54,7 @@ import time
 import unicodedata
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 from flask import Blueprint, Flask, current_app, jsonify, request
 from werkzeug.wrappers import Response
@@ -349,6 +349,26 @@ def _canonical_id(device_id: Any) -> str:
     every lookup has to normalise the same way or a device that keeps a
     mixed-case id 404s on every request (issue #128)."""
     return str(device_id or "").strip().lower()
+
+
+def _device_base_url() -> str:
+    """The origin for an address handed back to the device that is asking.
+
+    ``request.url_root`` carries the Public URL setting when one is set,
+    which is right for a device that reaches the server through that
+    address. A device that polls the server directly (its LAN address,
+    while the Public URL names a reverse proxy) must be sent back to the
+    address it polled: the proxy may ask for a sign-in the device cannot
+    give, and it then downloads a web page in place of its frame. So the
+    Public URL is used only when the request arrived on the same host.
+    """
+    public = request.url_root.rstrip("/")
+    polled = str(request.environ.get("tesserae.request_origin") or "").rstrip("/")
+    if not polled:
+        return public
+    if urlsplit(polled).hostname == urlsplit(public).hostname:
+        return public
+    return f"{polled}{request.script_root}".rstrip("/")
 
 
 def _error(status: int, message: str, **extra: Any) -> Response:
@@ -1328,7 +1348,7 @@ def get_frame(device_id: str) -> Response:
         latest_ext = (push_mgr.latest_render_for(device.id) or {}).get("ext") if push_mgr else None
         if latest_ext:
             held_path = f"/renders/{_normalize_digest(if_none_match)}.{latest_ext}"
-            held_url = f"{request.url_root.rstrip('/')}{held_path}"
+            held_url = f"{_device_base_url()}{held_path}"
             held_sig = sign_render_query(current_app.secret_key, held_path)
             resp.headers["Content-Location"] = f"{held_url}?{held_sig}" if held_sig else held_url
         return resp
@@ -1364,7 +1384,7 @@ def get_frame(device_id: str) -> Response:
     # (issue #151). The signature is bound to this exact path + a timestamp;
     # on a LAN install it's harmless (the private-client check passes first).
     render_path = f"/renders/{latest['filename']}"
-    image_url = f"{request.url_root.rstrip('/')}{render_path}"
+    image_url = f"{_device_base_url()}{render_path}"
     sig_query = sign_render_query(current_app.secret_key, render_path)
     if sig_query:
         image_url = f"{image_url}?{sig_query}"
@@ -1425,7 +1445,7 @@ def get_frame(device_id: str) -> Response:
             settings = _settings().get_for_runtime(
                 "renderers", renderer.id, renderer.manifest.get("settings", [])
             )
-            base_url = request.url_root.rstrip("/")
+            base_url = _device_base_url()
             extra = renderer.payload(latest["digest"], base_url, settings=settings)
             # REST-shape keys win (the renderer.payload() ``url`` matches
             # ``image_url`` anyway since base_url is the same).
@@ -1734,7 +1754,7 @@ def get_frames_index(device_id: str) -> Response:
         return err  # type: ignore[return-value]
 
     token = _request_token(allow_query=True)
-    base = request.url_root.rstrip("/")
+    base = _device_base_url()
     # ``button=refresh`` so picking this item re-renders rather than handing
     # back whatever was last stored. Without it the picker is a link to a
     # frame that may be hours old, which reads as the download being broken.
