@@ -1,7 +1,7 @@
 {
   "tesserae_compat": "1.x",
   "name": "Tesserae, Status Bar",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "kind": "widget",
   "locales": ["en", "cs", "de", "es", "fr", "it", "lt", "nb", "nl", "pl", "pt", "sk", "sv", "zh-CN", "zh-TW"],
   "description": "Dashboard status strip: identity on the left, ambient device telemetry on the right. Renders as a thin bar (48, 36 or 24 px tall), a column down one side (72, 56 or 40 px wide) or a resizable block, and the dashboard's own bar can be drawn over the content instead of taking room from it; the title and each chip switch between icon+text, icon-only, or text-only, and the icon and title can be left out. Temperature and humidity come from the target panel's status heartbeat. Auto-contrasts against a freeform background colour so it stays legible on 1-bit, 4-colour, and Spectra 6 panels. Update chips (app version, panel firmware) surface as a badge dot or accent text, never colour alone.",
@@ -306,7 +306,7 @@
       "label": "Firmware update",
       "default": true,
       "advanced": true,
-      "help": "Appears only when at least one bound device kind has a newer firmware known to Tesserae AND the master Online features switch is on in Settings -> System. Renders as \"FW\" with badge / accent sub. Nothing renders when everything is up to date."
+      "help": "Appears only when the display the bar is sent to has a newer firmware known to Tesserae (in the editor preview, when any registered display has) AND the master Online features switch is on in Settings -> System. Renders as \"FW\" with badge / accent sub. Nothing renders when everything is up to date."
     }
   ],
   "render": {
