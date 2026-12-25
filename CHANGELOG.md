@@ -6,6 +6,12 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+### Added
+
+- Paired Companion apps can switch a reTerminal E1003 or Sticky between
+  ordinary frames and its saved native panel. The display applies the change
+  on its next check-in and keeps the panel for later.
+
 ### Fixed
 
 - A display that checks in on the server's own address gets its picture from that address when a **Public URL** is set. The picture's address was built from the Public URL for every display, so one pointed straight at the server (`http://192.168.1.50:8765`, say) was still sent through the reverse proxy for the picture. Where the proxy asks for a sign-in, the display downloaded the sign-in page, refused to paint it and stayed on the Tesserae logo while showing as online. A display that checks in through the Public URL is sent there as before.

@@ -148,6 +148,7 @@ _REMINDER_PRIORITIES = frozenset(("none", "low", "medium", "high"))
 FEATURES = (
     "devices",
     "device_setup",
+    "device_display_mode",
     "device_mode_observations",
     "device_status_observations",
     "dashboards",
@@ -1117,6 +1118,103 @@ def lookup_device() -> Any:
     ]
     # Duplicate registry identities cannot establish an association either.
     return jsonify({"device_id": matches[0] if len(matches) == 1 else None})
+
+
+def _native_unavailable(device: Device, panel_name: str | None) -> str | None:
+    from app import native_routes
+    from app.semver import parse_version
+
+    # These two e-paper builds can switch back to frames. A touch panel
+    # alone is insufficient (some LCD builds only run the native UI).
+    if device.kind_of not in ("seeed_reterminal_e1003", "seeed_reterminal_sticky"):
+        return "unsupported_device"
+    if not native_routes.is_on():
+        return "feature_disabled"
+    # Parsed status merges older readings, including native: 0 after a
+    # downgrade. The hub tracks presence in the latest raw REST heartbeat.
+    # Zero is a valid scene format, so checking its truthiness fails too.
+    known = current_app.config["NATIVE_HUB"].firmware(device.id)
+    if known is None:
+        return "firmware_unknown"
+    if not known["native"]:
+        return "unsupported_firmware"
+    parsed = _device_status().get(device.id, {}).get("parsed", {})
+    fw = parsed.get("fw_version") if isinstance(parsed, dict) else None
+    # Local firmware builds may carry a suffix such as 1.74.0-dev.
+    version = parse_version(re.split(r"[-+]", fw, maxsplit=1)[0]) if isinstance(fw, str) else None
+    if not version or len(version) != 3:
+        return "firmware_unknown"
+    schema = parsed.get("native")
+    if version < (1, 69, 0) or type(schema) is not int or schema < 0:
+        return "unsupported_firmware"
+    if panel_name is None:
+        return "no_panel"
+    return None
+
+
+def _device_display_mode(device: Device) -> dict[str, Any]:
+    from app import native_routes
+
+    active = native_routes.active_panel(device)
+    name = next((p["name"] for p in native_routes.panels(device) if p["id"] == active), None)
+    if name is not None:
+        # An empty editor has a demo scene even before its first save.
+        scene = native_routes.load_scene(device, active)
+        if scene is native_routes.DEFAULT_SCENE or native_routes.scene_problem(scene):
+            name = None
+    reason = _native_unavailable(device, name)
+    return {
+        "device_id": device.id,
+        "mode": "native" if native_routes.device_enabled(device) else "frames",
+        "can_enable_native": reason is None,
+        "unavailable_reason": reason,
+        "panel_name": name,
+    }
+
+
+@bp.get("/devices/<device_id>/display-mode")
+@_require_companion("devices:read", "dashboards:read")
+def get_device_display_mode(device_id: str) -> Any:
+    """The server's selection. A sleeping display can still show its old frame."""
+    device = _devices().get(device_id)
+    if device is None or device.kind_of is None:
+        return _error("not_found", "Display not found.", 404)
+    response = jsonify(_device_display_mode(device))
+    response.cache_control.no_store = True
+    return response
+
+
+@bp.put("/devices/<device_id>/display-mode")
+@_require_companion("devices:read", "dashboards:read", "device_setup:write")
+def set_device_display_mode(device_id: str) -> Any:
+    """Toggle the selected panel for one display, keeping its content and schedule."""
+    from app import native_routes
+
+    device = _devices().get(device_id)
+    if device is None or device.kind_of is None:
+        return _error("not_found", "Display not found.", 404)
+    body = request.get_json(silent=True)
+    if (
+        not isinstance(body, dict)
+        or set(body) != {"mode"}
+        or body["mode"] not in ("frames", "native")
+    ):
+        return _error("invalid_request", "Supply a display mode of frames or native.", 400)
+    view = _device_display_mode(device)
+    if view["unavailable_reason"] == "unsupported_device":
+        return _error("native_unavailable", "This display cannot switch display modes.", 409)
+    if body["mode"] == "native" and not view["can_enable_native"]:
+        return _error("native_unavailable", "This display cannot enable its native panel.", 409)
+    # An explicit frames command also recovers a device left in native mode
+    # when the server lost its settings. Otherwise the heartbeat omits native.
+    if body["mode"] != view["mode"] or (
+        body["mode"] == "frames" and native_routes.status_native(device) is None
+    ):
+        native_routes.set_device_enabled(device, body["mode"] == "native")
+        view["mode"] = body["mode"]
+    response = jsonify(view)
+    response.cache_control.no_store = True
+    return response
 
 
 @bp.put("/devices/<device_id>/mode-observation")
