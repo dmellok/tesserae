@@ -191,6 +191,11 @@ def dashboard_summary(page: Any, device_id: str | None = None) -> dict[str, Any]
     }
 
 
+# The device settings that say how often a display checks in, as in
+# app.page_cadence._INTERVAL_FIELDS
+_CHECKIN_FIELDS = ("sleep_interval_s", "refresh_rate_s")
+
+
 def display_caps(device: Any) -> dict[str, Any]:
     """Which lineup options do something on ``device``, and when it wakes.
 
@@ -230,7 +235,9 @@ def display_caps(device: Any) -> dict[str, Any]:
     except Exception:
         reach, mode = None, MODE_UNKNOWN
     schema = (getattr(device, "manifest", None) or {}).get("config_schema") or {}
-    checks_in = isinstance(schema, dict) and "sleep_interval_s" in schema
+    # A TRMNL sets how often it polls with refresh_rate_s, a sleeper with
+    # sleep_interval_s: either one says it checks in (#793)
+    checks_in = isinstance(schema, dict) and any(f in schema for f in _CHECKIN_FIELDS)
     sleeps = mode == MODE_SLEEPS or (mode == MODE_UNKNOWN and checks_in)
     out: dict[str, Any] = {
         "meural_swipe": getattr(device, "kind_of", None) == "meural",

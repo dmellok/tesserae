@@ -350,12 +350,16 @@ def _checkin_gap_s(device: Any, entry: Any, stored: Any, sign_view: Any = None) 
 
     if isinstance(sign_view, dict) and (measured := positive(sign_view.get("checkin_gap_s"))):
         return measured
-    if isinstance(stored, dict) and (configured := positive(stored.get("sleep_interval_s"))):
-        return configured
+    # A TRMNL's cadence is its refresh_rate_s (#793)
+    fields = ("sleep_interval_s", "refresh_rate_s")
+    for field in fields:
+        if isinstance(stored, dict) and (configured := positive(stored.get(field))):
+            return configured
     schema = getattr(device, "config_schema", None)
-    spec = schema.get("sleep_interval_s") if isinstance(schema, dict) else None
-    if isinstance(spec, dict) and (default := positive(spec.get("default"))):
-        return default
+    for field in fields:
+        spec = schema.get(field) if isinstance(schema, dict) else None
+        if isinstance(spec, dict) and (default := positive(spec.get("default"))):
+            return default
     return positive(getattr(entry, "last_sleep_interval_s", None))
 
 

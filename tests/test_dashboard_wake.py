@@ -74,6 +74,18 @@ def test_each_bound_display_says_how_often_it_wakes_and_where_to_change_it(app: 
     assert rows["desk"]["url"] == "/settings/devices/desk#timing"
 
 
+def test_a_trmnl_wakes_at_its_refresh_rate(app: Flask) -> None:
+    # #793: a TRMNL sets its cadence with refresh_rate_s, not
+    # sleep_interval_s, and said "stays on" although it deep-sleeps.
+    _register(app, "trmnl", kind="trmnl_client", refresh_rate_s=300)
+    _register(app, "fresh", kind="trmnl_client")
+    app.config["PAGE_STORE"].save(Page(id="a", name="A", device_ids=["trmnl", "fresh"]))
+    rows = {r["id"]: r for r in _rows(app, "a")}
+    assert (rows["trmnl"]["sleeps"], rows["trmnl"]["text"]) == (True, "every 5 min")
+    # Not set yet: the manifest's default, 60 s
+    assert (rows["fresh"]["wake_minutes"], rows["fresh"]["text"]) == (1, "every 1 min")
+
+
 def test_the_interval_shown_is_the_displays_not_a_stored_dashboard_value(app: Flask) -> None:
     _register(app, "door", sleep_interval_s=900, always_on=False)
     app.config["PAGE_STORE"].save(
