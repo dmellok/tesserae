@@ -14,6 +14,7 @@ signal about the real buffer to rotate onto.
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 
 import pytest
@@ -338,3 +339,53 @@ def test_public_poll_says_why_the_image_will_be_refused(
         assert c.get("/api/display", **poll).status_code == 200
         assert c.get("/api/display", headers={"Access-Token": "abcde"}).status_code == 200
     assert "Allow REST clients" not in caplog.text
+
+
+class _StepRecorder:
+    def __init__(self, delay_s: float = 0.0) -> None:
+        self.calls: list[dict] = []
+        self.delay_s = delay_s
+
+    def step(self, **kwargs) -> None:
+        self.calls.append(kwargs)
+        time.sleep(self.delay_s)
+
+
+def test_button_wake_steps_to_the_next_page(app_with_trmnl: Flask) -> None:
+    app = app_with_trmnl
+    app.config["BUTTON_SERVICE"] = steps = _StepRecorder()
+    assert _poll(app, {"Update-Source": "EXT0"}) == 200
+    assert [(c["device_id"], c["forward"]) for c in steps.calls] == [("trmnl_kindle", True)]
+
+
+def test_timer_wake_leaves_the_page_alone(app_with_trmnl: Flask) -> None:
+    app = app_with_trmnl
+    app.config["BUTTON_SERVICE"] = steps = _StepRecorder()
+    assert _poll(app, {"Update-Source": "timer"}) == 200
+    assert _poll(app, {}) == 200
+    assert steps.calls == []
+
+
+def test_unknown_token_cannot_step(app_with_trmnl: Flask) -> None:
+    app = app_with_trmnl
+    app.config["BUTTON_SERVICE"] = steps = _StepRecorder()
+    resp = app.test_client().get(
+        "/api/display", headers={"Access-Token": "nope", "Update-Source": "EXT0"}
+    )
+    assert resp.status_code == 404
+    assert steps.calls == []
+
+
+def test_slow_step_answers_in_time_and_a_retry_joins_it(
+    app_with_trmnl: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app import trmnl_api
+
+    monkeypatch.setattr(trmnl_api, "BUTTON_STEP_WAIT_S", 0.05)
+    app = app_with_trmnl
+    app.config["BUTTON_SERVICE"] = steps = _StepRecorder(delay_s=1.0)
+    headers = {"Access-Token": "abcde", "Update-Source": "EXT0"}
+    for _ in range(2):
+        body = app.test_client().get("/api/display", headers=headers).get_json()
+        assert body["refresh_rate"] == trmnl_api.BUTTON_RETRY_S
+    assert len(steps.calls) == 1
