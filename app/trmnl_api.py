@@ -38,6 +38,7 @@ from __future__ import annotations
 import io
 import json
 import logging
+import threading
 import time
 from typing import Any
 
@@ -629,6 +630,53 @@ def _follow_firmware_renderer(device: Device) -> Device:
 # -- routes -------------------------------------------------------------
 
 
+# The firmware reports why it woke in ``Update-Source``: "timer" for a scheduled
+# poll, the GPIO wake source ("EXT0", "GPIO"...) for a press on its button.
+BUTTON_WAKE_SOURCES = frozenset({"ext0", "ext1", "gpio", "button"})
+# The firmware gives up on /api/display after 15 s, so answer before that.
+BUTTON_STEP_WAIT_S = 10.0
+BUTTON_RETRY_S = 5
+_button_steps: dict[str, threading.Thread] = {}
+_button_steps_lock = threading.Lock()
+
+
+def _woken_by_button() -> bool:
+    return (request.headers.get("Update-Source") or "").strip().lower() in BUTTON_WAKE_SOURCES
+
+
+def _step_on_button_wake(device_id: str) -> bool:
+    """Move the display to its next page because its button woke it. Returns
+    False when the page is still rendering after ``BUTTON_STEP_WAIT_S``. A
+    request that lands while a step is running (a client retry) joins it
+    instead of skipping a page."""
+    service = current_app.config.get("BUTTON_SERVICE")
+    if service is None:
+        return True
+    app = current_app._get_current_object()  # type: ignore[attr-defined]
+
+    def _run() -> None:
+        try:
+            with app.app_context():
+                service.step(
+                    device_id=device_id,
+                    forward=True,
+                    source="trmnl_button",
+                    lock_timeout_s=20.0,
+                    settle_max_s=45.0,
+                )
+        except Exception:
+            logger.exception("trmnl: button step failed for device=%s", device_id)
+
+    with _button_steps_lock:
+        thread = _button_steps.get(device_id)
+        if thread is None or not thread.is_alive():
+            thread = threading.Thread(target=_run, name="tesserae-trmnl-button", daemon=True)
+            _button_steps[device_id] = thread
+            thread.start()
+    thread.join(BUTTON_STEP_WAIT_S)
+    return not thread.is_alive()
+
+
 @bp.get("/api/display")
 def display() -> Response | tuple[Response, int]:
     """Steady-state polling endpoint. The client polls; we hand back a
@@ -715,6 +763,11 @@ def display() -> Response | tuple[Response, int]:
             _adopt_reported_panel(device, *reported)
         except Exception:
             logger.exception("trmnl: panel adoption failed for device=%s", device.id)
+
+    if _woken_by_button() and not _step_on_button_wake(device.id):
+        # The next page is still being drawn: serve the current frame and have
+        # the client come straight back for the new one.
+        refresh_rate = BUTTON_RETRY_S
 
     # Real render path: PushManager records the most recent successful
     # publish per device. Serve that artifact (already on disk under

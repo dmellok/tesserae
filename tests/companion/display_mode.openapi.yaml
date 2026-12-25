@@ -1,0 +1,84 @@
+# Layered through contract_errata.py until the next contract refresh.
+paths:
+  /api/app/v1/devices/{device_id}/display-mode:
+    parameters:
+      - $ref: "#/components/parameters/DeviceID"
+    get:
+      tags: [Displays]
+      operationId: getCompanionDeviceDisplayMode
+      summary: Read the selected Wi-Fi content and native panel availability
+      description: Requires device_display_mode, devices:read and dashboards:read.
+      responses:
+        "200":
+          description: Selection stored on the server.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeviceDisplayMode"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    put:
+      tags: [Displays]
+      operationId: setCompanionDeviceDisplayMode
+      summary: Choose the content for the next Wi-Fi heartbeat
+      description: >-
+        Requires device_display_mode, devices:read, dashboards:read and device_setup:write.
+        Selecting frames preserves the saved native panel. Unsupported devices
+        reject both selections. On 409 native_unavailable, read the current
+        availability before retrying.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DeviceDisplayModeRequest"
+      responses:
+        "200":
+          description: Saved selection awaiting the next Wi-Fi heartbeat.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeviceDisplayMode"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+schemas:
+  DeviceDisplayModeRequest:
+    type: object
+    additionalProperties: false
+    required: [mode]
+    properties:
+      mode:
+        type: string
+        enum: [frames, native]
+  DeviceDisplayMode:
+    type: object
+    additionalProperties: false
+    required: [device_id, mode, can_enable_native, unavailable_reason, panel_name]
+    properties:
+      device_id:
+        type: string
+        minLength: 1
+      mode:
+        type: string
+        enum: [frames, native]
+      can_enable_native:
+        type: boolean
+      unavailable_reason:
+        type: string
+        nullable: true
+        enum: [feature_disabled, unsupported_firmware, firmware_unknown, no_panel, unsupported_device, null]
+      panel_name:
+        type: string
+        nullable: true

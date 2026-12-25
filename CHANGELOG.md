@@ -6,12 +6,20 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+### Added
+
+- Paired Companion apps can switch a reTerminal E1003 or Sticky between
+  ordinary frames and its saved native panel. The display applies the change
+  on its next check-in and keeps the panel for later.
+
 ### Fixed
 
 - **Sleep through quiet hours** also covers a wake that would fall inside quiet hours when the display checks in before they start. Only a display already inside them was told to sleep to the end, so one that sleeps a day at a time, with Sunday quiet all day, checked in on Saturday morning and was told to come back on Sunday, when it found no Wi-Fi. It now comes back on Monday. A touch panel with **Touch off during quiet hours** on still wakes once inside them, as that is when it is told to turn touch off (#797).
+- The button on a TRMNL display (firmware pointed at this server) goes on to the next dashboard in its lineup. The press woke the display, but the server did not read the wake reason it sends (`Update-Source`), so the same dashboard came back and the button looked broken. A dashboard that takes more than 10 seconds to draw is collected on a second check-in 5 seconds later, because the firmware stops waiting after 15. (#801)
 - A display that checks in on the server's own address gets its picture from that address when a **Public URL** is set. The picture's address was built from the Public URL for every display, so one pointed straight at the server (`http://192.168.1.50:8765`, say) was still sent through the reverse proxy for the picture. Where the proxy asks for a sign-in, the display downloaded the sign-in page, refused to paint it and stayed on the Tesserae logo while showing as online. A display that checks in through the Public URL is sent there as before.
 - A lineup with **Ready for button presses** off draws each dashboard again when its turn comes. It kept one picture of each dashboard, drawn the first time a display asked for the lineup's frames or the lineup was sent, and showed that same picture at every turn from then on, so a dashboard taking turns every 6 hours could still be showing a picture drawn days before. A lineup with Ready for button presses set to a time was not affected.
 - A battery display that wakes on the clock no longer wakes twice for every lineup change. With Wake on the clock on and a lineup that changes at the same moments (a 30 minute sleep and 30 minutes a dashboard, say), the display checked in just before the new dashboard could be sent, collected the old one, and was called back about a minute later for the new one, so the battery chart showed two wakes each time. A lineup that sends just before a wake now sends the dashboard whose turn starts as the display paints, when the wake falls within two minutes before the change. The display wakes once and shows the new dashboard on the clock.
+- A TRMNL bound to a dashboard shows how often it wakes. The Dashboards page said its **Display sleep interval** "stays on", although a TRMNL sleeps between polls, because only a `sleep_interval_s` setting counted as a wake interval and a TRMNL sets its cadence with **Refresh rate** (`refresh_rate_s`). It now reads "every 5 min" for a refresh rate of 300 s, and the warning that a dashboard is sent or redrawn more often than the display wakes (#629) covers a TRMNL too (#793).
 
 ## [0.579.0], 2026-12-19
 
