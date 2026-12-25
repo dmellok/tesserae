@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300" width="480" height="300" role="img" aria-label="Two displays with status bars: the one on the newest firmware shows no mark, and the one on older firmware shows the firmware mark">
+  <title>Two displays with status bars: the one on the newest firmware shows no mark, and the one on older firmware shows the firmware mark</title>
+  <rect width="480" height="300" fill="#f1ece1"/>
+  <rect x="36" y="66" width="190" height="150" fill="#111111"/>
+  <rect x="46" y="76" width="170" height="130" fill="#fffdf8"/>
+  <rect x="46" y="76" width="170" height="26" fill="#f1ece1"/>
+  <text x="56" y="94" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="800" fill="#111111" text-anchor="start">09:41</text>
+  <rect x="182" y="84" width="22" height="11" fill="none" stroke="#111111" stroke-width="2"/>
+  <rect x="185" y="87" width="12" height="5" fill="#111111"/>
+  <rect x="60" y="118" width="60" height="70" fill="#cfc8b8"/>
+  <rect x="132" y="124" width="66" height="6" fill="#111111"/>
+  <rect x="132" y="140" width="48" height="6" fill="#111111"/>
+  <text x="36" y="240" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="800" fill="#111111" text-anchor="start">Kitchen</text>
+  <text x="36" y="258" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="700" fill="#55524b" text-anchor="start">newest firmware</text>
+  <rect x="254" y="66" width="190" height="150" fill="#111111"/>
+  <rect x="264" y="76" width="170" height="130" fill="#fffdf8"/>
+  <rect x="264" y="76" width="170" height="26" fill="#f1ece1"/>
+  <text x="274" y="94" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="800" fill="#111111" text-anchor="start">09:41</text>
+  <rect x="400" y="84" width="22" height="11" fill="none" stroke="#111111" stroke-width="2"/>
+  <rect x="403" y="87" width="12" height="5" fill="#111111"/>
+  <rect x="358" y="81" width="34" height="17" fill="#f5d400"/>
+  <text x="375" y="94" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="800" fill="#111111" text-anchor="middle">FW</text>
+  <rect x="278" y="118" width="60" height="70" fill="#cfc8b8"/>
+  <rect x="350" y="124" width="66" height="6" fill="#111111"/>
+  <rect x="350" y="140" width="48" height="6" fill="#111111"/>
+  <text x="254" y="240" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="800" fill="#111111" text-anchor="start">Hallway</text>
+  <text x="254" y="258" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="700" fill="#55524b" text-anchor="start">older firmware</text>
+</svg>

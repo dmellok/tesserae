@@ -77,6 +77,81 @@ class Entry:
 # Newest release first; within a release, in the order they are shown.
 ENTRIES: tuple[Entry, ...] = (
     Entry(
+        version="0.580.0",
+        key="trmnl-button",
+        tag="Displays",
+        title="The TRMNL button goes to the next dashboard",
+        body=(
+            "A press on the button of a TRMNL display pointed at this server "
+            "goes on to the next dashboard in its lineup. It used to bring the "
+            "same one back. The Dashboards page also shows how often a TRMNL "
+            "wakes, from its Refresh rate, and warns when a dashboard is sent "
+            "more often than that."
+        ),
+        where="The button on a TRMNL display, and Dashboards.",
+        image="trmnl-button.svg",
+        alt="A press on the button of a TRMNL display moves it from the Morning dashboard to the next one, Weather.",
+    ),
+    Entry(
+        version="0.580.0",
+        key="history-time",
+        tag="Widgets",
+        title="History charts keep the real time",
+        body=(
+            "The Home Assistant, History chart spaces its points by when they "
+            "were taken. A long stretch with no change, such as a night with no "
+            "solar production, is drawn flat at its real width, up to the "
+            "present. It used to be squeezed down to nothing."
+        ),
+        where="The Home Assistant, History widget.",
+        image="history-time.svg",
+        alt="A solar history chart rises through the day and then runs flat and wide through the night, instead of squeezing the night to nothing.",
+    ),
+    Entry(
+        version="0.580.0",
+        key="quiet-planned",
+        tag="Displays",
+        title="Quiet hours cover the next wake too",
+        body=(
+            "Sleep through quiet hours also holds back a wake that would land "
+            "inside quiet hours. A display that sleeps a day at a time, with "
+            "Sunday quiet all day, used to be told on Saturday to come back on "
+            "Sunday. It now comes back on Monday."
+        ),
+        where="Sleep through quiet hours, on the display's page.",
+        image="quiet-planned.svg",
+        alt="A week of daily wakes where the wake that would land on a quiet Sunday is skipped and the display comes back on Monday.",
+    ),
+    Entry(
+        version="0.580.0",
+        key="lineup-fresh",
+        tag="Send",
+        title="A lineup draws each dashboard at its turn",
+        body=(
+            "A lineup with Ready for button presses off draws each dashboard "
+            "again when its turn comes. It used to keep showing the first "
+            "picture it drew. A battery display that wakes on the clock also "
+            "wakes once, not twice, when the lineup changes at the same moment."
+        ),
+        where="A lineup's Ready for button presses setting.",
+        image="lineup-fresh.svg",
+        alt="A lineup of three dashboards taking turns, each drawn again when its turn comes, with the current one marked as drawn just now.",
+    ),
+    Entry(
+        version="0.580.0",
+        key="firmware-mark",
+        tag="Status bar",
+        title="The firmware mark is about this display",
+        body=(
+            "The firmware mark on the status bar shows only when the display "
+            "the bar is sent to has a firmware update waiting. It used to show "
+            "on every display whenever any one of them was behind."
+        ),
+        where="The status bar on a display.",
+        image="firmware-mark.svg",
+        alt="Two displays with status bars: the one on the newest firmware shows no mark, and the one on older firmware shows the firmware mark.",
+    ),
+    Entry(
         version="0.579.0",
         key="sticky-greys",
         tag="Experimental",

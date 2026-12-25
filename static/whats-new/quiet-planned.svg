@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300" width="480" height="300" role="img" aria-label="A week of daily wakes where the wake that would land on a quiet Sunday is skipped and the display comes back on Monday">
+  <title>A week of daily wakes where the wake that would land on a quiet Sunday is skipped and the display comes back on Monday</title>
+  <rect width="480" height="300" fill="#f1ece1"/>
+  <rect x="40" y="60" width="400" height="180" fill="#fffdf8"/>
+  <rect x="60" y="100" width="84" height="84" fill="#f1ece1"/>
+  <text x="102" y="92" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="800" fill="#111111" text-anchor="middle">Fri</text>
+  <circle cx="102" cy="142" r="14" fill="#f5d400"/>
+  <path d="M102 133v9l6 5" fill="none" stroke="#111111" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="152" y="100" width="84" height="84" fill="#f1ece1"/>
+  <text x="194" y="92" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="800" fill="#111111" text-anchor="middle">Sat</text>
+  <circle cx="194" cy="142" r="14" fill="#f5d400"/>
+  <path d="M194 133v9l6 5" fill="none" stroke="#111111" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="244" y="100" width="84" height="84" fill="#111111"/>
+  <text x="286" y="92" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="800" fill="#111111" text-anchor="middle">Sun</text>
+  <text x="286" y="138" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="800" fill="#fffdf8" text-anchor="middle">Quiet</text>
+  <text x="286" y="156" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="700" fill="#cfc8b8" text-anchor="middle">all day</text>
+  <rect x="336" y="100" width="84" height="84" fill="#f1ece1"/>
+  <text x="378" y="92" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="800" fill="#111111" text-anchor="middle">Mon</text>
+  <circle cx="378" cy="142" r="14" fill="#f5d400"/>
+  <path d="M378 133v9l6 5" fill="none" stroke="#111111" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M194 204v12h184v-12M370 204l8-8 8 8" fill="none" stroke="#111111" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" transform="translate(0 -6)"/>
+  <text x="286" y="232" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="700" fill="#55524b" text-anchor="middle">Saturday's check-in is told to come back on Monday</text>
+</svg>
