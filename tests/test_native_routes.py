@@ -1017,8 +1017,14 @@ def test_a_calendar_s_events_carry_what_a_page_about_one_shows(
 
 def test_a_sleeping_screen_wakes_as_often_as_its_scene_needs(app: Flask) -> None:
     page = {"id": "a", "root": {"type": "grid", "children": [{"type": "value", "bind": "t"}]}}
+    until_page = {
+        "id": "u",
+        "root": {"type": "col", "children": [{"type": "text", "until": "arrivals.0.at"}]},
+    }
     clock = {"id": "b", "root": {"type": "col", "children": [{"type": "clock"}]}}
     assert native_routes.wake_every_s({"pages": [page]}) == 900
+    assert native_routes.wake_every_s({"pages": [until_page]}) == 900
+    assert native_routes.wake_every_s({"pages": [until_page], "wake_every": 60}) == 60
     assert native_routes.wake_every_s({"pages": [page, clock]}) == 60
     assert native_routes.wake_every_s({"pages": [page, clock], "wake_every": 3600}) == 3600
     assert native_routes.wake_every_s({"pages": [page], "wake_every": 5}) == 30

@@ -6,6 +6,11 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+### Added
+
+- Each arrival from the **GTFS / GTFS-RT** widget now carries `"at"`, the absolute arrival or departure time in ISO 8601 with its UTC offset (live GTFS-RT prediction when present, scheduled otherwise, with the real calendar date for after-midnight `>= 24:00:00` trips and DST transitions), so native screens can bind `"until": "$.at"` directly (#804).
+- The native scene guide clarifies that `"until"`, `"since"`, and `"clock_of"` do not wake a sleeping e-paper screen each minute; it redraws them at its next `"wake_every"` or on a tap (setting `"wake_every": 60` trades battery for minute-by-minute updates) (#804).
+
 ## [0.580.0], 2026-12-26
 
 ### Added
