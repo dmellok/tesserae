@@ -60,32 +60,6 @@
       "help": "Auto matches the cell when a dashboard spans portrait and landscape frames. Match the frame always tries to match. Both keep squares and fall back to any picture. Portrait, Landscape and Square only show pictures of that shape. Split view pairs two portraits side by side in a wide cell or stacks two landscapes in a tall cell when the first picture is the opposite shape and a second is available."
     },
     {
-      "name": "pair_gap",
-      "type": "number",
-      "label": "Gap between pair",
-      "default": 2,
-      "placeholder": "2",
-      "min": 0,
-      "max": 100,
-      "advanced": true,
-      "show_if": {"orientation": "splitview"},
-      "help": "Space in pixels between the two pictures. Set to 0 to remove it."
-    },
-    {
-      "name": "pair_divider",
-      "type": "select",
-      "label": "Divider colour",
-      "default": "background",
-      "choices": [
-        {"value": "background", "label": "Background"},
-        {"value": "white", "label": "White"},
-        {"value": "black", "label": "Black"}
-      ],
-      "advanced": true,
-      "show_if": {"orientation": "splitview"},
-      "help": "Colour of the gap between the two pictures."
-    },
-    {
       "name": "mode",
       "type": "select",
       "label": "Order",
@@ -128,6 +102,32 @@
           "label": "Fit with blurred background"
         }
       ]
+    },
+    {
+      "name": "pair_gap",
+      "type": "number",
+      "label": "Gap between pair",
+      "default": 2,
+      "placeholder": "2",
+      "min": 0,
+      "max": 100,
+      "advanced": true,
+      "show_if": {"orientation": "splitview"},
+      "help": "Space in pixels between the two pictures. Set to 0 to remove it."
+    },
+    {
+      "name": "pair_divider",
+      "type": "select",
+      "label": "Divider colour",
+      "default": "background",
+      "choices": [
+        {"value": "background", "label": "Background"},
+        {"value": "white", "label": "White"},
+        {"value": "black", "label": "Black"}
+      ],
+      "advanced": true,
+      "show_if": {"orientation": "splitview"},
+      "help": "Colour of the gap between the two pictures."
     },
     {
       "name": "show_filename",
