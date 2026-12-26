@@ -230,17 +230,17 @@ def _target_size(raw_w: str | None, raw_h: str | None) -> tuple[int, int] | None
     return min(w, SIZED_MAX_EDGE), min(h, SIZED_MAX_EDGE)
 
 
-def _sized_path(
-    data_dir: Path, folder_name: str, filename: str, source: Path, target: tuple[int, int] | None
-) -> Path:
-    # Two different panes can use the same size and mtime. Keep the old
-    # cache only for unambiguous names. A legacy entry for "a_b.jpg"
-    # could have been created from "a b.jpg" or any other punctuation.
-    if re.fullmatch(r"[a-zA-Z0-9.-]+", filename):
-        stem = _thumb_path(data_dir, folder_name, filename, source).stem
-    else:
-        identity = hashlib.sha256(os.fsencode(source)).hexdigest()
-        stem = f"{identity}__{_thumb_version(source)}"
+def _source_stamp(stat: os.stat_result) -> list[int]:
+    return [stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size, stat.st_ino]
+
+
+def _sized_path(data_dir: Path, source: Path, target: tuple[int, int] | None) -> Path:
+    # Equal-sized panes must not share pixels across similar names or
+    # replacements that preserve timestamps. Match the orientation cache.
+    identity = hashlib.sha256(os.fsencode(source))
+    with contextlib.suppress(OSError):
+        identity.update(str(_source_stamp(source.stat())).encode())
+    stem = identity.hexdigest()
     size = f"{target[0]}x{target[1]}" if target else "full"
     return data_dir / SIZED_DIR / f"{stem}__{size}"
 
@@ -431,7 +431,7 @@ def _filter_by_orientation(
         entry = cache.get(key)
         # Split partners must still match after an external sync that kept
         # the previous timestamp. Legacy entries are refreshed on first use.
-        stamp = [stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size, stat.st_ino]
+        stamp = _source_stamp(stat)
         if not entry or entry.get("mtime") != mtime or (first_only and entry.get("stamp") != stamp):
             measured = _orientation_of(p)
             if measured is None:
@@ -898,9 +898,7 @@ def jpeg_copy_path(folder: str, filename: str) -> Path | None:
     if source is None:
         return None
     data_dir = _data_dir()
-    return _ensure_sized(
-        source, _sized_path(data_dir, folder, filename, source, None), None, always=True
-    )
+    return _ensure_sized(source, _sized_path(data_dir, source, None), None, always=True)
 
 
 def allowed_suffixes() -> frozenset[str]:
@@ -984,16 +982,12 @@ def blueprint() -> Blueprint:
         )
         if readable and source is not None and source.suffix.lower() in HEIF_SUFFIXES:
             # Never the file itself: nothing that asks here can draw it.
-            copy = _ensure_sized(
-                source, _sized_path(data_dir, folder, filename, source, target), target, always=True
-            )
+            copy = _ensure_sized(source, _sized_path(data_dir, source, target), target, always=True)
             if copy is None:
                 abort(404)
             return send_file(copy, conditional=True)
         if target is not None and readable and source is not None:
-            sized = _ensure_sized(
-                source, _sized_path(data_dir, folder, filename, source, target), target
-            )
+            sized = _ensure_sized(source, _sized_path(data_dir, source, target), target)
             if sized is not None:
                 return send_file(sized, conditional=True)
         return send_from_directory(target_dir, filename)

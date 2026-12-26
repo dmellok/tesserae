@@ -808,6 +808,18 @@ def test_split_distinct_partner_cache_keys(app, client):
             assert photo.size == (100, 200)
             assert photo.getpixel((5, 5))[channel] > 230
 
+    # An external album sync can preserve both file size and mtime.
+    for key, name in (("pair_primary_url", "a b.jpg"), ("pair_mate_url", "a_b.jpg")):
+        old_file = data / name
+        replacement = data / "replacement.jpg"
+        Image.new("RGB", (400, 800), "lime").save(replacement)
+        assert old_file.stat().st_size == replacement.stat().st_size
+        os.utime(replacement, (12345678, 12345678))
+        replacement.replace(old_file)
+        content, _ = _get_image(client, pair[key])
+        with Image.open(io.BytesIO(content)) as photo:
+            assert photo.getpixel((5, 5))[1] > 230
+
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIX filenames can contain arbitrary bytes")
 def test_split_skips_unaddressable_filenames(app):
