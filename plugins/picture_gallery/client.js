@@ -110,36 +110,39 @@ export default function render(shadow, ctx) {
     const primary = panes.firstElementChild;
     // The composer waits for render, then checks only images in the DOM.
     // Include a survivor's off-screen upgrade in that wait, with a limit.
-    const ready = [...panes.children].map(async (tile) => {
-      try {
-        await tile.querySelector(".pg-image").decode();
-      } catch {
-        if (!shadow.contains(tile)) return;
-        tile.remove();
-        panes.classList.remove("paired");
-        if (!panes.childElementCount) {
-          panes.className = "bleed-empty";
-          panes.textContent = t("no_images", "No images.");
-          return;
-        }
-        // The survivor now covers the cell. Keep the pane rendition until
-        // its replacement loads, including if the file has disappeared.
-        const survivor = panes.firstElementChild;
-        const url = survivor === primary ? data.url : data.pair_mate_full_url;
-        if (!url) return;
-        const full = new Image();
-        full.src = url;
+    const showPair = async () => {
+      // Changing a pane's source during decode rejects that decode, so let
+      // both settle before upgrading either photo to the full cell.
+      await Promise.all([...panes.children].map(async (tile) => {
         try {
-          await full.decode();
+          await tile.querySelector(".pg-image").decode();
         } catch {
-          return;
+          tile.remove();
         }
-        if (!shadow.contains(survivor)) return;
-        for (const img of survivor.querySelectorAll("img")) img.src = url;
+      }));
+      if (!shadow.contains(panes) || panes.childElementCount === 2) return;
+      panes.classList.remove("paired");
+      const survivor = panes.firstElementChild;
+      if (!survivor) {
+        panes.className = "bleed-empty";
+        panes.textContent = t("no_images", "No images.");
+        return;
       }
-    });
+      // Keep the pane rendition if the full-size request fails.
+      const url = survivor === primary ? data.url : data.pair_mate_full_url;
+      if (!url) return;
+      const full = new Image();
+      full.src = url;
+      try {
+        await full.decode();
+      } catch {
+        return;
+      }
+      if (!shadow.contains(survivor)) return;
+      for (const img of survivor.querySelectorAll("img")) img.src = url;
+    };
     return Promise.race([
-      Promise.all(ready),
+      showPair(),
       new Promise((resolve) => setTimeout(resolve, 5000)),
     ]);
   }
