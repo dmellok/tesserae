@@ -706,6 +706,21 @@ def test_split_sizes_the_image_to_each_pane(app, width, gap, pane):
         assert result[key].endswith(f"?w={pane}&h=100")
 
 
+def test_split_center_preserves_native_pixels(app):
+    server = _load_server()
+    data = app.config["PLUGIN_REGISTRY"].get("picture_gallery").data_dir
+    for name in ("a.jpg", "b.jpg"):
+        _seed_image(data, name, (600, 900))
+    result = server.fetch(
+        {"mode": "sequential", "orientation": "splitview", "scale": "center"},
+        {},
+        ctx={"data_dir": data, "cell_w": 800, "cell_h": 480, "preview": True},
+    )
+    assert result["pair_primary_url"] == result["url"]
+    assert result["pair_mate_url"] == result["pair_mate_full_url"]
+    assert all("?" not in result[key] for key in ("pair_primary_url", "pair_mate_url"))
+
+
 @pytest.mark.parametrize(
     ("first", "second", "cell"),
     [

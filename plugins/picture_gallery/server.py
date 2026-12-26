@@ -697,6 +697,10 @@ def fetch(
             edge = math.ceil((axis - min(gap, axis / 2)) / 2)
             pane_w, pane_h = (edge, h) if layout == "row" else (w, edge)
             pane = f"?w={pane_w}&h={pane_h}"
+            # Center crops at native resolution, even after one pane fails.
+            if options.get("scale") == "center":
+                pane = query = ""
+                result["url"] = base + quote(chosen.name)
             result.update(
                 pair_layout=layout,
                 pair_gap=gap,
