@@ -535,6 +535,7 @@ def shown_files(
     """Of ``names`` in ``folder``, the ones a render with these options and
     ``ctx`` picks from, in order: what the Lineups page lists for a frame."""
     data_dir = _data_dir()
+    names = [name for name in names if not _UNROUTABLE_NAME_RE.search(name)]
     path = _folder_path(folder, data_dir)
     if path is None:
         return names

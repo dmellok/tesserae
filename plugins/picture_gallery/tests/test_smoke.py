@@ -833,6 +833,11 @@ def test_split_skips_unaddressable_filenames(app):
     pair = server.fetch(opts, {}, ctx=ctx)
     assert (pair["filename"], pair["pair_filename"]) == ("b.jpg", "c.jpg")
     for orientation in ("any", "splitview"):
+        with app.app_context():
+            shown = server.shown_files(
+                "", [bad, "b.jpg", "c.jpg"], {"orientation": orientation}, ctx
+            )
+        assert shown == ["b.jpg", "c.jpg"]
         pin = {**opts, "orientation": orientation, "file": bad}
         assert server.fetch(pin, {}, ctx={**ctx, "preview": False})["url"] is None
     assert not list(data.glob(".sequential_index*"))
