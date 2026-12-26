@@ -108,9 +108,12 @@ export default function render(shadow, ctx) {
   if (paired) {
     const panes = shadow.querySelector(".pg-photos");
     const primary = panes.firstElementChild;
-    for (const tile of [...panes.children]) {
-      const image = tile.querySelector(".pg-image");
-      const onFailure = () => {
+    // The composer waits for render, then checks only images in the DOM.
+    // Include a survivor's off-screen upgrade in that wait, with a limit.
+    const ready = [...panes.children].map(async (tile) => {
+      try {
+        await tile.querySelector(".pg-image").decode();
+      } catch {
         if (!shadow.contains(tile)) return;
         tile.remove();
         panes.classList.remove("paired");
@@ -123,17 +126,21 @@ export default function render(shadow, ctx) {
         // its replacement loads, including if the file has disappeared.
         const survivor = panes.firstElementChild;
         const url = survivor === primary ? data.url : data.pair_mate_full_url;
-        if (url) {
-          const full = new Image();
-          full.onload = () => {
-            if (!shadow.contains(survivor)) return;
-            for (const img of survivor.querySelectorAll("img")) img.src = url;
-          };
-          full.src = url;
+        if (!url) return;
+        const full = new Image();
+        full.src = url;
+        try {
+          await full.decode();
+        } catch {
+          return;
         }
-      };
-      image.addEventListener("error", onFailure, { once: true });
-      if (image.complete && !image.naturalWidth) onFailure();
-    }
+        if (!shadow.contains(survivor)) return;
+        for (const img of survivor.querySelectorAll("img")) img.src = url;
+      }
+    });
+    return Promise.race([
+      Promise.all(ready),
+      new Promise((resolve) => setTimeout(resolve, 5000)),
+    ]);
   }
 }
