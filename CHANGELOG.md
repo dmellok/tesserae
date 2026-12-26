@@ -6,6 +6,10 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+### Added
+
+- **Picture, Gallery** gains **Split view** under Orientation (#755). When the first photo is a portrait in a wide cell, a second portrait from the same folder sits beside it. In a tall cell, two landscapes stack. The first photo stays single when it suits the cell, is square, is pinned, or has no partner. Under More options, set **Gap between pair** to 0 to remove the divider or choose its colour. Sequential order advances by one photo per render.
+
 ## [0.580.0], 2026-12-26
 
 ### Added

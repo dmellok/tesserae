@@ -336,7 +336,7 @@ Tesserae includes 37 widgets. To add your own, put its folder under `plugins/<id
 
     ![picture_gallery](../screenshots/widgets/picture_gallery.png)
 
-    Folder-based image rotation, full bleed. Manage folders + uploads at Widgets → Gallery. Supports internal folders (uploaded to the appliance) and external pointers to any directory on the host. Optional orientation filter + random or sequential rotation.
+    Folder-based image rotation, full bleed. Manage folders + uploads at Widgets → Gallery. Supports internal folders (uploaded to the appliance) and external pointers to any directory on the host. Random or sequential rotation, orientation filters and Split view for opposite-shape pairs.
 
     **Sizes:** `sm` `md` `lg` &middot; **Tier:** Local
 
