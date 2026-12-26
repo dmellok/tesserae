@@ -108,7 +108,6 @@
       "type": "number",
       "label": "Gap between pair",
       "default": 2,
-      "placeholder": "2",
       "min": 0,
       "max": 100,
       "advanced": true,
