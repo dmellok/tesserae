@@ -677,6 +677,7 @@ def test_split_pairs_opposite_photos_in_the_cell(app, size, cell, layout):
     assert result["filename"] == "a.jpg"
     assert result["pair_layout"] == layout
     assert result["pair_filename"] == "c #3.jpg"
+    assert result["pair_mate_full_url"].endswith(f"/mix/c%20%233.jpg?w={cell[0]}&h={cell[1]}")
     w, h = (399, 480) if layout == "row" else (480, 399)
     assert result["pair_primary_url"].endswith(f"/mix/a.jpg?w={w}&h={h}")
     assert result["pair_mate_url"].endswith(f"/mix/c%20%233.jpg?w={w}&h={h}")

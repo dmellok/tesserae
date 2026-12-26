@@ -107,6 +107,7 @@ export default function render(shadow, ctx) {
 
   if (paired) {
     const panes = shadow.querySelector(".pg-photos");
+    const primary = panes.firstElementChild;
     for (const tile of [...panes.children]) {
       const image = tile.querySelector(".pg-image");
       const onFailure = () => {
@@ -116,6 +117,19 @@ export default function render(shadow, ctx) {
         if (!panes.childElementCount) {
           panes.className = "bleed-empty";
           panes.textContent = t("no_images", "No images.");
+          return;
+        }
+        // The survivor now covers the cell. Keep the pane rendition until
+        // its replacement loads, including if the file has disappeared.
+        const survivor = panes.firstElementChild;
+        const url = survivor === primary ? data.url : data.pair_mate_full_url;
+        if (url) {
+          const full = new Image();
+          full.onload = () => {
+            if (!shadow.contains(survivor)) return;
+            for (const img of survivor.querySelectorAll("img")) img.src = url;
+          };
+          full.src = url;
         }
       };
       image.addEventListener("error", onFailure, { once: true });

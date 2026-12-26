@@ -701,6 +701,7 @@ def fetch(
                 pair_gap=gap,
                 pair_primary_url=base + quote(chosen.name) + pane,
                 pair_mate_url=base + quote(mate.name) + pane,
+                pair_mate_full_url=base + quote(mate.name) + query,
                 pair_filename=mate.name,
             )
     return result
