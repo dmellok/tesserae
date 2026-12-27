@@ -6,6 +6,27 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+## [0.581.0], 2026-12-27
+
+### Studio control panels
+
+Build a control panel from Home Assistant, try it in the browser and fit it to your touch screen.
+Enable **Native screens** in **Settings → System → Features**, then choose **Dashboards → New dashboard → Control panel**.
+
+- **Start with a room.** Select an area or device in Home Assistant and drag **Create page** onto the screen. Preview the layout before dropping it. **Build home** adds pages by area in one undoable step. Area and device grouping require Home Assistant template access.
+- **Place and bind controls.** Drag an entity onto an empty cell to create a tile, or onto a bound tile to review a replacement. Wide controls snap inside the grid. With auto-arrange on, the preview shows which neighbours will move.
+- **Edit several tiles together.** Shift-click to select, move with the arrow keys and copy or paste across pages. Copies keep independent bindings and long-press controls.
+- **Try another display.** Preview 11 supported screen profiles in portrait or landscape. **Fit to screen** rearranges the current page and puts overflow on additional pages. Changing the preview alone leaves the layout intact.
+- **Hold for details.** In **Try panel**, press and hold a tile to open its controls in a centred window. A switch can show readings from the same device, such as a smart plug’s power draw.
+
+This release updates the editor and browser preview. Physical displays use their installed renderer. Older firmware can open controls as a separate page.
+
+### Fixed
+
+- The editor flags missing or unavailable entities and suggests a replacement when it finds a clear match. You confirm the change.
+- Lock and alarm tiles start as status displays. An unavailable lock no longer appears unlocked.
+- Failed saves keep the draft open. A newer save in another editor is detected before overwriting it.
+
 ## [0.580.0], 2026-12-26
 
 ### Added

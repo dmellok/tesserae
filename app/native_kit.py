@@ -917,7 +917,7 @@ def guard_lock_tiles(scene: dict[str, Any]) -> None:
         switch = dict(node)
         label = node.get("label") or source["ha"]
         switch["guard"] = switch.get("guard") or {"title": f"Change {label}?"}
-        wrapper = {
+        wrapper: dict[str, Any] = {
             k: switch.pop(k)
             for k in (
                 "id",

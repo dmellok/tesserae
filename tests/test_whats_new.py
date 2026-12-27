@@ -97,6 +97,19 @@ def test_an_install_older_than_the_feature_gets_the_newest_release(app: Flask) -
     assert {parse_version(e.version) for e in got} == {NEWEST}
 
 
+def test_upgrade_from_0580_shows_the_studio_cards(app: Flask) -> None:
+    store = _store(app)
+    store.patch_section("app", {whats_new.SEEN_KEY: "0.580.0"})
+    entries = whats_new.pending(store, "0.581.0")
+    assert [entry.key for entry in entries] == [
+        "studio-room",
+        "studio-snap",
+        "studio-copy",
+        "studio-fit",
+        "studio-hold",
+    ]
+
+
 def test_switched_off_and_odd_versions_show_nothing(app: Flask) -> None:
     store = _store(app)
 
@@ -114,7 +127,10 @@ def test_dialog_is_raised_once_and_closing_records_it(app: Flask) -> None:
     html = client.get("/settings/about").get_data(as_text=True)
     assert "data-whats-new" in html
     assert f"What's new in Tesserae {NEWEST_VERSION}" in html
-    assert "whats-new/trmnl-button.svg" in html
+    for entry in whats_new.ENTRIES:
+        if entry.version == NEWEST_VERSION:
+            assert f"whats-new/{entry.image}" in html
+    assert "whats-new/trmnl-button.svg" not in html
 
     assert client.post("/whats-new/seen", data={"again": "1"}).status_code == 204
     assert _store(app).get_section("app")[whats_new.SEEN_KEY] == NEWEST_VERSION

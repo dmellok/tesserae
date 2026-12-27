@@ -71,9 +71,14 @@ on/off light gets a switch. Locks and alarms start as status displays.
 
 - To change a binding, drop another entity onto the tile or choose its source in **Edit**.
   Check the replacement before confirming. **Stop using Home Assistant** disconnects the tile.
-- Choose an area or device in **All entities**, then **Create page**. Wide controls get space first.
-  Smaller tiles fill the gaps. Overflow continues on additional pages. On a new, untouched panel the
-  first room fills the blank starting page. Saved pages stay intact.
+- Choose an area or device in **All entities**. Drag **Create page** onto the screen to preview the
+  first page and see how many pages the group needs. Drop it to fit the controls to the screen.
+  Click **Create page** for the standard grid. On an untouched panel the first room fills the blank
+  starting page. Saved pages stay intact.
+- With **All entities** selected and the search cleared, choose **Build home** to add pages by area.
+  This skips hidden, unknown and unavailable entities. With automatic holds enabled, up to two
+  readings can share a switch or lock’s detail window when the area and device match and the
+  control is unambiguous. Undo removes the whole addition.
 - Search by name, device or entity ID to narrow the selection. **Show hidden entities** includes
   common diagnostics, maintenance sensors and entities marked hidden by Home Assistant. Search also
   finds them. The page button counts all supported matches, including those below **Show more results**.
@@ -81,8 +86,11 @@ on/off light gets a switch. Locks and alarms start as status displays.
   you can still search for individual entities and build a room manually.
 - To add several controls at once, choose **New page → Room controls**. Select entities, search again
   to add more, then apply your selection. Undo reverses the whole addition.
-- While dragging, check the preview for **Add**, **Bind**, **Move** or **Swap**. Press Escape to cancel
-  moving or resizing a tile. Use the arrow keys to nudge a selected grid tile.
+- While dragging, the preview shows what will move. Under **Screen settings**, turn off
+  **Auto-arrange tiles** to keep neighbours in place. Press Escape to cancel a move or resize.
+- Shift-click to select several tiles. Move them together with the arrow keys. Right-click to copy,
+  duplicate or delete the selection. Paste into free cells on another page with Cmd+V or Ctrl+V.
+  The clipboard lasts until you leave the editor.
 - Select a grid tile or a page and use the copy icon in the inspector or press Cmd+D or Ctrl+D.
   The copy starts with the same devices. Rebinding a copied tile leaves the original unchanged.
   Automatic long-press controls are rebuilt for the copy.
@@ -94,7 +102,8 @@ Use **Preview as** to check the same layout on another screen. The board presets
 browser preview only. The first group restores the paired screen’s dimensions. On smaller
 windows, open **More tools** to find this menu. New blank and room pages use the preview’s
 dimensions to choose a grid. A room that needs more space continues on another page.
-The grey preview uses four levels, including for the E1003.
+To adapt an existing page, choose **Screen settings → Fit to screen**. Extra tiles move to new
+pages. Undo restores the original layout. The grey preview uses four levels, including for the E1003.
 
 Hold a tile in **Try panel** or tap its bottom handle to open device details. On screens with the
 updated renderer, the controls appear in a centered window. Tap the close button or outside the

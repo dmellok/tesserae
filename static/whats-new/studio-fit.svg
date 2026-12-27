@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300" width="480" height="300" role="img" aria-label="Fit the same controls to a landscape or portrait display">
+  <title>Fit the same controls to a landscape or portrait display</title>
+  <rect x="0" y="0" width="480" height="300" rx="0" fill="#f1ece1"/>
+  <g font-family="Helvetica, Arial, sans-serif" font-weight="700" stroke-linecap="round" stroke-linejoin="round">
+  <rect x="25" y="69" width="220" height="144" rx="15" fill="#101216"/>
+  <rect x="33" y="77" width="204" height="60" rx="9" fill="#24282e"/>
+  <g transform="translate(51 117)"><path d="M0 0V-18L17 -22V-4" fill="none" stroke="#fffdf8" stroke-width="2.6"/><circle cx="-4" cy="0" r="5" fill="#fffdf8"/><circle cx="13" cy="-4" r="5" fill="#fffdf8"/></g>
+  <circle cx="212" cy="107" r="15" fill="#fffdf8"/>
+  <path d="M209 102v10m6 -10v10" fill="none" stroke="#101216" stroke-width="3"/>
+  <rect x="33" y="145" width="98" height="60" rx="9" fill="#24282e"/>
+  <g transform="translate(56 177)"><path d="M-4 6 C-4 2 -10 1 -10 -6 A10 10 0 0 1 10 -6 C10 1 4 2 4 6Z M-3 11H3" fill="none" stroke="#f5d400" stroke-width="2.4"/></g>
+  <rect x="83" y="165" width="39" height="22" rx="11" fill="#00de9d"/><circle cx="111" cy="176" r="8" fill="#101216"/>
+  <rect x="139" y="145" width="98" height="60" rx="9" fill="#24282e"/>
+  <text x="188" y="184" font-size="24" fill="#fffdf8" text-anchor="middle">21.4°</text>
+  <rect x="326" y="29" width="128" height="224" rx="15" fill="#101216"/>
+  <rect x="334" y="37" width="112" height="60" rx="9" fill="#24282e"/>
+  <g transform="translate(352 77)"><path d="M0 0V-18L17 -22V-4" fill="none" stroke="#fffdf8" stroke-width="2.6"/><circle cx="-4" cy="0" r="5" fill="#fffdf8"/><circle cx="13" cy="-4" r="5" fill="#fffdf8"/></g>
+  <circle cx="421" cy="67" r="15" fill="#fffdf8"/>
+  <path d="M418 62v10m6 -10v10" fill="none" stroke="#101216" stroke-width="3"/>
+  <rect x="334" y="105" width="112" height="66" rx="9" fill="#24282e"/>
+  <g transform="translate(357 137)"><path d="M-4 6 C-4 2 -10 1 -10 -6 A10 10 0 0 1 10 -6 C10 1 4 2 4 6Z M-3 11H3" fill="none" stroke="#f5d400" stroke-width="2.4"/></g>
+  <rect x="396" y="125" width="39" height="22" rx="11" fill="#00de9d"/><circle cx="424" cy="136" r="8" fill="#101216"/>
+  <rect x="334" y="179" width="112" height="66" rx="9" fill="#24282e"/>
+  <text x="390" y="221" font-size="24" fill="#fffdf8" text-anchor="middle">21.4°</text>
+  <path d="M261 139H309M296 126L309 139L296 152" fill="none" stroke="#101216" stroke-width="4"/>
+  <text x="135" y="240" font-size="15" fill="#101216" text-anchor="middle">Landscape</text>
+  <text x="390" y="276" font-size="15" fill="#101216" text-anchor="middle">Portrait</text>
+  </g>
+</svg>

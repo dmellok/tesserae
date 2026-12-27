@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300" width="480" height="300" role="img" aria-label="Make space for a wide player">
+  <title>Make space for a wide player</title>
+  <rect x="0" y="0" width="480" height="300" rx="0" fill="#f1ece1"/>
+  <g font-family="Helvetica, Arial, sans-serif" font-weight="700" stroke-linecap="round" stroke-linejoin="round">
+  <rect x="30" y="29" width="420" height="242" rx="18" fill="#101216"/>
+  <rect x="43" y="42" width="120" height="104" rx="11" fill="#24282e"/>
+  <g transform="translate(68 76)"><path d="M-4 6 C-4 2 -10 1 -10 -6 A10 10 0 0 1 10 -6 C10 1 4 2 4 6Z M-3 11H3" fill="none" stroke="#f5d400" stroke-width="2.4"/></g>
+  <rect x="109" y="59" width="39" height="22" rx="11" fill="#00de9d"/><circle cx="137" cy="70" r="8" fill="#101216"/>
+  <text x="59" y="127" font-size="17" fill="#fffdf8" text-anchor="start">Lamp</text>
+  <rect x="174" y="42" width="263" height="104" rx="11" fill="#24282e" stroke="#00de9d" stroke-width="3"/>
+  <g transform="translate(199 85)"><path d="M0 0V-18L17 -22V-4" fill="none" stroke="#fffdf8" stroke-width="2.6"/><circle cx="-4" cy="0" r="5" fill="#fffdf8"/><circle cx="13" cy="-4" r="5" fill="#fffdf8"/></g>
+  <text x="230" y="82" font-size="18" fill="#fffdf8" text-anchor="start">Living room</text>
+  <text x="230" y="108" font-size="14" fill="#bfc5c9" text-anchor="start">Playing</text>
+  <circle cx="397" cy="92" r="21" fill="#fffdf8"/>
+  <path d="M393 85V99M401 85V99" fill="none" stroke="#101216" stroke-width="4"/>
+  <rect x="43" y="157" width="120" height="101" rx="11" fill="#24282e"/>
+  <text x="58" y="184" font-size="14" fill="#bfc5c9" text-anchor="start">Power</text>
+  <text x="58" y="234" font-size="33" fill="#fffdf8" text-anchor="start">136</text>
+  <text x="119" y="234" font-size="16" fill="#bfc5c9" text-anchor="start">W</text>
+  <rect x="174" y="157" width="126" height="101" rx="11" fill="none" stroke="#50575f" stroke-width="3" stroke-dasharray="4 9"/>
+  <rect x="311" y="157" width="126" height="101" rx="11" fill="none" stroke="#50575f" stroke-width="3" stroke-dasharray="4 9"/>
+  <path d="M244 144V179Q244 203 219 203H157" fill="none" stroke="#f5d400" stroke-width="4" stroke-dasharray="6 8"/>
+  <path d="M169 192L155 203L169 214" fill="none" stroke="#f5d400" stroke-width="4"/>
+  <g transform="translate(341 122)"><path d="M0 0L8 35L15 25L23 40L31 36L23 21L36 20Z" fill="#fffdf8" stroke="#101216" stroke-width="2.5"/></g>
+  </g>
+</svg>

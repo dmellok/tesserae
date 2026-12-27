@@ -77,6 +77,78 @@ class Entry:
 # Newest release first; within a release, in the order they are shown.
 ENTRIES: tuple[Entry, ...] = (
     Entry(
+        version="0.581.0",
+        key="studio-room",
+        tag="Home Assistant",
+        title="Drag a whole room onto your panel",
+        body=(
+            "Choose a Home Assistant area and drag Create page onto the screen. "
+            "You’ll see the layout before you drop it. To make pages for all your "
+            "areas at once, clear the search, select All entities and choose Build home."
+        ),
+        where="Dashboards → New dashboard → Control panel. Enable Native screens in Settings → System → Features first.",
+        image="studio-room.svg",
+        alt="A Living room group becomes four linked controls for a lamp, the blinds, a speaker and the temperature.",
+        endpoint="pages.index",
+        link="Open Dashboards",
+    ),
+    Entry(
+        version="0.581.0",
+        key="studio-snap",
+        tag="Control panels",
+        title="See where a new tile will fit",
+        body=(
+            "Drag a wide music player to the edge of a row. It snaps inside the grid "
+            "and shows which tiles will move to make space. Drop an entity directly "
+            "onto a bound tile to review a replacement."
+        ),
+        where="Control panel editor → Screen settings → Auto-arrange tiles.",
+        image="studio-snap.svg",
+        alt="The music player takes two spaces on the right as a power reading moves to the next row.",
+    ),
+    Entry(
+        version="0.581.0",
+        key="studio-copy",
+        tag="Control panels",
+        title="Reuse a group of controls",
+        body=(
+            "Shift-click several tiles to move them together with the arrow keys. "
+            "Copy them to another page and change which devices they control. "
+            "The originals stay connected to their own devices."
+        ),
+        where="Right-click the selection to copy. On the next page, choose Paste tiles.",
+        image="studio-copy.svg",
+        alt="A selected pair of light and fan tiles is copied from Bedroom to Guest room.",
+    ),
+    Entry(
+        version="0.581.0",
+        key="studio-fit",
+        tag="Displays",
+        title="Fit a panel to another screen",
+        body=(
+            "Try a different screen size in the browser without changing your layout. "
+            "When you’re ready, Fit to screen rearranges this page and puts extra "
+            "tiles on new pages. One undo brings the original layout back."
+        ),
+        where="Control panel editor → Preview as, then Screen settings → Fit to screen.",
+        image="studio-fit.svg",
+        alt="The same controls arranged across a landscape screen and stacked on a portrait screen.",
+    ),
+    Entry(
+        version="0.581.0",
+        key="studio-hold",
+        tag="Browser preview",
+        title="Hold a tile for more controls",
+        body=(
+            "In Try panel, hold a dimmable light or tap its bottom handle to open "
+            "a centred window. Adjust brightness and, if the light supports them, "
+            "colour and warmth. Older display firmware can show these controls on a separate page."
+        ),
+        where="Control panel editor → Try panel. Tap outside the window to close it.",
+        image="studio-hold.svg",
+        alt="A window over a dimmed panel shows a reading lamp at 65 percent brightness with a warmth slider.",
+    ),
+    Entry(
         version="0.580.0",
         key="trmnl-button",
         tag="Displays",
