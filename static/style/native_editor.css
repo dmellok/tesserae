@@ -2541,3 +2541,94 @@ button.ne-warn-main:disabled {
     }
   }
 }
+
+.ne .ne-diagnostics[hidden],
+.ne .ne-focus:not([open]),
+.ne-reflow::after {
+  display: none;
+}
+.ne .ne-diagnostics {
+  margin-bottom: 8px;
+  color: var(--t-fg-soft);
+  font-size: 12px;
+}
+.ne .ne-setup [data-ne-pack] {
+  margin: 10px 0 0;
+  justify-content: center;
+  width: 100%;
+}
+.ne .ne-focus[open] {
+  position: fixed;
+  inset: 0;
+  margin: 0;
+  padding: max(44px, env(safe-area-inset-top)) 8px max(8px, env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  box-sizing: border-box;
+  border: 0;
+  border-radius: 0;
+  background: #08090b;
+  overflow: hidden;
+}
+.ne .ne-focus .ne-glass {
+  box-shadow: none;
+}
+.ne .ne-focus canvas:focus {
+  outline: none;
+}
+.ne .ne-focus [data-ne-exit] {
+  position: absolute;
+  top: max(0px, env(safe-area-inset-top));
+  right: max(6px, env(safe-area-inset-right));
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-content: center;
+  border: 0;
+  color: #d5d8dc;
+  background: transparent;
+  font-size: 21px;
+}
+.ne .ne-focus [data-ne-exit]:is(:hover, :focus-visible) {
+  color: #fff;
+  background: #212428;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ne-focus[open] .ne-fit {
+    animation: ne-enter 160ms ease-out;
+  }
+  @keyframes ne-enter {
+    from {
+      transform: scale(0.98);
+      opacity: 0.6;
+    }
+    to {
+      transform: scale(1);
+      opacity: 1;
+    }
+  }
+}
+
+.ne-layout-preview {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.ne-overlay:has(.ne-layout-preview) :is(.ne-node, .ne-cell) {
+  opacity: 0;
+}
+.ne-overlay:has(.ne-layout-preview) .ne-ghost {
+  background: transparent;
+}
+.ne-overlay:has(.ne-layout-preview) .ne-ghost:not(.ne-reflow) {
+  align-items: start;
+  padding-top: 6px;
+}
+.ne-ghost.ne-reflow {
+  border-style: dashed;
+  border-width: 1px;
+}

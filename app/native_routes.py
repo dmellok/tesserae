@@ -2789,6 +2789,48 @@ _AREA_TEMPLATE = """
 """
 
 
+# Keep device lookup separate so a large registry or an older template
+# engine cannot make the area list or plain entity search fail.
+_DEVICE_TEMPLATE = """
+{%- set ns = namespace(devices=[], seen=[], hidden=[]) -%}
+{%- for entity in states -%}
+  {%- set eid = entity.entity_id -%}
+  {%- set did = device_id(eid) -%}
+  {%- if did and did not in ns.seen -%}
+    {%- set ns.seen = ns.seen + [did] -%}
+    {%- set name = device_attr(did, 'name_by_user') or device_attr(did, 'name') -%}
+    {%- set ns.devices = ns.devices + [[did, name, device_entities(did) | list]] -%}
+  {%- endif -%}
+  {%- if is_hidden_entity is defined and is_hidden_entity(eid) -%}
+    {%- set ns.hidden = ns.hidden + [eid] -%}
+  {%- endif -%}
+{%- endfor -%}
+{{ {'devices': ns.devices, 'hidden': ns.hidden} | to_json }}
+"""
+
+
+def _editor_devices(mod: Any) -> dict[str, Any]:
+    if not callable(getattr(mod, "render_template", None)):
+        return {}
+    try:
+        data = json.loads(mod.render_template(_DEVICE_TEMPLATE, timeout=5))
+        devices = [
+            (did, name, [eid for eid in entities if isinstance(eid, str)])
+            for did, name, entities in data["devices"]
+            if isinstance(did, str)
+            and isinstance(name, str)
+            and name
+            and isinstance(entities, list)
+        ]
+        return {
+            "devices": sorted(devices, key=lambda item: item[1].casefold()),
+            "hidden": [eid for eid in data.get("hidden", []) if isinstance(eid, str)],
+        }
+    except Exception:
+        current_app.logger.debug("native: device lookup unavailable", exc_info=True)
+        return {}
+
+
 def _editor_areas(mod: Any) -> list[tuple[str, list[str]]]:
     if not callable(getattr(mod, "render_template", None)):
         return []
@@ -2810,6 +2852,10 @@ def editor_entities(device_id: str) -> Response:
     _instance(device_id)
     app_obj: Flask = current_app._get_current_object()  # type: ignore[attr-defined]
     mod = _ha_module(app_obj)
+    if request.args.get("devices") == "1":
+        resp = jsonify(_editor_devices(mod))
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
     if request.args.get("areas") == "1":
         resp = jsonify(areas=_editor_areas(mod))
         resp.headers["Cache-Control"] = "no-store"
@@ -2837,6 +2883,8 @@ def editor_entities(device_id: str) -> Response:
                     "unit": attrs.get("unit_of_measurement"),
                     "device_class": attrs.get("device_class"),
                     "picture": bool(attrs.get("entity_picture")),
+                    "on_off_only": attrs.get("supported_color_modes") == ["onoff"],
+                    "diagnostic": attrs.get("entity_category") in ("diagnostic", "config"),
                     **native_kit.capabilities(attrs),
                 }
             )

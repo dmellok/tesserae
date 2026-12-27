@@ -152,6 +152,7 @@
           <input type="checkbox" data-ne-try aria-label="Try panel" class="sr"><i class="ph-bold ph-hand-tap" aria-hidden="true"></i>
           <span aria-hidden="true">Try panel</span>
         </label>
+        <button class="tbtn" type="button" data-ne-expand aria-label="Full screen preview" title="Full screen preview"><i class="ph-bold ph-corners-out"></i></button>
         <button class="tbtn" type="button" data-ne-more aria-label="More tools" aria-expanded="false"><i class="ph-bold ph-dots-three"></i></button>
         <div class="ne-tools" data-ne-tools>
         <label class="ne-tsel" title="Which kind of screen the preview draws for">
@@ -207,9 +208,10 @@
             </div>
             <input type="search" data-ne-find placeholder="Search by name or ID" aria-label="Search Home Assistant" autocomplete="off">
             <div class="ne-rooms" data-ne-rooms hidden>
-              <select data-ne-area aria-label="Home Assistant area"></select>
+              <select data-ne-area aria-label="Area or device"></select>
               <button type="button" class="pbtn" data-ne-build-room hidden></button>
             </div>
+            <label class="ne-check ne-diagnostics" data-ne-diagnostics hidden><input type="checkbox" data-ne-show-extra><span data-ne-extra-label></span></label>
             <p class="ed-panehint" data-ne-catalog-hint role="status"></p>
             <div class="ne-ha-list ne-catalog" data-ne-catalog></div>
           </div>
@@ -247,6 +249,17 @@
               {# Not <label>s: a label hands a click on any of its buttons to its first one. #}
               <div class="prow"><span class="plab">Columns</span><span class="ne-stepper" data-ne-step="cols" role="group" aria-label="Columns"></span></div>
               <div class="prow"><span class="plab">Rows</span><span class="ne-stepper" data-ne-step="rows" role="group" aria-label="Rows"></span></div>
+              <label class="prow"><span class="plab">Spacing</span>
+                <select data-ne-spacing>
+                  <option value="8">Compact</option>
+                  <option value="14">Comfortable</option>
+                  <option value="22">Spacious</option>
+                </select>
+              </label>
+              <label class="ne-check" title="Move neighbours on resize and fill gaps when removing or moving tiles to another page">
+                <input type="checkbox" data-ne-flow> Auto-arrange tiles
+              </label>
+              <button type="button" class="pbtn" data-ne-pack><i class="ph-bold ph-squares-four"></i> Fill gaps</button>
               <h3>How it looks</h3>
               <label class="prow"><span class="plab">Look</span>
                 <select data-ne-look><option value="studio">Studio</option><option value="soft">Soft</option><option value="os7">System 7</option></select>
@@ -356,6 +369,9 @@
         <div class="ne-feedback"><strong data-ne-dirty hidden>Unsaved</strong> <span data-ne-status role="status">loading…</span></div>
         <p class="ne-notice" data-ne-notice role="status" hidden></p>
         <p class="ne-hint ne-stage-hint" data-ne-stage-hint></p>
+        <dialog class="ne-focus" data-ne-focus aria-label="Interactive panel preview">
+          <button type="button" data-ne-exit aria-label="Exit preview" title="Exit preview (Esc)"><i class="ph-bold ph-corners-in"></i></button>
+        </dialog>
         <div class="ne-fit">
           <div class="ne-glass" data-ne-glassbox>
             <canvas data-ne-canvas width="{{ glass_w }}" height="{{ glass_h }}"></canvas>

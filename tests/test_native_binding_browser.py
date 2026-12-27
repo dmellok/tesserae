@@ -218,6 +218,8 @@ def test_display_profiles_keep_bindings_and_select_a_suitable_new_grid(
 class Areas(House):
     @staticmethod
     def render_template(template: str, timeout: int) -> str:
+        if "device_entities" in template:
+            return '{"devices":[["dev1","Desk outlet",["switch.fan","sensor.power"]]]}'
         assert "area_entities" in template
         return '[["Kitchen", ["light.kitchen", "sensor.power", "switch.fan"]]]'
 
@@ -268,8 +270,9 @@ def test_area_build_and_independent_copies(
         expect(loc(".ne-entity").first).to_contain_text("light.porch")
         scene = _saved(page, client)
         pages = [p for p in scene["pages"] if not p.get("modal")]
-        assert len(pages) == 3
-        original, copy = [p["root"]["children"] for p in pages[1:]]
+        # The generated room replaces only the untouched, unsaved starting page.
+        assert len(pages) == 2
+        original, copy = [p["root"]["children"] for p in pages]
         lights = [original[0], copy[0], copy[-1]]
         assert len({n["id"] for n in lights}) == 3
         assert len({n["hold"]["opens"] for n in lights}) == 3
@@ -339,4 +342,101 @@ def test_preview_state_recovery_and_cancelled_swap(
         expect(loc(".ne-ghost")).to_have_count(0)
         expect(loc("[data-ne-dirty]")).to_be_hidden()
         assert _saved(page, client)["pages"][0] == scene["pages"][0]
+        page.context.browser.close()
+
+
+def test_device_browse_diagnostics_and_full_preview(
+    live: tuple[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from playwright.sync_api import expect, sync_playwright
+
+    class Devices(Areas):
+        @staticmethod
+        def render_template(template: str, timeout: int) -> str:
+            if "device_entities" in template:
+                return '{"devices":[["dev1","Desk outlet",["switch.fan","sensor.power"]]], "hidden":["sensor.power"]}'
+            return Areas.render_template(template, timeout)
+
+    base, client = live
+    monkeypatch.setattr(native_routes, "_ha_module", lambda _: Devices)
+    with sync_playwright() as p:
+        page = _open(p, base)
+        page.set_default_timeout(5000)
+        loc = page.locator
+        loc("[data-ne-area]").select_option("device:dev1")
+        expect(loc(".ne-catalog-row")).to_have_count(1)
+        expect(loc("[data-ne-build-room]")).to_have_text("Create page · 1 tile")
+        loc("[data-ne-find]").fill("sensor.power")
+        expect(loc(".ne-catalog-row")).to_contain_text("Power")
+        loc("[data-ne-find]").fill("")
+        loc("[data-ne-show-extra]").check()
+        expect(loc(".ne-catalog-row")).to_have_count(2)
+        loc("[data-ne-show-extra]").uncheck()
+        loc("[data-ne-build-room]").click()
+        expect(loc(".ne-node")).to_have_count(1)
+        loc(".ne-node").click()
+        page.wait_for_timeout(400)
+        loc("[data-ne-expand]").click()
+        expect(loc("[data-ne-focus]")).to_be_visible()
+        page.wait_for_function(
+            'document.elementFromPoint(innerWidth/2, innerHeight/2).matches("[data-ne-canvas]")'
+        )
+        box = loc("[data-ne-canvas]").bounding_box()
+        assert box
+        page.mouse.move(box["x"] + box["width"] * 0.12, box["y"] + box["height"] * 0.25)
+        page.mouse.down()
+        page.wait_for_timeout(850)
+        page.mouse.up()
+        expect(loc("[data-ne-canvas]")).to_have_attribute("data-details", "Desk fan")
+        loc("[data-ne-exit]").click()
+        expect(loc("[data-ne-focus]")).to_be_hidden()
+        expect(loc('.ne-node[data-sel="1"]')).to_have_count(1)
+        scene = _saved(page, client)
+        assert scene["pages"][0]["title"] == "Desk outlet"
+        assert scene["pages"][0]["root"]["children"][0]["entity"] == "switch.fan"
+        page.context.browser.close()
+
+
+def test_resize_moves_neighbour_and_delete_fills_gap(
+    live: tuple[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from playwright.sync_api import expect, sync_playwright
+
+    base, client = live
+    monkeypatch.setattr(native_routes, "_ha_module", lambda _: House)
+    with sync_playwright() as p:
+        page = _open(p, base)
+        page.set_default_timeout(5000)
+        loc = page.locator
+        for key in ("light.kitchen", "light.porch", "switch.fan"):
+            loc(f'.ne-catalog-row[title="{key}"]').click()
+        loc("[data-ne-setup-open]").click()
+        expect(loc("[data-ne-flow]")).to_be_checked()
+        loc("[data-ne-spacing]").select_option("8")
+        first = loc(".ne-node").first
+        first.click()
+        next_box = loc(".ne-node").nth(1).bounding_box()
+        assert next_box
+        first.locator('[data-edge="r"]').hover()
+        page.mouse.down()
+        page.mouse.move(next_box["x"] + 30, next_box["y"] + 30)
+        expect(loc(".ne-reflow")).to_have_count(1)
+        page.mouse.up()
+        scene = _saved(page, client)
+        grid = scene["pages"][0]["root"]
+        assert grid["gap"] == 8
+        lamp, porch, fan = grid["children"]
+        assert lamp["span"] == [2, 1] and fan["at"] == [2, 0] and porch["at"] == [3, 0]
+        assert porch["type"] == "toggle"
+        assert scene["actions"][porch["action"]]["entity_id"] == "light.porch"
+        first.press("Enter")
+        page.keyboard.press("Delete")
+        expect(loc(".ne-node")).to_have_count(2)
+        packed = _saved(page, client)["pages"][0]["root"]["children"]
+        assert {n["entity"]: n["at"] for n in packed} == {
+            "switch.fan": [0, 0],
+            "light.porch": [1, 0],
+        }
+        loc("[data-ne-undo]").click()
+        expect(loc(".ne-node")).to_have_count(3)
         page.context.browser.close()

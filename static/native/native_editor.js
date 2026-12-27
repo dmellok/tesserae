@@ -10,6 +10,7 @@
 // The renderer is asked for with this script's own version, so a new build of it
 // is not answered from the browser's cache of the old one.
 const version = new URL(import.meta.url).search;
+const { spanOf, fitsGrid, vacancy, arrangeGrid, roomGrids } = await import("./grid.js" + version);
 const { default: createTnModule } = await import("./tn.js" + version);
 const createTn = () =>
   createTnModule({ locateFile: (file) => new URL(file + version, import.meta.url).href });
@@ -544,11 +545,13 @@ function printerParts(entity) {
   return found.bind ? found : null;
 }
 const typeFor = (e) =>
-  e.domain === "sensor" && /print/.test(e.entity_id) && printerParts(e)
-    ? "print"
-    : e.domain === "sensor" && !e.unit && Number.isNaN(Number(e.state))
-      ? "state"
-      : (DOMAIN_TYPE[e.domain] ?? "state");
+  (e.domain === "light" && e.on_off_only) || (e.domain === "fan" && !e.has_percentage)
+    ? "toggle"
+    : e.domain === "sensor" && /print/.test(e.entity_id) && printerParts(e)
+      ? "print"
+      : e.domain === "sensor" && !e.unit && Number.isNaN(Number(e.state))
+        ? "state"
+        : (DOMAIN_TYPE[e.domain] ?? "state");
 
 // The least room a tile needs to say what it has to: a forecast and a player
 // do not fit one column. Kept to what the page's grid has.
@@ -782,26 +785,9 @@ function drawThumbs() {
   const from = (c) => around + JSON.stringify(doc.pages[Number(c.dataset.neThumb)]);
   const stale = canvases.filter((c) => paintThumb(c)?.from !== from(c));
   if (!stale.length) return;
-  // The little pictures are of the pages themselves: never dimmed, nothing laid over them.
-  if (!inMini(forPreview({ ...doc, rest: undefined, alerts: undefined }), (p) => mini._tnw_load(p)))
-    return;
-  for (const [key, value] of shown)
-    inMini(key, (k) => inMini(JSON.stringify(value), (v) => mini._tnw_set(k, v)));
-  const shot = miniShot.getContext("2d"),
-    pixels = shot.createImageData(W, H);
+  if (!loadMini(doc)) return;
   for (const c of stale) {
-    mini._tnw_show_page(Number(c.dataset.neThumb));
-    for (let i = 0; i < 14; i++) mini._tnw_step(100); // past the page's way of coming in
-    while (mini._tnw_take_action());
-    let given = false;
-    for (let asked; (asked = mini._tnw_take_image_request());) {
-      const [key, w, h] = mini.UTF8ToString(asked).split("\n");
-      given = miniPicture(key, Number(w), Number(h)) || given;
-    }
-    if (given) for (let i = 0; i < 3; i++) mini._tnw_step(100);
-    const at = mini._tnw_pixels();
-    pixels.data.set(mini.HEAPU8.subarray(at, at + pixels.data.length));
-    shot.putImageData(pixels, 0, 0);
+    drawMini(Number(c.dataset.neThumb));
     const to = c.getContext("2d");
     to.imageSmoothingQuality = "high";
     to.drawImage(miniShot, 0, 0, c.width, c.height);
@@ -811,6 +797,31 @@ function drawThumbs() {
     picture.getContext("2d").drawImage(c, 0, 0);
     thumbs.set(doc.pages[Number(c.dataset.neThumb)]?.id, { from: from(c), picture });
   }
+}
+function loadMini(scene) {
+  if (
+    !inMini(forPreview({ ...scene, rest: undefined, alerts: undefined }), (p) => mini._tnw_load(p))
+  )
+    return false;
+  for (const [key, value] of shown)
+    inMini(key, (k) => inMini(JSON.stringify(value), (v) => mini._tnw_set(k, v)));
+  return true;
+}
+function drawMini(index) {
+  const shot = miniShot.getContext("2d"),
+    pixels = shot.createImageData(W, H);
+  mini._tnw_show_page(index);
+  for (let i = 0; i < 14; i++) mini._tnw_step(100); // past the page's way of coming in
+  while (mini._tnw_take_action());
+  let given = false;
+  for (let asked; (asked = mini._tnw_take_image_request());) {
+    const [key, w, h] = mini.UTF8ToString(asked).split("\n");
+    given = miniPicture(key, Number(w), Number(h)) || given;
+  }
+  if (given) for (let i = 0; i < 3; i++) mini._tnw_step(100);
+  const at = mini._tnw_pixels();
+  pixels.data.set(mini.HEAPU8.subarray(at, at + pixels.data.length));
+  shot.putImageData(pixels, 0, 0);
 }
 // A picture for the small renderer: handed over at once when it is already
 // here, else fetched, and the strip drawn again when it arrives.
@@ -961,25 +972,38 @@ const grid = () => {
 };
 const kids = () => grid()?.children ?? [];
 const newId = () => "n" + Math.random().toString(36).slice(2, 7);
-const spanOf = (n) => (Array.isArray(n.span) && n.span.length === 2 ? n.span : [1, 1]);
+const fits = (c, r, cs, rs, skip) => fitsGrid(grid(), [c, r], [cs, rs], skip);
+const firstFree = (cs, rs, skip) => vacancy(grid(), [cs, rs], skip);
 
-function fits(c, r, cs, rs, skip = -1) {
-  const g = grid();
-  if (c < 0 || r < 0 || c + cs > g.cols || r + rs > g.rows) return false;
-  return !kids().some((n, i) => {
-    if (i === skip || !n.at) return false;
-    const [nc, nr] = n.at,
-      [ncs, nrs] = spanOf(n);
-    return c < nc + ncs && nc < c + cs && r < nr + nrs && nr < r + rs;
+function placeTiles(g, positions) {
+  if (positions)
+    g.children.forEach((n, i) => {
+      n.at = positions[i];
+    });
+}
+
+// Keep older layouts manual by default. This is an editing preference, not
+// a device setting, so changing it never marks a panel as edited.
+let flowPreference;
+const autoArrange = () => flowPreference ?? doc.look === "studio";
+$("flow").onchange = () => {
+  flowPreference = $("flow").checked;
+};
+$("pack").onclick = () => {
+  const g = grid(),
+    positions = arrangeGrid(g);
+  if (!positions) return status("These tiles can't be packed at their current sizes.");
+  if (positions.every(([x, y], i) => x === g.children[i].at[0] && y === g.children[i].at[1]))
+    return status("The tiles already fit together.");
+  change(() => placeTiles(g, positions));
+  status("Filled the gaps.");
+};
+$("spacing").onchange = () => {
+  const gap = Number($("spacing").value);
+  change(() => {
+    grid().gap = gap;
   });
-}
-
-function firstFree(cs, rs, skip = -1) {
-  const g = grid();
-  for (let r = 0; r + rs <= g.rows; r++)
-    for (let c = 0; c + cs <= g.cols; c++) if (fits(c, r, cs, rs, skip)) return [c, r];
-  return null;
-}
+};
 
 function blankPage() {
   const [cols, rows] = previewSize().grid;
@@ -1359,6 +1383,9 @@ function wire(node, entity) {
       }
       break;
     case "toggle":
+      if (node.icon === T.node.icon || node.icon === "lightbulb" || node.icon === "fan") {
+        node.icon = d === "light" ? "lightbulb" : d === "fan" ? "fan" : T.node.icon;
+      }
       if (!entity) {
         node.action = act("tap", { set: id });
         break;
@@ -1680,6 +1707,7 @@ function removeSelected() {
     for (const inside of gone.type === "stack" ? (gone.children ?? []) : [])
       if (inside.id) forget(inside.id);
     peeks.delete(gone.id);
+    if (autoArrange()) placeTiles(grid(), arrangeGrid(grid()));
     sel = -1;
     deep = null;
   });
@@ -1957,24 +1985,25 @@ function moveToPage(index, to) {
     target = doc.pages[to]?.root;
   if (to === from || target?.type !== "grid" || isSheet(doc.pages[to]))
     return status("A tile can be moved to a page laid out on a grid.");
+  const node = kids()[index],
+    source = grid();
+  const span = [Math.min(spanOf(node)[0], target.cols), Math.min(spanOf(node)[1], target.rows)];
+  const draft = { ...target };
+  let at = vacancy(draft, span);
+  while (!at && draft.rows < 12) {
+    draft.rows++;
+    at = vacancy(draft, span);
+  }
+  if (!at) return status("That page is full. Free some space before moving this tile.");
   change(() => {
-    const [node] = kids().splice(index, 1);
+    source.children.splice(index, 1);
+    if (autoArrange()) placeTiles(source, arrangeGrid(source));
     page = to;
-    const g = grid();
-    let span = [Math.min(spanOf(node)[0], g.cols), Math.min(spanOf(node)[1], g.rows)];
-    let at = firstFree(span[0], span[1]);
-    while (!at && g.rows < 12) {
-      g.rows++; // no room: the page grows a row for it
-      at = firstFree(span[0], span[1]);
-    }
-    if (!at) {
-      span = [1, 1];
-      at = firstFree(1, 1) ?? [0, 0];
-    }
+    target.rows = draft.rows;
     node.at = at;
     node.span = span;
-    g.children.push(node);
-    sel = g.children.length - 1;
+    target.children.push(node);
+    sel = target.children.length - 1;
     deep = null;
   });
   status(`Moved to ${pageName(doc.pages[to], to)}.`);
@@ -2118,6 +2147,19 @@ function drawPages() {
 }
 
 function drawSteppers() {
+  const current = grid(),
+    spacing = $("spacing");
+  $("flow").checked = autoArrange();
+  $("flow").disabled = spacing.disabled = !current;
+  $("pack").disabled = !kids().length;
+  spacing.querySelector("[data-custom]")?.remove();
+  const gap = String(current?.gap ?? 14);
+  if (![...spacing.options].some((o) => o.value === gap)) {
+    const custom = new Option("Custom · " + gap, gap);
+    custom.dataset.custom = "";
+    spacing.add(custom);
+  }
+  spacing.value = gap;
   for (const box of root.querySelectorAll("[data-ne-step]")) {
     const prop = box.dataset.neStep,
       g = grid(),
@@ -2275,10 +2317,32 @@ function previewTile(target, source) {
   target.replaceChildren(preview);
   target.dataset.source = source;
 }
+// Render only when the snapped size changes. The secondary renderer
+// keeps the original scene, hit targets and undo history untouched.
+function previewSizeChange(d) {
+  let picture = overlay.querySelector(".ne-layout-preview");
+  if (!mini || !d.ok) return picture?.remove();
+  const key = d.span.join("x");
+  if (picture?.dataset.size === key) return;
+  const copy = structuredClone(doc.pages[page]);
+  copy.root.children[d.index].span = d.span;
+  placeTiles(copy.root, d.reflow);
+  const pages = [...doc.pages];
+  pages[page] = copy;
+  if (!loadMini({ ...doc, pages })) return picture?.remove();
+  drawMini(page);
+  picture ??= overlay.insertBefore(
+    el("canvas", { className: "ne-layout-preview", width: W, height: H }),
+    overlay.firstChild
+  );
+  picture.dataset.size = key;
+  picture.getContext("2d").drawImage(miniShot, 0, 0);
+}
 const dropGhost = () => {
+  overlay.querySelector(".ne-layout-preview")?.remove();
   ghost?.remove();
   ghost = null;
-  overlay.querySelector(".ne-ghost-swap")?.remove();
+  for (const preview of overlay.querySelectorAll(".ne-ghost-swap, .ne-reflow")) preview.remove();
 };
 
 // ---- any node, wherever it is -------------------------------------------------
@@ -3572,6 +3636,11 @@ overlay.addEventListener("pointermove", (e) => {
   drag.ok = drag.swap >= 0 || fits(at[0], at[1], span[0], span[1], drag.index);
   drag.moved =
     at[0] !== n.at[0] || at[1] !== n.at[1] || span[0] !== spanOf(n)[0] || span[1] !== spanOf(n)[1];
+  drag.reflow = null;
+  if (drag.kind === "size" && drag.moved && !drag.ok && autoArrange()) {
+    drag.reflow = arrangeGrid(g, drag.index, span);
+    drag.ok = !!drag.reflow;
+  }
   if (drag.moved) {
     const label = !drag.ok
       ? "No room"
@@ -3582,6 +3651,25 @@ overlay.addEventListener("pointermove", (e) => {
           : "Move";
     showGhost(geo.box(...at, ...span), !drag.ok, label, drag.kind === "move" ? drag.index : -1);
     ghost.dataset.swap = drag.swap >= 0 ? "1" : "0";
+    if (drag.kind === "size") previewSizeChange(drag);
+    // A reflow previews exactly the moves that release will commit.
+    const moved = new Set();
+    drag.reflow?.forEach((pos, i) => {
+      const tile = kids()[i];
+      if (pos[0] === tile.at[0] && pos[1] === tile.at[1]) return;
+      const other = overlay.querySelector('[data-index="' + i + '"]');
+      if (!other) return;
+      const box = geo.box(...pos, ...spanOf(tile));
+      const preview =
+        overlay.querySelector('[data-reflow="' + i + '"]') ??
+        overlay.appendChild(el("div", { className: "ne-ghost ne-reflow" }));
+      preview.dataset.reflow = i;
+      place(preview, box);
+      if (!mini) previewTile(preview, i);
+      moved.add(preview);
+    });
+    for (const preview of overlay.querySelectorAll(".ne-reflow"))
+      if (!moved.has(preview)) preview.remove();
     // Where the other tile would go.
     let back = overlay.querySelector(".ne-ghost-swap");
     if (drag.swap >= 0) {
@@ -3620,6 +3708,7 @@ function endDrag(e) {
         [n.at, other.at] = [other.at, n.at];
         return;
       }
+      placeTiles(grid(), d.reflow);
       n.at = d.at;
       n.span = d.span;
     });
@@ -3914,28 +4003,50 @@ async function newPage() {
   }
 }
 
-function addRoom(name, things) {
+function addRoom(name, things, automatic = false) {
   const [cols, rows] = previewSize().grid;
-  let count = 0;
-  const next = () => {
-    count++;
-    openNewPage(gridPage(freshPageId("room"), count === 1 ? name : name + " " + count, cols, rows));
-  };
+  const gap = grid()?.gap;
+  const types = things.map(typeFor);
+  const pages = roomGrids(
+    cols,
+    rows,
+    types.map((type) => {
+      const [w, h] = TYPES[type].span;
+      return [Math.min(w, cols), Math.min(h, rows)];
+    })
+  );
+  // A room built on a pristine draft should be the first page people see.
+  // Preserve deliberately blank pages in saved panels and edited drafts.
+  const reuse =
+    automatic &&
+    savedMark === "0" &&
+    !dirty() &&
+    doc.pages.length === 1 &&
+    grid() &&
+    !kids().length;
   change(() => {
-    next();
-    for (const thing of things) {
-      if (putTile(typeFor(thing), thing, null, null, false)) continue;
-      next();
-      putTile(typeFor(thing), thing);
+    const first = reuse ? 0 : doc.pages.length;
+    for (const [i, layout] of pages.entries()) {
+      if (reuse && !i) {
+        Object.assign(doc.pages[0], gridPage(doc.pages[0].id, name, cols, rows));
+      } else
+        openNewPage(
+          gridPage(freshPageId("room"), i === 0 ? name : name + " " + (i + 1), cols, rows)
+        );
+      if (gap != null) grid().gap = gap;
+      // Preserve manual selection order in the inspector even when a large
+      // tile got its space first. Generated rooms open on their first page.
+      if (!automatic) layout.children.sort((a, b) => a.i - b.i);
+      for (const tile of layout.children)
+        putTile(types[tile.i], things[tile.i], tile.at, tile.span);
     }
+    if (automatic) page = first;
   });
   status(
     "Added " +
       things.length +
       (things.length === 1 ? " tile" : " tiles") +
-      " across " +
-      count +
-      (count === 1 ? " page." : " pages.")
+      (pages.length === 1 ? "." : " across " + pages.length + " pages.")
   );
 }
 
@@ -3997,31 +4108,66 @@ const pickIcon = () =>
 let catalogRequest = null;
 let catalogLimit = 100;
 // The optional registry request must never block a plain state search.
-let areas = new Map();
+let groups = new Map(),
+  hiddenEntities = new Set(),
+  deviceNames = new Map();
 let areaRequest = 0;
-async function loadAreas() {
-  const request = ++areaRequest;
+async function registry(section) {
   const url = new URL(urls.entities, location.href);
-  url.searchParams.set("areas", "1");
-  let rooms = [];
+  url.searchParams.set(section, "1");
   try {
     const response = await fetch(url);
-    if (response.ok) rooms = (await response.json()).areas ?? [];
+    if (response.ok) return await response.json();
   } catch {
-    // Some installations expose states but no registry.
+    // The state library remains usable even without registry access.
   }
+  return {};
+}
+async function loadAreas() {
+  const request = ++areaRequest;
+  const [{ areas = [] }, { devices = [], hidden = [] }] = await Promise.all([
+    registry("areas"),
+    registry("devices"),
+  ]);
   if (request !== areaRequest) return;
   const select = $("area"),
     before = select.value;
-  areas = new Map(rooms.map(([name, ids]) => [name, new Set(ids)]));
-  select.replaceChildren(
-    new Option("All areas", ""),
-    ...rooms.map(([name]) => new Option(name, name))
-  );
-  if (areas.has(before)) select.value = before;
-  $("rooms").hidden = !areas.size;
+  groups = new Map();
+  deviceNames = new Map();
+  hiddenEntities = new Set(hidden);
+  select.replaceChildren(new Option("All entities", ""));
+  const available = new Set(ha.entities.map((e) => e.entity_id));
+  for (const [label, entries] of [
+    ["Areas", areas.map(([name, ids]) => [name, name, ids])],
+    ["Devices", devices.map(([id, name, ids]) => ["device:" + id, name, ids])],
+  ]) {
+    const options = el("optgroup", { label });
+    for (const [id, name, ids] of entries) {
+      if (!ids.some((eid) => available.has(eid))) continue;
+      if (label === "Devices") for (const eid of ids) deviceNames.set(eid, name);
+      groups.set(id, { name, members: new Set(ids) });
+      options.append(new Option(name, id));
+    }
+    if (options.children.length) select.append(options);
+  }
+  if (groups.has(before)) select.value = before;
+  $("rooms").hidden = !groups.size || !ha.configured;
   if (!dragEntity && !$("catalog").contains(document.activeElement)) drawCatalog();
 }
+
+// Prefer the actual HA category and hidden flag. On restricted connections
+// only suppress common maintenance sensors. They stay searchable by ID.
+function secondaryEntity(e) {
+  return (
+    e.diagnostic ||
+    hiddenEntities.has(e.entity_id) ||
+    e.domain === "update" ||
+    (e.domain === "sensor" &&
+      (["signal_strength", "data_rate"].includes(e.device_class) ||
+        /_(?:rssi|linkquality|link_quality|uptime|last_seen|firmware_version)$/.test(e.entity_id)))
+  );
+}
+
 function loadEntities(withAreas = false) {
   if (catalogRequest) return catalogRequest;
   $("refresh-entities").disabled = true;
@@ -4073,24 +4219,31 @@ function tileCaption(e) {
       : e.state === "unknown" || e.state == null
         ? "Unknown"
         : e.state + (e.unit ? " " + e.unit : "");
-  return TYPES[typeFor(e)].name + " · " + state;
+  const caption = e.domain === "light" && e.dimmable ? "Dimmer" : TYPES[typeFor(e)].name;
+  return caption + " · " + state;
 }
 function drawCatalog() {
   const list = $("catalog");
   const q = $("find").value.trim().toLowerCase();
-  const area = $("area").value,
-    members = areas.get(area);
-  const results = ha.entities.filter(
+  const group = groups.get($("area").value);
+  const matches = ha.entities.filter(
     (e) =>
-      (!members || members.has(e.entity_id)) &&
-      (e.name + " " + e.entity_id).toLowerCase().includes(q)
+      (!group || group.members.has(e.entity_id)) &&
+      (e.name + " " + e.entity_id + " " + (deviceNames.get(e.entity_id) ?? ""))
+        .toLowerCase()
+        .includes(q)
   );
+  const filtered = matches.filter((e) => !secondaryEntity(e));
+  const extra = matches.length - filtered.length;
+  $("diagnostics").hidden = !extra || !!ha.error || !!q;
+  $("extra-label").textContent = "Show hidden entities (" + extra + ")";
+  const results = q || $("show-extra").checked ? matches : filtered;
   // Only the visible selection is added. Unknown integrations remain available individually.
   const tiles = results.filter((e) => Object.hasOwn(DOMAIN_TYPE, e.domain));
   const build = $("build-room");
-  build.hidden = !members || !tiles.length || !!ha.error || !ha.configured;
+  build.hidden = !group || !tiles.length || !!ha.error || !ha.configured;
   build.textContent = "Create page · " + tiles.length + (tiles.length === 1 ? " tile" : " tiles");
-  build.onclick = () => addRoom(area, tiles);
+  build.onclick = () => addRoom(group.name, tiles, true);
   const hint = $("catalog-hint");
   hint.classList.toggle("ne-placement-hint", !!(results.length && !ha.error && ha.configured));
   hint.textContent =
@@ -4099,9 +4252,11 @@ function drawCatalog() {
       ? "Connect Home Assistant in Settings → Widgets → Home Assistant Core."
       : results.length
         ? "Drag to a grid cell or select a row to add."
-        : q || members
-          ? "No matches."
-          : "Home Assistant returned no entities.");
+        : extra
+          ? "Only hidden entities match."
+          : q || group
+            ? "No matches."
+            : "Home Assistant returned no entities.");
   const top = list.scrollTop;
   list.replaceChildren();
   if (ha.error) return;
@@ -4171,11 +4326,14 @@ $("home").onclick = () => {
 };
 $("components").onclick = () => showLeftTab("add");
 $("refresh-entities").onclick = () => loadEntities(true);
-$("area").onchange = $("find").oninput = () => {
-  catalogLimit = 100;
-  drawCatalog();
-  $("catalog").scrollTop = 0;
-};
+$("show-extra").onchange =
+  $("area").onchange =
+  $("find").oninput =
+    () => {
+      catalogLimit = 100;
+      drawCatalog();
+      $("catalog").scrollTop = 0;
+    };
 
 const LIT = new Set(["on", "open", "playing", "home", "unlocked", "heat", "cool", "cleaning"]);
 function pickEntity(prefer = null, title = "Home Assistant", { accept, multiple = false } = {}) {
@@ -8146,6 +8304,54 @@ $("zoom-out").addEventListener("click", () =>
   setZoom([...ZOOMS].reverse().find((z) => z < zoom && z > 1) ?? 0)
 );
 $("zoom-fit").addEventListener("click", () => setZoom(0));
+
+// Reuse the working renderer. A modal also gives phones and embedded
+// browsers without the Fullscreen API a viewport-sized, focus-trapped preview.
+const previewDialog = $("focus");
+const fitPanel = root.querySelector(".ne-fit");
+let returnView = null;
+$("expand").onclick = async () => {
+  if (returnView || !doc || !tn) return;
+  returnView = { zoom, tryIt, sel, deep, fullscreen: false };
+  // The last top-layer element covers earlier ones. Enter browser fullscreen
+  // before opening the dialog or Chromium covers the preview with the editor.
+  if (!document.fullscreenElement && document.fullscreenEnabled) {
+    try {
+      await document.documentElement.requestFullscreen();
+      returnView.fullscreen = document.fullscreenElement === document.documentElement;
+    } catch {
+      // The dialog itself still fills the viewport.
+    }
+  }
+  if (!tryIt) $("try").click();
+  setZoom(0);
+  previewDialog.append(fitPanel);
+  previewDialog.showModal();
+  canvas.focus();
+};
+$("exit").onclick = () => previewDialog.close();
+document.addEventListener("fullscreenchange", () => {
+  if (returnView?.fullscreen && !document.fullscreenElement) previewDialog.close();
+});
+previewDialog.oncancel = (e) => {
+  if (doc.pages[tn._tnw_page()]?.modal) {
+    e.preventDefault();
+    tn._tnw_show_page(page);
+    wakePreview();
+  }
+};
+previewDialog.onclose = () => {
+  const before = returnView;
+  returnView = null;
+  if (before.fullscreen && document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  previewDialog.after(fitPanel);
+  if (!before.tryIt && tryIt) $("try").click();
+  sel = before.sel;
+  deep = before.deep;
+  setZoom(before.zoom);
+  drawInspector();
+  $("expand").focus();
+};
 
 $("add-open").addEventListener("click", () => showLeftTab("add"));
 $("setup-open").addEventListener("click", () =>

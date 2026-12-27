@@ -71,9 +71,14 @@ on/off light gets a switch. Locks and alarms start as status displays.
 
 - To change a binding, drop another entity onto the tile or choose its source in **Edit**.
   Check the replacement before confirming. **Stop using Home Assistant** disconnects the tile.
-- To build a room, select a Home Assistant area and choose **Create page**. Search first to include
-  only matching devices. The count includes all matching supported entities. The area picker appears
-  when Home Assistant provides area information through its template API.
+- Choose an area or device in **All entities**, then **Create page**. Wide controls get space first.
+  Smaller tiles fill the gaps. Overflow continues on additional pages. On a new, untouched panel the
+  first room fills the blank starting page. Saved pages stay intact.
+- Search by name, device or entity ID to narrow the selection. **Show hidden entities** includes
+  common diagnostics, maintenance sensors and entities marked hidden by Home Assistant. Search also
+  finds them. The page button counts all supported matches, including those below **Show more results**.
+- Area and device grouping depend on Home Assistant's template API. If the connection lacks access,
+  you can still search for individual entities and build a room manually.
 - To add several controls at once, choose **New page → Room controls**. Select entities, search again
   to add more, then apply your selection. Undo reverses the whole addition.
 - While dragging, check the preview for **Add**, **Bind**, **Move** or **Swap**. Press Escape to cancel
@@ -109,14 +114,20 @@ Along the top:
 - **Simple** and **Expert.** Expert adds drawing a page freely, placing parts in pixels, value keys, and the scene
   itself as JSON.
 - **Preview as** lets you choose a supported display or simulate a lit screen, four greys or black and white.
-- **Try panel** lets you tap and hold tiles to test their controls in the browser.
+- **Try panel** lets you tap and hold tiles to test their controls in the browser. The expand icon
+  beside it opens **Full screen preview**. Tap the top-right collapse icon to return to the editor.
 - **Screens** puts the same control panel on several screens.
 - **Share** saves the control panel as a file (see [Share a control panel](#share-a-control-panel)).
 - **Save and send** saves it and sends it to the screen.
 
 The gear opens the **Screen** settings:
 
-- The page's grid: columns and rows.
+- Set columns and rows for the current page. Choose **Compact**, **Comfortable** or **Spacious**
+  spacing. Room pages inherit the spacing of the grid you start from.
+- **Auto-arrange tiles** moves neighbours when you resize into them and closes gaps after you remove
+  a tile or drag it onto another page's thumbnail. The preview shows the proposed arrangement before
+  you release. If the tiles cannot fit, the edit is refused. **Fill gaps** packs a page on demand.
+  Auto-arrange starts on in Studio. The switch applies to the current editing session.
 - **Look** offers **Studio**, **Soft** and **System 7**. New panels start in Studio with the dark theme.
   Studio keeps the cards neutral and uses colour on switches, sliders and readings.
   Custom palettes keep their colours and e-paper keeps its own inks. Older firmware falls back to Soft.
