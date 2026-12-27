@@ -82,3 +82,66 @@ export function roomGrids(cols, rows, spans) {
   }
   return pages;
 }
+
+// Clamp a wide tile to the nearest legal origin. A drop still has to cover
+// the cell under the pointer. Reflow reserves that footprint first.
+export function planSlot(g, at, span, index = -1, flow = true) {
+  if (span[0] > g.cols || span[1] > g.rows) return null;
+  const where = at.map((n, i) => Math.max(0, Math.min(n, (i ? g.rows : g.cols) - span[i])));
+  if (fitsGrid(g, where, span, index)) return { where, span };
+  if (!flow) return null;
+  const children = [...g.children];
+  const pin = index < 0 ? children.length : index;
+  children[pin] = { at: where, span };
+  const reflow = arrangeGrid({ ...g, children }, pin, span);
+  if (!reflow) return null;
+  if (index < 0) reflow.pop();
+  return { where, span, reflow };
+}
+
+// Give extra width to controls with more information. Only expand if every
+// tile still fits on its original page. Reading order breaks ties.
+const priority = { climate: 5, light: 4, slider: 3, media: 3, chart: 2, weather: 2, actions: 1 };
+export function panelLayouts(cols, rows, items, { compact = true } = {}) {
+  const pages = roomGrids(
+    cols,
+    rows,
+    items.map(({ span: [w, h] }) => [Math.min(w, cols), Math.min(h, rows)])
+  );
+  for (const page of pages) {
+    const tiles = page.children;
+    const used = tiles.reduce((sum, t) => sum + area(t.span), 0);
+    // Small groups stay together. Keep the screen's orientation when
+    // deciding which way to stack a pair of controls.
+    if (compact) {
+      if (tiles.length === 4 && used === 4 && cols >= 2 && rows >= 2)
+        tiles.forEach((t, i) => {
+          t.at = [i % 2, Math.floor(i / 2)];
+        });
+      if (tiles.length === 2 && used === 2 && rows > cols) tiles[1].at = [0, 1];
+      page.cols = Math.max(...tiles.map((t) => t.at[0] + t.span[0]));
+      page.rows = Math.max(...tiles.map((t) => t.at[1] + t.span[1]));
+    }
+    let free = page.cols * page.rows - used;
+    if (!free || (!compact && used <= (cols * rows) / 2)) continue;
+    const weight = (t) => priority[items[t.i].type] ?? 0;
+    for (const tile of [...tiles].sort((a, b) => weight(b) - weight(a))) {
+      if (!free || !weight(tile)) break;
+      const [w, h] = tile.span;
+      if (w >= page.cols || h > free || w >= (items[tile.i].type === "media" ? 3 : 2)) continue;
+      const larger = [w + 1, h];
+      const trial = roomGrids(
+        page.cols,
+        page.rows,
+        tiles.map((t) => (t === tile ? larger : t.span))
+      );
+      if (trial.length !== 1) continue;
+      for (const t of trial[0].children) {
+        tiles[t.i].at = t.at;
+        tiles[t.i].span = t.span;
+      }
+      free -= h;
+    }
+  }
+  return pages;
+}

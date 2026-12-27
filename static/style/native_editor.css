@@ -853,10 +853,10 @@
   font-size: 15px;
 }
 .ne-setup h3 {
-  margin: 14px 0 6px;
-  font: 600 11px var(--t-font);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  margin: 16px 0 6px;
+  font: 600 12px var(--t-font);
+  letter-spacing: normal;
+  text-transform: none;
   color: var(--t-muted);
 }
 .ne-setup h3:first-child {
@@ -2263,6 +2263,8 @@ button.ne-warn-main:disabled {
 .ne-tsel select {
   height: 32px;
   max-width: 150px;
+  text-overflow: ellipsis;
+  padding-right: 22px;
 }
 @media (max-width: 1550px) {
   .ne-device {
@@ -2607,7 +2609,10 @@ button.ne-warn-main:disabled {
   color: var(--t-fg-soft);
   font-size: 12px;
 }
-.ne .ne-setup [data-ne-pack] {
+.ne .ne-setup [data-ne-fit-page]:not(:disabled) {
+  color: var(--t-accent);
+}
+.ne .ne-setup :is([data-ne-fit-page], [data-ne-pack]) {
   margin: 10px 0 0;
   justify-content: center;
   width: 100%;
@@ -2686,4 +2691,55 @@ button.ne-warn-main:disabled {
 .ne-ghost.ne-reflow {
   border-style: dashed;
   border-width: 1px;
+}
+
+.ne [data-ne-build-room]:not([hidden]) {
+  cursor: grab;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: var(--t-accent);
+  background: color-mix(in srgb, var(--t-accent) 6%, var(--ed-sheet));
+  border-color: color-mix(in srgb, var(--t-accent) 34%, var(--t-border));
+}
+.ne [data-ne-build-room]:is(:hover, :focus-visible) {
+  border-color: var(--t-accent);
+}
+.ne [data-ne-build-room] i {
+  font-size: 18px;
+}
+.ne [data-ne-drop-hint]:empty,
+.ne-stage-head:has([data-ne-drop-hint]:not(:empty)) :is(.ne-stage-hint, .ne-tile-tools),
+.ne-overlay:has(.ne-layout-preview[data-size^="insert"]) .ne-ghost::after {
+  display: none;
+}
+.ne [data-ne-drop-hint]:not(:empty) {
+  padding: 7px 14px;
+  font: 600 13px/1.3 var(--t-font);
+  color: var(--t-accent);
+  background: var(--ed-sheet);
+  border: 1px solid var(--t-border);
+  border-radius: 12px;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ne-overlay:has(.ne-layout-preview[data-size="room"]) {
+  outline: 2px solid var(--t-accent);
+  border-radius: 10px;
+}
+.ne .ne-layout-preview {
+  width: 100%;
+  height: 100%;
+}
+@media (max-width: 900px) {
+  .ne-stage-head:has([data-ne-drop-hint]:not(:empty)) {
+    display: grid;
+  }
+  .ne [data-ne-build-room]:not([hidden]) {
+    padding-inline: 6px;
+    gap: 2px;
+  }
 }

@@ -560,3 +560,156 @@ def test_repair_unavailable_tile_requires_confirmation(
         scene = _saved(page, client)
         assert scene["pages"][0]["root"]["children"][0]["entity"] == "lock.front_new"
         page.context.browser.close()
+
+
+def _drag_over_screen(page: Any, source: Any, x: float, y: float) -> None:
+    source.hover()
+    page.mouse.down()
+    box = page.locator("[data-ne-overlay]").bounding_box()
+    assert box
+    left, top = box["x"] + x * box["width"], box["y"] + y * box["height"]
+    page.mouse.move(left - 8, top, steps=8)
+    page.mouse.move(left, top, steps=2)
+    page.locator(".ne-layout-preview").wait_for(timeout=4000)
+
+
+def test_drag_room_preview_cancel_and_fit(
+    live: tuple[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from playwright.sync_api import expect, sync_playwright
+
+    class Lounge(Areas):
+        @staticmethod
+        def render_template(template: str, timeout: int) -> str:
+            if "device_entities" in template:
+                return "{}"
+            return '[["Lounge", ["light.kitchen","switch.fan","light.porch","sensor.power","media_player.lounge"]]]'
+
+    base, client = live
+    monkeypatch.setattr(native_routes, "_ha_module", lambda _: Lounge)
+    with sync_playwright() as p:
+        page = _open(p, base)
+        loc = page.locator
+        loc("[data-ne-area]").select_option("Lounge")
+        button = loc("[data-ne-build-room]")
+        _drag_over_screen(page, button, 0.55, 0.4)
+        expect(loc("[data-ne-drop-hint]")).to_contain_text("5 tiles")
+        expect(loc("[data-ne-dirty]")).to_be_hidden()
+        page.mouse.move(2, 2, steps=4)
+        page.mouse.up()
+        expect(loc(".ne-layout-preview")).to_have_count(0)
+        expect(loc(".ne-node")).to_have_count(0)
+        _drag_over_screen(page, button, 0.4, 0.35)
+        page.mouse.up()
+        expect(loc(".ne-node")).to_have_count(5)
+        scene = _saved(page, client)
+        original = scene["pages"][0]["root"]["children"]
+        assert scene["pages"][0]["title"] == "Lounge"
+        assert next(n for n in original if n["entity"] == "light.kitchen")["span"] == [2, 1]
+        loc("[data-ne-glass]").select_option("esp32_32e_cyd")
+        expect(loc("[data-ne-dims]")).to_have_text("320×240")
+        expect(loc("[data-ne-dirty]")).to_be_hidden()
+        loc("[data-ne-setup-open]").click()
+        loc("[data-ne-fit-page]").click()
+        expect(loc("[data-ne-page]")).to_have_count(2)
+        fitted = _saved(page, client)
+        pages = [item for item in fitted["pages"] if not item.get("modal")]
+        assert len(pages) == 2
+        assert all(item["root"]["cols"] <= 2 and item["root"]["rows"] <= 2 for item in pages)
+
+        def bindings(tiles):
+            return {n["id"]: (n["entity"], n.get("action"), n["hold"]["opens"]) for n in tiles}
+
+        assert bindings(original) == bindings(
+            [n for item in pages for n in item["root"]["children"]]
+        )
+        assert not native_lint.scene_warnings(fitted)
+        loc("[data-ne-undo]").click()
+        expect(loc("[data-ne-page]")).to_have_count(1)
+        assert _saved(page, client)["pages"][0] == scene["pages"][0]
+        page.context.browser.close()
+
+
+def test_wide_drop_snaps_and_moves_neighbours(
+    live: tuple[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from playwright.sync_api import expect, sync_playwright
+
+    base, client = live
+    monkeypatch.setattr(native_routes, "_ha_module", lambda _: House)
+    with sync_playwright() as p:
+        page = _open(p, base)
+        loc = page.locator
+        for key in ["light.porch", "switch.fan", "sensor.power"]:
+            loc(f'.ne-catalog-row[title="{key}"]').click()
+        original = _saved(page, client)
+        player = loc('.ne-catalog-row[title="media_player.lounge"]')
+        _drag_over_screen(page, player, 0.89, 0.25)
+        expect(loc("[data-ne-drop-hint]")).to_contain_text("Move neighbours")
+        expect(loc("[data-ne-dirty]")).to_be_hidden()
+        page.mouse.up()
+        expect(loc(".ne-node")).to_have_count(4)
+        scene = _saved(page, client)
+        porch, fan, meter, media = scene["pages"][0]["root"]["children"]
+        assert media["at"] == [2, 0] and media["span"] == [2, 1]
+        assert meter["at"] == [0, 1]
+        assert porch["at"] == [0, 0] and fan["at"] == [1, 0]
+        assert not native_lint.scene_warnings(scene)
+        loc("[data-ne-undo]").click()
+        expect(loc(".ne-node")).to_have_count(3)
+        page.once("dialog", lambda d: d.dismiss())
+        _drag_over_screen(page, player, 0.15, 0.25)
+        expect(loc("[data-ne-drop-hint]")).to_contain_text("Replace")
+        page.mouse.up()
+        assert _saved(page, client)["pages"][0] == original["pages"][0]
+        page.once("dialog", lambda d: d.accept())
+        _drag_over_screen(page, player, 0.15, 0.25)
+        page.mouse.up()
+        rebound = _saved(page, client)
+        first, second, third = rebound["pages"][0]["root"]["children"]
+        assert first["type"] == "media" and first["span"] == [2, 1]
+        assert rebound["actions"][first["action"]]["entity_id"] == "media_player.lounge"
+        assert second["at"] == [3, 0] and third["at"] == [2, 0]
+        assert not native_lint.scene_warnings(rebound)
+        page.context.browser.close()
+
+
+def test_moving_into_a_wider_control_respects_auto_arrange(
+    live: tuple[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from playwright.sync_api import expect, sync_playwright
+
+    base, client = live
+    monkeypatch.setattr(native_routes, "_ha_module", lambda _: House)
+    with sync_playwright() as p:
+        page = _open(p, base)
+        loc = page.locator
+        for key in ["media_player.lounge", "switch.fan"]:
+            loc(f'.ne-catalog-row[title="{key}"]').click()
+        original = _saved(page, client)
+        loc("[data-ne-setup-open]").click()
+        flow = loc("[data-ne-flow]")
+        flow.uncheck()
+
+        def move():
+            first = loc(".ne-node").first.bounding_box()
+            assert first
+            loc(".ne-node").last.hover()
+            page.mouse.down()
+            page.mouse.move(
+                first["x"] + first["width"] * 0.2, first["y"] + first["height"] * 0.4, steps=6
+            )
+
+        move()
+        expect(loc(".ne-ghost").first).to_have_attribute("data-bad", "1")
+        page.mouse.up()
+        expect(loc("[data-ne-dirty]")).to_be_hidden()
+        flow.check()
+        move()
+        expect(loc(".ne-layout-preview")).to_be_visible()
+        page.mouse.up()
+        moved = _saved(page, client)
+        player, fan = moved["pages"][0]["root"]["children"]
+        assert player["at"] == [1, 0] and fan["at"] == [0, 0]
+        assert moved["actions"] == original["actions"]
+        page.context.browser.close()

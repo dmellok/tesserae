@@ -257,9 +257,10 @@
                   <option value="22">Spacious</option>
                 </select>
               </label>
-              <label class="ne-check" title="Move neighbours on resize and fill gaps when removing or moving tiles to another page">
+              <label class="ne-check" title="Move neighbours to make space when dropping or resizing tiles, and fill gaps after removal">
                 <input type="checkbox" data-ne-flow> Auto-arrange tiles
               </label>
+              <button type="button" class="pbtn" data-ne-fit-page title="Resize and arrange this page for the preview screen. Extra tiles move to new pages."><i class="ph-bold ph-corners-out"></i> Fit to screen</button>
               <button type="button" class="pbtn" data-ne-pack><i class="ph-bold ph-squares-four"></i> Fill gaps</button>
               <h3>How it looks</h3>
               <label class="prow"><span class="plab">Look</span>
@@ -371,6 +372,7 @@
         <p class="ne-notice" data-ne-notice role="status" hidden></p>
         <div class="ne-stage-head">
           <p class="ne-hint ne-stage-hint" data-ne-stage-hint></p>
+          <span data-ne-drop-hint role="status"></span>
           <div class="ne-tile-tools" role="group" aria-label="Tile actions" data-ne-tile-tools hidden></div>
         </div>
         <dialog class="ne-focus" data-ne-focus aria-label="Interactive panel preview">

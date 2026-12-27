@@ -2883,6 +2883,22 @@ def editor_entities(device_id: str) -> Response:
                     "unit": attrs.get("unit_of_measurement"),
                     "device_class": attrs.get("device_class"),
                     "picture": bool(attrs.get("entity_picture")),
+                    # The drag preview uses this snapshot locally. Never return
+                    # the entire attribute dictionary or request services on hover.
+                    "preview": {
+                        key: attrs[key]
+                        for key in (
+                            "brightness",
+                            "percentage",
+                            "current_position",
+                            "humidity",
+                            "temperature",
+                            "current_temperature",
+                            "media_title",
+                            "media_artist",
+                        )
+                        if type(attrs.get(key)) in (int, float, str)
+                    },
                     "on_off_only": attrs.get("supported_color_modes") == ["onoff"],
                     "diagnostic": attrs.get("entity_category") in ("diagnostic", "config"),
                     **native_kit.capabilities(attrs),
