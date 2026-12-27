@@ -86,6 +86,9 @@ bp_preview = Blueprint("native_preview", __name__, url_prefix="/compose/_native"
 EXPERIMENT = "native_screens"
 _SCENE_FILE = "native_scene.json"
 _STATE_FILE = "native.json"
+# Keep an editor's revision check and the corresponding file replace together,
+# including saves of the same panel from a linked screen.
+_scene_lock = threading.RLock()
 _SCENE_MAX_BYTES = 256 * 1024
 # How often an open stream reads its Home Assistant sources again, and how
 # often it writes a keepalive. The device reconnects after 60 s of silence.
@@ -790,7 +793,11 @@ def scene_problem(doc: Any) -> str | None:
 
 
 def save_scene(device: Device, doc: dict[str, Any], panel_id: str | None = None) -> None:
-    panel_id = panel_id or active_panel(device)
+    with _scene_lock:
+        _write_scene(device, doc, panel_id or active_panel(device))
+
+
+def _write_scene(device: Device, doc: dict[str, Any], panel_id: str) -> None:
     path = _panel_file(device, panel_id)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
@@ -1189,6 +1196,7 @@ def device_scene(device: Device, *, seen: bool = False) -> dict[str, Any]:
     # its light up from dark, and one handed the same panel again (a save)
     # does not. Keys beginning with an underscore are the server's.
     scene = {**load_scene(device), "_panel": active_panel(device)}
+    native_kit.guard_lock_tiles(scene)
     # For the sheet a lit screen pulls down from its top edge: its name, its
     # panels to choose from, and how bright a hand last set it there.
     name = " ".join(str(getattr(device, "name", "") or "").split())
@@ -1319,7 +1327,9 @@ def _going_on(source: dict[str, Any], value: Any) -> bool | None:
     return live
 
 
-def _source_value(app: Flask, mod: Any | None, source: dict[str, Any]) -> tuple[bool, Any]:
+def _source_value(
+    app: Flask, mod: Any | None, source: dict[str, Any], states: dict[str, Any] | None = None
+) -> tuple[bool, Any]:
     """One source's value now: (known, value). Not known means "leave the
     device with what it shows".
 
@@ -1327,7 +1337,7 @@ def _source_value(app: Flask, mod: Any | None, source: dict[str, Any]) -> tuple[
     after the cache, so two keys that read one widget two ways share a fetch.
     A widget's or an address's convert is done inside ``widget_value``,
     before its "count" and "rows"; every other kind's here, last."""
-    known, value = _read_source(app, mod, source)
+    known, value = _read_source(app, mod, source, states)
     if (
         known
         and "convert" in source
@@ -1337,7 +1347,9 @@ def _source_value(app: Flask, mod: Any | None, source: dict[str, Any]) -> tuple[
     return known, value
 
 
-def _read_source(app: Flask, mod: Any | None, source: dict[str, Any]) -> tuple[bool, Any]:
+def _read_source(
+    app: Flask, mod: Any | None, source: dict[str, Any], states: dict[str, Any] | None = None
+) -> tuple[bool, Any]:
     """A source's value as read, before its "convert" (but a widget's and an
     address's with it: see ``_source_value``)."""
     hub = _hub(app)
@@ -1418,8 +1430,29 @@ def _read_source(app: Flask, mod: Any | None, source: dict[str, Any]) -> tuple[b
         return False, None
     # From the event stream while it is up, so a change is on the glass as
     # soon as Home Assistant says it; otherwise asked for.
-    live, state = hub.live_state(str(entity))
-    value = _from_ha(state if live else mod.get_state(str(entity)), source.get("attribute"))
+    # Reuse the same reading across a tile, its attributes and its hold page.
+    eid = str(entity)
+    if states is None:
+        states = {}
+    if eid not in states:
+        live, state = hub.live_state(eid)
+        states[eid] = state if live else mod.get_state(eid)
+    if source.get("elapsed"):
+        from datetime import datetime
+
+        try:
+            changed = datetime.fromisoformat((states[eid] or {}).get("last_changed", ""))
+            minutes = max(0, int((time.time() - changed.timestamp()) / 60))
+        except (ValueError, TypeError, OverflowError):
+            return True, "—"
+        if minutes < 1:
+            return True, "Just now"
+        if minutes < 60:
+            return True, f"{minutes} min ago"
+        if minutes < 1440:
+            return True, f"{minutes // 60} h ago"
+        return True, f"{minutes // 1440} d ago"
+    value = _from_ha(states[eid], source.get("attribute"))
     going = _going_on(source, value)
     if source.get("as") == "color":
         # A lamp's colour ([r, g, b]) as "#RRGGBB", for a tile that takes it as
@@ -1436,6 +1469,10 @@ def _read_source(app: Flask, mod: Any | None, source: dict[str, Any]) -> tuple[b
         )
     elif going is not None:
         value = going
+    elif source.get("lock_status"):
+        value = value if value is not None else "unavailable"
+    elif source.get("on_state") == "locked" and value not in ("locked", "unlocked"):
+        value = None  # an unavailable or moving lock is not an unlocked one
     elif "on_state" in source:  # a lock is on when "locked", a cover when "open"
         value = value == source["on_state"]
     elif source.get("percent_of") and isinstance(value, (int, float)):
@@ -1496,14 +1533,21 @@ def resolve_values(app: Flask, device: Device, scene: dict[str, Any]) -> dict[st
     values: dict[str, Any] = {}
     sources = scene.get("sources") or {}
     mod = _ha_module(app) if sources else None
+    states: dict[str, Any] = {}
     for key, source in sources.items():
         if not isinstance(source, dict):
             continue
         try:
-            known, value = _source_value(app, mod, source)
+            known, value = _source_value(app, mod, source, states)
         except Exception:
             app.logger.debug("native: reading source %s failed", key, exc_info=True)
-            continue
+            known, value = False, None
+        if not known and source.get("elapsed"):
+            values[key] = "—"
+        if not known and source.get("lock_ready"):
+            values[key] = False
+        if not known and source.get("lock_status"):
+            values[key] = "unavailable"
         if known:
             values[key] = value
     for key, value in _hub(app).local(device.id).items():
@@ -1634,6 +1678,9 @@ def run_action(app: Flask, device: Device, action_id: str, value: Any) -> str | 
         # A key that only says "this one" names what it sets the value to.
         _hub(app).set_local(device.id, str(spec["set"]), spec.get("to", value))
         return None
+    target = spec.get("entity_id") or spec.get("todo")
+    if isinstance(target, str) and re.fullmatch(r"[a-z0-9_]+\.shared_\d+", target):
+        return "Choose a Home Assistant entity for this shared control first"
     if "todo" in spec:
         problem = native_pictures.tick_todo(app, str(spec["todo"]), value)
         _hub(app).forget(f"todo:{spec['todo']}")
@@ -1647,6 +1694,20 @@ def run_action(app: Flask, device: Device, action_id: str, value: Any) -> str | 
     if mod is None:
         return "Home Assistant is not configured"
     domain, name = str(service).split(".", 1)
+    if domain in ("lock", "alarm_control_panel") and isinstance(target, str):
+        try:
+            state = (mod.get_state(target) or {}).get("state")
+        except Exception:
+            state = None
+        if (domain == "lock" and state not in ("locked", "unlocked")) or state in (
+            None,
+            "unavailable",
+            "unknown",
+            "arming",
+            "disarming",
+            "pending",
+        ):
+            return "The control is unavailable or changing state"
     data = dict(spec.get("data") or {})
     if spec.get("entity_id"):
         data["entity_id"] = spec["entity_id"]
@@ -1963,9 +2024,46 @@ def _asked_panel(device: Device) -> str:
     asked = request.args.get("panel")
     if not asked:
         return active_panel(device)
+    # The device shortcut opens its first draft before it has a panels list.
+    if asked == _FIRST_PANEL and not panels(device):
+        return asked
     if not has_panel(device, asked):
         abort(404)
     return asked
+
+
+def _grid_size(w: int, h: int) -> tuple[int, int]:
+    """Aim for two rows of touch targets. Keep small and square screens roomy."""
+    long_side, short_side = max(w, h), min(w, h)
+    across = 2 if short_side <= 240 else min(4, max(2, round(2.4 * long_side / short_side)))
+    return (2, across) if w < h else (across, 2)
+
+
+def _preview_displays() -> list[tuple[str, str, int, int, int, int, int]]:
+    """Native screen sizes, independent of the devices paired with this server."""
+    registry: DeviceRegistry = current_app.config["DEVICE_REGISTRY"]
+    profiles = []
+    for board in registry.all():
+        if board.kind_of is not None or not board.panel or not board.manifest.get("touch"):
+            continue
+        # Touch alone doesn't imply the board runs the native renderer.
+        if board.panel.get("gamut") != "rgb16" and board.id not in (
+            "seeed_reterminal_sticky",
+            "seeed_reterminal_e1003",
+        ):
+            continue
+        w, h, glass = _glass(board)
+        profiles.append((board.id, board.name, w, h, glass, *_grid_size(w, h)))
+        if board.id == "seeed_reterminal_sticky":
+            profiles.append(("sticky_bw", board.name + " (B&W)", w, h, 2, *_grid_size(w, h)))
+    # Native build targets without a separate server catalog entry.
+    profiles.extend(
+        [
+            ("esp32_32e_cyd", "ESP32-32E CYD", 320, 240, 0, *_grid_size(320, 240)),
+            ("guition_jc8012p4a1", "Guition JC8012P4A1", 1280, 800, 0, *_grid_size(1280, 800)),
+        ]
+    )
+    return sorted(profiles, key=lambda p: p[1])
 
 
 @bp_admin.get("/<device_id>")
@@ -1985,8 +2083,10 @@ def editor(device_id: str) -> str:
         panel_name=names.get(panel_id, _PANEL_NAME),
         also_on=len(linked_panels(device, panel_id)),
         back_url=url_for("pages.index"),
-        # No page saved yet: the editor starts one in the app's own light or dark.
+        # Offer Home Assistant first when opening a new draft.
         fresh=not _scene_path(device, panel_id).exists(),
+        preview_displays=_preview_displays(),
+        default_grid=_grid_size(w, h),
         glass_w=w,
         glass_h=h,
         glass_turn=device_turn(device),
@@ -1999,7 +2099,31 @@ def editor(device_id: str) -> str:
 @bp_admin.get("/<device_id>/scene.json")
 def editor_scene(device_id: str) -> Response:
     device = _instance(device_id)
-    return _scene_response(load_scene(device, _asked_panel(device)))
+    panel_id = _asked_panel(device)
+    with _scene_lock:
+        mark = scene_mark(device, panel_id)
+        if mark:
+            scene = load_scene(device, panel_id)
+        else:
+            # Keep DEFAULT_SCENE for the physical device until the first save.
+            w, h, _ = _glass(device)
+            cols, rows = _grid_size(w, h)
+            grid = {
+                "type": "grid",
+                "cols": cols,
+                "rows": rows,
+                "children": [],
+            }
+            scene = {
+                "scene": 0,
+                "look": "studio",
+                "theme": "dark",
+                "touches": "auto",
+                "pages": [{"id": "home", "root": grid}],
+            }
+        resp = _scene_response(scene)
+        resp.set_etag(str(mark))
+        return resp
 
 
 @bp_admin.post("/<device_id>/panels")
@@ -2023,6 +2147,8 @@ def panel_new(device_id: str) -> Response:
 def panel_rename(device_id: str, panel_id: str) -> Response:
     device = _instance(device_id)
     body = request.get_json(silent=True) or request.form
+    if panel_id == _FIRST_PANEL and not panels(device) and _clean_name(body.get("name")):
+        add_panel(device, body.get("name"))
     if not rename_panel(device, panel_id, body.get("name")):
         return jsonify({"ok": False, "error": "no such panel, or no name"}), 400  # type: ignore[return-value]
     name = next(p["name"] for p in panels(device) if p["id"] == panel_id)
@@ -2163,18 +2289,31 @@ def editor_save(device_id: str) -> Response:
         return jsonify({"ok": False, "error": problem}), 400  # type: ignore[return-value]
     panel_id = _asked_panel(device)
     apply_touches(current_app._get_current_object(), device, doc)  # type: ignore[attr-defined]
-    save_scene(device, doc, panel_id)
+    if len(json.dumps(doc, separators=(",", ":")).encode()) > _SCENE_MAX_BYTES:
+        return jsonify(
+            ok=False,
+            error="The panel and its device controls are too large. Split the panel before saving.",
+        ), 413  # type: ignore[return-value]
+    with _scene_lock:
+        if request.if_match and not request.if_match.contains(str(scene_mark(device, panel_id))):
+            return jsonify(
+                ok=False,
+                error="This panel changed elsewhere. Your edits are still here. Reload to see the saved version.",
+            ), 412  # type: ignore[return-value]
+        save_scene(device, doc, panel_id)
+        mark = scene_mark(device, panel_id)
+        drawing = save_linked(device, doc, panel_id)
     hub = _hub()
-    # Only the panel the screen draws goes to the screen.
     if active_panel(device) == panel_id:
         hub.publish(device.id, "scene", {})
-    for other in save_linked(device, doc, panel_id):
+    for other in drawing:
         hub.publish(other.id, "scene", {})
     return jsonify(
         {
             "ok": True,
             "connected": hub.connected(device.id),
-            "scene_mark": scene_mark(device, panel_id),
+            "scene_mark": mark,
+            "revision": str(mark),
         }
     )
 
@@ -2433,7 +2572,8 @@ def editor_values(device_id: str) -> Response:
             "values": resolve_values(app_obj, device, load_scene(device, panel_id)),
             "connected": _hub().connected(device.id),
             "firmware": _hub().firmware(device.id),
-            "scene_mark": scene_mark(device, panel_id),
+            "scene_mark": (mark := scene_mark(device, panel_id)),
+            "revision": str(mark),
             "enabled": panel_shown(device, panel_id),
         }
     )
@@ -2478,7 +2618,8 @@ def editor_preview(device_id: str) -> Response:
             "values": resolve_values(app_obj, device, scene),
             "connected": _hub().connected(device.id),
             "firmware": _hub().firmware(device.id),
-            "scene_mark": scene_mark(device, panel_id),
+            "scene_mark": (mark := scene_mark(device, panel_id)),
+            "revision": str(mark),
             "enabled": panel_shown(device, panel_id),
         }
     )
@@ -2636,20 +2777,98 @@ def editor_warnings(device_id: str) -> Response:
     return resp
 
 
+# Area membership lives in the entity/device registries, not /api/states.
+# Ask only on opening or explicitly refreshing the library. Restricted HA
+# accounts can still use the ordinary entity list without template access.
+_AREA_TEMPLATE = """
+{% set ns = namespace(rooms=[]) %}
+{% for id in areas() %}
+  {% set ns.rooms = ns.rooms + [[area_name(id), area_entities(id) | list]] %}
+{% endfor %}
+{{ ns.rooms | to_json }}
+"""
+
+
+# Keep device lookup separate so a large registry or an older template
+# engine cannot make the area list or plain entity search fail.
+_DEVICE_TEMPLATE = """
+{%- set ns = namespace(devices=[], seen=[], hidden=[]) -%}
+{%- for entity in states -%}
+  {%- set eid = entity.entity_id -%}
+  {%- set did = device_id(eid) -%}
+  {%- if did and did not in ns.seen -%}
+    {%- set ns.seen = ns.seen + [did] -%}
+    {%- set name = device_attr(did, 'name_by_user') or device_attr(did, 'name') -%}
+    {%- set ns.devices = ns.devices + [[did, name, device_entities(did) | list]] -%}
+  {%- endif -%}
+  {%- if is_hidden_entity is defined and is_hidden_entity(eid) -%}
+    {%- set ns.hidden = ns.hidden + [eid] -%}
+  {%- endif -%}
+{%- endfor -%}
+{{ {'devices': ns.devices, 'hidden': ns.hidden} | to_json }}
+"""
+
+
+def _editor_devices(mod: Any) -> dict[str, Any]:
+    if not callable(getattr(mod, "render_template", None)):
+        return {}
+    try:
+        data = json.loads(mod.render_template(_DEVICE_TEMPLATE, timeout=5))
+        devices = [
+            (did, name, [eid for eid in entities if isinstance(eid, str)])
+            for did, name, entities in data["devices"]
+            if isinstance(did, str)
+            and isinstance(name, str)
+            and name
+            and isinstance(entities, list)
+        ]
+        return {
+            "devices": sorted(devices, key=lambda item: item[1].casefold()),
+            "hidden": [eid for eid in data.get("hidden", []) if isinstance(eid, str)],
+        }
+    except Exception:
+        current_app.logger.debug("native: device lookup unavailable", exc_info=True)
+        return {}
+
+
+def _editor_areas(mod: Any) -> list[tuple[str, list[str]]]:
+    if not callable(getattr(mod, "render_template", None)):
+        return []
+    try:
+        rooms = json.loads(mod.render_template(_AREA_TEMPLATE, timeout=4))
+        return sorted(
+            (name, [eid for eid in ids if isinstance(eid, str)])
+            for name, ids in rooms
+            if isinstance(name, str) and name and isinstance(ids, list)
+        )
+    except Exception:
+        current_app.logger.debug("native: area lookup unavailable", exc_info=True)
+        return []
+
+
 @bp_admin.get("/<device_id>/entities.json")
 def editor_entities(device_id: str) -> Response:
-    """Home Assistant's entities, for the editor's picker. Empty when Home
-    Assistant is not configured or does not answer."""
+    """Distinguish no configuration, a failed connection and an empty home."""
     _instance(device_id)
     app_obj: Flask = current_app._get_current_object()  # type: ignore[attr-defined]
     mod = _ha_module(app_obj)
+    if request.args.get("devices") == "1":
+        resp = jsonify(_editor_devices(mod))
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
+    if request.args.get("areas") == "1":
+        resp = jsonify(areas=_editor_areas(mod))
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
     entities: list[dict[str, Any]] = []
     if mod is not None:
         try:
             states = mod.get_states()
         except Exception:
             current_app.logger.info("native: listing entities failed", exc_info=True)
-            states = []
+            return jsonify(
+                configured=True, entities=[], error="Home Assistant did not respond."
+            ), 503  # type: ignore[return-value]
         for state in states:
             entity_id = str(state.get("entity_id") or "")
             if "." not in entity_id:
@@ -2664,6 +2883,25 @@ def editor_entities(device_id: str) -> Response:
                     "unit": attrs.get("unit_of_measurement"),
                     "device_class": attrs.get("device_class"),
                     "picture": bool(attrs.get("entity_picture")),
+                    # The drag preview uses this snapshot locally. Never return
+                    # the entire attribute dictionary or request services on hover.
+                    "preview": {
+                        key: attrs[key]
+                        for key in (
+                            "brightness",
+                            "percentage",
+                            "current_position",
+                            "humidity",
+                            "temperature",
+                            "current_temperature",
+                            "media_title",
+                            "media_artist",
+                        )
+                        if type(attrs.get(key)) in (int, float, str)
+                    },
+                    "on_off_only": attrs.get("supported_color_modes") == ["onoff"],
+                    "diagnostic": attrs.get("entity_category") in ("diagnostic", "config"),
+                    **native_kit.capabilities(attrs),
                 }
             )
         entities.sort(key=lambda e: (e["domain"], e["name"].lower()))
@@ -2792,6 +3030,14 @@ def render_preview(
 
     _long, _short, kind = _glass(device)
     w, h = preview_size(device, scene)
+    if any(
+        isinstance(src, dict) and src.get("on_state") == "locked"
+        for src in (scene.get("sources") or {}).values()
+    ):
+        import copy
+
+        scene = copy.deepcopy(scene)
+        native_kit.guard_lock_tiles(scene)
     if glass in _GLASS_KINDS:
         kind = _GLASS_KINDS[glass]
     hub = _hub(app)

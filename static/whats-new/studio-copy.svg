@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300" width="480" height="300" role="img" aria-label="Copy a pair of controls to a second room">
+  <title>Copy a pair of controls to a second room</title>
+  <rect x="0" y="0" width="480" height="300" rx="0" fill="#f1ece1"/>
+  <g font-family="Helvetica, Arial, sans-serif" font-weight="700" stroke-linecap="round" stroke-linejoin="round">
+  <text x="26" y="35" font-size="16" fill="#101216" text-anchor="start">Bedroom</text>
+  <rect x="26" y="53" width="212" height="109" rx="14" fill="#101216"/>
+  <rect x="35" y="62" width="95" height="91" rx="9" fill="#24282e" stroke="#00de9d" stroke-width="3"/>
+  <text x="47" y="135" font-size="15" fill="#fffdf8" text-anchor="start">Light</text>
+  <rect x="79" y="78" width="39" height="22" rx="11" fill="#00de9d"/><circle cx="107" cy="89" r="8" fill="#101216"/>
+  <g transform="translate(56 91)"><path d="M-4 6 C-4 2 -10 1 -10 -6 A10 10 0 0 1 10 -6 C10 1 4 2 4 6Z M-3 11H3" fill="none" stroke="#f5d400" stroke-width="2.4"/></g>
+  <rect x="134" y="62" width="95" height="91" rx="9" fill="#24282e" stroke="#00de9d" stroke-width="3"/>
+  <text x="146" y="135" font-size="15" fill="#fffdf8" text-anchor="start">Fan</text>
+  <rect x="178" y="78" width="39" height="22" rx="11" fill="#50575f"/><circle cx="189" cy="89" r="8" fill="#fffdf8"/>
+  <circle cx="155" cy="90" r="3" fill="#fffdf8"/>
+  <g transform="translate(155 90)"><path d="M0 -4C-11 -20 9 -18 2 -4M4 2C24 1 10 16 2 4M-4 2C-9 20 -23 5 -4 -1" fill="none" stroke="#fffdf8" stroke-width="1.8"/></g>
+  <text x="242" y="148" font-size="16" fill="#101216" text-anchor="start">Guest room</text>
+  <rect x="242" y="166" width="212" height="109" rx="14" fill="#101216"/>
+  <rect x="251" y="175" width="95" height="91" rx="9" fill="#24282e"/>
+  <text x="263" y="248" font-size="15" fill="#fffdf8" text-anchor="start">Light</text>
+  <rect x="295" y="191" width="39" height="22" rx="11" fill="#00de9d"/><circle cx="323" cy="202" r="8" fill="#101216"/>
+  <g transform="translate(272 204)"><path d="M-4 6 C-4 2 -10 1 -10 -6 A10 10 0 0 1 10 -6 C10 1 4 2 4 6Z M-3 11H3" fill="none" stroke="#f5d400" stroke-width="2.4"/></g>
+  <rect x="350" y="175" width="95" height="91" rx="9" fill="#24282e"/>
+  <text x="362" y="248" font-size="15" fill="#fffdf8" text-anchor="start">Fan</text>
+  <rect x="394" y="191" width="39" height="22" rx="11" fill="#50575f"/><circle cx="405" cy="202" r="8" fill="#fffdf8"/>
+  <circle cx="371" cy="203" r="3" fill="#fffdf8"/>
+  <g transform="translate(371 203)"><path d="M0 -4C-11 -20 9 -18 2 -4M4 2C24 1 10 16 2 4M-4 2C-9 20 -23 5 -4 -1" fill="none" stroke="#fffdf8" stroke-width="1.8"/></g>
+  <path d="M267 80H340Q363 80 363 105V132M350 119L363 132L376 119" fill="none" stroke="#101216" stroke-width="4"/>
+  <rect x="96" y="186" width="51" height="51" rx="10" fill="#101216"/>
+  <rect x="110" y="208" width="16" height="16" rx="2" fill="none" stroke="#f5d400" stroke-width="3"/>
+  <rect x="117" y="201" width="16" height="16" rx="2" fill="#101216" stroke="#f5d400" stroke-width="3"/>
+  <g transform="translate(134 218)"><path d="M0 0L8 35L15 25L23 40L31 36L23 21L36 20Z" fill="#fffdf8" stroke="#101216" stroke-width="2.5"/></g>
+  </g>
+</svg>

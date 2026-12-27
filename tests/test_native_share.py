@@ -176,3 +176,40 @@ def test_a_link_to_scan_serves_the_file_for_an_hour_without_a_login(
     real = clock.time
     monkeypatch.setattr(native_routes.time, "time", lambda: real() + 3700)
     assert stranger.get(path).status_code == 404
+
+
+def test_special_sources_and_actions_follow_the_same_replacement() -> None:
+    sources = {
+        "now": {"ha": "sensor.desk"},
+        "past": {"history": "sensor.desk"},
+        "tasks": {"todo": "todo.family"},
+        "events": {"calendar": "calendar.private"},
+        "weather": {"forecast": "weather.garden"},
+    }
+    shared = native_share.export_panel(
+        {
+            **SCENE,
+            "sources": sources,
+            "actions": {"tick": {"todo": "todo.family"}},
+            "data": {"history": "chart.local", "todo": "list.local"},
+        },
+        name="Home",
+        glass=(800, 480, 0),
+        version="test",
+        assets={},
+        with_pictures=False,
+    )
+    for source in sources.values():
+        assert next(iter(source.values())) not in json.dumps(shared)
+    scene = native_share.connect(
+        shared,
+        {
+            "sensor.shared_1": "sensor.local",
+            "todo.shared_1": "todo.local",
+            "calendar.shared_1": "light.invalid",
+        },
+    )
+    assert scene["sources"]["past"]["history"] == scene["sources"]["now"]["ha"] == "sensor.local"
+    assert scene["sources"]["tasks"]["todo"] == scene["actions"]["tick"]["todo"] == "todo.local"
+    assert scene["sources"]["events"]["calendar"] == "calendar.shared_1"
+    assert scene["data"] == {"history": "chart.local", "todo": "list.local"}

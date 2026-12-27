@@ -107,13 +107,40 @@ def _chips(
     )
 
 
+def capabilities(attrs: dict[str, Any]) -> dict[str, Any]:
+    """The small subset of state attributes used to design a control."""
+    modes = {str(m) for m in attrs.get("supported_color_modes") or []}
+    result = {
+        k: attrs[k]
+        for k in (
+            "min",
+            "max",
+            "step",
+            "min_temp",
+            "max_temp",
+            "target_temp_step",
+            "min_humidity",
+            "max_humidity",
+            "supported_features",
+        )
+        if type(attrs.get(k)) in (int, float)
+    }
+    result["dimmable"] = bool(modes - {"onoff", "unknown"}) or (
+        not modes and attrs.get("brightness") is not None
+    )
+    result["has_percentage"] = "percentage" in attrs
+    result["has_presets"] = bool(attrs.get("preset_modes"))
+    result["has_position"] = "current_position" in attrs
+    return result
+
+
 def _light(s: _Sheet, state: dict[str, Any], ink: bool) -> None:
     attrs = state.get("attributes") or {}
     modes = {str(m) for m in attrs.get("supported_color_modes") or []}
-    dims = bool(modes - {"onoff"})
+    dims = capabilities(attrs)["dimmable"]
     card: dict[str, Any] = {
         "type": "light",
-        "label": str(attrs.get("friendly_name") or s.entity_id),
+        "label": "Brightness" if dims else "Power",
         "icon": "lightbulb",
         "bind": s.ha("on", state.get("state") == "on"),
         "action": s.action("tap", "light.toggle", on="light.turn_on", off="light.turn_off"),
@@ -447,6 +474,22 @@ def _history(s: _Sheet, state: dict[str, Any], ink: bool) -> None:
     except ValueError:
         return  # a word has no line to draw
     unit = str(attrs.get("unit_of_measurement") or "")
+    domain = s.entity_id.partition(".")[0]
+    if domain in ("number", "input_number") and "min" in attrs and "max" in attrs:
+        s.add(
+            {
+                "type": "slider",
+                "label": "Set value",
+                "icon": "sliders",
+                "unit": unit,
+                "min": attrs["min"],
+                "max": attrs["max"],
+                "step": attrs.get("step") or 1,
+                "bind": s.ha("target", now),
+                "action": s.action("set", f"{domain}.set_value", value_key="value"),
+            },
+            "value",
+        )
     for name, label, hours, points in (
         ("day", "Last 24 hours", 24, 48),
         ("week", "Last 7 days", 168, 56),
@@ -483,23 +526,114 @@ _BUILDERS = {
 
 
 def sheet(
-    state: dict[str, Any], node_id: str, *, landscape: bool = True, ink: bool = False
+    state: dict[str, Any],
+    node_id: str,
+    *,
+    landscape: bool = True,
+    ink: bool = False,
+    related: tuple[dict[str, Any], ...] = (),
 ) -> dict[str, Any] | None:
-    """The page a tile for this entity opens on a hold, with what it needs.
-
-    Returns ``{"page", "sources", "actions", "data", "hold", "says"}``, or None
-    for an entity a hold would add nothing to (a plain switch, a lock): the
-    tap already says all of it. ``says`` is the page in a few words, for the
-    map of touches. A page with only one card that repeats the tile is left
-    out too, so a lamp that only switches gets no page."""
+    """Build a device window, with a read-only fallback for unfamiliar entities."""
     entity_id = str(state.get("entity_id") or "")
-    builder = _BUILDERS.get(entity_id.split(".", 1)[0])
-    if builder is None:
+    if not entity_id or "." not in entity_id:
         return None
+    # No guessed services for a missing entity. A later successful discovery
+    # can replace the read-only window with the real controls.
+    domain = (
+        entity_id.split(".", 1)[0]
+        if state.get("state") not in (None, "unavailable", "unknown")
+        else ""
+    )
     s = _Sheet(node_id, entity_id)
-    builder(s, state, ink)
+    builder = _BUILDERS.get(domain)
+    if builder:
+        builder(s, state, ink)
+    if not s.cards and domain in ("switch", "input_boolean"):
+        s.add(
+            {
+                "type": "toggle",
+                "label": "Power",
+                "icon": "power",
+                "bind": s.ha("power", False),
+                "action": s.action(
+                    "tap", f"{domain}.toggle", on=f"{domain}.turn_on", off=f"{domain}.turn_off"
+                ),
+            },
+            "power",
+        )
+    if not s.cards and domain in ("select", "input_select"):
+        _chips(
+            s,
+            state.get("attributes") or {},
+            label="Choose",
+            icon="list",
+            name="option",
+            options_attribute="options",
+            current_attribute=None,
+            service=f"{domain}.select_option",
+            value_key="option",
+            says="available choices",
+        )
+    if not s.cards and domain in ("scene", "script", "button", "input_button"):
+        press = domain in ("button", "input_button")
+        label = "Press" if press else "Activate" if domain == "scene" else "Run"
+        s.add(
+            {
+                "type": "button",
+                "label": label,
+                "icon": "play",
+                "guard": "confirm",
+                "action": s.action("run", f"{domain}.press" if press else f"{domain}.turn_on"),
+            },
+            label.lower(),
+        )
+    if not s.cards:
+        s.add(
+            {
+                "type": "state",
+                "label": "Current state",
+                "icon": {"lock": "lock", "alarm_control_panel": "shield-check"}.get(
+                    entity_id.partition(".")[0], "info"
+                ),
+                "bind": s.ha("status", "unavailable", lock_status=True),
+            },
+            "current state",
+        )
     if not s.says:
-        return None
+        s.says.append("power" if domain in ("light", "fan") else "controls")
+    # Meter readings on a plug belong in its detail window. Related sources
+    # are always read-only, including when importing an edited scene.
+    for i, reading in enumerate(related[:2]):
+        eid = reading.get("entity_id")
+        if (
+            len(s.cards) >= 4
+            or not isinstance(eid, str)
+            or not eid.startswith(("sensor.", "binary_sensor."))
+        ):
+            continue
+        attrs = reading.get("attributes") or {}
+        label = str(attrs.get("friendly_name") or eid)
+        unit = attrs.get("unit_of_measurement")
+        s.add(
+            {
+                "type": "value" if unit else "state",
+                "label": label,
+                **({"unit": str(unit)} if unit else {}),
+                "icon": "info",
+                "bind": s.key(f"related_{i}", "—", {"ha": eid, "lock_status": True}),
+            },
+            label,
+        )
+    if len(s.cards) == 1 and state.get("last_changed"):
+        s.add(
+            {
+                "type": "state",
+                "label": "Last changed",
+                "icon": "clock",
+                "bind": s.ha("changed", "—", elapsed=True),
+            },
+            "last change",
+        )
     count = len(s.cards)
     cols = 2 if landscape and count > 1 else 1
     rows = (count + cols - 1) // cols
@@ -519,6 +653,7 @@ def sheet(
         "id": s.prefix,
         "title": name,
         "detail": True,
+        "modal": True,
         "says": _sentence(s.says),  # for the map of touches; the renderer does not read it
         "root": {"type": "grid", "cols": cols, "rows": rows, "gap": 12, "children": children},
     }
@@ -751,6 +886,61 @@ def drop_sheet(scene: dict[str, Any], node_id: str) -> None:
                 del held[key]
 
 
+def guard_lock_tiles(scene: dict[str, Any]) -> None:
+    """Prepare legacy lock switches for the glass, leaving the saved scene alone.
+
+    A toggle paints null as false ("Unlocked"). Only show the switch while
+    there is a definite state. Otherwise the status card takes its place.
+    """
+    sources = scene.get("sources")
+    if not isinstance(sources, dict):
+        return
+    for node in _nodes(scene):
+        key = node.get("bind")
+        source = sources.get(key) if isinstance(key, str) else None
+        if not (
+            node.get("type") == "toggle"
+            and isinstance(source, dict)
+            and source.get("on_state") == "locked"
+            and str(source.get("ha")).startswith("lock.")
+        ):
+            continue
+        ready, status = f"_ready_{key}", f"_status_{key}"
+        sources[ready] = {
+            "ha": source["ha"],
+            "on_states": ["locked", "unlocked"],
+            "lock_ready": True,
+        }
+        sources[status] = {"ha": source["ha"], "lock_status": True}
+        data = scene.setdefault("data", {})
+        data[ready], data[status] = False, "unavailable"
+        switch = dict(node)
+        label = node.get("label") or source["ha"]
+        switch["guard"] = switch.get("guard") or {"title": f"Change {label}?"}
+        wrapper: dict[str, Any] = {
+            k: switch.pop(k)
+            for k in (
+                "id",
+                "at",
+                "span",
+                "x",
+                "y",
+                "w",
+                "h",
+                "anchor",
+                "while",
+                "when",
+                "unless",
+                "is",
+            )
+            if k in switch
+        }
+        switch["while"] = ready
+        fallback = {"type": "state", "bind": status, "label": label, "icon": "lock"}
+        node.clear()
+        node.update(wrapper, type="stack", settle=0, children=[switch, fallback])
+
+
 def auto_map(
     scene: dict[str, Any],
     states: dict[str, dict[str, Any]],
@@ -775,11 +965,19 @@ def auto_map(
             continue
         state = states.get(entity_id)
         if state is None:
-            continue  # Home Assistant did not say: what the tile has, it keeps
+            if node.get("hold_auto"):
+                continue  # Keep the previous controls if discovery is offline.
+            state = {"entity_id": entity_id, "attributes": {"friendly_name": node.get("label")}}
         drop_sheet(scene, node_id)
         node.pop("hold", None)
         node.pop("hold_auto", None)
-        made = sheet(state, node_id, landscape=landscape, ink=ink)
+        links = node.get("related")
+        readings = tuple(
+            states.get(link["entity"], {"entity_id": link["entity"]})
+            for link in (links[:2] if isinstance(links, list) else [])
+            if isinstance(link, dict) and isinstance(link.get("entity"), str)
+        )
+        made = sheet(state, node_id, landscape=landscape, ink=ink, related=readings)
         if made is None:
             continue
         if isinstance(node.get("accent"), str):

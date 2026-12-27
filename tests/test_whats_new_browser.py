@@ -107,6 +107,9 @@ def test_the_dialog_and_its_next_button_stay_put(
     # Let the pictures load: an image arriving late would be a size change
     # of its own, and is not what this test is about.
     page.wait_for_load_state("load")
+    for picture in page.locator("img.whats-new-picture").all():
+        picture.evaluate("img => img.decode()")
+        assert picture.evaluate("img => img.naturalWidth > 0")
     # The same for the fonts: text set in a font that arrives a moment later
     # is laid out again, once, whichever page is showing.
     page.evaluate("document.fonts.ready")

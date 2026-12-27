@@ -64,9 +64,54 @@ where you can rename it, delete it, or show it.
 
 ## The editor
 
-Most pages start with **From Home Assistant**: choose the lights, sensors, players and so on, and each becomes a
-tile that suits it. **Widget data** shows any Tesserae widget's values as numbers and text, and **Dashboard** shows a
-dashboard or a widget as a picture.
+Open **Home Assistant** in Layers or **Home** on a phone to search by name or entity ID. Drag a result onto an empty grid cell
+to place and bind a tile. You can also select a result to fill the first space that fits, or tap an
+empty cell and choose **From Home Assistant**. A dimmable light gets a brightness control. A simple
+on/off light gets a switch. Locks and alarms start as status displays.
+
+- To change a binding, drop another entity onto the tile or choose its source in **Edit**.
+  Check the replacement before confirming. **Stop using Home Assistant** disconnects the tile.
+- Choose an area or device in **All entities**. Drag **Create page** onto the screen to preview the
+  first page and see how many pages the group needs. Drop it to fit the controls to the screen.
+  Click **Create page** for the standard grid. On an untouched panel the first room fills the blank
+  starting page. Saved pages stay intact.
+- With **All entities** selected and the search cleared, choose **Build home** to add pages by area.
+  This skips hidden, unknown and unavailable entities. With automatic holds enabled, up to two
+  readings can share a switch or lock’s detail window when the area and device match and the
+  control is unambiguous. Undo removes the whole addition.
+- Search by name, device or entity ID to narrow the selection. **Show hidden entities** includes
+  common diagnostics, maintenance sensors and entities marked hidden by Home Assistant. Search also
+  finds them. The page button counts all supported matches, including those below **Show more results**.
+- Area and device grouping depend on Home Assistant's template API. If the connection lacks access,
+  you can still search for individual entities and build a room manually.
+- To add several controls at once, choose **New page → Room controls**. Select entities, search again
+  to add more, then apply your selection. Undo reverses the whole addition.
+- While dragging, the preview shows what will move. Under **Screen settings**, turn off
+  **Auto-arrange tiles** to keep neighbours in place. Press Escape to cancel a move or resize.
+- Shift-click to select several tiles. Move them together with the arrow keys. Right-click to copy,
+  duplicate or delete the selection. Paste into free cells on another page with Cmd+V or Ctrl+V.
+  The clipboard lasts until you leave the editor.
+- Select a grid tile or a page and use the copy icon in the inspector or press Cmd+D or Ctrl+D.
+  The copy starts with the same devices. Rebinding a copied tile leaves the original unchanged.
+  Automatic long-press controls are rebuilt for the copy.
+- On a small screen, use **Home**, **Add**, **Layers** and **Edit** along the bottom.
+- Save your changes before switching on **Use on this screen**. If another editor saves a newer
+  version, your draft stays open. Copy any changes you want to keep before reloading.
+
+Use **Preview as** to check the same layout on another screen. The board presets change the
+browser preview only. The first group restores the paired screen’s dimensions. On smaller
+windows, open **More tools** to find this menu. New blank and room pages use the preview’s
+dimensions to choose a grid. A room that needs more space continues on another page.
+To adapt an existing page, choose **Screen settings → Fit to screen**. Extra tiles move to new
+pages. Undo restores the original layout. The grey preview uses four levels, including for the E1003.
+
+Hold a tile in **Try panel** or tap its bottom handle to open device details. On screens with the
+updated renderer, the controls appear in a centered window. Tap the close button or outside the
+window to dismiss it. Older firmware opens the same controls as a detail page. A custom hold or
+an explicit choice to disable holds takes priority. A guarded tile requires its usual confirmation.
+
+**Widget data** shows a Tesserae widget's values as numbers and text. **Dashboard** shows a dashboard
+or a widget as a picture.
 
 The parts you can drag onto a page come in two groups:
 
@@ -77,18 +122,24 @@ Along the top:
 
 - **Simple** and **Expert.** Expert adds drawing a page freely, placing parts in pixels, value keys, and the scene
   itself as JSON.
-- **Preview as** shows the page as a lit screen, as e-paper in four greys, or in black and white. The preview is
-  drawn by the same renderer the screen runs, so it shows the same pixels.
-- **Try it** sends your taps and holds to the page, as a finger's would, so you can try it in the browser.
+- **Preview as** lets you choose a supported display or simulate a lit screen, four greys or black and white.
+- **Try panel** lets you tap and hold tiles to test their controls in the browser. The expand icon
+  beside it opens **Full screen preview**. Tap the top-right collapse icon to return to the editor.
 - **Screens** puts the same control panel on several screens.
 - **Share** saves the control panel as a file (see [Share a control panel](#share-a-control-panel)).
 - **Save and send** saves it and sends it to the screen.
 
 The gear opens the **Screen** settings:
 
-- The page's grid: columns and rows.
-- How it looks: **Soft** or **System 7**, a theme, an accent colour, and bold or regular icons.
-  E-paper draws in its own greys whatever the theme.
+- Set columns and rows for the current page. Choose **Compact**, **Comfortable** or **Spacious**
+  spacing. Room pages inherit the spacing of the grid you start from.
+- **Auto-arrange tiles** moves neighbours when you resize into them and closes gaps after you remove
+  a tile or drag it onto another page's thumbnail. The preview shows the proposed arrangement before
+  you release. If the tiles cannot fit, the edit is refused. **Fill gaps** packs a page on demand.
+  Auto-arrange starts on in Studio. The switch applies to the current editing session.
+- **Look** offers **Studio**, **Soft** and **System 7**. New panels start in Studio with the dark theme.
+  Studio keeps the cards neutral and uses colour on switches, sliders and readings.
+  Custom palettes keep their colours and e-paper keeps its own inks. Older firmware falls back to Soft.
 - **Wakes:** how often a sleeping e-paper screen wakes by itself. See [E-paper screens](#e-paper-screens).
 - **Dims** and **At night**, for lit screens. See [Lit screens](#lit-screens).
 - **How it hangs**, for lit screens: which way the screen is mounted. This belongs to the screen, so it applies to
@@ -204,7 +255,8 @@ Pull down from the top edge of the screen for its **sheet**. It has:
 ## Share a control panel
 
 **Share** in the editor saves a control panel as a file to send to somebody or post.
-Nothing of your home is in the file: every light, sensor and camera it uses is replaced by a stand-in.
+The editor replaces Home Assistant bindings with stand-ins. Review the file before sharing it.
+Names, labels, custom text, codes and action data can still contain private details.
 Pictures you uploaded for it are left out unless you tick the box to include them.
 **Show a code to scan** gives a link to the file that works on the same network for an hour, without a login.
 

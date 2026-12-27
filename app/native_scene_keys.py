@@ -58,6 +58,7 @@ ANY_NODE_KEYS: frozenset[str] = frozenset(
         "while",
         # the server's: "touches": "auto" reads a tile's entity (native_kit)
         "entity",
+        "related",  # additional read-only entities on the generated detail page
     }
 )
 
@@ -403,5 +404,5 @@ DOCUMENT_KEYS: frozenset[str] = frozenset(
 
 # Keys of a page.
 PAGE_KEYS: frozenset[str] = frozenset(
-    {"id", "root", "title", "title_bind", "detail", "hidden", "pad", "background"}
+    {"id", "root", "title", "title_bind", "detail", "modal", "hidden", "pad", "background"}
 )

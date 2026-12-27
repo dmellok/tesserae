@@ -57,7 +57,9 @@ class ShareError(ValueError):
     for the person who chose it."""
 
 
-def _walk(node: Any, swap: Any, *, in_actions: bool = False, where: str = "") -> Any:
+def _walk(
+    node: Any, swap: Any, *, in_actions: bool = False, binding: bool = False, where: str = ""
+) -> Any:
     """The scene with every thing it names passed through ``swap(id, where)``.
     ``where`` is the source key or action id the name was found under, or the
     words on the tile, which is what a person knows it by."""
@@ -69,7 +71,13 @@ def _walk(node: Any, swap: Any, *, in_actions: bool = False, where: str = "") ->
     here = str(label).strip()[:40] if isinstance(label, str) and label.strip() else where
     out: dict[str, Any] = {}
     for key, value in node.items():
-        names = key in _ENTITY_KEYS or (key == "ha" and not in_actions)
+        names = (
+            key in _ENTITY_KEYS
+            or (not in_actions and key == "ha")
+            # Elsewhere these can be names of local data keys or widget settings.
+            or (binding and key == "todo")
+            or (binding and not in_actions and key in ("forecast", "calendar", "history"))
+        )
         if names and isinstance(value, str) and _ENTITY.match(value):
             out[key] = swap(value, here)
         elif names and isinstance(value, list):
@@ -87,7 +95,7 @@ def _walk_scene(scene: dict[str, Any], swap: Any) -> dict[str, Any]:
         if key in ("sources", "actions") and isinstance(value, dict):
             # Each source and action is known by its own key.
             out[key] = {
-                name: _walk(body, swap, in_actions=key == "actions", where=str(name))
+                name: _walk(body, swap, in_actions=key == "actions", binding=True, where=str(name))
                 for name, body in value.items()
             }
         else:
@@ -273,7 +281,10 @@ def connect(doc: dict[str, Any], picks: dict[str, Any]) -> dict[str, Any]:
     chosen = {
         stand_in: entity
         for stand_in, entity in picks.items()
-        if stand_in in known and isinstance(entity, str) and _ENTITY.match(entity)
+        if stand_in in known
+        and isinstance(entity, str)
+        and _ENTITY.match(entity)
+        and stand_in.partition(".")[0] == entity.partition(".")[0]
     }
     return _walk_scene(
         copy.deepcopy(doc["scene"]), lambda entity_id, _where: chosen.get(entity_id, entity_id)

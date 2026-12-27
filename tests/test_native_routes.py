@@ -2231,3 +2231,92 @@ def test_the_editor_is_told_what_will_not_draw(app: Flask) -> None:
         "/devices/native/sticky/warnings.json", data="{", content_type="application/json"
     )
     assert bad.status_code == 400
+
+
+def test_first_draft_is_empty_and_stale_editor_saves_are_refused(app: Flask) -> None:
+    client = app.test_client()
+    auth = _register(app, client)
+    url = "/devices/native/sticky/scene.json?panel=main"
+    draft = client.get(url)
+    assert draft.status_code == 200
+    assert draft.get_json()["pages"][0]["root"]["children"] == []
+    assert draft.get_json()["look"] == "studio"
+    assert (
+        client.get("/api/v1/device/sticky/native/scene", headers=auth).get_json()["pages"]
+        == native_routes.DEFAULT_SCENE["pages"]
+    )
+    assert client.get(url.replace("main", "missing")).status_code == 404
+    headers = {"If-Match": draft.headers["ETag"]}
+    saved = client.put(url, json=SCENE, headers=headers)
+    assert saved.status_code == 200
+    assert saved.get_json()["revision"] == client.get(url).get_etag()[0]
+    assert client.put(url, json=draft.get_json(), headers=headers).status_code == 412
+    assert client.get(url).get_json() == SCENE
+
+
+def test_missing_lock_is_not_unlocked_or_operable(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = app.test_client()
+    _register(app, client)
+    device = app.config["DEVICE_REGISTRY"].get("sticky")
+    calls = []
+
+    class House:
+        state = "unavailable"
+
+        @classmethod
+        def get_state(cls, target: str) -> dict[str, str]:
+            return {"state": cls.state}
+
+        @staticmethod
+        def call_service(domain: str, name: str, data: dict[str, Any]) -> None:
+            calls.append((domain, name))
+
+    monkeypatch.setattr(native_routes, "_ha_module", lambda _: House)
+    scene = {**SCENE, "actions": {"door": {"ha": "lock.unlock", "entity_id": "lock.front"}}}
+    native_routes.save_scene(device, scene)
+    sources = {
+        "status": {"ha": "lock.front", "lock_status": True},
+        "legacy": {"ha": "lock.front", "on_state": "locked"},
+    }
+    for state in ("unavailable", "jammed", "unlocking"):
+        House.state = state
+        got = client.post("/devices/native/sticky/preview.json", json={"sources": sources})
+        assert got.get_json()["values"] == {"status": state, "legacy": None}
+        assert native_routes.run_action(app, device, "door", None)
+    assert not calls
+    House.state = "locked"
+    assert native_routes.run_action(app, device, "door", None) is None
+    assert calls == [("lock", "unlock")]
+
+
+def test_legacy_lock_only_offers_a_guarded_toggle_in_a_known_state(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = app.test_client()
+    _register(app, client)
+    device = app.config["DEVICE_REGISTRY"].get("sticky")
+
+    class House:
+        state = "jammed"
+        calls = 0
+
+        @classmethod
+        def get_state(cls, key: str) -> dict[str, str]:
+            cls.calls += 1
+            return {"state": cls.state}
+
+    monkeypatch.setattr(native_routes, "_ha_module", lambda _: House)
+    scene = {**SCENE, "sources": {"lamp": {"ha": "lock.front", "on_state": "locked"}}}
+    native_routes.save_scene(device, scene)
+    sent = native_routes.device_scene(device)
+    switch, status = sent["pages"][0]["root"]["children"]
+    assert switch["guard"] and status["type"] == "state"
+    result = native_routes.resolve_values(app, device, sent)
+    assert result[switch["while"]] is False and result[status["bind"]] == "jammed"
+    assert House.calls == 1
+    House.state = "locked"
+    result = native_routes.resolve_values(app, device, sent)
+    assert result[switch["while"]] is True and result[switch["bind"]] is True
+    assert native_routes.load_scene(device) == scene

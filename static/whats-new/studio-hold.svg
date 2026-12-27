@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300" width="480" height="300" role="img" aria-label="Hold a light for brightness and warmth">
+  <title>Hold a light for brightness and warmth</title>
+  <rect x="0" y="0" width="480" height="300" rx="0" fill="#f1ece1"/>
+  <g font-family="Helvetica, Arial, sans-serif" font-weight="700" stroke-linecap="round" stroke-linejoin="round">
+  <rect x="24" y="18" width="432" height="264" rx="20" fill="#101216"/>
+  <rect x="37" y="31" width="130" height="115" rx="11" fill="#24282e"/>
+  <rect x="37" y="154" width="130" height="115" rx="11" fill="#24282e"/>
+  <rect x="175" y="31" width="130" height="115" rx="11" fill="#24282e"/>
+  <rect x="175" y="154" width="130" height="115" rx="11" fill="#24282e"/>
+  <rect x="313" y="31" width="130" height="115" rx="11" fill="#24282e"/>
+  <rect x="313" y="154" width="130" height="115" rx="11" fill="#24282e"/>
+  <rect x="24" y="18" width="432" height="264" rx="20" fill="#101216" opacity=".44"/>
+  <rect x="72" y="51" width="336" height="198" rx="17" fill="#101216" stroke="#50575f" stroke-width="3"/>
+  <text x="95" y="88" font-size="21" fill="#fffdf8" text-anchor="start">Reading lamp</text>
+  <circle cx="374" cy="79" r="15" fill="#24282e"/>
+  <path d="M369 74L379 84M379 74L369 84" fill="none" stroke="#fffdf8" stroke-width="2.5"/>
+  <rect x="87" y="104" width="306" height="129" rx="12" fill="#24282e"/>
+  <text x="105" y="133" font-size="15" fill="#fffdf8" text-anchor="start">Brightness</text>
+  <text x="374" y="133" font-size="15" fill="#f5d400" text-anchor="end">65%</text>
+  <rect x="105" y="145" width="270" height="9" rx="5" fill="#50575f"/>
+  <rect x="105" y="145" width="176" height="9" rx="5" fill="#f5d400"/>
+  <circle cx="281" cy="149" r="10" fill="#fffdf8"/>
+  <text x="105" y="188" font-size="15" fill="#fffdf8" text-anchor="start">Warmth</text>
+  <rect x="105" y="201" width="32" height="10" rx="2" fill="#fc8614"/>
+  <rect x="139" y="201" width="32" height="10" rx="2" fill="#ffab24"/>
+  <rect x="173" y="201" width="32" height="10" rx="2" fill="#ffc45e"/>
+  <rect x="207" y="201" width="32" height="10" rx="2" fill="#ffda8a"/>
+  <rect x="241" y="201" width="32" height="10" rx="2" fill="#ffe89d"/>
+  <rect x="275" y="201" width="32" height="10" rx="2" fill="#fff1c7"/>
+  <rect x="309" y="201" width="32" height="10" rx="2" fill="#fffdf8"/>
+  <rect x="343" y="201" width="32" height="10" rx="2" fill="#c0d8fb"/>
+  <circle cx="210" cy="206" r="12" fill="#101216"/>
+  <circle cx="210" cy="206" r="9" fill="#fffdf8"/>
+  <g transform="translate(279 148)"><path d="M0 0L8 35L15 25L23 40L31 36L23 21L36 20Z" fill="#fffdf8" stroke="#101216" stroke-width="2.5"/></g>
+  </g>
+</svg>
