@@ -38,7 +38,7 @@
   {% if not automation_paused %}
   <a class="lu-hint-link" href="{{ automation_url }}" data-automation-hint title="Pause everything from Settings › Server › Automation">{{ lu.ico('pausec') }}Pause everything</a>
   {% endif %}
-  <button type="button" class="lu-btn-ghost lu-btn-line" data-open-timed-wizard>Set up a display</button>
+  <button type="button" class="lu-btn-ghost lu-btn-line" data-open-timed-wizard title="Build a timed lineup with step-by-step guidance">Guided setup</button>
   <a class="lu-btn-primary" href="{{ url_for('decks.editor') }}">{{ lu.ico('plus') }}<span>New lineup</span></a>
 </header>
 {% if automation_paused %}

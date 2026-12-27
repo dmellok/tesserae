@@ -1,0 +1,92 @@
+{% extends "_base.html" %}
+{% import "_collection.html" as ui %}
+{% from "_preview_color.html" import attrs as color_attrs with context %}
+{% block title %}Displays, Tesserae{% endblock %}
+{% block page_class %}cx-page{% endblock %}
+{% block main %}
+{% set devices_url = url_for('auth.settings_area', area='devices') %}
+{% set add_url = url_for('auth.settings_area', area='devices', add=1) ~ '#add-device-panel' %}
+<div class="cx" data-collection="displays">
+  <header class="cx-heading">
+    <div><h1>Displays</h1><p>{{ today }}</p></div>
+    <a class="cx-btn cx-primary" href="{{ add_url }}"><i class="ph ph-plus" aria-hidden="true"></i>Add display</a>
+  </header>
+  {% if fleet %}
+  <div class="cx-tools">
+    <div class="cx-tabs" role="group" aria-label="Display status">
+      <button type="button" data-attention="all" aria-pressed="true">All displays <span>{{ fleet|length }}</span></button>
+      <button type="button" data-attention="issues" aria-pressed="false">Needs attention <span>{{ fleet|selectattr('attention')|list|length }}</span></button>
+    </div>
+    {% if fleet|length > 6 %}{{ ui.search('Find a display') }}{% endif %}
+    {{ ui.switch() }}
+  </div>
+  <div class="cx-items cx-fleet">
+    <div class="cx-columns" aria-hidden="true"><span>Display</span><span>Status</span><span>Latest frame</span><span>Next update</span><span>Actions</span></div>
+    {% for d in fleet %}
+    {% set ov=d.overview %}
+    {% set manage=url_for('auth.device_page', instance_id=d.id) %}
+    {% set state={'ok':'Online','warn':'Late','stale':'Offline','unknown':'Never seen'}.get(d.health, 'Unknown') %}
+    <article class="cx-item" data-find-text="{{ d.id }} {{ d.model }}">
+      {{ ui.disclosure(d.id, d.name) }}
+      <a class="cx-stage cx-bg-{{ loop.index0 % 3 }}" href="{{ manage }}" aria-label="Open {{ d.name }} display"
+         data-render-sync="thumb:{{ d.id }}" data-render-sig="{{ ov.sync_sig }}">
+        {% if ov.thumb_url %}
+        <span class="cx-bezel"><img loading="lazy" decoding="async" src="{{ ov.thumb_url }}" alt="" {% if not ov.preview_is_artifact %}{{ color_attrs(d.id) }}{% endif %}></span>
+        {% if ov.queued_is_only_thumb %}<span class="cx-queued">Queued preview</span>{% endif %}
+        {% else %}<span class="cx-blank"><i class="ph ph-monitor" aria-hidden="true"></i>No frame yet</span>{% endif %}
+      </a>
+      <div class="cx-name"><h2><a href="{{ manage }}">{{ d.name }}</a></h2><small>{{ d.model }}</small><small data-render-sync="seen:{{ d.id }}">Last seen · {{ d.seen if d.health!='unknown' else 'Never' }}</small></div>
+      <div class="cx-state" title="Last check-in · {{ d.seen }}" data-render-sync="tiles:{{ d.id }}" data-issue="{{ 1 if d.attention else 0 }}">
+        <span class="cx-pill is-{{ d.health if d.health!='ok' or not d.low else 'warn' }}">{{ 'Low battery' if d.low and d.health=='ok' else state }}</span>
+        <small class="{{ 'cx-low' if d.low else '' }}"><i class="ph ph-{{ 'plug' if d.power in ['Mains','Plugged in'] else ('battery-low' if d.low else 'battery-medium') }}" aria-hidden="true"></i>{{ d.power }}</small>
+      </div>
+      <div class="cx-field cx-frame" data-render-sync="callouts:{{ d.id }}"><span>Frame</span><div><b>{{ ov.showing.value }}</b>{% if ov.showing.sub %}<small>{{ ov.showing.sub }}</small>{% endif %}</div></div>
+      <div class="cx-field cx-next" data-render-sync="wake:{{ d.id }}"><span>Next</span><div>
+        {% if ov.queued %}<b title="{{ ov.queued.text }}">{{ 'Delivering' if ov.queued.live else 'Queued' }}</b> · {% endif %}
+        {{ ov.next_wake.value if ov.next_wake.value != '-' else 'No estimate' }}
+        {% if ov.next_wake.sub %}<small>{{ ov.next_wake.sub }}</small>{% endif %}
+      </div></div>
+      <div class="cx-actions">
+        <a class="cx-btn" href="{{ manage }}"><i class="ph ph-sliders-horizontal" aria-hidden="true"></i>Manage</a>
+        <a class="cx-btn" href="{{ url_for('send.index', device=d.id) }}"><i class="ph ph-paper-plane-tilt" aria-hidden="true"></i>Send</a>
+      </div>
+      <form class="cx-quick" id="quick-{{ d.id }}" method="post" action="{{ url_for('auth.devices_rename', instance_id=d.id) }}" hidden>
+        <div class="cx-quick-head">
+          <strong>Display settings</strong>
+          <a href="{{ manage }}#display">Panel</a>
+          <a href="{{ manage }}#schedule">Schedule</a>
+          <a href="{{ manage }}#troubleshooting">Troubleshoot</a>
+          <a href="{{ url_for('history.index',device=d.id) }}">Activity</a>
+        </div>
+        <div class="cx-fields">
+          <label>Display name<input name="device_name" required pattern=".*\S.*" maxlength="64" value="{{ d.name }}"></label>
+          <div>Device ID<small>{{ d.id }}</small></div>
+          <div data-render-sync="firmware:{{ d.id }}">Firmware<small>{{ ov.firmware.value }}</small></div>
+        </div>
+        {{ ui.save() }}
+      </form>
+    </article>
+    {% endfor %}
+  </div>
+  <p class="cx-no-results" hidden role="status">No matching displays.</p>
+  <a class="cx-more" href="{{ devices_url }}">Device settings and discovery <i class="ph ph-arrow-right" aria-hidden="true"></i></a>
+  {% else %}
+  {{ ui.empty('broadcast','Connect your first display','Turn on your display and point it at this server. Check for discovered devices or pair with a code.',url_for('auth.settings_area',area='devices',discovered=1) if nav_discovered else add_url, 'Review discovered devices' if nav_discovered else 'Start pairing') }}
+  <a class="cx-more" href="{{ url_for('pages.library') }}">Create a dashboard without hardware</a>
+  {% endif %}
+  <div class="cx-section"><h2>Recent activity</h2><a href="{{ url_for('history.index') }}">View all <i class="ph ph-arrow-right" aria-hidden="true"></i></a></div>
+  <div class="cx-sheet">
+  {% for event in recent %}
+    <a class="cx-event" href="{{ url_for('history.index', device=event.device_ids[0] if event.device_ids|length==1 else none) }}">
+      <span class="cx-thumb"><i class="ph ph-image" aria-hidden="true"></i>{% if event.preview_digest %}<img data-cx-history alt="" loading="lazy" src="{{ url_for('renders', filename=event.preview_digest ~ '.png', w=160) }}" {{ color_attrs(event.preview_device_ids) }}>{% endif %}</span>
+      <span><b>{{ event.target or event.source }}</b><small>{{ event.source|replace('_',' ')|capitalize }}</small></span>
+      <span>{{ event.target_devices|map(attribute='name')|join(', ') or '—' }}</span>
+      <span class="{{ 'cx-low' if event.failed else '' }}">{{ (event.push_status or event.status)|replace('_',' ')|capitalize }}</span>
+      <time title="{{ event.abs }}">{{ event.rel }}</time>
+    </a>
+  {% else %}<p class="cx-no-results">Your first send will appear here.</p>{% endfor %}
+  </div>
+</div>
+<script defer src="{{ url_for('static', filename='collections.js') }}"></script>
+<script defer src="{{ url_for('static', filename='render-sync.js') }}"></script>
+{% endblock %}

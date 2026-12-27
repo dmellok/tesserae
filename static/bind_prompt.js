@@ -142,6 +142,7 @@
           // Stays ticked: this is what the add is for. aria-disabled (not
           // disabled) keeps it focusable, so it is announced and can explain.
           box.setAttribute("aria-disabled", "true");
+          box.setAttribute("aria-describedby", `${id}-meta ${id}-state bind-dialog-hint`);
           state.textContent = "Needed";
         }
         label.append(box, shape(row.d), text, state);
@@ -151,7 +152,7 @@
       set.append(list);
       const hint = el("p", "bind-dialog-hint");
       hint.id = "bind-dialog-hint";
-      hint.setAttribute("aria-live", "polite");
+      hint.textContent = `${display.name} stays ticked because this lineup runs there.`;
       const summary = el("p", "bind-dialog-summary");
       summary.id = "bind-dialog-summary";
       summary.setAttribute("aria-live", "polite");
@@ -223,18 +224,12 @@
         if (b.row.target) {
           b.box.addEventListener("click", (e) => {
             e.preventDefault();
-            hint.textContent = `${display.name} stays ticked: the lineup runs there. To leave ${
-              one ? pages[0].name : "them"
-            } out, cancel.`;
             b.label.classList.remove("is-nudged");
             void b.label.offsetWidth; // restart the nudge
             b.label.classList.add("is-nudged");
           });
         } else {
-          b.box.addEventListener("change", () => {
-            hint.textContent = "";
-            paint();
-          });
+          b.box.addEventListener("change", paint);
         }
       });
       paint();

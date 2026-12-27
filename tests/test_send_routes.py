@@ -447,16 +447,15 @@ def test_nav_links_to_send(app: Flask) -> None:
     assert "/send" in body
 
 
-def test_root_redirects_to_send(app: Flask) -> None:
-    """Once onboarded, the brand logo + a bare URL hit / and land on
-    Send, the most common post-login destination. (Before onboarding,
-    / lands in the setup wizard, covered in test_onboarding.)"""
+@pytest.mark.parametrize(("design", "home"), [("classic", "/send"), ("paper", "/displays")])
+def test_root_redirects_to_home(app: Flask, design: str, home: str) -> None:
+    app.config["SETTINGS_STORE"].patch_section("app", {"ui_design": design})
     client = app.test_client()
     _sign_in(client)
     client.post("/onboarding/finish")  # mark setup complete
     resp = client.get("/", follow_redirects=False)
     assert resp.status_code == 302
-    assert resp.location.endswith("/send")
+    assert resp.location.endswith(home)
 
 
 def test_fit_threaded_through_url(app: Flask) -> None:

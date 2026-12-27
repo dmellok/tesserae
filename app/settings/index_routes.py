@@ -99,6 +99,55 @@ def _pending_pairings() -> list[dict[str, Any]]:
     ]
 
 
+@bp.get("/displays")
+def displays() -> str:
+    """Read the same frame and timing data as device detail, without building its forms."""
+    from app.history_routes import history_view
+    from app.tz_resolve import app_timezone
+
+    registry = devices()
+    rows = []
+    for device in sorted(registry.all(), key=lambda d: d.display_name.casefold()):
+        if device.kind_of is None:
+            continue
+        kind = registry.get(device.kind_of)
+        status = _status_view(device)
+        if status["smart_sync"].get("state") == "off":
+            status["smart_sync"]["next_update"] = next_update.view_for_device(device)
+        overview = _device_overview(device, {"status": status, "state": {}})
+        battery = overview["battery"]
+        low = battery["low"]
+        health = status["health"]
+        rows.append(
+            {
+                "id": device.id,
+                "name": device.display_name,
+                "model": kind.display_name if kind else device.kind_of,
+                "health": health,
+                "seen": status["relative"],
+                "low": low,
+                "power": battery["value"] if status["parsed"] else "Unknown",
+                "attention": low or health != "ok",
+                "overview": overview,
+            }
+        )
+    recent = history_view(
+        current_app.config["EVENT_LOG"].list(type="push", exclude_statuses=("warmed",), limit=8),
+        fold_presses=True,
+    )
+    return render_template(
+        "displays.html",
+        fleet=rows,
+        recent=recent[:3],
+        today=datetime.now(app_timezone()).strftime("%A, %d %B %Y").replace(", 0", ", "),
+    )
+
+
+@bp.get("/settings/find")
+def find_settings() -> str:
+    return render_template("settings_find.html")
+
+
 @bp.get("/settings")
 def settings() -> Response:
     """Land on the Server sub-page by default."""
@@ -3154,7 +3203,7 @@ def _firmware_view(device: Device, parsed: dict[str, Any]) -> dict[str, Any]:
 def _firmware_check_enabled() -> bool:
     """Whether outbound api.tesserae.ink calls are allowed.
 
-    Reads the master ``settings.app.online_features`` switch (on by default;
+    Reads the master ``settings.app.online_features`` switch (off by default;
     see :func:`app.online.online_enabled`). Firmware lookups, the app update
     check, and the marketplace install count all ride this one switch."""
     from app import online

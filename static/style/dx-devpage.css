@@ -48,9 +48,9 @@
   --dp-sheet-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
 }
 :root[data-ui="paper"] .dx-devpage {
-  --dp-sheet-r: 2px;
-  --dp-ctrl-r: 2px;
-  --dp-chip-r: 2px;
+  --dp-sheet-r: var(--t-radius-lg);
+  --dp-ctrl-r: var(--t-radius);
+  --dp-chip-r: var(--t-radius-sm);
   --dp-sheet-edge: var(--p-sheet-edge, var(--t-border));
   --dp-sheet-shadow: none;
   --dp-pad-y: 28px;
@@ -168,6 +168,12 @@
   letter-spacing: -0.025em;
   color: var(--t-fg);
   overflow-wrap: anywhere;
+}
+@media (min-width: 1100px) and (max-height: 950px) {
+  .dx-dp .dx-rail .dx-rail-name {
+    font-size: 24px;
+    margin: 0;
+  }
 }
 .dx-dp .dx-rail-meta {
   display: flex;
@@ -696,6 +702,10 @@
   gap: 18px 16px;
   align-items: flex-start;
 }
+/* Leave room for the Stay awake toggle alongside the three timing fields. */
+.dx-dp #timing > .dx-fg {
+  column-gap: 10px;
+}
 .dx-dp .dx-fg + .dx-fg,
 .dx-dp .dx-band + .dx-fg,
 .dx-dp .dx-fg + .dx-band {
@@ -711,6 +721,7 @@
 }
 .dx-dp .dx-f.w-num {
   --fw: 110px;
+  width: var(--fw);
 }
 .dx-dp .dx-f.w-time {
   --fw: 140px;
@@ -729,9 +740,6 @@
 }
 .dx-dp .dx-f.w-auto {
   --fw: 0px;
-}
-.dx-dp .dx-f.w-num {
-  width: 110px;
 }
 .dx-dp .dx-f.f-break {
   flex-basis: 100%;
@@ -1121,16 +1129,6 @@
 .dx-devpage .dx-dp .dx-btn:disabled {
   opacity: 0.5;
   cursor: not-allowed;
-}
-.dx-devpage .dx-dp .dx-btn.is-primary {
-  background: var(--t-accent);
-  border-color: var(--t-accent);
-  color: var(--t-accent-fg);
-}
-.dx-devpage .dx-dp .dx-btn.is-primary:hover {
-  background: var(--t-accent-hover);
-  border-color: var(--t-accent-hover);
-  color: var(--t-accent-fg);
 }
 .dx-devpage .dx-dp .dx-btn.is-ghost {
   background: transparent;
@@ -1946,11 +1944,17 @@
    page small accent text uses the darker hover shade and the primary
    button a slightly deeper fill. Large group titles keep the accent (3:1). */
 .dx-devpage .dx-dp .dx-btn.is-primary {
+  color: var(--t-accent-fg);
+  background: var(--t-accent);
   background: oklch(from var(--t-accent) calc(l - 0.04) c h);
+  border-color: var(--t-accent);
   border-color: oklch(from var(--t-accent) calc(l - 0.04) c h);
 }
 .dx-devpage .dx-dp .dx-btn.is-primary:hover {
+  color: var(--t-accent-fg);
+  background: var(--t-accent-hover);
   background: oklch(from var(--t-accent) calc(l - 0.09) c h);
+  border-color: var(--t-accent-hover);
   border-color: oklch(from var(--t-accent) calc(l - 0.09) c h);
 }
 :root:not([data-theme="dark"]):not([data-ui="paper"])

@@ -32,7 +32,7 @@ from werkzeug.wrappers import Response
 from app import backup as _backup_mod
 from app import install_id as install_id_module
 from app import updater as _updater_mod
-from app.online import online_enabled
+from app.online import can_offer_online_features, online_enabled
 from app.redirects import local_return_path
 
 from ._shared import (
@@ -683,7 +683,7 @@ def system_install_id_regenerate() -> Response:
 def system_online_features_toggle() -> Response:
     """Flip the master ``settings.app.online_features`` switch.
 
-    On by default. It governs every outbound api.tesserae.ink call: the app +
+    Off by default. It governs every outbound api.tesserae.ink call: the app +
     device-firmware update checks and the anonymous marketplace install count.
     Turning it off means the app never contacts api.tesserae.ink, and the
     update indicators + install counts are hidden. The Devices card, the
@@ -691,7 +691,18 @@ def system_online_features_toggle() -> Response:
     the next render. Checkbox absent from the form body means unchecked.
     """
     enabled = request.form.get("online_features") in ("1", "true", "on")
-    settings_store().patch_section("app", {"online_features": enabled})
+    store = settings_store()
+    prompt = request.form.get("from_prompt") == "1"
+    if prompt and not can_offer_online_features(store.get_section("app")):
+        # An old browser tab must not undo an answer saved in another one.
+        return system_redirect()
+    store.patch_section(
+        "app",
+        {
+            "online_features": enabled,
+            "online_features_prompt_dismissed": prompt and not enabled,
+        },
+    )
     if enabled:
         from app import heartbeat as _heartbeat
 
@@ -742,7 +753,7 @@ def system_ui_design() -> Response:
     choice = choice if choice in ("classic", "paper") else "classic"
     settings_store().patch_section("app", {"ui_design": choice})
     flash(
-        "Switched to the new design. Use the New design switch to go back."
+        "Switched to Paper. Use the Paper design switch to go back."
         if choice == "paper"
         else "Back to the classic design.",
         "ok",

@@ -377,6 +377,7 @@
 {%- endmacro %}
 
 {% block main %}
+<h1 class="sr-only">Dashboard editor</h1>
 <div class="ev2" id="ev2"
      data-page-id="{{ page.id }}"
      data-new="{{ '1' if _is_new else '0' }}"
@@ -439,7 +440,10 @@
     {%- endif -%}
   </p>
 
-  <div class="ev2-ed">
+  {% if _is_new and not _filled %}
+  <div class="ev2-start-links"><a href="#ev2-steps">Choose display</a><a href="#ev2-preview">Preview</a></div>
+  {% endif %}
+  <div class="ev2-ed{% if _is_new and not _filled %} ev2-start{% endif %}">
     <div class="ev2-steps" id="ev2-steps">
 
       {#- ====================================================== 1 Display -#}

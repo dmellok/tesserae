@@ -16,8 +16,8 @@
 {% block page_class %}dx-devpage{% endblock %}
 {% block main %}
 <header class="page-head">
-  <h1><i class="ph ph-gear-six"></i> Settings</h1>
-  <p class="lede">Every display this server talks to. Pair a new one, or open a device to change how it looks and behaves.</p>
+  <h1><i class="ph ph-gear-six"></i> {{ "Display calibration" if _paper else "Settings" }}</h1>
+  <p class="lede">Test how images and colours appear on {{ _name }}.</p>
 </header>
 
 {{ settings_tabs('devices') }}

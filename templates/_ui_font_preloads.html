@@ -3,6 +3,8 @@
    wordmark uses Inter in both designs; preload only the active design's
    common text/heading weights and regular monospace face otherwise. #}
 {% set _ui_font_files = ['inter/700.woff2'] + (
+  ['inter/400.woff2', 'inter/800.woff2', 'manrope/800.woff2', 'martian_mono/400.woff2']
+  if _paper and not _canvas_editor|default(false) else
   ['archivo/400.woff2', 'archivo/700.woff2', 'archivo/800.woff2', 'martian_mono/400.woff2']
   if _paper else
   ['inter/400.woff2', 'inter/800.woff2', 'jetbrains-mono/400.woff2']

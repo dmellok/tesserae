@@ -28,14 +28,15 @@
     <h1>Welcome to Tesserae</h1>
     <p class="lede">A few quick steps to get a dashboard onto your first panel. You can skip any time and configure things later under Settings.</p>
     <ol class="wizard-overview">
-      <li><strong>Timezone</strong>, so schedules fire at your wall-clock time.</li>
-      <li><strong>Transport</strong>, REST API (no broker needed) or MQTT.</li>
-      <li><strong>Device</strong>, pair the panel with a 6-digit code (REST) or register it via discovery (MQTT).</li>
-      <li><strong>Dashboard</strong>, a starter layout, pushed to the panel.</li>
+      {% if offer_online %}<li>Choose whether to enable <strong>online features</strong>.</li>{% endif %}
+      <li>Set the <strong>timezone</strong> for your schedules.</li>
+      <li>Connect using <strong>REST</strong> or an <strong>MQTT</strong> broker.</li>
+      <li>Register a detected <strong>display</strong> or pair with a code.</li>
+      <li>Create a starter <strong>dashboard</strong> and try a send.</li>
     </ol>
     <div class="wizard-nav">
       <span></span>
-      <a class="primary" href="{{ url_for('onboarding.step', step='share') }}"><i class="ph ph-arrow-right" aria-hidden="true"></i><span>Get started</span></a>
+      <a class="primary" href="{{ url_for('onboarding.step', step='share' if offer_online else 'timezone') }}"><i class="ph ph-arrow-right" aria-hidden="true"></i><span>Get started</span></a>
     </div>
 
     {# ---------- Timezone ---------- #}
@@ -67,7 +68,7 @@
     {# ---------- Broker ---------- #}
     {% elif step == 'broker' %}
     <h1>Pick a transport</h1>
-    <p class="lede">How devices fetch frames from Tesserae. REST is the no-broker option, default for new installs. MQTT is the lower-latency option if you already run a broker (or you're a Home Assistant user with Mosquitto installed).</p>
+    <p class="lede">Choose how your displays receive updates. You can change this later in Server settings.</p>
     <form method="post" action="{{ url_for('onboarding.save_broker') }}" class="form wizard-broker-form" data-transport-form>
       <fieldset class="wizard-transport-choice">
         <legend class="visually-hidden">Transport</legend>
@@ -75,7 +76,7 @@
           <input type="radio" name="transport" value="rest" {% if default_transport != 'mqtt' %}checked{% endif %} data-transport-rest>
           <span class="transport-radio-body">
             <strong>REST API <span class="muted">(recommended)</span></strong>
-            <span class="muted">Devices poll <code>/api/v1/device/&lt;id&gt;/frame</code> over HTTP. No broker setup. Pair each device with a 6-digit code on the next step.</span>
+            <span class="muted">Your display checks for updates over HTTP. No broker required. Register it when it appears or generate a code if your client asks for one.</span>
           </span>
         </label>
         <label class="transport-radio">
@@ -158,7 +159,7 @@
     {% elif step == 'device' %}
     {% if default_transport == 'rest' %}
     <h1>Pair a device</h1>
-    <p class="lede">Flash your panel with the <a href="https://tesserae.ink/flash" target="_blank" rel="noopener">web flasher</a> and point it at this server. It announces itself and appears below within a minute; click Register to approve it.</p>
+    <p class="lede">If needed, install firmware with the <a href="https://tesserae.ink/flash" target="_blank" rel="noopener">web flasher</a> and point your display at this server. Look for it below and choose <strong>Register</strong>. If it asks for a code, open <strong>Pair with a code</strong>.</p>
     {# Live discovery, same as the MQTT branch: a panel on the Tesserae
        firmware announces over /api/v1/device/discover, so most devices never
        need the pairing code below. Refresh when one turns up. #}
@@ -181,7 +182,7 @@
       {% endfor %}
     </ul>
     {% elif not instances %}
-    <p class="field-help wizard-waiting"><i class="ph ph-broadcast" aria-hidden="true"></i> Waiting for a panel to announce itself. This page updates on its own.</p>
+    <p class="field-help wizard-waiting"><i class="ph ph-broadcast" aria-hidden="true"></i> Waiting for a panel to announce itself. This page updates on its own. If nothing appears after a minute, check the server address and Wi-Fi on the panel.</p>
     {% endif %}
 
     {# A client that can't announce (an e-reader plugin, a hand-rolled
@@ -189,7 +190,7 @@
        is live, so a just-issued code stays in view. #}
     <details class="wizard-manual"{% if pairing_reveal or pairing_codes %} open{% endif %}>
     <summary>Pair with a code instead</summary>
-    <p class="field-help">For a client that asks for a pairing code. It POSTs the code to <code>/api/v1/device/register</code>; each code is single-use and expires in 10 minutes.</p>
+    <p class="field-help">Enter the code on your display. Each code works once and expires in 10 minutes. Generate another if it expires.</p>
 
     {% if pairing_reveal %}
     <div class="pair-reveal" role="status" aria-live="polite">
@@ -409,24 +410,13 @@
     {% endif %}
 
     {% elif step == 'share' %}
-    <h1>Help shape where Tesserae goes next?</h1>
-    <p class="lede">Tesserae is built by one person in their spare time. A tiny, anonymous signal from your install is genuinely the best map I have for what to work on. It takes one click, and it would mean a lot.</p>
-
-    <section class="wizard-community" aria-label="Online features">
-      <h2 class="wizard-subhead">Why it helps</h2>
-      <p class="lede">Opt in and Tesserae sends an anonymous heartbeat and install count, so I can see how many people run it, on what hardware, and which widgets get used. That decides what gets built, tested, and supported next. Right now I'm mostly guessing, and you'd be turning that guess into real signal.</p>
-
-      <h2 class="wizard-subhead">Completely first-party, and tiny</h2>
-      <p class="lede">This only ever talks to <code>api.tesserae.ink</code>, run by me. No third parties, no ad networks, nothing sold. What's sent: your install's random ID, the version, the widgets you add, and a coarse country from your IP (which is then discarded). No accounts, no personal data, no IP addresses stored. Read the exact payload on the <a href="https://docs.tesserae.ink/privacy/" target="_blank" rel="noreferrer noopener">privacy page</a>.</p>
-
-      <h2 class="wizard-subhead">Turn it on and you also get</h2>
-      <ul class="wizard-share-perks">
-        <li><i class="ph ph-bell" aria-hidden="true"></i> <strong>Update alerts</strong> when a new Tesserae version ships</li>
-        <li><i class="ph ph-broadcast" aria-hidden="true"></i> <strong>Firmware update indicators</strong> for your panels</li>
-        <li><i class="ph ph-chart-line-up" aria-hidden="true"></i> <strong>Install counts on widgets</strong>, so you can see what the community actually runs</li>
-        <li><i class="ph ph-heart" aria-hidden="true"></i> <strong>A say in the roadmap</strong>, counted installs shape what gets built</li>
-      </ul>
-    </section>
+    <h1>Enable online features?</h1>
+    <p class="lede">Get software and firmware update alerts and see widget install counts. You can keep these features off and still set up your display.</p>
+    <p class="lede">When enabled, Tesserae sends a daily heartbeat and widget usage counts to <code>api.tesserae.ink</code> to help prioritise development.</p>
+    <details class="wizard-manual">
+      <summary>What information is shared?</summary>
+      <p class="field-help">Reports include a random install ID, software version, hardware information and widgets you add. The service estimates your country from your IP address and discards the address. <a href="https://docs.tesserae.ink/privacy/" target="_blank" rel="noreferrer noopener">Read the full privacy details</a>.</p>
+    </details>
 
     <div class="wizard-nav">
       <form method="post" action="{{ url_for('onboarding.save_share') }}" class="form form--inline">

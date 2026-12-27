@@ -60,8 +60,11 @@ def test_paper_phone_shell(app: Flask) -> None:
     _sign_in(client)
     body = client.get("/history").get_data(as_text=True)
     assert '<nav class="tabbar" aria-label="Main" data-tabbar>' in body
-    assert '<a href="/history" class="is-active" aria-current="page">' in body
-    assert "ph-fill ph-clock-counter-clockwise" in body
+    assert 'href="/history"' in body and "<span>Activity</span>" in body
+    assert 'class="is-active" data-more-toggle' in body
+    body = client.get("/displays").get_data(as_text=True)
+    assert '<a href="/displays" class="is-active" aria-current="page">' in body
+    assert "ph-fill ph-monitor" in body
     assert len(re.findall(r"<button[^>]*data-more-toggle", body)) == 1
     assert 'aria-controls="primary-nav" aria-expanded="false" aria-haspopup="true"' in body
     assert body.count(" data-tab>") == 4
@@ -89,9 +92,9 @@ def test_preloads_active_ui_fonts_with_ingress_prefix(app: Flask, design: str | 
         files += ["inter/400.woff2", "inter/800.woff2", "jetbrains-mono/400.woff2"]
     else:
         files += [
-            "archivo/400.woff2",
-            "archivo/700.woff2",
-            "archivo/800.woff2",
+            "inter/400.woff2",
+            "inter/800.woff2",
+            "manrope/800.woff2",
             "martian_mono/400.woff2",
         ]
     assert preloads == [f"{prefix}/plugins/fonts_core/static/{file}" for file in files]

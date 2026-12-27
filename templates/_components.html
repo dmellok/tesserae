@@ -672,17 +672,34 @@ macro here instead.
 {%- macro settings_tabs(active) -%}
 {%- from "_settings_nav.html" import settings_nav_items -%}
 {%- set tabs = settings_nav_items -%}
-{#- settings-nav: in the Paper design this strip becomes a second sidebar
-   (static/style/paper.css); the classic design keeps the tab strip. -#}
 <nav class="tabs settings-nav" role="tablist" aria-label="Settings">
   {%- for slug, label, ic, href in tabs %}
   <a href="{{ href }}"
      class="tab {% if active == slug %}is-active{% endif %}"
-     role="tab">
+     role="tab" aria-selected="{{ 'true' if active == slug else 'false' }}">
     <i class="ph ph-{{ ic }}" aria-hidden="true"></i><span>{{ label }}</span>
   </a>
   {%- endfor %}
 </nav>
+{# Paper uses the main sidebar on desktop. On phones the full directory
+   opens in place, so later sections are reachable without a sideways swipe. #}
+<details class="settings-sections">
+  <summary>
+    <i class="ph ph-gear-six" aria-hidden="true"></i>Settings
+    {%- for slug, label, ic, href in tabs if active == slug %}
+    <span>{{ label }}</span>
+    {%- endfor %}
+    <i class="ph ph-caret-down" aria-hidden="true"></i>
+  </summary>
+  <nav aria-label="Settings sections">
+    <a href="{{ url_for('auth.find_settings') }}"><i class="ph ph-magnifying-glass" aria-hidden="true"></i>Find settings</a>
+    {%- for slug, label, ic, href in tabs %}
+    <a href="{{ href }}"{% if active == slug %} aria-current="page"{% endif %}>
+      <i class="ph ph-{{ ic }}" aria-hidden="true"></i>{{ label }}
+    </a>
+    {%- endfor %}
+  </nav>
+</details>
 {%- endmacro -%}
 
 {%- macro empty_state(icon_name, title, blurb=None, action_label=None, action_href=None) -%}

@@ -103,6 +103,8 @@
       <details class="dx-more" data-more-menu>
         <summary class="dx-btn is-ghost is-icon" aria-label="More actions" title="More actions"><i class="ph ph-dots-three" aria-hidden="true"></i></summary>
         <div class="dx-more-pop">
+          <a href="{{ url_for('send.index',device=section.device_id) }}"><i class="ph ph-paper-plane-tilt" aria-hidden="true"></i>Send new content</a>
+          <a href="{{ url_for('history.index',device=section.device_id) }}"><i class="ph ph-clock-counter-clockwise" aria-hidden="true"></i>Delivery history</a>
           <a href="{{ section.mirror_url }}" target="_blank" rel="noopener" title="Auto-refreshing browser page (good for iPad / kiosk dashboards)."><i class="ph ph-monitor-play" aria-hidden="true"></i>Open mirror</a>
           <a href="{{ section.preview_url }}" target="_blank" rel="noopener" title="Latest composition PNG, raw image (good for Home Assistant, Grafana, etc)."><i class="ph ph-file-image" aria-hidden="true"></i>Raw PNG preview</a>
           <a href="{{ url_for('bundles.export', device=section.device_id) }}" download title="Download this display's settings to import on another Tesserae. The access token is left out; Settings › Devices can include it."><i class="ph ph-download-simple" aria-hidden="true"></i>Export this display</a>

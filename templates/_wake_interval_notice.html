@@ -36,6 +36,7 @@
     A display's interval is under <em>Timing</em> on its page. The dashboards' old values are kept in the data folder.
   </div>
   <form method="post" action="{{ url_for('pages.dismiss_wake_interval_notice') }}">
+    {% if request.endpoint == 'pages.library' %}<input type="hidden" name="library" value="1">{% endif %}
     <button type="submit" class="ghost">Got it</button>
   </form>
 </div>

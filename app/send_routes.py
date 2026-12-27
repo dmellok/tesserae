@@ -535,7 +535,49 @@ def index() -> str:
     gallery = _gallery_ref()
     raw = (request.args.get("kind") or request.args.get("tab") or "").strip().lower()
     kind = _KIND_ALIASES.get(raw, "image" if gallery else "")
-    return render_template("send.html", **_send_page_context(kind=kind, gallery=gallery))
+    target = request.args.get("device")
+    if "dashboard" in request.args:
+        pages = sorted(_pages().list_active(), key=lambda p: p.name.casefold())
+        selected = request.args["dashboard"]
+        page = next((p for p in pages if p.id == selected), None)
+        options = [d for d in _device_options() if page and d["id"] in page.device_ids]
+        return render_template(
+            "send_dashboard.html",
+            dashboards=pages,
+            page=page,
+            device_options=options,
+            target=target,
+            missing=bool(selected and not page),
+        )
+    return render_template(
+        "send.html",
+        **_send_page_context(kind=kind, gallery=gallery),
+        form_device_ids=[target] if target else [],
+    )
+
+
+@bp.post("/dashboard")
+def send_dashboard() -> Response:
+    """A reviewed, explicitly targeted send. Never fall back to all linked displays."""
+    page_id = request.form.get("page_id", "")
+    targets = set(request.form.getlist("device_id"))
+    page = _pages().get(page_id)
+    available = {d["id"] for d in _device_options()}
+    if (
+        not page
+        or page.archived
+        or not targets
+        or not targets <= available.intersection(page.device_ids)
+    ):
+        flash("Choose a saved dashboard and a display still linked to it.", "error")
+        return redirect(url_for("send.index", dashboard=page_id))
+    _run_in_background(
+        lambda: _push().push(page_id, device_ids=targets, bypass_coalesce=True, force_publish=True),
+        label=f"page:{page_id}",
+    )
+    flash(f"Sending {page.name!r}.", "ok")
+    flash_delivery(sorted(targets))
+    return redirect(url_for("history.index"))
 
 
 @bp.post("/file")

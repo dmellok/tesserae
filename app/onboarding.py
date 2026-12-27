@@ -32,7 +32,7 @@ from flask import (
 )
 from werkzeug.wrappers import Response
 
-from app import agent_page, device_service, ha_options, whats_new
+from app import agent_page, device_service, ha_options, online, whats_new
 from app.device_loader import DeviceRegistry
 from app.discovery import DiscoveryCache
 from app.layouts import LAYOUTS_BY_SLUG, to_panel_pixels
@@ -52,16 +52,10 @@ from app.tz_resolve import _resolve_iana_timezone
 
 bp = Blueprint("onboarding", __name__, url_prefix="/onboarding")
 
-# ``share`` sits right after the welcome so every install sees the opt-in
-# question before the steps where setup is commonly abandoned (broker, device).
+# Skip the consent step when the server already has an answer.
 STEPS: tuple[str, ...] = ("welcome", "share", "timezone", "broker", "device", "dashboard")
 STEP_LABELS: dict[str, str] = {
     "welcome": "Welcome",
-    # The online-features opt-in. Placed just before the dashboard step so the
-    # consent screen always lands inside the linear wizard: the dashboard step
-    # hands off to the editor (Edit / freeform), which would otherwise let
-    # someone leave the flow before this was ever shown. Off unless the user
-    # says yes here.
     "share": "Help out",
     # Timezone slots in right after welcome because it's foundational:
     # the scheduler interprets every fire time against it. Surfaced
@@ -184,9 +178,9 @@ _DONE = {
 }
 
 
-def _progress(current: str) -> list[dict[str, Any]]:
+def _progress(current: str, steps: tuple[str, ...]) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
-    for key in STEPS:
+    for key in steps:
         done = _DONE[key]() if key in _DONE else False
         out.append({"key": key, "label": STEP_LABELS[key], "done": done, "current": key == current})
     return out
@@ -208,11 +202,16 @@ def step(step: str) -> Response | str:
         # An install being set up has no earlier version, so the "what's new"
         # dialog has nothing to tell it: start it level with this release.
         whats_new.mark_new_install(_settings(), str(current_app.config.get("APP_VERSION") or ""))
+    offer = online.can_offer_online_features(_settings().get_section("app"))
+    if step == "share" and not offer:
+        return redirect(url_for("onboarding.step", step="timezone"))
+    steps = STEPS if offer else tuple(key for key in STEPS if key != "share")
     ctx: dict[str, Any] = {
         "step": step,
-        "steps": _progress(step),
-        "step_index": STEPS.index(step),
-        "step_count": len(STEPS),
+        "steps": _progress(step, steps),
+        "step_index": steps.index(step),
+        "step_count": len(steps),
+        "offer_online": offer,
     }
     if step == "timezone":
         app_section = _settings().get_section("app")
@@ -482,7 +481,15 @@ def save_share() -> Response:
     sends the install's first heartbeat straight away, so a trial that never
     reaches the daemon's boot delay still counts."""
     enabled = request.form.get("online_features") in ("1", "true", "on")
-    _settings().patch_section("app", {"online_features": enabled})
+    if not online.can_offer_online_features(_settings().get_section("app")):
+        return redirect(url_for("onboarding.step", step="timezone"))
+    _settings().patch_section(
+        "app",
+        {
+            "online_features": enabled,
+            "online_features_prompt_dismissed": not enabled,
+        },
+    )
     if enabled:
         from app import heartbeat as _heartbeat
 
@@ -497,11 +504,16 @@ def save_share() -> Response:
     return redirect(url_for("onboarding.step", step="timezone"))
 
 
+def home_url(settings: SettingsStore) -> str:
+    classic = (settings.get_section("app") or {}).get("ui_design") == "classic"
+    return url_for("send.index" if classic else "auth.displays")
+
+
 @bp.post("/skip")
 def skip() -> Response:
     mark_onboarded(_settings())
     flash("Setup skipped, you can configure everything under Settings.", "ok")
-    return redirect(url_for("send.index"))
+    return redirect(home_url(_settings()))
 
 
 @bp.post("/finish")
@@ -509,7 +521,7 @@ def finish() -> Response:
     settings = _settings()
     mark_onboarded(settings)
     flash("You're all set.", "ok")
-    return redirect(url_for("send.index"))
+    return redirect(home_url(_settings()))
 
 
 # -- helpers ------------------------------------------------------------

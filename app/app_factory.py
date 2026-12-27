@@ -1654,7 +1654,7 @@ def create_app(
             return {
                 "shell_locked": True,
                 "time_cycle": time_cycle,
-                "online_features_unanswered": False,
+                "show_online_prompt": False,
                 "nav_admin_plugins": [],
                 "nav_batteries": [],
                 "nav_devices": [],
@@ -1673,18 +1673,23 @@ def create_app(
                 "agent_editor_enabled": False,
                 "whats_new": None,
             }
-        # Installs that never answered the opt-in question (skipped the wizard,
-        # or predate it) get a one-click prompt in the header until they do.
-        online_unanswered = False
-        if store is not None and "online_features" not in app_settings:
+        # The wizard has its own choice. Never offer it twice, or to an install
+        # already participating through the old firmware setting.
+        show_online_prompt = False
+        if (
+            store is not None
+            and (not has_request_context() or request.blueprint != "onboarding")
+            and online.can_offer_online_features(app_settings)
+            and not online.is_ephemeral()
+        ):
             try:
-                online_unanswered = onboarding.is_onboarded(store) and not online.is_ephemeral()
+                show_online_prompt = onboarding.is_onboarded(store)
             except Exception:
-                online_unanswered = False
+                show_online_prompt = False
         return {
             "shell_locked": False,
             "time_cycle": time_cycle,
-            "online_features_unanswered": online_unanswered,
+            "show_online_prompt": show_online_prompt,
             "nav_admin_plugins": sorted(
                 (p for p in registry.plugins.values() if p.has_admin),
                 key=lambda p: p.name.lower(),
@@ -1752,12 +1757,10 @@ def create_app(
 
     @app.get("/")
     def index() -> Response:
-        # First run (password set, but setup not finished) lands in the
-        # wizard. Once onboarded, Send is the default destination, link
-        # clicks from HA etc. all want to push something.
+        # Leave first run and classic installs on their existing paths.
         if not onboarding.is_onboarded(settings):
             return redirect(url_for("onboarding.index"))
-        return redirect(url_for("send.index"))
+        return redirect(onboarding.home_url(settings))
 
     @app.get("/renders/<path:filename>")
     def renders(filename: str) -> Response:

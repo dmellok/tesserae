@@ -54,6 +54,12 @@ pytestmark = pytest.mark.skipif(not _HAS_CHROMIUM, reason="Playwright Chromium n
 
 # Every route here renders in the seeded app below.
 PAGES = [
+    "/displays",
+    "/displays?layout=list",
+    "/pages/library/",
+    "/pages/library/?layout=list",
+    "/settings/find",
+    "/send?dashboard=clock",
     "/decks",
     "/decks/mine/edit",
     "/decks/new",

@@ -372,12 +372,20 @@ main.page.lu-page {
   color: var(--t-fg);
   text-decoration: none;
 }
+/* Keep the toolbar on the same rows when “Fold all” becomes “Unfold all”. */
+.lu .lu-tb [data-fold-all] {
+  min-width: 8em;
+  justify-content: center;
+}
 .lu .lu-tb-count {
   margin-left: auto;
   font: 12px var(--t-font-mono);
   color: var(--t-muted);
 }
 @container lu-page (max-width: 700px) {
+  .lu .lu-tb .lu-seg button {
+    padding-inline: 8px;
+  }
   .lu .lu-tb-search {
     flex: 1 1 100%;
   }

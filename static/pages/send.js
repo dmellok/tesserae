@@ -102,8 +102,8 @@
   const checklist = q("[data-send-device-checklist]");
   const holdSelect = q("[data-send-hold]");
   const holdHelp = q("[data-send-hold-help]");
-  const pushBtn = q("[data-send-push]");
-  const pushLabel = q("[data-send-push-label]");
+  const pushBtn = q("[data-send-push]", page);
+  const pushLabel = q("[data-send-push-label]", page);
   const galleryFields = Array.from(form.querySelectorAll("[data-send-gallery-field]"));
 
   const frame = q("[data-fit-preview]", page);
@@ -259,7 +259,13 @@
     textField.name = k === "note" ? "text" : "url";
     textField.value = k === "note" ? state.text : state.text.trim();
 
-    const targets = checklist ? checklist.querySelectorAll("input:checked").length : 0;
+    const selected = checklist ? [...checklist.querySelectorAll("input:checked")] : [];
+    const targets = selected.length;
+    const recipients = q("[data-send-recipients]", page);
+    if (recipients)
+      recipients.textContent = targets
+        ? "Selected for delivery · " + selected.map((input) => input.dataset.label).join(", ")
+        : "Choose a target display to send.";
     pushBtn.disabled = !src || !targets;
     pushLabel.textContent = targets
       ? `Push to ${targets} display${targets === 1 ? "" : "s"}`
@@ -312,9 +318,16 @@
     });
     if (previewDims) previewDims.textContent = `${w} × ${h}`;
     if (previewDesc) {
-      previewDesc.textContent = name
-        ? `Rendered for ${name}. Switch display to check the others.`
-        : "What the panel will show after fitting.";
+      const targeted =
+        checklist &&
+        [...checklist.querySelectorAll('input[name="device_id"]:checked')].some(
+          (box) => box.value === opt?.value
+        );
+      previewDesc.textContent = !name
+        ? "What the panel will show after fitting."
+        : targeted
+          ? `Rendered for ${name}. Switch display to check the others.`
+          : `Test preview for ${name}. This display is not selected for delivery.`;
     }
     if (!state.viewportTouched && viewportW && viewportH) {
       viewportW.value = String(w);
@@ -643,13 +656,14 @@
       syncTiles();
       syncHold();
       if (!ev.target || !ev.target.matches('input[name="device_id"]')) return;
-      // Follow the tick into the preview when the shown display isn't ticked.
-      if (previewDevice && ev.target.checked) {
-        const shown = previewDevice.value;
-        const shownTicked = checklist.querySelector(
-          `input[name="device_id"][value="${CSS.escape(shown)}"]:checked`
-        );
-        if (!shownTicked) previewDevice.value = ev.target.value;
+      // Follow a remaining target even when the user removes the previewed display.
+      const chosen = [...checklist.querySelectorAll('input[name="device_id"]:checked')];
+      if (
+        previewDevice &&
+        chosen.length &&
+        !chosen.some((box) => box.value === previewDevice.value)
+      ) {
+        previewDevice.value = chosen[0].value;
       }
       applyDims();
       previewKey = "";

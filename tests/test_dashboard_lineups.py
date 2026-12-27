@@ -37,6 +37,12 @@ def app(tmp_path):
     return app
 
 
+def test_library_links_each_lineup_separately(app):
+    body = app.test_client().get("/pages/library/").text
+    assert body.count('href="/decks/rotation/edit">Rotation') == 2
+    assert body.count('href="/decks/morning/edit">Morning') == 1
+
+
 @pytest.mark.parametrize("is_new", [False, True])
 def test_unified_section_lists_schedule_and_lineup_with_edit_remove_and_return(app, is_new):
     body = app.test_client().get("/pages/home", query_string={"new": "1"} if is_new else {}).text

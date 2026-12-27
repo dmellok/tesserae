@@ -24,7 +24,7 @@
     btn.setAttribute("aria-expanded", folded ? "false" : "true");
     btn.setAttribute("aria-label", word);
     btn.title = word;
-    btn.querySelector(".sidebar-toggle-label").textContent = folded ? "Expand" : "Collapse";
+    btn.querySelector(".sidebar-toggle-label").textContent = folded ? "Expand" : "Collapse sidebar";
   }
   // One tooltip, placed to the right of whichever rail item is hovered
   // or focused. Fixed, so the sidebar's own scrolling can't clip it.
@@ -36,7 +36,7 @@
   const ITEMS =
     ".topnav > a, .topnav .nav-dropdown > summary, .topnav .theme-toggle--drawer, " +
     ".topnav .ui-switch--nav, .topbar > .topbar-discovered--topbar, .topbar-optin button, " +
-    ".topbar-restart, .sidebar-toggle";
+    ".nav-sharing-info, .topbar-restart, .sidebar-toggle";
   function hideTip() {
     tip.hidden = true;
   }

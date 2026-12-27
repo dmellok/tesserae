@@ -1,20 +1,30 @@
 {% extends "_base.html" %}
 {% from "_components.html" import auto_field, button, card_head, info_pop, number_input, section_card, select_field, settings_tabs, slider, switch, text_input, textarea_field, days_field %}
 {% set AREA_TITLES = {'server':'Server','renderers':'Renderers','devices':'Devices','plugins':'Widgets','system':'System','about':'About'} %}
+{% set AREA_HEADINGS = {
+  'server':'Server settings', 'renderers':'Renderers', 'devices':'Devices',
+  'plugins':'Widget settings', 'system':'System settings', 'about':'About Tesserae'
+} %}
 {% set AREA_ICONS = {'server':'desktop-tower','renderers':'image-square','devices':'devices','plugins':'puzzle-piece','system':'wrench','about':'info'} %}
 {% set AREA_BLURBS = {
-  'server':'Server-wide configuration: base URL, MQTT broker, Home Assistant discovery, virtual panel fallback.',
+  'server':'Manage network connections, location, automation and display defaults.',
   'renderers':'Per-renderer transform + payload settings.',
-  'devices':'Every display this server talks to. Pair a new one, or open a device to change how it looks and behaves.',
-  'plugins':'Settings declared by each loaded widget. Secrets stay masked between saves.',
+  'devices':'Pair a display or change its connection, panel and update settings.',
+  'plugins':'Configure installed widgets and their data sources. Saved secrets stay hidden.',
   'system':'Updates, backups, and authentication for this Tesserae install.',
-  'about':'About this install. Shape the roadmap or back the project.',
+  'about':'Check your version, share feedback or support the project.',
 } %}
 {% block title %}Settings: {{ AREA_TITLES[active_area] }}, Tesserae{% endblock %}
 {% block main %}
 <header class="page-head">
-  <h1><i class="ph ph-gear-six"></i> Settings</h1>
+  <h1><i class="ph ph-gear-six"></i> {{ AREA_HEADINGS[active_area] if _paper else 'Settings' }}</h1>
   <p class="lede">{{ AREA_BLURBS[active_area] }}</p>
+  {% if _paper %}
+  <div class="page-head-cta">
+    {% if active_area == 'devices' %}<a class="dx-btn" href="{{ url_for('auth.displays') }}">Displays</a>{% endif %}
+    <a class="dx-btn settings-find-link" href="{{ url_for('auth.find_settings') }}">Find settings</a>
+  </div>
+  {% endif %}
 </header>
 
 {{ settings_tabs(active_area) }}

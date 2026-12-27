@@ -1,0 +1,87 @@
+{% extends "_base.html" %}
+{% import "_collection.html" as ui %}
+{% from "_preview_color.html" import attrs as color_attrs with context %}
+{% block title %}Dashboards, Tesserae{% endblock %}
+{% block page_class %}cx-page{% endblock %}
+{% block main %}
+<div class="cx" data-collection="dashboards">
+  <header class="cx-heading">
+    <div><h1>Dashboards</h1><p>Saved layouts for your displays.</p></div>
+    <div class="cx-actions">
+      <a class="cx-btn" href="{{ url_for('pages.index') }}">Manage</a>
+      <a class="cx-btn cx-primary" href="{{ url_for('pages.index',create=1) }}"><i class="ph ph-plus" aria-hidden="true"></i>New dashboard</a>
+    </div>
+  </header>
+  {% include "_wake_interval_notice.html" %}
+  {% if dashboards %}
+  <div class="cx-tools">{{ ui.search('Find a dashboard') }}{{ ui.switch() }}</div>
+  <div class="cx-items cx-library">
+    <div class="cx-columns" aria-hidden="true"><span>Dashboard</span><span>Layout</span><span>Linked displays</span><span>Lineups</span><span>Actions</span></div>
+    {% for item in dashboards %}
+    {% set page=item.page %}
+    {% set edit=url_for('pages.edit', page_id=page.id) %}
+    {% set uses=lineups.get(page.id,[]) %}
+    {% set on=shown.get(page.id,[]) %}
+    <article class="cx-item" data-find-text="{{ page.id }} {{ item.widgets|join(' ') }} {{ item.targets|join(' ') }} {{ uses|map(attribute='name')|join(' ') }}">
+      {{ ui.disclosure(page.id, page.name) }}
+      <a class="cx-stage" href="{{ edit }}" aria-label="Edit {{ page.name }}">
+        <span class="cx-blank"><i class="ph ph-{{ page.icon or 'squares-four' }}" aria-hidden="true"></i><span>Preparing preview</span></span>
+        <img src="{{ item.preview }}" data-cx-preview alt="" loading="lazy" decoding="async" {{ color_attrs(page.device_ids) }}>
+      </a>
+      <div class="cx-name"><h2><a href="{{ edit }}">{{ page.name }}</a></h2>
+        <small>{{ item.dims[0] }} × {{ item.dims[1] }}</small>
+        {% if item.widgets %}<small>{{ item.widgets|join(', ') }}</small>{% endif %}
+      </div>
+      <div class="cx-state">{{ 'Freeform' if page.layout_kind=='canvas' else 'Grid' }}
+        <small>{% if page.layout_kind=='canvas' %}{% set n=page.canvas.els|length if page.canvas else 0 %}{{ n }} element{{ 's' if n!=1 }}{% else %}{{ page.cells|length }} cell{{ 's' if page.cells|length!=1 }}{% endif %}</small>
+      </div>
+      <div class="cx-field cx-frame"><span>Linked</span><div>
+        {{ item.targets|join(', ') or 'No linked displays' }}
+        {% if on %}<small>Latest on {{ on|join(', ') }}</small>{% endif %}
+      </div></div>
+      <div class="cx-field cx-next"><span>Lineups</span>
+        <div class="cx-lineups">
+          {% for lineup in uses %}
+          <a href="{{ url_for('decks.editor', deck_id=lineup.id) }}">{{ lineup.name }}<i class="ph ph-caret-right" aria-hidden="true"></i></a>
+          {% else %}None{% endfor %}
+        </div>
+      </div>
+      <div class="cx-actions">
+        <a class="cx-btn" href="{{ edit }}"><i class="ph ph-pencil-simple" aria-hidden="true"></i>Edit</a>
+        <a class="cx-btn" href="{{ url_for('send.index',dashboard=page.id) }}"><i class="ph ph-paper-plane-tilt" aria-hidden="true"></i>Send</a>
+        <a class="cx-btn cx-icon" title="Manage {{ page.name }}" aria-label="Manage {{ page.name }}" href="{{ url_for('pages.index',opened=page.id) }}#dash-{{ page.id }}"><i class="ph ph-dots-three" aria-hidden="true"></i></a>
+      </div>
+      <form class="cx-quick" id="quick-{{ page.id }}" method="post" action="{{ url_for('pages.update', page_id=page.id) }}" hidden>
+        <div class="cx-quick-head">
+          <strong>Dashboard settings</strong>
+          <a href="{{ url_for('bundles.export', page=page.id) }}" download><i class="ph ph-download-simple" aria-hidden="true"></i> Export</a>
+        </div>
+        <div class="cx-fields">
+          <label>Dashboard name<input name="name" required pattern=".*\S.*" value="{{ page.name }}"></label>
+          <label>Refresh (minutes)<input type="number" name="refresh_minutes" min="0" max="1440" required value="{{ page.refresh_minutes }}">
+            <small>Use 0 for manual sends. Active lineups set their own refresh rate.</small>
+          </label>
+          <div data-wake-displays>Display sleep interval
+            {% for d in page_displays.get(page.id, []) %}
+            <small data-wake-display='{{ d|tojson }}' data-wake-page="{{ page.name }}">
+              <a href="{{ d.url }}">{{ d.name }}</a> · {{ d.text }}
+              <span class="dx-wake-warn" data-wake-warn role="note" hidden></span>
+            </small>
+            {% else %}<small>No linked displays.</small>{% endfor %}
+          </div>
+        </div>
+        {{ ui.save() }}
+      </form>
+    </article>
+    {% endfor %}
+  </div>
+  <p class="cx-no-results" role="status" hidden>No matching dashboards. Try a shorter name.</p>
+  {% else %}
+    {{ ui.empty('squares-four','Create your first dashboard','Choose a grid or a freeform layout. You can preview it on a test display before connecting hardware.',url_for('pages.index',create=1),'Choose a layout') }}
+  {% endif %}
+  <div class="cx-links"><a href="{{ url_for('bundles.import_form') }}">Import</a><a href="{{ url_for('pages.index',tab='archived') }}">Archived ({{ archived }})</a><a href="{{ url_for('pages.index') }}">Bulk actions and refresh settings</a></div>
+</div>
+<script defer src="{{ url_for('static', filename='lineup_wake.js') }}"></script>
+<script defer src="{{ url_for('static', filename='dashboard_wake.js') }}"></script>
+<script defer src="{{ url_for('static',filename='collections.js') }}"></script>
+{% endblock %}

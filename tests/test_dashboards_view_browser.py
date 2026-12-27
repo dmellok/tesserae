@@ -205,3 +205,135 @@ def test_opened_dashboard_lists_its_displays_sleep_interval_read_only(live: str)
         assert "Not on a display yet" in empty.inner_text()
         assert empty.locator("[data-wake-display]").count() == 0
         browser.close()
+
+
+def test_workspace_keeps_view_choices_and_send_targets_separate(live: str) -> None:
+    """The two collection layouts, the old manager and Send each have their own state."""
+    from playwright.sync_api import sync_playwright
+
+    with sync_playwright() as p:
+        browser = _launch(p)
+        page = browser.new_page(viewport={"width": 1440, "height": 900})
+        page.goto(f"{live}/displays")
+        page.locator('[data-attention="issues"]').click()
+        page.locator('[data-layout="list"]').click()
+        assert page.locator('[data-attention="issues"]').get_attribute("aria-pressed") == "true"
+        assert page.locator(".cx-item:visible").count() == 2
+        page.reload()
+        assert page.locator(".cx").get_attribute("data-view") == "list"
+        page.goto(f"{live}/pages/library/")
+        assert page.locator(".cx").get_attribute("data-view") == "grid"
+        page.locator("[data-find]").fill("study")
+        page.locator('[data-layout="list"]').click()
+        assert page.locator(".cx-item:visible").count() == 2
+        page.set_viewport_size({"width": 390, "height": 844})
+        assert page.evaluate("document.documentElement.scrollWidth") == 390
+        page.locator("[data-find]").fill("both")
+        page.locator(".cx-item:visible .cx-actions").get_by_text("Send").click()
+        submit = page.locator('[data-review] button[type="submit"]')
+        assert submit.is_disabled()
+        page.locator('[data-review] input[value="lounge"]').check()
+        assert submit.is_enabled()
+        page.locator("#cx-choice").select_option("alpha")
+        assert submit.is_disabled()
+        page.goto(f"{live}/send?device=study")
+        picker = page.locator("[data-send-preview-device]")
+        assert picker.input_value() == "study"
+        page.locator(".send-tile").nth(0).click()
+        page.locator(".send-tile").nth(1).click()
+        assert picker.input_value() == "lounge"
+        picker.select_option("study")
+        assert "Test preview" in page.locator("[data-send-preview-desc]").inner_text()
+        assert page.locator(".send-tile input:checked").input_value() == "lounge"
+        browser.close()
+
+
+def test_list_rows_edit_in_place_and_keep_independent_actions(live: str) -> None:
+    from playwright.sync_api import expect, sync_playwright
+
+    with sync_playwright() as p:
+        browser = _launch(p)
+        page = browser.new_page(viewport={"width": 390, "height": 844})
+        page.goto(f"{live}/pages/library/")
+        row = page.locator(".cx-item").filter(has_text="Both").first
+        form = row.locator(".cx-quick")
+        toggle = row.locator(".cx-disclose")
+        expect(toggle).to_be_hidden()
+        page.locator('[data-layout="list"]').click()
+        row.locator("h2").click()
+        expect(form).to_be_visible()
+        expect(toggle).to_have_attribute("aria-expanded", "true")
+        refresh = form.locator('[name="refresh_minutes"]')
+        refresh.fill("42")
+        assert form.locator('[name="sleep_interval_s"]').count() == 0
+        expect(form.locator("[data-wake-display]")).to_have_count(2)
+        refresh.press("Escape")
+        expect(toggle).to_be_focused()
+        expect(form).to_be_hidden()
+        toggle.press("Enter")
+        expect(refresh).to_have_value("42")
+        form.get_by_text("Save changes").click()
+        expect(form.get_by_role("status")).to_have_text("Saved")
+        page.reload()
+        toggle.press("Space")
+        expect(refresh).to_have_value("42")
+        expect(form.locator("[data-wake-display] a").first).to_have_attribute(
+            "href", "/settings/devices/lounge#timing"
+        )
+        expect(row.locator(".cx-frame")).to_contain_text("Lounge")
+        expect(row.locator(".cx-frame")).to_contain_text("Study")
+        page.locator('[data-layout="grid"]').click()
+        expect(form).to_be_hidden()
+        expect(toggle).to_be_hidden()
+        expect(row.locator("h2 a")).to_have_attribute("href", "/pages/both")
+
+        page.goto(f"{live}/displays?layout=list")
+        form = page.locator("#quick-lounge")
+        row = page.locator(".cx-item").filter(has=form)
+        row.locator(".cx-frame").click()
+        name = form.locator('[name="device_name"]')
+        name.fill("Living room")
+        # A live telemetry update must not replace the open form.
+        page.route(
+            "**/render-state.json", lambda route: route.fulfill(json={"devices": {"lounge": "new"}})
+        )
+        with page.expect_response(lambda r: r.url.endswith("/displays?layout=list")):
+            page.evaluate("window.dispatchEvent(new Event('pageshow'))")
+        expect(name).to_have_value("Living room")
+        for width in (320, 390, 820, 1024, 1440):
+            page.set_viewport_size({"width": width, "height": 844})
+            assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+        form.get_by_text("Save changes").click()
+        expect(form.get_by_role("status")).to_have_text("Saved")
+        expect(row.locator("h2")).to_have_text("Living room")
+        page.reload()
+        expect(row.locator("h2")).to_have_text("Living room")
+        row.get_by_text("Manage", exact=True).click()
+        page.wait_for_url("**/settings/devices/lounge", wait_until="load")
+        browser.close()
+
+
+def test_phone_settings_directory_and_activity_filters(live: str) -> None:
+    from playwright.sync_api import expect, sync_playwright
+
+    with sync_playwright() as p:
+        browser = _launch(p)
+        page = browser.new_page(viewport={"width": 390, "height": 844})
+        page.goto(f"{live}/settings/server")
+        directory = page.locator(".settings-sections")
+        if page.locator("html").get_attribute("data-ui") == "paper":
+            expect(page.locator(".settings-nav")).to_be_hidden()
+            directory.locator("summary").click()
+            expect(directory.locator("[aria-current]")).to_have_text("Server")
+            directory.get_by_role("link", name="System", exact=True).click()
+            page.wait_for_url("**/settings/system")
+            page.goto(f"{live}/history")
+            for width in (390, 320):
+                page.set_viewport_size({"width": width, "height": 844})
+                assert page.locator(".dx-hist-toggles").evaluate(
+                    "el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight"
+                )
+        else:
+            expect(directory).to_be_hidden()
+            expect(page.locator(".settings-nav")).to_be_visible()
+        browser.close()

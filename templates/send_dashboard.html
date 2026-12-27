@@ -1,0 +1,56 @@
+{% extends "_base.html" %}
+{% import "_collection.html" as ui %}
+{% from "_preview_color.html" import attrs as color_attrs with context %}
+{% block title %}Send a dashboard, Tesserae{% endblock %}
+{% block page_class %}cx-page{% endblock %}
+{% block main %}
+<div class="cx cx-send">
+  <header class="cx-heading">
+    <h1>Send a dashboard</h1>
+    <a class="cx-btn" href="{{ url_for('send.index',device=target) }}">Send a file, note or link</a>
+  </header>
+  {% if missing %}<p role="alert">That dashboard is no longer available. Choose another one.</p>{% endif %}
+  {% if dashboards %}
+  <form class="cx-picker cx-sheet" action="{{ url_for('send.index') }}" method="get">
+    {% if target %}<input type="hidden" name="device" value="{{ target }}">{% endif %}
+    <label for="cx-choice">Dashboard</label>
+    <select id="cx-choice" name="dashboard" required>
+      <option value="">Choose a dashboard</option>
+      {% for option in dashboards %}<option value="{{ option.id }}"{% if page and option.id==page.id %} selected{% endif %}>{{ option.name }}</option>{% endfor %}
+    </select>
+    <button class="cx-btn" type="submit">Review</button>
+  </form>
+  {% if page and device_options %}
+  <form action="{{ url_for('send.send_dashboard') }}" method="post" data-review>
+    <input type="hidden" name="page_id" value="{{ page.id }}">
+    <div class="cx-section"><h2>Send “{{ page.name }}” to</h2><a href="{{ url_for('pages.edit',page_id=page.id) }}">Edit links</a></div>
+    <p>Choose linked displays. Each preview uses the display’s panel settings. Live data may change when sent.</p>
+    {% if target and target not in device_options|map(attribute='id')|list %}<p role="alert">The original display is unavailable or unlinked. Choose another display or edit the dashboard.</p>{% endif %}
+    <div class="cx-items">
+    {% for d in device_options %}
+      <label class="cx-target cx-sheet">
+        <span class="cx-stage">
+          <span class="cx-blank"><i class="ph ph-image" aria-hidden="true"></i><span>Preparing preview</span></span>
+          <img data-cx-preview src="{{ url_for('composer.compose_panel_preview',page_id=page.id,device=d.id) }}" alt="" {{ color_attrs(d.id) }} loading="lazy">
+        </span>
+        <span class="cx-check"><input type="checkbox" name="device_id" value="{{ d.id }}"{% if target==d.id or (not target and device_options|length==1) %} checked{% endif %}>
+          <span><b>{{ d.label }}</b><small>{{ d.dims }}</small></span>
+        </span>
+      </label>
+    {% endfor %}
+    </div>
+    <div class="cx-section">
+      <a href="{{ url_for('pages.library') }}">Cancel</a>
+      <button class="cx-btn cx-primary" type="submit"><i class="ph ph-paper-plane-tilt" aria-hidden="true"></i><span>Send dashboard</span></button>
+    </div>
+  </form>
+  {% elif page %}
+    {{ ui.empty('link','No linked displays available','Link a registered display in the dashboard editor to send this layout.',url_for('pages.edit',page_id=page.id),'Edit dashboard') }}
+    <a class="cx-more" href="{{ url_for('auth.settings_area',area='devices',add=1) }}">Add display</a>
+  {% endif %}
+  {% else %}
+    {{ ui.empty('squares-four','No saved dashboards','Save a layout to send it to linked displays.',url_for('pages.index',create=1),'New dashboard') }}
+  {% endif %}
+</div>
+<script defer src="{{ url_for('static',filename='collections.js') }}"></script>
+{% endblock %}

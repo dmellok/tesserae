@@ -1,0 +1,52 @@
+{% extends "_base.html" %}
+{% import "_collection.html" as ui %}
+{% from "_settings_nav.html" import settings_nav_items with context %}
+{% block title %}Find settings, Tesserae{% endblock %}
+{% block page_class %}cx-page{% endblock %}
+{% block main %}
+{% set topics = {
+ 'server':'Server name, timezone, language, MQTT broker, Home Assistant and mobile zoom',
+ 'renderers':'Image processing, dithering and output formats',
+ 'devices':'Add, pair or discover displays, change Wi-Fi, check battery and calibrate panels',
+ 'rooms':'Group displays by location',
+ 'themes':'Display colours, fonts and styles',
+ 'firmware':'Download software for display hardware',
+ 'relay':'Connect through Tesserae Cloud',
+ 'companion':'Connect a phone or tablet',
+ 'genai':'AI providers, models and keys',
+ 'plugins':'Configure installed widgets, calendar and weather services',
+ 'system':'Server updates, backups, authentication and integrations',
+ 'about':'Version, project information and support',
+ 'events':'Review server activity and delivery errors',
+ 'logs':'Read diagnostic messages and troubleshoot problems'
+} %}
+{% set system = url_for('auth.settings_area', area='system') %}
+<div class="cx" data-collection="settings">
+  <header class="cx-heading"><h1>Find settings</h1>{{ ui.search('Search settings') }}</header>
+  <div class="cx-sheet cx-directory">
+    {% for slug, label, icon, href in settings_nav_items %}
+    <a href="{{ href }}" data-find-text="{{ label }} {{ slug }} {{ topics.get(slug, '') }}">
+      <i class="ph ph-{{ icon }}" aria-hidden="true"></i>
+      <span><b>{{ label }}</b><small>{{ topics.get(slug, '') }}</small></span>
+      <i class="ph ph-caret-right" aria-hidden="true"></i>
+    </a>
+    {% if slug == 'system' %}
+    {% for anchor, title, hint, symbol in [
+      ('features','Online features','Anonymous usage reporting and update alerts','broadcast'),
+      ('authentication','Sign-in and password','Manage server authentication','lock-key'),
+      ('backups','Backups','Export or restore server data','archive'),
+      ('system-updates','Updates','Check server software','arrows-clockwise'),
+      ('mcp','MCP','Manage access tokens for AI assistants','robot')] %}
+    <a href="{{ system }}#{{ anchor }}" data-find-text="{{ title }} {{ hint }} system">
+      <i class="ph ph-{{ symbol }}" aria-hidden="true"></i>
+      <span><b>{{ title }}</b><small>{{ hint }}</small></span>
+      <i class="ph ph-caret-right" aria-hidden="true"></i>
+    </a>
+    {% endfor %}
+    {% endif %}
+    {% endfor %}
+  </div>
+  <p class="cx-no-results" hidden role="status">No matching settings. Try a shorter search.</p>
+</div>
+<script defer src="{{ url_for('static',filename='collections.js') }}"></script>
+{% endblock %}

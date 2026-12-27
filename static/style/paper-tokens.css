@@ -61,61 +61,61 @@
 /* ----- Tokens -------------------------------------------------------- */
 
 :root[data-ui="paper"] {
-  --p-sidebar-w: 248px;
-  --p-hover: #f7f3ea;
-  --p-selected: #e6e0d2;
-  --p-sheet-edge: #e2dccf;
-  --p-sidebar: #fffdf8;
-  --p-subnav: #f6f3ec;
-  --p-red: #b8352a;
+  --p-sidebar-w: 224px;
+  --p-hover: #f1f4f1;
+  --p-selected: #fbece8;
+  --p-sheet-edge: #dfe3df;
+  --p-sidebar: #ffffff;
+  --p-subnav: #f7f8f6;
+  --p-red: #b83a2c;
   --p-focus: #2b4e9b;
   /* The server mark's --p-logo-* tokens live in base.css: they never flip. */
   --p-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
 
-  --t-accent: #b8352a;
+  --t-accent: #b83a2c;
   --t-accent-hover: #9e2c22;
-  --t-accent-soft: #f3dcd6;
-  --t-accent-fg: #fffdf8;
+  --t-accent-soft: #fbece8;
+  --t-accent-fg: #ffffff;
   --t-accent-ink: #7e231b;
-  --t-accent-tint: #f3dcd6;
+  --t-accent-tint: #fbece8;
 
-  --t-bg: #eeeae1;
-  --t-surface: #fffdf8;
-  --t-surface-soft: #faf7f0;
-  --t-surface-sunk: #f1ece1;
-  --t-surface-raised: #fffdf8;
-  --t-fg: #1c1b19;
-  --t-fg-soft: #55524b;
-  --t-muted: #7a766c;
-  --t-border: #e0dacd;
-  --t-border-strong: #cfc8b8;
-  --t-inset: #faf7f0;
-  --t-inset-border: #e0dacd;
+  --t-bg: #f7f8f6;
+  --t-surface: #ffffff;
+  --t-surface-soft: #f7f8f6;
+  --t-surface-sunk: #eef1ee;
+  --t-surface-raised: #ffffff;
+  --t-fg: #202522;
+  --t-fg-soft: #454e48;
+  --t-muted: #606861;
+  --t-border: #dfe3df;
+  --t-border-strong: #c8cec9;
+  --t-inset: #f7f8f6;
+  --t-inset-border: #dfe3df;
 
   --t-chart-1: #2b4e9b;
-  --t-chart-2: #b8352a;
+  --t-chart-2: #b83a2c;
   --t-chart-3: #c9971c;
   --t-chart-other: #8f8a7e;
 
-  --t-danger: #b8352a;
-  --t-danger-bg: #f3dcd6;
-  --t-warn: #9a6f0c;
-  --t-warn-bg: #f2e7cc;
-  --t-ok: #3d7a3a;
-  --t-ok-bg: #e3ebdd;
-  --t-pill-ok-bg: #e3ebdd;
-  --t-pill-ok-fg: #3d7a3a;
-  --t-pill-ok-border: #e3ebdd;
-  --t-pill-warn-bg: #f2e7cc;
-  --t-pill-warn-fg: #7a570a;
-  --t-pill-warn-border: #f2e7cc;
-  --t-pill-danger-bg: #f3dcd6;
+  --t-danger: #b83a2c;
+  --t-danger-bg: #fbece8;
+  --t-warn: #905312;
+  --t-warn-bg: #fff2d7;
+  --t-ok: #207053;
+  --t-ok-bg: #e7f5ed;
+  --t-pill-ok-bg: #e7f5ed;
+  --t-pill-ok-fg: #207053;
+  --t-pill-ok-border: #e7f5ed;
+  --t-pill-warn-bg: #fff2d7;
+  --t-pill-warn-fg: #905312;
+  --t-pill-warn-border: #fff2d7;
+  --t-pill-danger-bg: #fbece8;
   --t-pill-danger-fg: #9e2c22;
-  --t-pill-danger-border: #f3dcd6;
-  --t-pill-neutral-bg: #f1ece1;
-  --t-pill-neutral-fg: #55524b;
-  --t-code-bg: #f1ece1;
-  --t-code-border: #e0dacd;
+  --t-pill-danger-border: #fbece8;
+  --t-pill-neutral-bg: #eef1ee;
+  --t-pill-neutral-fg: #454e48;
+  --t-code-bg: #eef1ee;
+  --t-code-border: #dfe3df;
   --t-code-key: #2b4e9b;
 
   --t-font: "Tesserae UI Archivo", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -140,10 +140,10 @@
 }
 
 :root[data-ui="paper"][data-theme="dark"] {
-  --p-hover: #262421;
-  --p-selected: #2f2d29;
-  --p-sheet-edge: #35332e;
-  --p-sidebar: #1e1d1b;
+  --p-hover: #272d29;
+  --p-selected: #442922;
+  --p-sheet-edge: #39413c;
+  --p-sidebar: #191d1b;
   --p-subnav: #1b1a18;
   --p-red: #e06a5c;
   --p-focus: #7c9be0;
@@ -155,18 +155,18 @@
   --t-accent-ink: #f0a497;
   --t-accent-tint: #3b211d;
 
-  --t-bg: #151412;
-  --t-surface: #22211e;
-  --t-surface-soft: #262421;
-  --t-surface-sunk: #1e1d1b;
-  --t-surface-raised: #22211e;
-  --t-fg: #ede9df;
-  --t-fg-soft: #a8a397;
-  --t-muted: #8a857a;
-  --t-border: #35332e;
-  --t-border-strong: #45423c;
-  --t-inset: #1e1d1b;
-  --t-inset-border: #35332e;
+  --t-bg: #151816;
+  --t-surface: #202421;
+  --t-surface-soft: #272d29;
+  --t-surface-sunk: #191d1b;
+  --t-surface-raised: #202421;
+  --t-fg: #edf2ee;
+  --t-fg-soft: #bbc4be;
+  --t-muted: #a4afa7;
+  --t-border: #39413c;
+  --t-border-strong: #505b54;
+  --t-inset: #191d1b;
+  --t-inset-border: #39413c;
 
   --t-chart-1: #7c9be0;
   --t-chart-2: #e06a5c;
@@ -188,7 +188,7 @@
   --t-pill-danger-fg: #e58474;
   --t-pill-danger-border: #3b211d;
   --t-pill-neutral-bg: #2d2b27;
-  --t-pill-neutral-fg: #a8a397;
-  --t-code-bg: #1e1d1b;
-  --t-code-border: #35332e;
+  --t-pill-neutral-fg: #bbc4be;
+  --t-code-bg: #191d1b;
+  --t-code-border: #39413c;
 }

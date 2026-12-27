@@ -7,8 +7,9 @@
 {% endblock %}
 
 {% block main %}
+<header class="page-head"><h1>Touch monitor</h1></header>
 <div class="page-wrap">
-  {% call section_card(icon='hand-tap', title='Touch monitor',
+  {% call section_card(icon='hand-tap', title=device_name,
        description='Live view of taps, swipes and sliders landing on ' ~ device_name ~ '. Marks are colour-coded by outcome; toggle the regions overlay to see whether taps hit their targets.',
        collapsible=False) %}
 

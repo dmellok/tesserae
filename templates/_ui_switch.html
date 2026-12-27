@@ -12,7 +12,8 @@
           aria-checked="{{ 'true' if _on else 'false' }}"
           title="{{ 'Go back to the classic design' if _on else 'Back to the Paper design.' }}">
     {% if variant == 'nav' %}
-    <span class="ui-switch-label">New design</span>
+    {% if _on %}<i class="ph ph-layout" aria-hidden="true"></i>{% endif %}
+    <span class="ui-switch-label">Paper design</span>
     <span class="ui-switch-track" aria-hidden="true"></span>
     {% elif _on %}
     <span class="ui-switch-track" aria-hidden="true"></span><span>New design</span>

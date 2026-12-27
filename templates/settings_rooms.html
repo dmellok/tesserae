@@ -27,9 +27,7 @@
 <header class="page-head">
   <h1><i class="ph ph-door-open" aria-hidden="true"></i> Rooms</h1>
   <p class="lede">
-    A room names a calendar feed and the panels that show it. Saving one builds an ordinary
-    dashboard, which you can then open and edit like any other. Bookings themselves live in
-    the calendar, never here.
+    Connect a calendar to displays to create an editable room dashboard. Bookings stay in your calendar.
   </p>
 </header>
 
@@ -42,8 +40,7 @@
   <div>
     <h2>The Room Status widget isn't installed</h2>
     <p>
-      Rooms will still save and their dashboards will still build. The room rows on them
-      will just come out blank until the widget is there to draw them.
+      You can save rooms now. Install the widget to show bookings on their dashboards.
     </p>
     {# Room Status comes from the catalog, so send people to the browse page
        with the search prefilled rather than to the installed-widgets settings. #}
@@ -62,8 +59,7 @@
   <div>
     <h2>Rooms need a calendar to read</h2>
     <p>
-      There aren't any feeds set up yet, so there's nothing for a room to show. Add one,
-      an .ics URL or a CalDAV account will do, and it'll appear in the feed list here.
+      Add an .ics URL or a CalDAV account to choose a calendar for this room.
     </p>
     {% if calendar_installed %}
     <a class="btn" href="{{ url_for('auth.settings_area', area='plugins') }}">Add a calendar feed</a>
@@ -79,7 +75,7 @@
    one click away afterwards. #}
 <section class="rooms-first">
   <div class="rooms-first__badge"><i class="ph ph-door-open" aria-hidden="true"></i></div>
-  <h1>Add your first room</h1>
+  <h2>Add your first room</h2>
   <p class="rooms-first__lede">
     A room is just configuration: the calendar it reads and the panels that show it. Save one
     and Tesserae builds it an ordinary dashboard, the kind you can open and edit yourself.
@@ -92,6 +88,7 @@
     </div>
     <div class="field">
       <label for="first-feed">Calendar feed</label>
+      {% if not feeds|selectattr('enabled')|list %}<p class="help">No feed is enabled. You can save the room now. <a href="{{ url_for('auth.settings_area',area='plugins') }}">Configure a calendar feed</a> to show bookings.</p>{% endif %}
       <select id="first-feed" name="feed_id">{{ feed_options(feeds, '') }}</select>
     </div>
     <fieldset class="field">
@@ -132,6 +129,7 @@
   </div>
   <div class="field">
     <label for="add-feed">Calendar feed</label>
+    {% if not feeds|selectattr('enabled')|list %}<p class="help">No feed is enabled. <a href="{{ url_for('auth.settings_area',area='plugins') }}">Configure a calendar feed</a> to show bookings.</p>{% endif %}
     <select id="add-feed" name="feed_id">{{ feed_options(feeds, '') }}</select>
   </div>
   <input type="hidden" name="enabled_present" value="1">

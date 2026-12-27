@@ -90,7 +90,9 @@
     [".cat-sort-menu", summaryOf],
     ["#panels-devices-pop", () => document.getElementById("panels-devices-btn")],
     [".canvas-menu", () => document.getElementById("panels-canvas-menu")],
-    ["dialog.wizard-dialog", recentPress],
+    // A display confirmation can open over another modal. Clipping its
+    // checkboxes during entry turns an immediate tap into a backdrop click.
+    ["dialog.wizard-dialog:not(.bind-dialog)", recentPress],
     [".lightbox", recentPress],
     [".cat-lightbox", recentPress],
     [".tpl-modal", recentPress],
@@ -247,6 +249,9 @@
     // Closing: put the panel back on screen for the shrink, then away.
     if (reduced() || !trigger || panel.tagName === "DIALOG") return;
     const det = panel.closest("details");
+    // A menu action may have opened a modal. Reopening the menu behind it
+    // for the exit animation would swallow the next click after Cancel.
+    if (det && !det.open && document.querySelector("dialog[open]")) return;
     quiet.add(panel);
     if (panel.hidden) {
       panel.hidden = false;

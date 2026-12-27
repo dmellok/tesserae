@@ -18,14 +18,8 @@
      their real Origin and still sends nothing to other sites. A meta tag,
      because HA overwrites the response header. (#497) #}
   <meta name="referrer" content="same-origin">
-  {# Viewport meta. With the mobile-zoom lock on (default), pin
-     initial-scale + maximum-scale + user-scalable=no so the admin UI
-     can't be pinch-zoomed and iOS Safari can't auto-zoom on input
-     focus. The shell scales fluidly with CSS, the browser zoom layer
-     just gets in the way. The setting at Settings → Server → App
-     turns the lock off (also drops the gesture blocker below) for
-     anyone who relies on browser zoom for accessibility. #}
-  {% if app_settings is defined and app_settings.get('mobile_zoom_lock', True) %}
+  {# Browser zoom stays available unless explicitly locked under Server settings. #}
+  {% if app_settings is defined and app_settings.get('mobile_zoom_lock', False) %}
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
   {% else %}
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -51,8 +45,8 @@
   <meta name="theme-color" content="{{ _si.colour.light }}" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="{{ _si.colour.dark }}" media="(prefers-color-scheme: dark)">
   {% elif _paper %}
-  <meta name="theme-color" content="#F4F1E9" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#191816" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f7f8f6" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#151816" media="(prefers-color-scheme: dark)">
   {% else %}
   <meta name="theme-color" content="#0d8c7e" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0e1015" media="(prefers-color-scheme: dark)">
@@ -74,8 +68,8 @@
   <style>
     html { background: #f1f0ec; color-scheme: light; }
     html[data-theme="dark"] { background: #0e1015; color-scheme: dark; }
-    html[data-ui="paper"] { background: #F4F1E9; }
-    html[data-ui="paper"][data-theme="dark"] { background: #191816; }
+    html[data-ui="paper"] { background: #f7f8f6; }
+    html[data-ui="paper"][data-theme="dark"] { background: #151816; }
   </style>
   <script>
     // Apply the theme before paint to avoid a light-mode flash. A saved
@@ -120,7 +114,7 @@
     // tesseraeComponents.clockTime reads. Display only, data stays 24-hour.
     window.TESSERAE_TIME_CYCLE = {{ (time_cycle or 'h23')|tojson }};
   </script>
-  {% if app_settings is defined and app_settings.get('mobile_zoom_lock', True) %}
+  {% if app_settings is defined and app_settings.get('mobile_zoom_lock', False) %}
   <script>
     // iOS Safari deliberately ignores user-scalable=no in the viewport
     // meta (Apple's accessibility override). Catch its custom
@@ -185,6 +179,7 @@
      <html data-ui="paper">, apart from the design switch's own styles. #}
   <link rel="stylesheet" href="{{ url_for('static', filename='style/paper-tokens.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='style/paper.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style/workspace.css') }}">
   {{ server_mark.head_style(_si) }}
 </head>
 <body class="admin{% if config.DEV_MODE %} dev-mode{% endif %}">
@@ -242,11 +237,18 @@
       <i class="ph ph-list" aria-hidden="true"></i>
     </button>
     <nav class="topnav" id="primary-nav">
+      {% if _paper %}
+      <a href="{{ url_for('auth.displays') }}"
+         class="{% if request.endpoint == 'auth.displays' %}is-active{% endif %}" data-tab>
+         <i class="ph ph-monitor" aria-hidden="true"></i><span>Displays</span>
+      </a>
+      {% else %}
       <a href="{{ url_for('send.index') }}"
          class="{% if request.blueprint == 'send' %}is-active{% endif %}" data-tab>
          <i class="ph ph-paper-plane-tilt" aria-hidden="true"></i><span>Send</span>
       </a>
-      <a href="{{ url_for('pages.index') }}"
+      {% endif %}
+      <a href="{{ url_for('pages.library' if _paper else 'pages.index') }}"
          class="{% if request.blueprint == 'pages' %}is-active{% endif %}" data-tab>
          <i class="ph ph-squares-four" aria-hidden="true"></i><span>Dashboards</span>
       </a>
@@ -263,9 +265,15 @@
          class="{% if request.blueprint in ('decks', 'schedules', 'rotations') %}is-active{% endif %}" data-tab>
          <i class="ph ph-monitor-play" aria-hidden="true"></i><span>Lineups</span>
       </a>
+      {% if _paper %}
+      <a href="{{ url_for('send.index') }}"
+         class="{% if request.blueprint == 'send' %}is-active{% endif %}" data-tab>
+         <i class="ph ph-paper-plane-tilt" aria-hidden="true"></i><span>Send</span>
+      </a>
+      {% endif %}
       <a href="{{ url_for('history.index') }}"
-         class="{% if request.blueprint == 'history' %}is-active{% endif %}" data-tab>
-         <i class="ph ph-clock-counter-clockwise" aria-hidden="true"></i><span>History</span>
+         class="{% if request.blueprint == 'history' %}is-active{% endif %}">
+         <i class="ph ph-clock-counter-clockwise" aria-hidden="true"></i><span>{{ 'Activity' if _paper else 'History' }}</span>
       </a>
       {# Stats sits beside History on purpose: same subject, one is the
          individual rows and the other is what they add up to. #}
@@ -357,6 +365,9 @@
           <i class="ph ph-caret-down caret-soft" aria-hidden="true"></i>
         </summary>
         <div class="nav-dropdown-panel">
+          <a class="nav-dropdown-link{% if request.endpoint == 'auth.find_settings' %} is-active{% endif %}" href="{{ url_for('auth.find_settings') }}">
+            <i class="ph ph-magnifying-glass" aria-hidden="true"></i>Find settings
+          </a>
           {% for slug, label, ic, href in settings_nav_items %}
           <a class="nav-dropdown-link{% if slug == settings_nav_current %} is-active{% endif %}" href="{{ href }}"{% if slug == settings_nav_current %} aria-current="page"{% endif %}>
             <i class="ph ph-{{ ic }}" aria-hidden="true"></i>{{ label }}
@@ -438,9 +449,32 @@
         <i class="ph ph-circle-half is-mode-system" aria-hidden="true"></i>
         <i class="ph ph-sun is-mode-light" aria-hidden="true"></i>
         <i class="ph ph-moon is-mode-dark" aria-hidden="true"></i>
+        {% if _paper %}
+        <span class="theme-toggle-label">Theme</span>
+        <span class="theme-toggle-label nav-theme-value" data-theme-mode-label>System</span>
+        {% else %}
         <span class="theme-toggle-label" data-theme-label>Theme: follows the device</span>
+        {% endif %}
       </button>
       {{ ui_switch("nav") }}
+      {% if _paper and show_online_prompt %}
+      <div class="shell-notice nav-sharing-phone" role="group" aria-label="Anonymous install count">
+        <i class="ph-bold ph-heart" aria-hidden="true"></i>
+        <span class="shell-notice-text"><b>Share daily stats?</b> <span>Send anonymous counts and get update alerts.</span></span>
+        <form method="post" action="{{ url_for('auth.settings_online_features_toggle') }}" class="inline">
+          <input type="hidden" name="from_prompt" value="1">
+          <input type="hidden" name="online_features" value="1">
+          <input type="hidden" name="next" value="{{ request.full_path if request.query_string else request.path }}">
+          <button type="submit" class="dx-btn">Yes</button>
+        </form>
+        <form method="post" action="{{ url_for('auth.settings_online_features_toggle') }}" class="inline">
+          <input type="hidden" name="from_prompt" value="1">
+          <input type="hidden" name="online_features" value="0">
+          <input type="hidden" name="next" value="{{ request.full_path if request.query_string else request.path }}">
+          <button type="submit" class="dx-btn" title="Keep this install offline. Changeable later in Settings › System.">No</button>
+        </form>
+      </div>
+      {% endif %}
     </nav>
     {% endblock %}
     {% if nav_discovered %}
@@ -497,12 +531,17 @@
     </details>
     {% endif %}
     {% endif %}
-    {% if online_features_unanswered %}
-    {# The install never answered the online-features question (skipped the
-       wizard, or predates it). One click either way; both answers persist
-       and the prompt disappears. Posts back to the current page. #}
+    {% if show_online_prompt %}
+    {# Both answers persist and return to the current page. #}
     <div class="topbar-optin" role="group" aria-label="Anonymous install count">
+      {% if _paper %}
+      <a class="nav-sharing-info" href="{{ url_for('auth.settings_area',area='system') }}#features" title="Online features and usage sharing">
+        <i class="ph ph-heart" aria-hidden="true"></i><span>Help improve Tesserae</span>
+      </a>
+      <p>Share anonymous daily stats and get update alerts.</p>
+      {% endif %}
       <form method="post" action="{{ url_for('auth.settings_online_features_toggle') }}" class="inline">
+        <input type="hidden" name="from_prompt" value="1">
         <input type="hidden" name="online_features" value="1">
         <input type="hidden" name="next" value="{{ request.full_path if request.query_string else request.path }}">
         <button type="submit" class="topbar-restart topbar-optin-yes"
@@ -512,6 +551,7 @@
         </button>
       </form>
       <form method="post" action="{{ url_for('auth.settings_online_features_toggle') }}" class="inline">
+        <input type="hidden" name="from_prompt" value="1">
         <input type="hidden" name="online_features" value="0">
         <input type="hidden" name="next" value="{{ request.full_path if request.query_string else request.path }}">
         <button type="submit" class="topbar-optin-no" title="Keep this install offline. Changeable later in Settings → System."><i class="ph ph-x" aria-hidden="true"></i><span class="topbar-optin-no-label">No thanks</span></button>
@@ -574,7 +614,7 @@
   <div class="nav-scrim" hidden></div>
   <main class="page {% block page_class %}{% endblock %}">
     {% set _update_due = update_status is defined and update_status.available %}
-    {% if _paper and not shell_locked and (marketplace_restart_pending or _update_due or mcp_bridge_update or nav_discovered or online_features_unanswered) %}
+    {% if _paper and not shell_locked and (marketplace_restart_pending or _update_due or mcp_bridge_update or nav_discovered) %}
     {# Paper phones: the notices sit in a band at the top of the page, where
        the sidebar foot would have put them out of reach. Each one is also a
        chip in the page bar once this band has scrolled away. The restart
@@ -609,22 +649,7 @@
         <i class="ph ph-caret-right" aria-hidden="true"></i>
       </a>
       {% endif %}
-      {% if online_features_unanswered %}
-      <div class="shell-notice" role="group" aria-label="Anonymous install count">
-        <i class="ph-bold ph-heart" aria-hidden="true"></i>
-        <span class="shell-notice-text"><b>Count this install?</b> <span>An anonymous daily heartbeat, and update alerts</span></span>
-        <form method="post" action="{{ url_for('auth.settings_online_features_toggle') }}" class="inline">
-          <input type="hidden" name="online_features" value="1">
-          <input type="hidden" name="next" value="{{ request.full_path if request.query_string else request.path }}">
-          <button type="submit" class="dx-btn">Yes</button>
-        </form>
-        <form method="post" action="{{ url_for('auth.settings_online_features_toggle') }}" class="inline">
-          <input type="hidden" name="online_features" value="0">
-          <input type="hidden" name="next" value="{{ request.full_path if request.query_string else request.path }}">
-          <button type="submit" class="dx-btn" title="Keep this install offline. Changeable later in Settings › System.">No</button>
-        </form>
-      </div>
-      {% endif %}
+
     </div>
     {% endif %}
     {% block main %}{% endblock %}
@@ -633,20 +658,13 @@
   {# Paper phones: the four places you go most in a tab bar along the
      bottom; More lifts the nav (the old drawer) up as a sheet with the
      rest. The selected tab is filled. paper.css shows it on phones only. #}
-  {% set _tab = 'send' if request.blueprint == 'send' else ('pages' if request.blueprint == 'pages' else ('decks' if request.blueprint in ('decks', 'schedules', 'rotations') else ('history' if request.blueprint == 'history' else 'more'))) %}
+  {% set _tab = 'displays' if request.endpoint == 'auth.displays' else ('decks' if request.blueprint in ('schedules','rotations') else request.blueprint if request.blueprint in ('send','pages','decks') else 'more') %}
   <nav class="tabbar" aria-label="Main" data-tabbar>
-    <a href="{{ url_for('send.index') }}"{% if _tab == 'send' %} class="is-active" aria-current="page"{% endif %}>
-      <i class="{{ 'ph-fill' if _tab == 'send' else 'ph' }} ph-paper-plane-tilt" aria-hidden="true"></i><span>Send</span>
+    {% for tab, endpoint, icon, label in [('displays','auth.displays','monitor','Displays'),('pages','pages.library','squares-four','Dashboards'),('decks','decks.index','monitor-play','Lineups'),('send','send.index','paper-plane-tilt','Send')] %}
+    <a href="{{ url_for(endpoint) }}"{% if _tab == tab %} class="is-active" aria-current="page"{% endif %}>
+      <i class="{{ 'ph-fill' if _tab == tab else 'ph' }} ph-{{ icon }}" aria-hidden="true"></i><span>{{ label }}</span>
     </a>
-    <a href="{{ url_for('pages.index') }}"{% if _tab == 'pages' %} class="is-active" aria-current="page"{% endif %}>
-      <i class="{{ 'ph-fill' if _tab == 'pages' else 'ph' }} ph-squares-four" aria-hidden="true"></i><span>Dashboards</span>
-    </a>
-    <a href="{{ url_for('decks.index') }}"{% if _tab == 'decks' %} class="is-active" aria-current="page"{% endif %}>
-      <i class="{{ 'ph-fill' if _tab == 'decks' else 'ph' }} ph-monitor-play" aria-hidden="true"></i><span>Lineups</span>
-    </a>
-    <a href="{{ url_for('history.index') }}"{% if _tab == 'history' %} class="is-active" aria-current="page"{% endif %}>
-      <i class="{{ 'ph-fill' if _tab == 'history' else 'ph' }} ph-clock-counter-clockwise" aria-hidden="true"></i><span>History</span>
-    </a>
+    {% endfor %}
     <button type="button"{% if _tab == 'more' %} class="is-active"{% endif %} data-more-toggle
             aria-controls="primary-nav" aria-expanded="false" aria-haspopup="true">
       <i class="{{ 'ph-fill' if _tab == 'more' else 'ph' }} ph-dots-three-outline" aria-hidden="true"></i><span>More</span>
@@ -794,6 +812,7 @@
       }
       cards.forEach((card, i) => {
         card.querySelector('[data-flash-close]')?.addEventListener('click', () => dismiss(card));
+        if (card.matches(".flash--error, .flash--warn, .flash--warning")) return;
         // Stagger so multiple flashes don't all whoosh out simultaneously.
         setTimeout(() => dismiss(card), 5000 + i * 400);
       });
@@ -873,6 +892,9 @@
         document.querySelectorAll('[data-theme-toggle]').forEach((b) => {
           b.setAttribute('title', word);
           b.setAttribute('aria-label', word + '. Click to change.');
+        });
+        document.querySelectorAll('[data-theme-mode-label]').forEach((l) => {
+          l.textContent = mode.charAt(0).toUpperCase() + mode.slice(1);
         });
         document.querySelectorAll('[data-theme-label]').forEach((l) => { l.textContent = word; });
       }

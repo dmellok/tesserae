@@ -362,7 +362,7 @@
     if (a.delete_url)
       menu += `<form method="post" action="${esc(a.delete_url)}" class="lu-inline" data-confirm="Delete ${esc(l.name)}?"><button type="submit" class="danger">Delete</button></form>`;
     return (
-      `<div class="lu-row-actions">${assigned ? `<form method="post" action="${esc(url)}" class="lu-inline"><button class="lu-ibtn${l.status === "live" ? " is-primary" : ""}" type="submit" title="${esc(a.primary_label)}" aria-label="${esc(a.primary_label)}"${url ? "" : " disabled"}>${ico(icon)}</button></form>` : ""}` +
+      `<div class="lu-row-actions">${assigned ? `<form method="post" action="${esc(url)}" class="lu-inline"><button class="lu-ibtn${l.status === "live" ? " is-primary" : ""}" type="submit" title="${esc(a.primary_label)}" aria-label="${esc(a.primary_label)}"${url ? "" : " disabled"}>${ico(icon)}</button></form>` : a.edit_url ? `<a href="${esc(a.edit_url)}" class="lu-assign">Assign</a>` : ""}` +
       `<details class="lu-more"><summary title="More" aria-label="More actions for ${esc(l.name)}">${ico("dots")}</summary><div class="lu-more-menu">${menu}</div></details></div>`
     );
   }

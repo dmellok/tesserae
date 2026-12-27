@@ -16,21 +16,17 @@
 {% endblock %}
 {% block main %}
 <header class="page-head">
-  <h1><i class="ph ph-gear-six"></i> Settings</h1>
-  <p class="lede">Colour and type presets dashboards pick from. Editing a theme restyles every dashboard that uses it.</p>
+  <h1><i class="ph ph-gear-six"></i> {{ "Themes" if _paper else "Settings" }}</h1>
+  <p class="lede">Set dashboard colours and fonts. Changes apply to every dashboard using the theme.</p>
 </header>
 
 {{ settings_tabs('themes') }}
 
 <header class="themes-head">
   <div>
-    <h2 class="themes-head-title"><i class="ph ph-palette" aria-hidden="true"></i> Themes</h2>
+    <h2 class="themes-head-title"><i class="ph ph-palette" aria-hidden="true"></i> {{ "Theme library" if _paper else "Themes" }}</h2>
     <p class="lede">
-      These are the palettes dashboards render in on the panel. The
-      admin UI's own light and dark mode is the toggle in the sidebar.
-      Click any theme in the strip to load it. Bundled themes are
-      read-only, duplicate one to start your own. Upload a photo at
-      the top of the builder to seed a palette from it.
+      Choose a theme to preview it. Duplicate a bundled theme to edit it, or upload a photo in the builder to create a palette.
     </p>
   </div>
   <div class="themes-head-actions">

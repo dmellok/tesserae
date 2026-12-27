@@ -59,8 +59,10 @@
 
 {% block main %}
 <header class="page-head">
-  <h1><i class="ph ph-clock-counter-clockwise"></i> History</h1>
-  <p class="lede">Every push, newest first. Each row links to the rendered frame and the display it landed on.</p>
+  <h1><i class="ph ph-clock-counter-clockwise"></i> {{ 'Activity' if _paper else 'History' }}</h1>
+  <p class="lede">Send history, newest first. A successful send may still be waiting for the display to check in.
+    <a href="{{ url_for('auth.displays') }}">Check displays</a> · <a href="{{ url_for('events.index') }}">All events</a> · <a href="{{ url_for('logs.index') }}">Logs</a>
+  </p>
 </header>
 
 {% if chips %}

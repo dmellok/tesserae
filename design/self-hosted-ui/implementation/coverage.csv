@@ -1,0 +1,277 @@
+Fixture,Route,Final route,Theme,Width,HTTP,Document width,H1 count,Heading,Heading size,Heading offset,Page errors
+empty,/setup,/setup,light,1440,200,1440,1,Welcome to Tesserae,22px,641,0
+empty,/onboarding/welcome,/onboarding/welcome,light,1440,200,1440,1,Welcome to Tesserae,28px,541,0
+empty,/onboarding/share,/onboarding/share,light,1440,200,1440,1,Enable online features?,28px,541,0
+empty,/onboarding/timezone,/onboarding/timezone,light,1440,200,1440,1,What timezone are you in?,28px,541,0
+empty,/onboarding/broker,/onboarding/broker,light,1440,200,1440,1,Pick a transport,28px,541,0
+empty,/onboarding/device,/onboarding/device,light,1440,200,1440,1,Pair a device,28px,541,0
+empty,/onboarding/dashboard,/onboarding/dashboard,light,1440,200,1440,1,Your first dashboard,28px,541,0
+empty,/displays,/displays,light,1440,200,1440,1,Displays,32px,248,0
+empty,/pages/library/,/pages/library/,light,1440,200,1440,1,Dashboards,32px,248,0
+empty,/send,/send,light,1440,200,1440,1,Send,32px,248,0
+empty,/decks,/decks,light,1440,200,1440,1,Lineups,32px,248,0
+empty,/pages,/pages,light,1440,200,1440,1,Manage dashboards,32px,248,0
+empty,/settings/devices,/settings/devices,light,1440,200,1440,1,Devices,32px,248,0
+empty,/setup,/setup,light,390,200,390,1,Welcome to Tesserae,22px,29,0
+empty,/onboarding/welcome,/onboarding/welcome,light,390,200,390,1,Welcome to Tesserae,28px,29,0
+empty,/onboarding/share,/onboarding/share,light,390,200,390,1,Enable online features?,28px,29,0
+empty,/onboarding/timezone,/onboarding/timezone,light,390,200,390,1,What timezone are you in?,28px,29,0
+empty,/onboarding/broker,/onboarding/broker,light,390,200,390,1,Pick a transport,28px,29,0
+empty,/onboarding/device,/onboarding/device,light,390,200,390,1,Pair a device,28px,29,0
+empty,/onboarding/dashboard,/onboarding/dashboard,light,390,200,390,1,Your first dashboard,28px,29,0
+empty,/displays,/displays,light,390,200,390,1,Displays,26px,12,0
+empty,/pages/library/,/pages/library/,light,390,200,390,1,Dashboards,26px,12,0
+empty,/send,/send,light,390,200,390,1,Send,26px,12,0
+empty,/decks,/decks,light,390,200,390,1,Lineups,26px,12,0
+empty,/pages,/pages,light,390,200,390,1,Manage dashboards,26px,12,0
+empty,/settings/devices,/settings/devices,light,390,200,390,1,Devices,26px,12,0
+empty,/setup,/setup,dark,1024,200,1024,1,Welcome to Tesserae,22px,433,0
+empty,/onboarding/welcome,/onboarding/welcome,dark,1024,200,1024,1,Welcome to Tesserae,28px,333,0
+empty,/onboarding/share,/onboarding/share,dark,1024,200,1024,1,Enable online features?,28px,333,0
+empty,/onboarding/timezone,/onboarding/timezone,dark,1024,200,1024,1,What timezone are you in?,28px,333,0
+empty,/onboarding/broker,/onboarding/broker,dark,1024,200,1024,1,Pick a transport,28px,333,0
+empty,/onboarding/device,/onboarding/device,dark,1024,200,1024,1,Pair a device,28px,333,0
+empty,/onboarding/dashboard,/onboarding/dashboard,dark,1024,200,1024,1,Your first dashboard,28px,333,0
+empty,/displays,/displays,dark,1024,200,1024,1,Displays,30.72px,248,0
+empty,/pages/library/,/pages/library/,dark,1024,200,1024,1,Dashboards,30.72px,248,0
+empty,/send,/send,dark,1024,200,1024,1,Send,30.72px,248,0
+empty,/decks,/decks,dark,1024,200,1024,1,Lineups,30.72px,248,0
+empty,/pages,/pages,dark,1024,200,1024,1,Manage dashboards,30.72px,248,0
+empty,/settings/devices,/settings/devices,dark,1024,200,1024,1,Devices,30.72px,248,0
+empty,/setup,/setup,dark,320,200,320,1,Welcome to Tesserae,22px,29,0
+empty,/onboarding/welcome,/onboarding/welcome,dark,320,200,320,1,Welcome to Tesserae,28px,29,0
+empty,/onboarding/share,/onboarding/share,dark,320,200,320,1,Enable online features?,28px,29,0
+empty,/onboarding/timezone,/onboarding/timezone,dark,320,200,320,1,What timezone are you in?,28px,29,0
+empty,/onboarding/broker,/onboarding/broker,dark,320,200,320,1,Pick a transport,28px,29,0
+empty,/onboarding/device,/onboarding/device,dark,320,200,320,1,Pair a device,28px,29,0
+empty,/onboarding/dashboard,/onboarding/dashboard,dark,320,200,320,1,Your first dashboard,28px,29,0
+empty,/displays,/displays,dark,320,200,320,1,Displays,26px,12,0
+empty,/pages/library/,/pages/library/,dark,320,200,320,1,Dashboards,26px,12,0
+empty,/send,/send,dark,320,200,320,1,Send,26px,12,0
+empty,/decks,/decks,dark,320,200,320,1,Lineups,26px,12,0
+empty,/pages,/pages,dark,320,200,320,1,Manage dashboards,26px,12,0
+empty,/settings/devices,/settings/devices,dark,320,200,320,1,Devices,26px,12,0
+sample,/agent,/agent,light,1440,200,1440,1,Agent,32px,248,0
+sample,/displays,/displays,light,1440,200,1440,1,Displays,32px,248,0
+sample,/displays?layout=list,/displays?layout=list,light,1440,200,1440,1,Displays,32px,248,0
+sample,/pages/library/,/pages/library/,light,1440,200,1440,1,Dashboards,32px,248,0
+sample,/pages/library/?layout=list,/pages/library/?layout=list,light,1440,200,1440,1,Dashboards,32px,248,0
+sample,/pages,/pages,light,1440,200,1440,1,Manage dashboards,32px,248,0
+sample,/pages?tab=archived,/pages?tab=archived,light,1440,200,1440,1,Manage dashboards,32px,248,0
+sample,/pages?create=1,/pages?create=1,light,1440,200,1440,1,Manage dashboards,32px,248,0
+sample,/pages/home,/pages/home,light,1440,200,1440,1,Dashboard editor,28px,255,0
+sample,/decks,/decks,light,1440,200,1440,1,Lineups,32px,248,0
+sample,/decks/new,/decks/new,light,1440,200,1440,1,New lineup,14px,332,0
+sample,/decks/kitchen_loop/edit,/decks/kitchen_loop/edit,light,1440,200,1440,1,Edit lineup,14px,576,0
+sample,/decks/weekday_15/edit,/decks/weekday_15/edit,light,1440,200,1440,1,Edit lineup,14px,332,0
+sample,/send,/send,light,1440,200,1440,1,Send,32px,248,0
+sample,/send?dashboard=home,/send?dashboard=home,light,1440,200,1440,1,Send a dashboard,32px,248,0
+sample,/history,/history,light,1440,200,1440,1,Activity,32px,248,0
+sample,/stats/,/stats/,light,1440,200,1440,1,Stats,32px,248,0
+sample,/events,/events,light,1440,200,1440,1,Events,32px,248,0
+sample,/logs,/logs,light,1440,200,1440,1,Logs,32px,248,0
+sample,/devices/battery,/devices/battery,light,1440,200,1440,1,Device batteries,32px,248,0
+sample,/bundles/import,/bundles/import,light,1440,200,1440,1,Import,32px,248,0
+sample,/plugins/,/plugins/,light,1440,200,1440,1,Widgets,32px,248,0
+sample,/plugins/browse,/plugins/browse,light,1440,200,1440,1,Browse catalog,32px,296,0
+sample,/plugins/templates/,/plugins/browse?type=Templates,light,1440,200,1440,1,Browse catalog,32px,296,0
+sample,/plugins/calendar_core/,/plugins/calendar_core/,light,1440,200,1440,1,Calendar Feeds,32px,248,0
+sample,/plugins/gtfs/,/plugins/gtfs/,light,1440,200,1440,1,GTFS Stop Finder,32px,248,0
+sample,/plugins/picture_gallery/,/plugins/picture_gallery/,light,1440,200,1440,1,Gallery,32px,248,0
+sample,/plugins/todo/,/plugins/todo/,light,1440,200,1440,1,Todo,32px,248,0
+sample,/settings/find,/settings/find,light,1440,200,1440,1,Find settings,32px,248,0
+sample,/settings/server,/settings/server,light,1440,200,1440,1,Server settings,32px,248,0
+sample,/settings/renderers,/settings/renderers,light,1440,200,1440,1,Renderers,32px,248,0
+sample,/settings/devices,/settings/devices,light,1440,200,1440,1,Devices,32px,248,0
+sample,/settings/devices?add=1,/settings/devices?add=1,light,1440,200,1440,1,Devices,32px,248,0
+sample,/settings/devices/lounge,/settings/devices/lounge,light,1440,200,1440,1,Lounge,24px,269,0
+sample,/settings/devices/kitchen_pi,/settings/devices/kitchen_pi,light,1440,200,1440,1,Kitchen Pi,24px,269,0
+sample,/settings/devices/lounge/calibration,/settings/devices/lounge/calibration,light,1440,200,1440,1,Display calibration,32px,248,0
+sample,/settings/rooms,/settings/rooms,light,1440,200,1440,1,Rooms,32px,248,0
+sample,/themes,/themes,light,1440,200,1440,1,Themes,32px,248,0
+sample,/themes/new,/themes/new,light,1440,200,1440,1,Themes,32px,248,0
+sample,/settings/firmware,/settings/firmware,light,1440,200,1440,1,Firmware,32px,248,0
+sample,/settings/relay,/settings/relay,light,1440,200,1440,1,Cloud relay,32px,248,0
+sample,/settings/companion,/settings/companion,light,1440,200,1440,1,Companion app,32px,248,0
+sample,/settings/genai,/settings/genai,light,1440,200,1440,1,Generative AI,32px,248,0
+sample,/settings/plugins,/settings/plugins,light,1440,200,1440,1,Widget settings,32px,248,0
+sample,/settings/system,/settings/system,light,1440,200,1440,1,System settings,32px,248,0
+sample,/settings/about,/settings/about,light,1440,200,1440,1,About Tesserae,32px,248,0
+sample,/settings/meural/login,/settings/meural/login,light,1440,200,1440,1,Sign in to Meural,22px,525,0
+sample,/devices/touch/hall_e1003,/devices/touch/hall_e1003,light,1440,200,1440,1,Touch monitor,32px,248,0
+sample,/settings/devices/hall_e1003,/settings/devices/hall_e1003,light,1440,200,1440,1,Hall E1003,24px,269,0
+sample,/rotations,/decks,light,1440,200,1440,1,Lineups,32px,248,0
+sample,/schedules,/decks,light,1440,200,1440,1,Lineups,32px,248,0
+sample,/login,/login,light,1440,200,1440,1,Sign in,22px,641,0
+sample,/plugins/calendar_day/artwork/tests/,/plugins/calendar_day/artwork/tests/,light,1440,200,1440,1,Art: painting,32px,248,0
+sample,/pages/home?legacy=1,/pages/home?legacy=1,light,1440,200,1440,1,Dashboard editor,28px,247,0
+sample,/pages/canvas/c/{sample-id},/pages/canvas/c/{sample-id},light,1440,200,1440,1,Canvas editor,32px,-1,0
+sample,/pages/canvas/c/{sample-id}/configure,/pages/canvas/c/{sample-id}/configure,light,1440,200,1440,1,Configure Studio,32px,248,0
+sample,/agent,/agent,light,390,200,390,1,Agent,26px,12,0
+sample,/displays,/displays,light,390,200,390,1,Displays,26px,12,0
+sample,/displays?layout=list,/displays?layout=list,light,390,200,390,1,Displays,26px,12,0
+sample,/pages/library/,/pages/library/,light,390,200,390,1,Dashboards,26px,12,0
+sample,/pages/library/?layout=list,/pages/library/?layout=list,light,390,200,390,1,Dashboards,26px,12,0
+sample,/pages,/pages,light,390,200,390,1,Manage dashboards,26px,12,0
+sample,/pages?tab=archived,/pages?tab=archived,light,390,200,390,1,Manage dashboards,26px,12,0
+sample,/pages?create=1,/pages?create=1,light,390,200,390,1,Manage dashboards,26px,12,0
+sample,/pages/home,/pages/home,light,390,200,390,1,Dashboard editor,28px,15,0
+sample,/decks,/decks,light,390,200,390,1,Lineups,26px,12,0
+sample,/decks/new,/decks/new,light,390,200,390,1,New lineup,14px,12,0
+sample,/decks/kitchen_loop/edit,/decks/kitchen_loop/edit,light,390,200,390,1,Edit lineup,14px,12,0
+sample,/decks/weekday_15/edit,/decks/weekday_15/edit,light,390,200,390,1,Edit lineup,14px,12,0
+sample,/send,/send,light,390,200,390,1,Send,26px,12,0
+sample,/send?dashboard=home,/send?dashboard=home,light,390,200,390,1,Send a dashboard,26px,12,0
+sample,/history,/history,light,390,200,390,1,Activity,26px,12,0
+sample,/stats/,/stats/,light,390,200,390,1,Stats,26px,12,0
+sample,/events,/events,light,390,200,390,1,Events,26px,12,0
+sample,/logs,/logs,light,390,200,390,1,Logs,26px,12,0
+sample,/devices/battery,/devices/battery,light,390,200,390,1,Device batteries,26px,12,0
+sample,/bundles/import,/bundles/import,light,390,200,390,1,Import,26px,12,0
+sample,/plugins/,/plugins/,light,390,200,390,1,Widgets,26px,12,0
+sample,/plugins/browse,/plugins/browse,light,390,200,390,1,Browse catalog,26px,60,0
+sample,/plugins/templates/,/plugins/browse?type=Templates,light,390,200,390,1,Browse catalog,26px,60,0
+sample,/plugins/calendar_core/,/plugins/calendar_core/,light,390,200,390,1,Calendar Feeds,26px,12,0
+sample,/plugins/gtfs/,/plugins/gtfs/,light,390,200,390,1,GTFS Stop Finder,26px,12,0
+sample,/plugins/picture_gallery/,/plugins/picture_gallery/,light,390,200,390,1,Gallery,26px,12,0
+sample,/plugins/todo/,/plugins/todo/,light,390,200,390,1,Todo,26px,12,0
+sample,/settings/find,/settings/find,light,390,200,390,1,Find settings,26px,12,0
+sample,/settings/server,/settings/server,light,390,200,390,1,Server settings,26px,12,0
+sample,/settings/renderers,/settings/renderers,light,390,200,390,1,Renderers,26px,12,0
+sample,/settings/devices,/settings/devices,light,390,200,390,1,Devices,26px,12,0
+sample,/settings/devices?add=1,/settings/devices?add=1,light,390,200,390,1,Devices,28px,12,0
+sample,/settings/devices/lounge,/settings/devices/lounge,light,390,200,390,1,Lounge,24px,29,0
+sample,/settings/devices/kitchen_pi,/settings/devices/kitchen_pi,light,390,200,390,1,Kitchen Pi,24px,29,0
+sample,/settings/devices/lounge/calibration,/settings/devices/lounge/calibration,light,390,200,390,1,Display calibration,26px,12,0
+sample,/settings/rooms,/settings/rooms,light,390,200,390,1,Rooms,32px,8,0
+sample,/themes,/themes,light,390,200,390,1,Themes,26px,12,0
+sample,/themes/new,/themes/new,light,390,200,390,1,Themes,26px,12,0
+sample,/settings/firmware,/settings/firmware,light,390,200,390,1,Firmware,26px,12,0
+sample,/settings/relay,/settings/relay,light,390,200,390,1,Cloud relay,32px,8,0
+sample,/settings/companion,/settings/companion,light,390,200,390,1,Companion app,26px,12,0
+sample,/settings/genai,/settings/genai,light,390,200,390,1,Generative AI,26px,12,0
+sample,/settings/plugins,/settings/plugins,light,390,200,390,1,Widget settings,26px,12,0
+sample,/settings/system,/settings/system,light,390,200,390,1,System settings,26px,12,0
+sample,/settings/about,/settings/about,light,390,200,390,1,About Tesserae,26px,12,0
+sample,/settings/meural/login,/settings/meural/login,light,390,200,390,1,Sign in to Meural,22px,41,0
+sample,/devices/touch/hall_e1003,/devices/touch/hall_e1003,light,390,200,390,1,Touch monitor,26px,12,0
+sample,/settings/devices/hall_e1003,/settings/devices/hall_e1003,light,390,200,390,1,Hall E1003,24px,29,0
+sample,/rotations,/decks,light,390,200,390,1,Lineups,26px,12,0
+sample,/schedules,/decks,light,390,200,390,1,Lineups,26px,12,0
+sample,/login,/login,light,390,200,390,1,Sign in,22px,29,0
+sample,/plugins/calendar_day/artwork/tests/,/plugins/calendar_day/artwork/tests/,light,390,200,390,1,Art: painting,26px,12,0
+sample,/pages/home?legacy=1,/pages/home?legacy=1,light,390,200,390,1,Dashboard editor,28px,11,0
+sample,/pages/canvas/c/{sample-id},/pages/canvas/c/{sample-id},light,390,200,390,1,Canvas editor,32px,-1,0
+sample,/pages/canvas/c/{sample-id}/configure,/pages/canvas/c/{sample-id}/configure,light,390,200,390,1,Configure Studio,26px,12,0
+sample,/agent,/agent,dark,1024,200,1024,1,Agent,30.72px,248,0
+sample,/displays,/displays,dark,1024,200,1024,1,Displays,30.72px,248,0
+sample,/displays?layout=list,/displays?layout=list,dark,1024,200,1024,1,Displays,30.72px,248,0
+sample,/pages/library/,/pages/library/,dark,1024,200,1024,1,Dashboards,30.72px,248,0
+sample,/pages/library/?layout=list,/pages/library/?layout=list,dark,1024,200,1024,1,Dashboards,30.72px,248,0
+sample,/pages,/pages,dark,1024,200,1024,1,Manage dashboards,30.72px,248,0
+sample,/pages?tab=archived,/pages?tab=archived,dark,1024,200,1024,1,Manage dashboards,30.72px,248,0
+sample,/pages?create=1,/pages?create=1,dark,1024,200,1024,1,Manage dashboards,30.72px,248,0
+sample,/pages/home,/pages/home,dark,1024,200,1024,1,Dashboard editor,28px,255,0
+sample,/decks,/decks,dark,1024,200,1024,1,Lineups,30.72px,248,0
+sample,/decks/new,/decks/new,dark,1024,200,1024,1,New lineup,14px,248,0
+sample,/decks/kitchen_loop/edit,/decks/kitchen_loop/edit,dark,1024,200,1024,1,Edit lineup,14px,492,0
+sample,/decks/weekday_15/edit,/decks/weekday_15/edit,dark,1024,200,1024,1,Edit lineup,14px,248,0
+sample,/send,/send,dark,1024,200,1024,1,Send,30.72px,248,0
+sample,/send?dashboard=home,/send?dashboard=home,dark,1024,200,1024,1,Send a dashboard,30.72px,248,0
+sample,/history,/history,dark,1024,200,1024,1,Activity,30.72px,248,0
+sample,/stats/,/stats/,dark,1024,200,1024,1,Stats,30.72px,248,0
+sample,/events,/events,dark,1024,200,1024,1,Events,30.72px,248,0
+sample,/logs,/logs,dark,1024,200,1024,1,Logs,30.72px,248,0
+sample,/devices/battery,/devices/battery,dark,1024,200,1024,1,Device batteries,30.72px,248,0
+sample,/bundles/import,/bundles/import,dark,1024,200,1024,1,Import,30.72px,248,0
+sample,/plugins/,/plugins/,dark,1024,200,1024,1,Widgets,30.72px,248,0
+sample,/plugins/browse,/plugins/browse,dark,1024,200,1024,1,Browse catalog,30.72px,296,0
+sample,/plugins/templates/,/plugins/browse?type=Templates,dark,1024,200,1024,1,Browse catalog,30.72px,296,0
+sample,/plugins/calendar_core/,/plugins/calendar_core/,dark,1024,200,1024,1,Calendar Feeds,30.72px,248,0
+sample,/plugins/gtfs/,/plugins/gtfs/,dark,1024,200,1024,1,GTFS Stop Finder,30.72px,248,0
+sample,/plugins/picture_gallery/,/plugins/picture_gallery/,dark,1024,200,1024,1,Gallery,30.72px,248,0
+sample,/plugins/todo/,/plugins/todo/,dark,1024,200,1024,1,Todo,30.72px,248,0
+sample,/settings/find,/settings/find,dark,1024,200,1024,1,Find settings,30.72px,248,0
+sample,/settings/server,/settings/server,dark,1024,200,1024,1,Server settings,30.72px,248,0
+sample,/settings/renderers,/settings/renderers,dark,1024,200,1024,1,Renderers,30.72px,248,0
+sample,/settings/devices,/settings/devices,dark,1024,200,1024,1,Devices,30.72px,248,0
+sample,/settings/devices?add=1,/settings/devices?add=1,dark,1024,200,1024,1,Devices,30.72px,248,0
+sample,/settings/devices/lounge,/settings/devices/lounge,dark,1024,200,1024,1,Lounge,30px,269,0
+sample,/settings/devices/kitchen_pi,/settings/devices/kitchen_pi,dark,1024,200,1024,1,Kitchen Pi,30px,269,0
+sample,/settings/devices/lounge/calibration,/settings/devices/lounge/calibration,dark,1024,200,1024,1,Display calibration,30.72px,248,0
+sample,/settings/rooms,/settings/rooms,dark,1024,200,1024,1,Rooms,30.72px,248,0
+sample,/themes,/themes,dark,1024,200,1024,1,Themes,30.72px,248,0
+sample,/themes/new,/themes/new,dark,1024,200,1024,1,Themes,30.72px,248,0
+sample,/settings/firmware,/settings/firmware,dark,1024,200,1024,1,Firmware,30.72px,248,0
+sample,/settings/relay,/settings/relay,dark,1024,200,1024,1,Cloud relay,30.72px,248,0
+sample,/settings/companion,/settings/companion,dark,1024,200,1024,1,Companion app,30.72px,248,0
+sample,/settings/genai,/settings/genai,dark,1024,200,1024,1,Generative AI,30.72px,248,0
+sample,/settings/plugins,/settings/plugins,dark,1024,200,1024,1,Widget settings,30.72px,248,0
+sample,/settings/system,/settings/system,dark,1024,200,1024,1,System settings,30.72px,248,0
+sample,/settings/about,/settings/about,dark,1024,200,1024,1,About Tesserae,30.72px,248,0
+sample,/settings/meural/login,/settings/meural/login,dark,1024,200,1024,1,Sign in to Meural,22px,317,0
+sample,/devices/touch/hall_e1003,/devices/touch/hall_e1003,dark,1024,200,1024,1,Touch monitor,30.72px,248,0
+sample,/settings/devices/hall_e1003,/settings/devices/hall_e1003,dark,1024,200,1024,1,Hall E1003,30px,269,0
+sample,/rotations,/decks,dark,1024,200,1024,1,Lineups,30.72px,248,0
+sample,/schedules,/decks,dark,1024,200,1024,1,Lineups,30.72px,248,0
+sample,/login,/login,dark,1024,200,1024,1,Sign in,22px,433,0
+sample,/plugins/calendar_day/artwork/tests/,/plugins/calendar_day/artwork/tests/,dark,1024,200,1024,1,Art: painting,30.72px,248,0
+sample,/pages/home?legacy=1,/pages/home?legacy=1,dark,1024,200,1024,1,Dashboard editor,28px,247,0
+sample,/pages/canvas/c/{sample-id},/pages/canvas/c/{sample-id},dark,1024,200,1024,1,Canvas editor,32px,-1,0
+sample,/pages/canvas/c/{sample-id}/configure,/pages/canvas/c/{sample-id}/configure,dark,1024,200,1024,1,Configure Studio,30.72px,248,0
+sample,/agent,/agent,dark,320,200,320,1,Agent,26px,12,0
+sample,/displays,/displays,dark,320,200,320,1,Displays,26px,12,0
+sample,/displays?layout=list,/displays?layout=list,dark,320,200,320,1,Displays,26px,12,0
+sample,/pages/library/,/pages/library/,dark,320,200,320,1,Dashboards,26px,12,0
+sample,/pages/library/?layout=list,/pages/library/?layout=list,dark,320,200,320,1,Dashboards,26px,12,0
+sample,/pages,/pages,dark,320,200,320,1,Manage dashboards,26px,12,0
+sample,/pages?tab=archived,/pages?tab=archived,dark,320,200,320,1,Manage dashboards,26px,12,0
+sample,/pages?create=1,/pages?create=1,dark,320,200,320,1,Manage dashboards,26px,12,0
+sample,/pages/home,/pages/home,dark,320,200,320,1,Dashboard editor,28px,15,0
+sample,/decks,/decks,dark,320,200,320,1,Lineups,26px,12,0
+sample,/decks/new,/decks/new,dark,320,200,320,1,New lineup,14px,12,0
+sample,/decks/kitchen_loop/edit,/decks/kitchen_loop/edit,dark,320,200,320,1,Edit lineup,14px,12,0
+sample,/decks/weekday_15/edit,/decks/weekday_15/edit,dark,320,200,320,1,Edit lineup,14px,12,0
+sample,/send,/send,dark,320,200,320,1,Send,26px,12,0
+sample,/send?dashboard=home,/send?dashboard=home,dark,320,200,320,1,Send a dashboard,26px,12,0
+sample,/history,/history,dark,320,200,320,1,Activity,26px,12,0
+sample,/stats/,/stats/,dark,320,200,320,1,Stats,26px,12,0
+sample,/events,/events,dark,320,200,320,1,Events,26px,12,0
+sample,/logs,/logs,dark,320,200,320,1,Logs,26px,12,0
+sample,/devices/battery,/devices/battery,dark,320,200,320,1,Device batteries,26px,12,0
+sample,/bundles/import,/bundles/import,dark,320,200,320,1,Import,26px,12,0
+sample,/plugins/,/plugins/,dark,320,200,320,1,Widgets,26px,12,0
+sample,/plugins/browse,/plugins/browse,dark,320,200,320,1,Browse catalog,26px,60,0
+sample,/plugins/templates/,/plugins/browse?type=Templates,dark,320,200,320,1,Browse catalog,26px,60,0
+sample,/plugins/calendar_core/,/plugins/calendar_core/,dark,320,200,320,1,Calendar Feeds,26px,12,0
+sample,/plugins/gtfs/,/plugins/gtfs/,dark,320,200,320,1,GTFS Stop Finder,26px,12,0
+sample,/plugins/picture_gallery/,/plugins/picture_gallery/,dark,320,200,320,1,Gallery,26px,12,0
+sample,/plugins/todo/,/plugins/todo/,dark,320,200,320,1,Todo,26px,12,0
+sample,/settings/find,/settings/find,dark,320,200,320,1,Find settings,26px,12,0
+sample,/settings/server,/settings/server,dark,320,200,320,1,Server settings,26px,12,0
+sample,/settings/renderers,/settings/renderers,dark,320,200,320,1,Renderers,26px,12,0
+sample,/settings/devices,/settings/devices,dark,320,200,320,1,Devices,26px,12,0
+sample,/settings/devices?add=1,/settings/devices?add=1,dark,320,200,320,1,Devices,26px,12,0
+sample,/settings/devices/lounge,/settings/devices/lounge,dark,320,200,320,1,Lounge,24px,29,0
+sample,/settings/devices/kitchen_pi,/settings/devices/kitchen_pi,dark,320,200,320,1,Kitchen Pi,24px,29,0
+sample,/settings/devices/lounge/calibration,/settings/devices/lounge/calibration,dark,320,200,320,1,Display calibration,26px,12,0
+sample,/settings/rooms,/settings/rooms,dark,320,200,320,1,Rooms,26px,12,0
+sample,/themes,/themes,dark,320,200,320,1,Themes,26px,12,0
+sample,/themes/new,/themes/new,dark,320,200,320,1,Themes,26px,12,0
+sample,/settings/firmware,/settings/firmware,dark,320,200,320,1,Firmware,26px,12,0
+sample,/settings/relay,/settings/relay,dark,320,200,320,1,Cloud relay,26px,12,0
+sample,/settings/companion,/settings/companion,dark,320,200,320,1,Companion app,26px,12,0
+sample,/settings/genai,/settings/genai,dark,320,200,320,1,Generative AI,26px,12,0
+sample,/settings/plugins,/settings/plugins,dark,320,200,320,1,Widget settings,26px,12,0
+sample,/settings/system,/settings/system,dark,320,200,320,1,System settings,26px,12,0
+sample,/settings/about,/settings/about,dark,320,200,320,1,About Tesserae,26px,12,0
+sample,/settings/meural/login,/settings/meural/login,dark,320,200,320,1,Sign in to Meural,22px,41,0
+sample,/devices/touch/hall_e1003,/devices/touch/hall_e1003,dark,320,200,320,1,Touch monitor,26px,12,0
+sample,/settings/devices/hall_e1003,/settings/devices/hall_e1003,dark,320,200,320,1,Hall E1003,24px,29,0
+sample,/rotations,/decks,dark,320,200,320,1,Lineups,26px,12,0
+sample,/schedules,/decks,dark,320,200,320,1,Lineups,26px,12,0
+sample,/login,/login,dark,320,200,320,1,Sign in,22px,29,0
+sample,/plugins/calendar_day/artwork/tests/,/plugins/calendar_day/artwork/tests/,dark,320,200,320,1,Art: painting,26px,12,0
+sample,/pages/home?legacy=1,/pages/home?legacy=1,dark,320,200,320,1,Dashboard editor,28px,11,0
+sample,/pages/canvas/c/{sample-id},/pages/canvas/c/{sample-id},dark,320,200,320,1,Canvas editor,32px,-1,0
+sample,/pages/canvas/c/{sample-id}/configure,/pages/canvas/c/{sample-id}/configure,dark,320,200,320,1,Configure Studio,26px,12,0

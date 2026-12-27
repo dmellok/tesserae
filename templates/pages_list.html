@@ -24,10 +24,11 @@
 {% include "_wake_interval_notice.html" %}
 <header class="page-head dx-dash-head">
   <div class="dx-dash-head-text">
-    <h1><i class="ph ph-squares-four"></i> Dashboards</h1>
-    <p class="lede">Every saved page you can push to a panel. Open one to lay it out in the composer, or push it as-is.</p>
+    <h1><i class="ph ph-squares-four"></i> {{ 'Manage dashboards' if _paper else 'Dashboards' }}</h1>
+    <p class="lede">Group dashboards by display, adjust refresh times or manage several at once.</p>
   </div>
   <div class="page-head-cta dx-dash-head-actions">
+    {% if _paper %}<a class="dx-btn" href="{{ url_for('pages.library') }}"><i class="ph ph-squares-four" aria-hidden="true"></i>Library</a>{% endif %}
     <a class="dx-btn" href="{{ url_for('send.index') }}">
       <i class="ph ph-paper-plane-tilt" aria-hidden="true"></i><span>Send now</span>
     </a>

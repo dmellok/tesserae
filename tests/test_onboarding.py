@@ -38,10 +38,10 @@ def test_root_lands_on_wizard_until_onboarded(app: Flask) -> None:
     # Not onboarded yet → / redirects into the wizard.
     resp = client.get("/", follow_redirects=False)
     assert "/onboarding" in resp.location
-    # Finish → onboarded → / goes to Send.
+    # Finish → onboarded → / goes to Displays.
     client.post("/onboarding/finish")
     resp = client.get("/", follow_redirects=False)
-    assert resp.location.endswith("/send")
+    assert resp.location.endswith("/displays")
 
 
 def test_share_step_renders_consent(app: Flask) -> None:
@@ -329,7 +329,7 @@ def test_skip_marks_onboarded(app: Flask) -> None:
     client = app.test_client()
     _sign_in(client)
     resp = client.post("/onboarding/skip", follow_redirects=False)
-    assert resp.location.endswith("/send")
+    assert resp.location.endswith("/displays")
     assert app.config["SETTINGS_STORE"].get_section("app").get("onboarded") is True
 
 

@@ -410,7 +410,7 @@ APP_FIELDS: list[dict[str, Any]] = [
         "name": "mobile_zoom_lock",
         "type": "switch",
         "label": "Lock mobile zoom",
-        "default": True,
+        "default": False,
         "group": "display",
         "help": (
             "Prevents pinch-to-zoom and double-tap-to-zoom on the admin UI "

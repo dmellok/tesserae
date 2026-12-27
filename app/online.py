@@ -91,11 +91,20 @@ def online_enabled(settings_store: Any) -> bool:
         section = settings_store.get_section("app") or {}
     except Exception:
         return False
-    if "online_features" in section:
-        return _coerce_bool(section.get("online_features"), default=False)
-    if "check_firmware_updates" in section:
-        return _coerce_bool(section.get("check_firmware_updates"), default=False)
-    return False
+    return _configured_online(section)
+
+
+def _configured_online(section: dict[str, Any]) -> bool:
+    # The modern switch takes precedence over an older firmware opt-in.
+    raw = section.get("online_features", section.get("check_firmware_updates"))
+    return _coerce_bool(raw, default=False)
+
+
+def can_offer_online_features(section: dict[str, Any]) -> bool:
+    """Choose from persisted preferences, independent of temporary network availability."""
+    return not _configured_online(section) and not _coerce_bool(
+        section.get("online_features_prompt_dismissed"), default=False
+    )
 
 
 def report_widget_install(

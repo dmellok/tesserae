@@ -405,6 +405,7 @@ def test_the_operator_is_told_once_on_the_dashboards_page(app: Flask) -> None:
     wake_interval_migration.run(app)
 
     client = app.test_client()
+    assert "data-wake-interval-notice" in client.get("/pages/library/").get_data(as_text=True)
     html = client.get("/pages").get_data(as_text=True)
     assert "data-wake-interval-notice" in html
     assert "now set on the display only" in html

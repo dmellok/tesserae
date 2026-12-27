@@ -3566,6 +3566,19 @@ def build_view(
     with using_time_cycle(time_cycle):
         views = [build_display(d, clk, dashboards, day, fold) for d in displays]
         orphans = build_display(orphan, clk, dashboards, day, fold).lineups if unassigned else []
+        # A time window can be active without a destination. Never present
+        # that projection as a live or queued delivery, including on redraw.
+        for row in orphans:
+            if row.enabled:
+                row.status = "waiting"
+                row.status_label = "Unassigned"
+                row.status_reason = "Choose a display"
+                row.status_title = "Assign a display in the lineup editor to start sending."
+            row.progress = row.live_now = row.next_run = None
+            row.holding = False
+            for step in row.steps:
+                step.current = step.next = step.queued = step.on_screen = False
+                step.pill = None
         cycle = _TIME_CYCLE.get()
     count = sum(len(v.lineups) for v in views) + len(orphans)
     return LineupsView(

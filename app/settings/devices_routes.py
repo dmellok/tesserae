@@ -370,6 +370,24 @@ def _apply_rename(device: Any, new_name: str) -> None:
             current_app.logger.exception("HA discovery: refresh after rename failed")
 
 
+@bp.post("/settings/devices/<instance_id>/rename")
+def devices_rename(instance_id: str) -> FlaskResponse:
+    """List view sends only a name. Never pass an incomplete form to the config writer."""
+    device = devices().get(instance_id)
+    if device is None or device.kind_of is None:
+        abort(404)
+    name = request.form.get("device_name", "").strip()
+    if not name or len(name) > 64:
+        return jsonify(ok=False, message="Enter a display name between 1 and 64 characters.")
+    if name != device.name:
+        try:
+            _apply_rename(device, name)
+        except (OSError, json.JSONDecodeError):
+            current_app.logger.exception("Display rename failed")
+            return jsonify(ok=False, message="Could not save this display name. Try again.")
+    return jsonify(ok=True, name=device.display_name)
+
+
 @bp.post("/settings/devices/pair")
 def devices_pair_issue() -> Response:
     """Mint a fresh REST pairing code from the Pair card on the

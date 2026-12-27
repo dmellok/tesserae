@@ -45,7 +45,7 @@
     <header class="dxe-hero" id="dxe-hero">
       <figure class="dxe-now" id="dxe-now" hidden></figure>
       <div class="dxe-hero-main">
-        <h1 class="dxe-h1">
+        <h1 class="dxe-h1" aria-label="{{ 'Edit lineup' if deck else 'New lineup' }}">
           <input type="text" name="name" id="dxe-title" class="dxe-title" maxlength="80"
                  aria-label="Lineup name"
                  value="{{ deck.name if deck else '' }}" autocomplete="off" spellcheck="false"

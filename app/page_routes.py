@@ -1295,6 +1295,14 @@ def _lineups_by_page() -> dict[str, list[str]]:
     dashboard would be a member a lineup can no longer offer, so Archive is
     refused for anything listed here; Delete warns first and, once approved,
     takes the page out of these lineups."""
+    return {
+        pid: list(dict.fromkeys(deck.name for deck in decks))
+        for pid, decks in _lineup_refs_by_page().items()
+    }
+
+
+def _lineup_refs_by_page() -> dict[str, list[Deck]]:
+    """Retain each lineup's ID for links, even when two lineups share a name."""
     deck_store = current_app.config.get("DECK_STORE")
     if deck_store is None:
         return {}
@@ -1303,16 +1311,14 @@ def _lineups_by_page() -> dict[str, list[str]]:
     except Exception:
         current_app.logger.exception("deck store: listing lineups for the archive guard failed")
         return {}
-    out: dict[str, list[str]] = {}
+    out: dict[str, list[Deck]] = {}
     for deck in decks:
         referenced = list(deck.page_ids)
         fallback = getattr(deck, "advance_fallback_page_id", None)
         if fallback:
             referenced.append(fallback)
         for pid in dict.fromkeys(referenced):
-            names = out.setdefault(pid, [])
-            if deck.name not in names:
-                names.append(deck.name)
+            out.setdefault(pid, []).append(deck)
     return out
 
 
@@ -1377,6 +1383,55 @@ def _display_shots(
         device.id, (clamp_screenshot_dim(panel.w), clamp_screenshot_dim(panel.h)), mine
     )
     return {pid: {"url": url, "w": panel.w, "h": panel.h} for pid, (url, _digest) in thumbs.items()}
+
+
+@bp.get("/library/")
+def library() -> str:
+    """One entry per active dashboard, regardless of how many panels share it."""
+    from app import dashboard_wake, wake_interval_migration
+    from app.composer import page_preview_token, preview_dims
+    from app.deck_routes import _panel_states
+
+    devices = _devices()
+    settings = _settings_store()
+    instances = [d for d in devices.all() if d.kind_of is not None] if devices else []
+    states = _panel_states(instances)
+    shown: dict[str, list[str]] = {}
+    for device in instances:
+        state = states.get(device.id, {})
+        if state.get("page_id"):
+            shown.setdefault(state["page_id"], []).append(device.display_name)
+    all_pages = _store().list()
+    labels = {w.id: widget_display_name(w.name, w.id) for w in _plugins().widgets()}
+    rows = []
+    active = _flat_pages_for_index([p for p in all_pages if not p.archived])
+    for page in active:
+        dims = preview_dims(page, devices, settings)
+        widgets = (
+            [el.widget for el in page.canvas.els if el.kind == "widget"]
+            if page.layout_kind == "canvas" and page.canvas
+            else [cell.plugin for cell in page.cells]
+        )
+        rows.append(
+            {
+                "page": page,
+                "widgets": [labels.get(w, w) for w in dict.fromkeys(widgets) if w],
+                "dims": dims,
+                "preview": url_for(
+                    "composer.compose_preview", page_id=page.id, v=page_preview_token(page, dims)
+                ),
+                "targets": [d.display_name for d in instances if d.id in page.device_ids],
+            }
+        )
+    return render_template(
+        "dashboard_library.html",
+        dashboards=rows,
+        wake_interval_notice=wake_interval_migration.notice(current_app),
+        page_displays=dashboard_wake.bound_displays(active, devices),
+        shown=shown,
+        lineups=_lineup_refs_by_page(),
+        archived=len(all_pages) - len(rows),
+    )
 
 
 @bp.get("")
@@ -2091,7 +2146,7 @@ def dismiss_wake_interval_notice() -> Response:
     from app import wake_interval_migration
 
     wake_interval_migration.dismiss_notice(current_app)
-    return redirect(url_for("pages.index"))
+    return redirect(url_for("pages.library" if request.form.get("library") else "pages.index"))
 
 
 @bp.post("/<page_id>/archive")

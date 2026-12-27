@@ -1245,21 +1245,64 @@
   border-radius: var(--t-radius);
 }
 
-/* ----- Settings: in the sidebar ------------------------------------ */
-/* The settings areas are a dropdown in the main sidebar (_base.html,
-   _settings_nav.html), open on a settings page with the current area
-   shaded, like Widgets. So on screens that show the sidebar the settings
-   tab strip (settings_tabs macro) is not drawn; a phone, whose sidebar is
-   a drawer, keeps it as a quick switch. */
-@media (min-width: 901px) {
-  :root[data-ui="paper"] .settings-nav {
+/* Settings use the sidebar on desktop and an inline directory on phones. */
+.settings-sections,
+:root[data-ui="paper"] .settings-nav {
+  display: none;
+}
+@media (max-width: 900px) {
+  :root[data-ui="paper"] .settings-find-link,
+  :root[data-ui="paper"] .page-head-cta:has(> .settings-find-link:only-child) {
     display: none;
+  }
+  :root[data-ui="paper"] .settings-sections {
+    display: block;
+    background: var(--t-surface);
+    border: 1px solid var(--t-border);
+    border-radius: var(--t-radius);
+    margin: 0 0 16px;
+  }
+  .settings-sections summary,
+  .settings-sections a {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    gap: 9px;
+    padding: 6px 12px;
+    cursor: pointer;
+    color: var(--t-fg);
+    font: 500 14px/1.35 var(--t-font);
+    list-style: none;
+  }
+  .settings-sections summary::-webkit-details-marker {
+    display: none;
+  }
+  .settings-sections summary span {
+    margin-left: auto;
+    color: var(--t-muted);
+    font-size: 13px;
+  }
+  .settings-sections[open] summary i:last-child {
+    transform: rotate(180deg);
+  }
+  .settings-sections nav {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 152px), 1fr));
+    border-top: 1px solid var(--t-border);
+    padding: 6px;
+  }
+  .settings-sections a {
+    border-radius: var(--t-radius-sm);
+  }
+  .settings-sections a[aria-current] {
+    background: var(--p-selected);
+    color: var(--t-accent-ink);
   }
 }
 
 /* ----- Raised sheets --------------------------------------------- */
 /* Content groups sit on sheets: the surface colour with a 1px edge and
-   2px corners, on a ground one step darker than the surface. Rows inside a
+   rounded corners, on a ground one step darker than the surface. Rows inside a
    sheet are divided by hairlines. Boxes beyond that are kept only for
    floating layers (menus, popovers, dialogs) and panel previews. */
 :root[data-ui="paper"] .card,
@@ -1267,7 +1310,7 @@
 :root[data-ui="paper"] .dx-devtable {
   background: var(--t-surface);
   border: 1px solid var(--p-sheet-edge);
-  border-radius: 2px;
+  border-radius: var(--t-radius-lg);
   padding: 24px 28px;
   box-shadow: none;
 }
@@ -1371,7 +1414,7 @@
 :root[data-ui="paper"] .dx-dashtable .dx-qtile {
   background: var(--t-surface-sunk);
   border: 0;
-  border-radius: 2px;
+  border-radius: var(--t-radius);
   padding: 14px 16px;
   gap: 6px;
 }
@@ -1411,7 +1454,7 @@
   color: var(--t-fg-soft);
 }
 :root[data-ui="paper"] .dx-refresh {
-  border-radius: 2px;
+  border-radius: var(--t-radius);
 }
 :root[data-ui="paper"] .dx-refresh select,
 :root[data-ui="paper"] .dx-refresh input[type="number"] {
@@ -1438,7 +1481,7 @@
 :root[data-ui="paper"] .dx-stat-tiles {
   background: var(--t-surface);
   border: 1px solid var(--p-sheet-edge);
-  border-radius: 2px;
+  border-radius: var(--t-radius-lg);
   padding: 16px 12px;
 }
 :root[data-ui="paper"] .dx-stat-tile {
@@ -1480,35 +1523,32 @@
   }
 }
 
-/* ----- Corners: 2px everywhere, square in the sidebars --------------- */
-/* The dx-* surfaces hard-code their own radii (8-16px) rather than using
-   the radius tokens, so cap every element here (2px). Round things stay
-   round: switches, radios, status dots, avatars and slider knobs. */
-:root[data-ui="paper"]
-  :where(
-    body
-      *:not(svg, svg *):not([class*="dot"]):not([class*="switch"]):not([class*="toggle"]):not(
-        [class*="avatar"]
-      ):not([class*="knob"]):not([class*="thumb"]):not([role="switch"]):not([role="switch"] *):not(
-        input[type="radio"]
-      ):not(input[type="range"])
-  ) {
-  /* :where keeps this at the specificity of :root[data-ui] alone, so the
-     square-cornered rules in this file (sections, sidebar) still win. */
-  border-radius: 2px;
-}
+/* Leave component shapes (artwork, icons, switches and thumbs) to their
+   owners. Only the surrounding admin controls share the field radius. */
 :root[data-ui="paper"] .topbar,
 :root[data-ui="paper"] .topnav {
   border-radius: 0;
 }
 /* Form controls carry two-class radius rules in the settings sheets. */
 :root[data-ui="paper"]
-  :is(input, select, textarea, button):not([type="radio"]):not([type="checkbox"]):not(
-    [type="range"]
-  ):not([role="switch"]):not([class*="switch"]):not([class*="toggle"]),
+  :is(input, select, textarea, button):not(
+    :where(
+      .cx *,
+      .topbar-optin *,
+      .shell-notice *,
+      .ev2 *,
+      .lu *,
+      [type="radio"],
+      [type="checkbox"],
+      [type="range"],
+      [role="switch"],
+      [class*="switch"],
+      [class*="toggle"]
+    )
+  ),
 :root[data-ui="paper"] .seg,
 :root[data-ui="paper"] .dx-status-bar-toggle {
-  border-radius: 2px;
+  border-radius: var(--t-radius);
 }
 :root[data-ui="paper"] .topnav a,
 :root[data-ui="paper"] .topnav .nav-dropdown-link,
@@ -1521,8 +1561,8 @@
 }
 :root[data-ui="paper"] .tg,
 :root[data-ui="paper"] .tg-count,
-:root[data-ui="paper"] [class*="pill"]:not([class*="switch"]) {
-  border-radius: 2px;
+:root[data-ui="paper"] [class*="pill"]:not([class*="switch"]):not(.cx-pill) {
+  border-radius: var(--t-radius-sm);
 }
 
 /* ----- Control heights --------------------------------------------- */
@@ -1647,7 +1687,7 @@
       .dx-btn-primary,
       .icon-picker-trigger,
       .dx-devtb-search,
-      .seg,
+      .seg:not(:where(.dx-hist-filter-row > .seg)),
       .preview-modes
     ):not(.dx-devtb-search input):not([type="hidden"]):not(
       :is(.dx-inset-row, .dx-updates-ctl) :is(select, button)

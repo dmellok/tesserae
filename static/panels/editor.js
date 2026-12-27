@@ -85,7 +85,9 @@
     if (html != null) n.innerHTML = html;
     return n;
   }
+  var snapEnabled = true;
   function snap(v) {
+    if (!snapEnabled) return Math.round(v);
     return Math.round(v / GRID) * GRID;
   }
   function clamp(v, lo, hi) {
@@ -302,8 +304,14 @@
   function updateUndoButtons() {
     var u = $("panels-undo"),
       r = $("panels-redo");
-    if (u) u.classList.toggle("is-disabled", !S.past.length);
-    if (r) r.classList.toggle("is-disabled", !S.future.length);
+    if (u) {
+      u.disabled = !S.past.length;
+      u.classList.toggle("is-disabled", u.disabled);
+    }
+    if (r) {
+      r.disabled = !S.future.length;
+      r.classList.toggle("is-disabled", r.disabled);
+    }
   }
 
   // ---- element factory --------------------------------------------------
@@ -1424,6 +1432,7 @@
     return best;
   }
   function computeSnap(e, nx, ny, skip) {
+    if (!snapEnabled) return { x: snap(nx), y: snap(ny), gx: null, gy: null };
     var xt = [0, S.doc.w / 2, S.doc.w];
     var yt = [0, S.doc.h / 2, S.doc.h];
     S.doc.els.forEach(function (o) {
@@ -6181,6 +6190,13 @@
     if (fmtBtn) fmtBtn.addEventListener("click", formatCode);
 
     artboard.addEventListener("pointerdown", onArtboardDown);
+    var magnet = $("panels-snap");
+    if (magnet)
+      magnet.addEventListener("click", function () {
+        snapEnabled = !snapEnabled;
+        magnet.classList.toggle("on", snapEnabled);
+        magnet.setAttribute("aria-pressed", String(snapEnabled));
+      });
     var undoBtn = $("panels-undo"),
       redoBtn = $("panels-redo");
     if (undoBtn) undoBtn.addEventListener("click", undo);
@@ -6226,6 +6242,16 @@
       var typing =
         t && (t.tagName === "INPUT" || t.tagName === "SELECT" || t.tagName === "TEXTAREA");
       var mod = ev.metaKey || ev.ctrlKey;
+      // Let native buttons handle activation. The custom title, send and
+      // save controls need keyboard clicks before the canvas consumes Space.
+      if (!mod && t && (ev.key === "Enter" || ev.key === " ")) {
+        if (t.matches("button, a[href], #panels-devices-btn")) return;
+        if (t.matches("#panels-title, #panels-send, #panels-save-btn")) {
+          ev.preventDefault();
+          if (!ev.repeat) t.click();
+          return;
+        }
+      }
       if (ev.code === "Space" && !typing && !mod) {
         if (!S.spaceDown) {
           S.spaceDown = true;

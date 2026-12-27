@@ -197,7 +197,7 @@
 <div class="lu-row-actions">
 {% if assigned %}<form method="post" action="{{ url }}" class="lu-inline">
 <button class="lu-ibtn{% if l.status == 'live' %} is-primary{% endif %}" type="submit" title="{{ a.primary_label }}" aria-label="{{ a.primary_label }}"{% if not url %} disabled{% endif %}>{{ ico(icon) }}</button>
-</form>{% endif %}
+</form>{% elif a.edit_url %}<a href="{{ a.edit_url }}" class="lu-assign">Assign</a>{% endif %}
 <details class="lu-more"><summary title="More" aria-label="More actions for {{ l.name }}">{{ ico('dots') }}</summary>
 <div class="lu-more-menu">
 {%- if a.edit_url %}<a href="{{ a.edit_url }}">Edit</a>{% endif -%}

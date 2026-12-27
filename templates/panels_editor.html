@@ -10,20 +10,21 @@
 <html lang="en"{% if _paper %} data-ui="paper"{% endif %}{{ server_mark.html_attr(_si) }}>
 <head>
   <meta charset="utf-8">
-  {% if app_settings is defined and app_settings.get('mobile_zoom_lock', True) %}
+  {% if app_settings is defined and app_settings.get('mobile_zoom_lock', False) %}
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   {% else %}
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   {% endif %}
   <title>{{ server_mark.tab_prefix(_si) }}Canvas editor, Tesserae</title>
+  {% set _canvas_editor = true %}
   {% include "_ui_font_preloads.html" %}
   <link rel="icon" type="image/svg+xml" href="{{ server_mark.favicon_href(_si, url_for('static', filename='brand/favicon.svg')) }}">
   <link rel="alternate icon" type="image/png" sizes="32x32" href="{{ url_for('static', filename='brand/favicon-32.png') }}">
   <style>
     html { background: #f1f0ec; color-scheme: light; }
     html[data-theme="dark"] { background: #0e1015; color-scheme: dark; }
-    html[data-ui="paper"] { background: #EEEAE1; }
-    html[data-ui="paper"][data-theme="dark"] { background: #151412; }
+    html[data-ui="paper"] { background: #f7f8f6; }
+    html[data-ui="paper"][data-theme="dark"] { background: #151816; }
   </style>
   <script>
     // Same as _base.html: a saved light / dark choice wins; with none, follow
@@ -94,6 +95,7 @@
   {{ server_mark.head_style(_si) }}
 </head>
 <body class="ed-body">
+  <h1 class="sr-only">Canvas editor</h1>
   {{ server_mark.strip(_si) }}
   {# Canvas (freeform) dashboard editor (issue #60). editor.js drives the
      interactive canvas (create / move / resize / bind / undo / autosave).
@@ -129,6 +131,7 @@
       <a class="ed-rail-logo" href="{{ url_for('index') }}" title="Tesserae" aria-label="Tesserae">
         {{ brand_mark.mark('rail-brand-clip') }}
       </a>
+      <a class="ed-rail-i" href="{{ url_for('auth.displays') }}" title="Displays"><i class="ph ph-monitor" aria-hidden="true"></i><span class="sr">Displays</span></a>
       <a class="ed-rail-i is-active" href="{{ url_for('pages.index') }}" title="Dashboards" aria-current="page"><i class="ph ph-squares-four" aria-hidden="true"></i><span class="sr">Dashboards</span></a>
       <a class="ed-rail-i" href="{{ url_for('decks.index') }}" title="Lineups"><i class="ph ph-monitor-play" aria-hidden="true"></i><span class="sr">Lineups</span></a>
       <a class="ed-rail-i" href="{{ url_for('send.index') }}" title="Send"><i class="ph ph-paper-plane-tilt" aria-hidden="true"></i><span class="sr">Send</span></a>
@@ -143,31 +146,31 @@
         <a class="tbtn" href="{{ url_for('pages.index') }}" title="Back to dashboards" aria-label="Back to dashboards" id="panels-back"><i class="ph-bold ph-arrow-left"></i></a>
         {% if not _paper %}<span class="bmark" aria-hidden="true">{{ brand_mark.mark() }}</span>{% endif %}
         <div class="ed-name">
-          <span class="ed-title" id="panels-title" title="Rename this dashboard">Untitled Panel</span>
+          <span class="ed-title" id="panels-title" role="button" tabindex="0" title="Rename this dashboard">Untitled Panel</span>
           <span class="ed-sub"><span id="panels-dims">canvas</span><span aria-hidden="true"> · </span><span id="panels-status">loading…</span></span>
         </div>
-        <div class="tbtn mini" id="panels-canvas-menu" title="Switch canvas" data-label="Switch canvas" data-phone-more role="button" tabindex="0"><i class="ph-bold ph-caret-down"></i></div>
+        <button type="button" class="tbtn mini" id="panels-canvas-menu" title="Switch canvas" data-label="Switch canvas" data-phone-more tabindex="0"><i class="ph-bold ph-caret-down"></i></button>
         <span class="tdiv"></span>
-        <div class="tbtn is-disabled" id="panels-undo" title="Undo (Cmd/Ctrl+Z)" role="button" aria-label="Undo"><i class="ph-bold ph-arrow-counter-clockwise"></i></div>
-        <div class="tbtn is-disabled" id="panels-redo" title="Redo (Shift+Cmd/Ctrl+Z)" role="button" aria-label="Redo"><i class="ph-bold ph-arrow-clockwise"></i></div>
+        <button type="button" class="tbtn is-disabled" id="panels-undo" title="Undo (Cmd/Ctrl+Z)" aria-label="Undo"><i class="ph-bold ph-arrow-counter-clockwise"></i></button>
+        <button type="button" class="tbtn is-disabled" id="panels-redo" title="Redo (Shift+Cmd/Ctrl+Z)" aria-label="Redo"><i class="ph-bold ph-arrow-clockwise"></i></button>
         <span class="tdiv"></span>
         {# Less-used tools. Inline on wide screens; behind More on narrower
            ones and on phones, where Save, the canvas switcher and the device
            picker join them. #}
         <div class="ed-toolwrap">
         <div class="ed-tools" id="panels-tools">
-          <div class="tbtn on" title="Snap to grid and guides" data-label="Snap to grid"><i class="ph-bold ph-magnet"></i></div>
-          <div class="tbtn" id="panels-sim" title="Simulate e-ink" data-label="Simulate e-ink" role="button"><i class="ph-bold ph-eye"></i></div>
-          <div class="tbtn" id="panels-touch" title="Show touch targets (renders headless and overlays the extracted regions)" data-label="Touch targets" role="button"><i class="ph-bold ph-hand-tap"></i></div>
-          <div class="tbtn" id="panels-assets" title="Dashboard images: cache remote images or upload your own, referenced locally" data-label="Images" role="button"><i class="ph-bold ph-images"></i></div>
-          <div class="tbtn" id="panels-preview" title="Preview at panel resolution" data-label="Preview" role="button"><i class="ph-bold ph-image"></i></div>
-          <div class="tbtn" id="panels-settings" title="This dashboard's settings: the values it asks whoever sets it up" data-label="Dashboard settings" role="button"><i class="ph-bold ph-sliders-horizontal"></i></div>
+          <button type="button" id="panels-snap" aria-pressed="true" class="tbtn on" title="Snap to grid and guides" data-label="Snap to grid"><i class="ph-bold ph-magnet"></i></button>
+          <button type="button" class="tbtn" id="panels-sim" title="Simulate e-ink" data-label="Simulate e-ink"><i class="ph-bold ph-eye"></i></button>
+          <button type="button" class="tbtn" id="panels-touch" title="Show touch targets (renders headless and overlays the extracted regions)" data-label="Touch targets"><i class="ph-bold ph-hand-tap"></i></button>
+          <button type="button" class="tbtn" id="panels-assets" title="Dashboard images: cache remote images or upload your own, referenced locally" data-label="Images"><i class="ph-bold ph-images"></i></button>
+          <button type="button" class="tbtn" id="panels-preview" title="Preview at panel resolution" data-label="Preview"><i class="ph-bold ph-image"></i></button>
+          <button type="button" class="tbtn" id="panels-settings" title="This dashboard's settings: the values it asks whoever sets it up" data-label="Dashboard settings"><i class="ph-bold ph-sliders-horizontal"></i></button>
           {% if templates_enabled %}
-          <div class="tbtn" id="panels-share" title="Share as a community template" data-label="Share as template" role="button"><i class="ph-bold ph-share-network"></i></div>
+          <button type="button" class="tbtn" id="panels-share" title="Share as a community template" data-label="Share as template"><i class="ph-bold ph-share-network"></i></button>
           {% endif %}
           <span class="tdiv ed-desk-only"></span>
-          <div class="tbtn ed-desk-only" id="panels-toggle-left" title="Collapse left sidebar" data-label="Left sidebar" role="button"><i class="ph-bold ph-sidebar-simple"></i></div>
-          <div class="tbtn ed-desk-only" id="panels-toggle-right" title="Collapse right sidebar" data-label="Right sidebar" role="button"><i class="ph-bold ph-sidebar-simple" style="transform:scaleX(-1)"></i></div>
+          <button type="button" class="tbtn ed-desk-only" id="panels-toggle-left" title="Collapse left sidebar" data-label="Left sidebar"><i class="ph-bold ph-sidebar-simple"></i></button>
+          <button type="button" class="tbtn ed-desk-only" id="panels-toggle-right" title="Collapse right sidebar" data-label="Right sidebar"><i class="ph-bold ph-sidebar-simple" style="transform:scaleX(-1)"></i></button>
         </div>
         <button type="button" class="tbtn" id="panels-more" title="More" aria-label="More tools" aria-expanded="false" aria-controls="panels-tools"><i class="ph-bold ph-dots-three"></i></button>
         </div>

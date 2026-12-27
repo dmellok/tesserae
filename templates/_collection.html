@@ -1,0 +1,33 @@
+{% macro switch() -%}
+<div class="cx-switch" role="group" aria-label="View options" hidden>
+  {% for mode,label,icon in [('grid','Grid','squares-four'),('list','List','list')] %}
+  <button type="button" data-layout="{{ mode }}" aria-label="{{ label }} view" title="{{ label }} view" aria-pressed="{{ 'true' if mode=='grid' else 'false' }}">
+    <i class="ph ph-{{ icon }}" aria-hidden="true"></i><span>{{ label }}</span>
+  </button>
+  {% endfor %}
+</div>
+{%- endmacro %}
+{% macro disclosure(id, name) -%}
+<button type="button" class="cx-disclose" aria-controls="quick-{{ id }}" aria-expanded="false"
+        aria-label="Quick settings for {{ name }}" title="Quick settings">
+  <i class="ph ph-caret-right" aria-hidden="true"></i>
+</button>
+{%- endmacro %}
+{% macro save() -%}
+<div class="cx-save">
+  <button type="reset" class="cx-btn">Reset</button>
+  <button type="submit" class="cx-btn cx-primary">Save changes</button>
+  <span role="status"></span>
+</div>
+{%- endmacro %}
+{% macro search(label) -%}
+<label class="cx-search"><i class="ph ph-magnifying-glass" aria-hidden="true"></i>
+  <input type="search" data-find placeholder="{{ label }}" aria-label="{{ label }}">
+</label>
+{%- endmacro %}
+{% macro empty(icon, heading, description, href, action) -%}
+<div class="cx-sheet cx-empty">
+  <i class="ph ph-{{ icon }}" aria-hidden="true"></i><h2>{{ heading }}</h2>
+  <p>{{ description }}</p><a class="cx-btn" href="{{ href }}">{{ action }}</a>
+</div>
+{%- endmacro %}

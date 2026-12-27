@@ -23,7 +23,7 @@
     // the headline tiles or the rail's vital signs, callouts: the rail's
     // call-outs (the Queued line comes and goes with a push), firmware: a
     // Visionect sign's firmware block (progress of a flash).
-    ["thumb:", "tiles:", "callouts:", "firmware:"].forEach((kind) => {
+    ["thumb:", "tiles:", "callouts:", "firmware:", "seen:", "wake:"].forEach((kind) => {
       const key = kind + id;
       const next = fresh.querySelector('[data-render-sync="' + key + '"]');
       const now = document.querySelector('[data-render-sync="' + key + '"]');

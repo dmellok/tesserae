@@ -2003,18 +2003,8 @@ main.page.dxe-page {
   display: none;
 }
 .bind-dialog .bind-dialog-hint {
-  padding: 8px 10px;
-  border-radius: var(--t-radius-sm, 6px);
-  background: var(--t-pill-warn-bg, var(--t-warn-bg));
-  color: var(--t-pill-warn-fg, var(--t-fg));
+  color: var(--t-muted);
   font-size: 12.5px;
-}
-.bind-dialog .bind-dialog-hint:empty {
-  display: none;
-}
-:root[data-theme="dark"] .bind-dialog .bind-dialog-hint {
-  background: color-mix(in oklab, var(--t-warn) 16%, var(--t-surface));
-  color: var(--t-fg);
 }
 .bind-dialog-note {
   color: var(--t-fg-soft);

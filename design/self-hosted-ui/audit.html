@@ -1,0 +1,357 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Self-hosted UI review · Tesserae</title>
+    <link rel="icon" href="../../static/brand/icon.svg" />
+    <link rel="stylesheet" href="../../static/icons/phosphor/regular/style.css" />
+    <link rel="stylesheet" href="style.css" />
+    <link rel="stylesheet" href="audit.css" />
+    <script src="audit.js" defer></script>
+  </head>
+  <body>
+    <header class="bar">
+      <div class="row wrap">
+        <a class="brand" href="#top"
+          ><img width="33" height="33" src="../../static/brand/icon.svg" alt="" />Tesserae</a
+        >
+        <nav>
+          <a href="#compare">Mockups</a><a href="#findings">Findings</a><a href="#plan">Plan</a
+          ><a href="#scope">Coverage</a>
+        </nav>
+        <a class="btn primary" href="index.html"
+          >Try prototype <i class="ph ph-arrow-up-right" aria-hidden="true"></i
+        ></a>
+      </div>
+    </header>
+    <main id="top" class="wrap">
+      <div class="intro">
+        <div>
+          <p class="edition">Self-hosted UI review &nbsp; / &nbsp; v0.515.0</p>
+          <h1>Start with the displays.</h1>
+          <p>
+            When someone looks at an e-ink panel and wonders why it hasn’t changed, the server
+            should answer three questions. What was last confirmed? What’s due next? Does anything
+            need attention?
+          </p>
+          <p>
+            Give every display a place to answer those questions. Keep Send one click away and
+            preserve direct links for people who already know what they want to send.
+          </p>
+        </div>
+        <a href="index.html" class="hero"
+          ><img
+            src="after/new1440displays.jpg"
+            alt="Open the proposed Displays home with three framed previews, their next updates and a low battery warning"
+        /></a>
+      </div>
+      <div class="takeaway">
+        <h2>Implementation review</h2>
+        <p>
+          The running app now has expandable lists, shared page styles and a mobile settings
+          directory. <a href="#implementation">See the updated screens and checks</a>. The mockups
+          and original findings below document the starting point.
+        </p>
+      </div>
+      <section id="implementation">
+        <h2>Consistency across the self-hosted app</h2>
+        <p>
+          The integration review covered 69 routes and states in Paper, including Agent. The
+          <a href="implementation/coverage.csv">276 browser checks</a> used light mode at 1440 and
+          390 pixels and dark mode at 1024 and 320 pixels. Each page loaded successfully after
+          redirects, had one main heading and fit the viewport without document-level horizontal
+          scrolling. The browser recorded no uncaught page errors during these loads.
+        </p>
+        <div class="review-shots">
+          <a href="implementation/dashboard-list.jpg">
+            <img
+              src="implementation/dashboard-list.jpg"
+              width="390"
+              height="1080"
+              alt="An expanded dashboard with name and refresh fields and links to each display’s timing settings"
+            />
+            Dashboard settings
+          </a>
+          <a href="implementation/display-list.jpg">
+            <img
+              src="implementation/display-list.jpg"
+              width="390"
+              height="1080"
+              alt="A display row with quick settings and links to its full controls"
+            />
+            Display settings
+          </a>
+          <a href="implementation/settings-mobile.jpg">
+            <img
+              src="implementation/settings-mobile.jpg"
+              width="390"
+              height="1080"
+              alt="Settings open on a phone showing all sections and search"
+            />
+            Mobile navigation
+          </a>
+          <a href="implementation/activity-mobile.jpg">
+            <img
+              src="implementation/activity-mobile.jpg"
+              width="390"
+              height="1080"
+              alt="Activity with all filters visible above the timeline"
+            />
+            Activity filters
+          </a>
+        </div>
+        <h3 class="spaced">What changed</h3>
+        <ul>
+          <li>
+            <b>Displays and dashboards.</b> Click the row or use its arrow to open quick settings.
+            Enter and Space toggle the arrow. Escape folds the row and returns focus. Direct actions
+            and lineup links keep their own destinations. See the
+            <a href="implementation/dashboard-desktop.jpg">desktop list</a> and the
+            <a href="implementation/display-dark.jpg">narrow dark layout</a>.
+          </li>
+          <li>
+            <b>Shared page layout.</b> Standard page titles previously ranged from 27 to 35 pixels
+            on desktop. They now use a common scale from 26 to 32 pixels. Section headings, form
+            controls, button groups and panel corners follow the same styles. Setup, sign-in and
+            full-screen editors keep their specialised layouts.
+          </li>
+          <li>
+            <b>Settings, widgets and activity.</b> The phone settings directory exposes the same
+            sections as the sidebar. Filter controls wrap so options remain visible. Titles
+            distinguish the dashboard manager, theme library, calibration and widget settings.
+          </li>
+          <li>
+            <b>Lineups and delivery.</b> A required display now explains why it stays selected.
+            Removing the opening animation keeps the first tap inside the confirmation. Live frame
+            refreshes preserve open settings and unsaved input.
+          </li>
+          <li>
+            <b>Editors and diagnostics.</b> Grid, canvas and touch monitoring have named page
+            headings. The review included both grid editors, the canvas configuration page, lineup
+            timing, the touch monitor with a compatible sample device and the built-in plugin
+            administration screens.
+          </li>
+        </ul>
+        <p>
+          The checks used temporary local data, including empty and populated states. Coverage
+          measures page loads and selected interactions. It does not establish that every control,
+          hardware model or plugin combination works. Physical delivery, live firmware changes,
+          external accounts, paid services and third-party plugin internals remain unverified.
+        </p>
+      </section>
+      <section id="compare">
+        <h2>Walk through the changes</h2>
+        <p>
+          Choose a workflow. Open either capture at full size or try the interactive version with
+          sample displays.
+        </p>
+        <div id="cases" role="group" aria-label="Workflow"></div>
+        <div id="comparison"></div>
+      </section>
+      <section id="findings">
+        <h2>Findings and acceptance checks</h2>
+        <p>
+          Priority reflects the likely effect on completing a task. Frequency is unknown. “Fix
+          first” covers misleading feedback and access barriers. “Next” covers avoidable work.
+          “Refine” covers clarity and consistency.
+        </p>
+        <div class="tools">
+          <div id="filters" role="group" aria-label="Priority"></div>
+          <button id="expand" type="button">Expand all</button>
+        </div>
+        <div id="findings-list"></div>
+      </section>
+      <section id="plan">
+        <h2>What to ship, in order</h2>
+        <div class="phases">
+          <article>
+            <h3>1. Make feedback trustworthy</h3>
+            <p>
+              Fix preview selection and status precedence. Restore browser zoom and keyboard access.
+              Add regression tests for the four first-priority findings in the current Paper and
+              Classic shells. These changes can ship independently.
+            </p>
+          </article>
+          <article>
+            <h3>2. Introduce Displays</h3>
+            <p>
+              Offer a preview landing page behind a preference. Reuse the device registry, existing
+              frame thumbnails, battery readings and Lineups projections. Start with read-only
+              summaries and deep links into working tools. Measure before changing the default.
+            </p>
+          </article>
+          <article>
+            <h3>3. Shorten setup and creation</h3>
+            <p>
+              Use one pairing flow for onboarding and Devices. Route a starter directly to a
+              size-aware editor. Move settings into a searchable index, keeping links to advanced
+              controls, migration and recovery. Test these changes separately.
+            </p>
+          </article>
+        </div>
+        <h3>Keep the useful parts</h3>
+        <p>
+          Keep the local-first defaults, explicit consent, user-defined server identity, offline
+          assets, automatic content detection, single-display preselection, live and panel previews,
+          existing Lineups timeline, archive protections and developer tools. An ordinary one-off
+          send should stay fast.
+        </p>
+        <div class="map">
+          <h3>Navigation and existing destinations</h3>
+          <dl>
+            <div>
+              <dt>Displays</dt>
+              <dd>
+                Proposed home after onboarding. Show the empty pairing path, one display in detail,
+                or a fleet in grid or list view. Link through to <code>/settings/devices</code>,
+                battery, calibration, touch and firmware. Use Rooms for booking displays.
+              </dd>
+            </div>
+            <div>
+              <dt>Dashboards</dt>
+              <dd>
+                <code>/pages</code> with visual and compact views, archived items, bundles, reusable
+                templates and display themes. Keep Grid and Freeform as separate editors with a
+                common save and send vocabulary.
+              </dd>
+            </div>
+            <div>
+              <dt>Lineups</dt>
+              <dd>
+                <code>/decks</code> for a schedule, rotation or manual navigation. Keep
+                <code>/schedules</code> and <code>/rotations</code> redirects. Keep conditions,
+                priority, timing windows, manual steps, global pause and the timeline.
+              </dd>
+            </div>
+            <div>
+              <dt>Send</dt>
+              <dd>
+                <code>/send</code> plus entry points from displays and dashboards. Preserve image,
+                gallery, note, URL and webpage handling. Use the existing dashboard dispatch path
+                for saved layouts and explain when binding is required.
+              </dd>
+            </div>
+            <div>
+              <dt>Activity</dt>
+              <dd>
+                Start with <code>/history</code>. Link to scoped events, server logs and local
+                stats. Keep history deletion distinct from clearing a filter. Preserve the jobs tray
+                and its details.
+              </dd>
+            </div>
+            <div>
+              <dt>Widgets</dt>
+              <dd>
+                <code>/plugins/</code> and <code>/plugins/browse</code> with direct links to service
+                configuration, Gallery, Calendar Feeds, Todo and GTFS. Keep upload, enable, disable
+                and restart actions available.
+              </dd>
+            </div>
+            <div>
+              <dt>Settings</dt>
+              <dd>
+                Index existing server, system, access, online features, backup, relay, companion,
+                AI, diagnostics and about pages by task. Keep sign-out, version, help and community
+                links accessible. Use the existing route prefix for Home Assistant Ingress and
+                reverse proxies.
+              </dd>
+            </div>
+          </dl>
+        </div>
+        <h3>Rules for status text</h3>
+        <p>
+          Resolve scheduling and delivery separately. A clock window alone cannot establish
+          delivery. With no target, show “Assign a display”. When paused or held, name the reason.
+          For a sleeping panel show its expected wake only if known. Keep the previous confirmed
+          image beside a queued frame. Without a paint acknowledgement use “Last sent” or “Last
+          fetched”, with time and source. A missing reading stays unknown. Surface a failure with
+          the last successful update and a path to details.
+        </p>
+        <h3>Validate before rollout</h3>
+        <p>
+          Run both versions with first-time owners and operators who manage several panels.
+          Alternate which version they see first. Record unaided completion, time, wrong targets,
+          backtracking and whether people can explain the resulting state. Collect locally with
+          consent.
+        </p>
+        <ul>
+          <li>
+            Connect a battery display from scratch, decline online features, then get a starter
+            clock on screen. Repeat without hardware using a test display.
+          </li>
+          <li>
+            Send an image to just the second of two differently sized displays. Ask which preview
+            will be sent and when. Require zero target mistakes.
+          </li>
+          <li>
+            Assign an unbound weekday lineup and explain what will happen if the panel sleeps
+            through its start. Repeat with global pause and quiet hours.
+          </li>
+          <li>
+            Find a missing frame, distinguish a held rule from a failed render, and recover without
+            resending a confirmed frame.
+          </li>
+          <li>
+            Repeat using keyboard only, a screen reader, 200% zoom, iOS Safari and Android Chrome.
+            Check long names, portrait displays, empty lists, many displays, slow data, dark mode,
+            offline installs and narrow Ingress frames.
+          </li>
+        </ul>
+      </section>
+      <section id="scope">
+        <h2>Original audit coverage and limits</h2>
+        <p>
+          28 December 2026 · Self-hosted checkout <code>800a0d86</code>. Heuristic review, template
+          and script inspection, plus Chromium walkthroughs in an isolated Flask test instance using
+          the default Paper design. The <a href="coverage.csv">capture log</a> records 40 distinct
+          successful URL variants at 1440 × 900 and 390 × 844, including query strings. Empty and
+          seeded repetitions are separate rows. Heights describe these fixtures in CSS pixels and
+          can change as data loads.
+        </p>
+        <p>
+          The fixture used two registered displays, two discoveries, two dashboards, a timed
+          rotation and a weekday schedule with conditions. Separate passes created fresh grid and
+          freeform dashboards, opened discovery and changed Send targets. The populated test state
+          included an unanswered usage prompt. The authentication gate was bypassed in test mode.
+          Login, delete confirmation and touch monitoring were inspected in source. The touch URL
+          returned 404 for this fixture.
+        </p>
+        <p>
+          Coverage excludes production credentials, hardware delivery, external account sign-in,
+          live firmware changes, paid calls, the Cloud UI, third-party plugin internals and native
+          applications. Classic and device-specific variations were not exhaustively rendered.
+          Formal accessibility testing and usability sessions remain open.
+        </p>
+        <p>
+          The <a href="index.html">offline prototype</a> illustrates a suggested direction with
+          fictional content, a fixed Melbourne time, same-size sample screens and simulated
+          acknowledgements. It includes a simplified single-widget editor, scheduled sends and a
+          settings index. Advanced editing, rotation logic, web capture and server configuration
+          remain design recommendations. Reload to reset the demo.
+        </p>
+        <h3 class="spaced">More screen captures</h3>
+        <p>
+          Compare the <a href="after/new390displayslist.jpg">mobile display list</a> and
+          <a href="after/new390dashboardslist.jpg">mobile dashboard list</a>. Both keep row actions
+          visible on narrow screens.
+        </p>
+        <ul>
+          <li>
+            Compare the <a href="after/new390displays.jpg">phone home mockup</a> with the current
+            <a href="before/390-decks.jpg">Lineups view</a>.
+          </li>
+          <li>
+            Inspect the <a href="before/1440-grid.jpg">desktop grid footer</a> and
+            <a href="before/390-canvas.jpg">phone canvas toolbar</a>.
+          </li>
+          <li>
+            Browse the current <a href="before/390-plugins-calendar_core-.jpg">Calendar Feeds</a>,
+            <a href="before/390-plugins-picture_gallery-.jpg">Gallery</a> and
+            <a href="before/390-plugins-todo-.jpg">Todo</a> entry points.
+          </li>
+        </ul>
+      </section>
+    </main>
+  </body>
+</html>
