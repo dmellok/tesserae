@@ -116,7 +116,7 @@
        data-qrcode-src="{{ url_for('static', filename='vendor/qrcode/qrcode.js') }}"
        data-share-read-url="{{ url_for('native_admin.share_read', device_id=device_id) }}"
        data-share-add-url="{{ url_for('native_admin.share_add', device_id=device_id) }}"
-       data-glass-w="{{ glass_w }}" data-glass-h="{{ glass_h }}" data-glass-kind="{{ glass_kind }}" data-fresh="{{ '1' if fresh else '0' }}">
+       data-cols="{{ default_grid[0] }}" data-rows="{{ default_grid[1] }}" data-glass-w="{{ glass_w }}" data-glass-h="{{ glass_h }}" data-glass-kind="{{ glass_kind }}" data-fresh="{{ '1' if fresh else '0' }}">
 
     {% if _paper %}
     <nav class="ed-rail" id="panels-rail" aria-label="Primary">
@@ -148,18 +148,26 @@
         <button type="button" class="tbtn" data-ne-undo title="Undo (Cmd/Ctrl+Z)" aria-label="Undo"><i class="ph-bold ph-arrow-counter-clockwise"></i></button>
         <button type="button" class="tbtn" data-ne-redo title="Redo (Shift+Cmd/Ctrl+Z)" aria-label="Redo"><i class="ph-bold ph-arrow-clockwise"></i></button>
         <span class="tdiv"></span>
-        <label class="tbtn ne-tbtn" title="Try it: taps and holds go to the page as a finger's would, not to the editor">
-          <input type="checkbox" data-ne-try aria-label="Try panel" class="sr"><i class="ph-bold ph-hand-tap"></i>
+        <label class="tbtn ne-tbtn" title="Try panel lets you tap and hold tiles to test their controls">
+          <input type="checkbox" data-ne-try aria-label="Try panel" class="sr"><i class="ph-bold ph-hand-tap" aria-hidden="true"></i>
+          <span aria-hidden="true">Try panel</span>
         </label>
         <button class="tbtn" type="button" data-ne-more aria-label="More tools" aria-expanded="false"><i class="ph-bold ph-dots-three"></i></button>
         <div class="ne-tools" data-ne-tools>
         <label class="ne-tsel" title="Which kind of screen the preview draws for">
           <i class="ph-bold ph-eye" aria-hidden="true"></i>
           <select data-ne-glass aria-label="Preview as">
+            <optgroup label="This screen · {{ glass_w }} × {{ glass_h }}">
             <option value="0">Lit screen</option>
             <option value="1">E-paper, four greys</option>
             <option value="2">E-paper, black and white</option>
             <option value="3">E-paper, six colours</option>
+            </optgroup>
+            <optgroup label="Preview another screen">
+              {% for id, name, w, h, kind, cols, rows in preview_displays %}
+              <option value="{{ id }}" data-width="{{ w }}" data-height="{{ h }}" data-kind="{{ kind }}" data-cols="{{ cols }}" data-rows="{{ rows }}">{{ name }} · {{ w }} × {{ h }}</option>
+              {% endfor %}
+            </optgroup>
           </select>
         </label>
         <button type="button" class="tbtn" data-ne-setup-open title="The screen's settings: theme, dimming, its buttons, alerts" aria-label="Screen settings"><i class="ph-bold ph-gear-six"></i></button>

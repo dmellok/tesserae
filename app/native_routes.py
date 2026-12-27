@@ -2032,6 +2032,40 @@ def _asked_panel(device: Device) -> str:
     return asked
 
 
+def _grid_size(w: int, h: int) -> tuple[int, int]:
+    """Aim for two rows of touch targets. Keep small and square screens roomy."""
+    long_side, short_side = max(w, h), min(w, h)
+    across = 2 if short_side <= 240 else min(4, max(2, round(2.4 * long_side / short_side)))
+    return (2, across) if w < h else (across, 2)
+
+
+def _preview_displays() -> list[tuple[str, str, int, int, int, int, int]]:
+    """Native screen sizes, independent of the devices paired with this server."""
+    registry: DeviceRegistry = current_app.config["DEVICE_REGISTRY"]
+    profiles = []
+    for board in registry.all():
+        if board.kind_of is not None or not board.panel or not board.manifest.get("touch"):
+            continue
+        # Touch alone doesn't imply the board runs the native renderer.
+        if board.panel.get("gamut") != "rgb16" and board.id not in (
+            "seeed_reterminal_sticky",
+            "seeed_reterminal_e1003",
+        ):
+            continue
+        w, h, glass = _glass(board)
+        profiles.append((board.id, board.name, w, h, glass, *_grid_size(w, h)))
+        if board.id == "seeed_reterminal_sticky":
+            profiles.append(("sticky_bw", board.name + " (B&W)", w, h, 2, *_grid_size(w, h)))
+    # Native build targets without a separate server catalog entry.
+    profiles.extend(
+        [
+            ("esp32_32e_cyd", "ESP32-32E CYD", 320, 240, 0, *_grid_size(320, 240)),
+            ("guition_jc8012p4a1", "Guition JC8012P4A1", 1280, 800, 0, *_grid_size(1280, 800)),
+        ]
+    )
+    return sorted(profiles, key=lambda p: p[1])
+
+
 @bp_admin.get("/<device_id>")
 def editor(device_id: str) -> str:
     from app.panels_routes import appearance_options
@@ -2049,8 +2083,10 @@ def editor(device_id: str) -> str:
         panel_name=names.get(panel_id, _PANEL_NAME),
         also_on=len(linked_panels(device, panel_id)),
         back_url=url_for("pages.index"),
-        # No page saved yet: the editor starts one in the app's own light or dark.
+        # Offer Home Assistant first when opening a new draft.
         fresh=not _scene_path(device, panel_id).exists(),
+        preview_displays=_preview_displays(),
+        default_grid=_grid_size(w, h),
         glass_w=w,
         glass_h=h,
         glass_turn=device_turn(device),
@@ -2071,15 +2107,17 @@ def editor_scene(device_id: str) -> Response:
         else:
             # Keep DEFAULT_SCENE for the physical device until the first save.
             w, h, _ = _glass(device)
+            cols, rows = _grid_size(w, h)
             grid = {
                 "type": "grid",
-                "cols": 4 if w >= h else 2,
-                "rows": 2 if w >= h else 4,
+                "cols": cols,
+                "rows": rows,
                 "children": [],
             }
             scene = {
                 "scene": 0,
                 "look": "studio",
+                "theme": "dark",
                 "touches": "auto",
                 "pages": [{"id": "home", "root": grid}],
             }

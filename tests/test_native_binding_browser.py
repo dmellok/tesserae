@@ -56,6 +56,7 @@ def test_direct_draft_and_home_assistant_bindings(
         page.set_default_timeout(5000)
         loc = page.locator
         expect(loc("[data-ne-look]")).to_have_value("studio")
+        expect(loc("[data-ne-theme]")).to_have_value("=dark")
         # Drag across the call to action on an empty page, then undo and use it.
         loc('.ne-catalog-row[title="light.porch"]').drag_to(loc("[data-ne-blank-add]"), force=True)
         expect(loc(".ne-node")).to_have_count(1)
@@ -169,4 +170,46 @@ def test_multi_select_room_and_failed_save_keep_the_draft(
             "switch.fan",
         ]
         expect(loc("[data-ne-dirty]")).to_be_hidden()
+        page.context.browser.close()
+
+
+def test_display_profiles_keep_bindings_and_select_a_suitable_new_grid(
+    live: tuple[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from playwright.sync_api import expect, sync_playwright
+
+    base, client = live
+    monkeypatch.setattr(native_routes, "_ha_module", lambda _: House)
+    with sync_playwright() as p:
+        page = _open(p, base)
+        loc = page.locator
+        loc('.ne-catalog-row[title="light.kitchen"]').click()
+        original = _saved(page, client)
+        screen = loc("[data-ne-glass]")
+        profiles = {
+            "esp32_32e_cyd": (320, 240, 0),
+            "elecrow_crowpanel_70": (800, 480, 0),
+            "elecrow_crowpanel_advance_70": (800, 480, 0),
+            "guition_esp32s3_4848s040": (480, 480, 0),
+            "guition_jc8012p4a1": (1280, 800, 0),
+            "guition_jc8012p4a1_v1": (1280, 800, 0),
+            "seeed_reterminal_d1001": (1280, 800, 0),
+            "seeed_reterminal_e1003": (1872, 1404, 1),
+            "seeed_reterminal_sticky": (800, 480, 1),
+            "sticky_bw": (800, 480, 2),
+            "waveshare_esp32s3_touch_lcd_4": (480, 480, 0),
+        }
+        for board, (w, h, kind) in profiles.items():
+            screen.select_option(board)
+            expect(screen).to_have_attribute("title", screen.locator("option:checked").inner_text())
+            expect(loc("[data-ne-dims]")).to_have_text(f"{w}×{h}")
+            expect(loc("[data-ne-canvas]")).to_have_attribute("data-paper", str(int(kind != 0)))
+            expect(loc("[data-ne-dirty]")).to_be_hidden()
+        loc(".ne-page-add").click()
+        loc('[data-ne-dialog-list] button[title="Blank page"]').click()
+        expect(loc(".ne-cell")).to_have_count(4)
+        loc("[data-ne-undo]").click()
+        screen.select_option("0")
+        expect(loc("[data-ne-dims]")).to_have_text("800×480")
+        assert _saved(page, client) == original
         page.context.browser.close()

@@ -77,7 +77,13 @@ on/off light gets a switch. Locks and alarms start as status displays.
 - Save your changes before switching on **Use on this screen**. If another editor saves a newer
   version, your draft stays open. Copy any changes you want to keep before reloading.
 
-Hold a tile in **Try it** or tap its bottom handle to open device details. On screens with the
+Use **Preview as** to check the same layout on another screen. The board presets change the
+browser preview only. The first group restores the paired screen’s dimensions. On smaller
+windows, open **More tools** to find this menu. New blank and room pages use the preview’s
+dimensions to choose a grid. A room that needs more space continues on another page.
+The grey preview uses four levels, including for the E1003.
+
+Hold a tile in **Try panel** or tap its bottom handle to open device details. On screens with the
 updated renderer, the controls appear in a centered window. Tap the close button or outside the
 window to dismiss it. Older firmware opens the same controls as a detail page. A custom hold or
 an explicit choice to disable holds takes priority. A guarded tile requires its usual confirmation.
@@ -94,9 +100,8 @@ Along the top:
 
 - **Simple** and **Expert.** Expert adds drawing a page freely, placing parts in pixels, value keys, and the scene
   itself as JSON.
-- **Preview as** shows the page as a lit screen, as e-paper in four greys, or in black and white. The preview is
-  drawn by the same renderer the screen runs, so it shows the same pixels.
-- **Try it** sends your taps and holds to the page, as a finger's would, so you can try it in the browser.
+- **Preview as** lets you choose a supported display or simulate a lit screen, four greys or black and white.
+- **Try panel** lets you tap and hold tiles to test their controls in the browser.
 - **Screens** puts the same control panel on several screens.
 - **Share** saves the control panel as a file (see [Share a control panel](#share-a-control-panel)).
 - **Save and send** saves it and sends it to the screen.
@@ -104,7 +109,7 @@ Along the top:
 The gear opens the **Screen** settings:
 
 - The page's grid: columns and rows.
-- **Look** offers **Studio**, **Soft** and **System 7**. New panels start in Studio.
+- **Look** offers **Studio**, **Soft** and **System 7**. New panels start in Studio with the dark theme.
   Studio keeps the cards neutral and uses colour on switches, sliders and readings.
   Custom palettes keep their colours and e-paper keeps its own inks. Older firmware falls back to Soft.
 - **Wakes:** how often a sleeping e-paper screen wakes by itself. See [E-paper screens](#e-paper-screens).

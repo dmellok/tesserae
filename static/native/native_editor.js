@@ -29,12 +29,20 @@ const urls = {
   upload: root.dataset.uploadUrl,
   warnings: root.dataset.warningsUrl,
 };
-// The glass's long and short sides. Which of them is the width is the scene's
-// to say ("orientation"), so W and H follow the document.
-const LONG = Number(root.dataset.glassW),
-  SHORT = Number(root.dataset.glassH);
-let W = LONG,
-  H = SHORT;
+// Previewing a different board only changes the browser's rendering surface.
+function previewSize() {
+  const option = $("glass").selectedOptions[0]?.dataset;
+  const profile = option?.width ? option : root.dataset;
+  const size = [Number(profile.width ?? profile.glassW), Number(profile.height ?? profile.glassH)];
+  const grid = [Number(profile.cols), Number(profile.rows)];
+  if (doc?.orientation === "portrait") {
+    size.reverse();
+    grid.reverse();
+  }
+  return { size, grid };
+}
+let W = Number(root.dataset.glassW),
+  H = Number(root.dataset.glassH);
 const canvas = $("canvas"),
   ctx = canvas.getContext("2d"),
   overlay = $("overlay");
@@ -850,8 +858,21 @@ function thumbsSoon() {
   thumbTimer = setTimeout(drawThumbs, 350);
 }
 
+let glassRequest = 0;
 async function makeGlass() {
-  [W, H] = doc?.orientation === "portrait" ? [SHORT, LONG] : [LONG, SHORT];
+  const request = ++glassRequest;
+  const [fresh, small] = await Promise.all([createTn(), createTn()]);
+  if (request !== glassRequest) return false;
+  const {
+    size: [width, height],
+  } = previewSize();
+  const select = $("glass");
+  const mode = Number(select.selectedOptions[0]?.dataset.kind ?? select.value);
+  if (!fresh._tnw_create(width, height, mode)) throw new Error("the preview could not start");
+  [W, H, kind] = [width, height, mode];
+  tn = fresh;
+  mini = small._tnw_create(W, H, kind) ? small : null;
+  select.title = select.selectedOptions[0]?.textContent ?? "";
   canvas.width = W;
   canvas.height = H;
   $("glassbox").dataset.upright = W < H ? "1" : "0";
@@ -860,14 +881,9 @@ async function makeGlass() {
   pictures.clear();
   told.clear();
   thumbs.clear();
-  const fresh = await createTn();
-  if (!fresh._tnw_create(W, H, kind)) throw new Error("the preview could not start");
-  tn = fresh;
   image = ctx.createImageData(W, H);
   $("dims").textContent = `${W}×${H}`;
   // A second renderer draws the pictures of the pages that are not being worked on.
-  mini = await createTn();
-  if (!mini._tnw_create(W, H, kind)) mini = null;
   miniShot = document.createElement("canvas");
   miniShot.width = W;
   miniShot.height = H;
@@ -875,6 +891,7 @@ async function makeGlass() {
   $("theme-wrap").hidden = kind !== 0;
   $("accent-wrap").hidden = (kind !== 0 && kind !== 3) || !doc?.theme_id;
   drawPlay();
+  return true;
 }
 
 // A picture the renderer asks for: fetched in the glass's own pixels, of the
@@ -964,10 +981,10 @@ function firstFree(cs, rs, skip = -1) {
   return null;
 }
 
-const blankPage = () => ({
-  id: "page" + newId(),
-  root: { type: "grid", cols: W >= H ? 4 : 2, rows: W >= H ? 2 : 4, children: [] },
-});
+function blankPage() {
+  const [cols, rows] = previewSize().grid;
+  return { id: "page" + newId(), root: { type: "grid", cols, rows, children: [] } };
+}
 
 // Every node of a grid page gets the cells the renderer would give it, written down.
 function normalise() {
@@ -1689,8 +1706,9 @@ const redo = () => stepBack(future, history);
 
 // Draw the document again, on a glass turned the way it now says.
 async function reshape() {
-  if (LONG !== SHORT && (doc.orientation === "portrait") !== W < H) {
-    await makeGlass();
+  const [width, height] = previewSize().size;
+  if (W !== width || H !== height) {
+    if (!(await makeGlass())) return;
     refresh();
     return refreshValues();
   }
@@ -2080,7 +2098,7 @@ function drawOverlay() {
   $("stage-hint").textContent = tryIt
     ? "Hold a tile or tap its handle for details. Press Escape to close."
     : g
-      ? "Drag a component to move it, or onto one its size to swap them. Drag its edge or corner to size it. Click it again to pick what is inside it."
+      ? "Drag to move or swap tiles. Drag an edge to resize. Choose Try panel to test controls."
       : isFree(rootNode())
         ? "Click to pick, Shift-click or drag round to pick several. Drags snap to edges and middles; Alt places freely, Shift keeps to one line. Arrows nudge."
         : "Click to pick a part of this page. Its layout is edited under Scene JSON.";
@@ -3573,12 +3591,12 @@ async function addHere(at) {
 
 // A tile put on the page being looked at, inside a change: where it first fits,
 // or where it is told to stand.
-function putTile(type, entity, at = null, span = null) {
+function putTile(type, entity, at = null, span = null, grow = true) {
   const T = TYPES[type],
     g = grid();
   span ??= [Math.min(T.span[0], g.cols), Math.min(T.span[1], g.rows)];
   at ??= firstFree(span[0], span[1]);
-  while (!at && g.rows < 12) {
+  while (!at && grow && g.rows < 12) {
     g.rows++; // no room: the page grows a row for it
     at = firstFree(span[0], span[1]);
   }
@@ -3723,11 +3741,12 @@ async function newPage() {
       { multiple: true }
     );
     if (!things?.length) return;
+    const [cols, rows] = previewSize().grid;
     change(() => {
-      openNewPage(gridPage(freshPageId("room"), "Room", wide ? 4 : 2, wide ? 2 : 4));
+      openNewPage(gridPage(freshPageId("room"), "Room", cols, rows));
       for (const thing of things) {
-        if (putTile(typeFor(thing), thing)) continue;
-        openNewPage(gridPage(freshPageId("room"), "Room", wide ? 4 : 2, wide ? 2 : 4));
+        if (putTile(typeFor(thing), thing, null, null, false)) continue;
+        openNewPage(gridPage(freshPageId("room"), "Room", cols, rows));
         putTile(typeFor(thing), thing);
       }
     });
@@ -7797,7 +7816,7 @@ $("doorbell-add").addEventListener("click", async () => {
       },
     ];
   });
-  status("Added. Try it: tick Try it, then set the bell on in Home Assistant.");
+  status("Added. Choose Try panel, then turn on the bell in Home Assistant.");
 });
 // How the screen hangs: the screen's own setting, kept by the server and told
 // to the screen at once. The glass here changes shape with it, so the page is
@@ -7824,9 +7843,8 @@ $("look").addEventListener("change", (e) =>
     else doc.look = e.target.value;
   })
 );
-$("glass").addEventListener("change", async (e) => {
-  kind = Number(e.target.value);
-  await makeGlass();
+$("glass").addEventListener("change", async () => {
+  if (!(await makeGlass())) return;
   refresh();
   refreshValues();
 });
@@ -8000,10 +8018,6 @@ try {
   $("save").disabled = true;
   throw err;
 }
-// A page that has never been saved starts in the app's own light or dark. One
-// that has been saved keeps what it was given, dark when it says nothing.
-if (root.dataset.fresh === "1" && !doc.theme && !doc.theme_id)
-  doc.theme = document.documentElement.dataset.theme === "dark" ? "dark" : "light";
 await makeGlass();
 normalise();
 savedText = JSON.stringify(doc);

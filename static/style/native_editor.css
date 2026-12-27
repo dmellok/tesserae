@@ -879,8 +879,27 @@
   min-height: 260px;
 }
 /* The toolbar's own two: try the page, and which screen the preview is for. */
-.ne-tbtn {
-  cursor: pointer;
+.ne-tbtn:has(input:focus-visible) {
+  outline: 2px solid var(--t-accent);
+  outline-offset: 2px;
+}
+.ne-tbtn span {
+  display: none;
+}
+@media (min-width: 720px) {
+  .ne .ne-tbtn {
+    width: auto;
+    display: inline-flex;
+    align-items: center;
+    padding: 0 9px;
+    gap: 6px;
+  }
+  .ne-tbtn span {
+    display: inline;
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
 }
 .ne-tbtn:has(input:checked) {
   background: var(--t-accent-soft, color-mix(in srgb, var(--t-accent) 16%, transparent));
