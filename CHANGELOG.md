@@ -6,6 +6,10 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+### Added
+
+- **Avalue EPD-42S / EPD-42T** now has a dedicated profile in Settings → Devices. Android REST clients can pair as `avalue_epd_42s` to receive 2880×2160 PNGs with 16 grey levels.
+
 ## [0.581.0], 2026-12-27
 
 ### Studio control panels

@@ -68,6 +68,26 @@ def _issue_pairing(app) -> str:
 # -- register ----------------------------------------------------------
 
 
+def test_avalue_epd_42s_registers_with_native_gray16_png(app: Flask) -> None:
+    """The Android client uses the generic REST flow but needs a grey PNG."""
+    client = app.test_client()
+    _sign_in(client)
+    response = client.post(
+        "/api/v1/device/register",
+        headers={"X-Pairing-Code": _issue_pairing(app)},
+        json={"device_id": "sign", "kind": "avalue_epd_42s", "format": "png"},
+    )
+    assert response.status_code == 201, response.get_data(as_text=True)
+    device = app.config["DEVICE_REGISTRY"].get("sign")
+    assert device.renderer_ids == ["trmnl_png_gray16__sign"]
+    panel = device.panel
+    assert panel is not None
+    assert (panel["w"], panel["h"]) == (2880, 2160)
+    assert (panel["native_w"], panel["native_h"]) == (2880, 2160)
+    assert panel["orientation"] == "landscape"
+    assert panel["gamut"] == "gray_16"
+
+
 def test_register_with_dims_and_gamut_persists_panel_override(app: Flask) -> None:
     """v0.69.1 (issue #41): a generic CircuitPython register with
     ``panel_w`` + ``panel_h`` + ``gamut`` in the body overrides the
