@@ -293,6 +293,12 @@ These devices use community firmware that speaks Tesserae's device API. Each SKU
 |---|---|---|---|---|
 | [ZecTrix NOTE4C Devkit](https://github.com/varanu5/zectrix-note4c-devkit-tesserae-client) | 400×300 | `bwry_4` | `picpak_client` <br> `esp32_bin` | `note4c_client` |
 
+### Avalue
+
+| SKU | Panel | Gamut | Protocol / Renderer | Kind id |
+|---|---|---|---|---|
+| [Avalue EPD-42S / EPD-42T](https://www.avalue.com/en/product/Digital-Paper/Public-Display-Solution/EPD-42T) | 2880×2160 | `gray_16` | `circuitpython_generic` <br> `trmnl_png_gray16` | `avalue_epd_42s` |
+
 ### Guition
 
 | SKU | Panel | Gamut | Protocol / Renderer | Kind id |

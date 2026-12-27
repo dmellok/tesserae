@@ -1,0 +1,26 @@
+{
+  "tesserae_compat": "1.x",
+  "id": "avalue_epd_42s",
+  "name": "Avalue EPD-42S / EPD-42T",
+  "vendor": "Avalue",
+  "url": "https://www.avalue.com/en/product/Digital-Paper/Public-Display-Solution/EPD-42T",
+  "icon": "frame-corners",
+  "description": "Avalue 42-inch E Ink signage running Android 5.1. A compatible Android client polls the REST device API for 2880×2160 PNGs with 16 grey levels.",
+  "protocol": "circuitpython_generic",
+  "renderers": [
+    "trmnl_png_gray16"
+  ],
+  "panel": {
+    "w": 2880,
+    "h": 2160,
+    "orientation": "landscape",
+    "name": "42\" E Ink, 16-level greyscale",
+    "gamut": "gray_16",
+    "native_w": 2880,
+    "native_h": 2160
+  },
+  "refresh_floor_s": 60,
+  "image_format": "png",
+  "buttons": false,
+  "notes_md": "Pair the Android client as `avalue_epd_42s` with `format: png`, `gamut: gray_16` and `rotation: 0`. Keep Android in landscape and set the mounting orientation in Tesserae. The client should request a full GC16 refresh with `View.postInvalidate(101)` after displaying each new frame. The EPD-42S framebuffer and refresh API have been checked on hardware. End-to-end PNG delivery to the panel and the EPD-42T remain unverified."
+}
