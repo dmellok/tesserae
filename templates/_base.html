@@ -252,6 +252,11 @@
          class="{% if request.blueprint == 'pages' %}is-active{% endif %}" data-tab>
          <i class="ph ph-squares-four" aria-hidden="true"></i><span>Dashboards</span>
       </a>
+      {% if control_panels_enabled %}
+      <a href="{{ url_for('native_admin.library') }}"{% if request.endpoint == 'native_admin.library' %} class="is-active" aria-current="page"{% endif %}>
+         <i class="ph ph-hand-tap" aria-hidden="true"></i><span>Control panels</span>
+      </a>
+      {% endif %}
       {# The Agent page: connecting an AI agent over MCP, and what it has
          built. In the sidebar because it is a way of making dashboards, not
          a setting. Shown with the switch off too: the page turns it on. #}

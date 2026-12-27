@@ -1,0 +1,46 @@
+{% macro destination(current) -%}
+  <input type="hidden" name="return_to" value="{{ 'controls' if current else 'dashboards' }}">
+  {% if current %}
+  <input type="hidden" name="opened" value="{{ current }}">
+  {% if request.args.get('device') %}<input type="hidden" name="filtered" value="1">{% endif %}
+  {% endif %}
+{%- endmacro %}
+
+{% macro schedule(g, current=none) -%}
+    <div class="dx-native-timetable-body">
+      {% if g.timetable %}
+      <ul class="dx-native-times">
+        {% for t in g.timetable %}
+        <li>
+          <span class="dx-dash-mono">{{ t.at }}</span>
+          <span class="dx-dash-muted">{{ t.when }}</span>
+          <i class="ph ph-arrow-right" aria-hidden="true"></i>
+          <strong>{{ t.what }}</strong>
+          <form method="post" action="{{ url_for('native_admin.timetable_delete', device_id=g.key, entry_id=t.id) }}" class="form form--inline">
+            {{ destination(current) }}
+            <button type="submit" class="dx-btn-ghost-sm dx-btn-icon-only" title="Remove this time" aria-label="Remove {{ t.at }}"><i class="ph ph-x" aria-hidden="true"></i></button>
+          </form>
+        </li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+      <form method="post" action="{{ url_for('native_admin.timetable_add', device_id=g.key) }}" class="dx-native-time-add">
+        {{ destination(current) }}
+        <label><span>At</span><input type="time" name="at" class="dx-input" required aria-label="At what time"></label>
+        <fieldset class="dx-native-days" title="Leave them all clear for every day">
+          <legend>On</legend>
+          {% for _d in ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] %}
+          <label><input type="checkbox" name="days" value="{{ loop.index0 }}"><span>{{ _d }}</span></label>
+          {% endfor %}
+        </fieldset>
+        <label><span>Show</span>
+          <select name="show" class="dx-input" aria-label="What {{ g.name }} shows from then">
+            {% for cp in g.natives %}<option value="{{ cp.id }}"{% if cp.id == current %} selected{% endif %}>{{ cp.name }}</option>{% endfor %}
+            <option value="dashboards">Dashboards</option>
+          </select>
+        </label>
+        <button type="submit" class="dx-btn-ghost-sm"><i class="ph ph-plus" aria-hidden="true"></i><span>Add time</span></button>
+      </form>
+      <p class="dx-native-timetable-help">Leave the days blank to repeat every day. {{ g.name }} switches at its next check-in. A manual change lasts until the next scheduled time.</p>
+    </div>
+{%- endmacro %}

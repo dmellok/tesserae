@@ -1233,3 +1233,185 @@
 :root[data-ui="paper"] .send-actions .send-push {
   width: 100%;
 }
+
+/* Control panels use the same collection layout, with one schedule per display. */
+.cp[data-view="list"] .cx-item .cx-field > span {
+  width: 65px;
+}
+.cp .cx-item {
+  scroll-margin-block-start: 80px;
+}
+.cp .cx-frame a,
+.cp-filter a {
+  color: var(--t-fg);
+  font-weight: 500;
+  text-decoration: underline;
+  text-decoration-color: var(--t-border-strong);
+  text-underline-offset: 3px;
+}
+.cp-filter,
+.cp-form,
+.cp .dx-native-time-add,
+.cp .dx-native-times li,
+.cp .dx-native-days,
+.cp .dx-native-days label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.cp-filter {
+  margin-bottom: 16px;
+}
+.cp .cx-quick,
+.cp .dx-native-timetable-body,
+.cp-form label,
+.cp .dx-native-time-add > label {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.cp:not([data-view="list"]) .cx-quick {
+  grid-column: 1 / -1;
+  margin: 0 16px 16px;
+  padding-top: 14px;
+  border-top: var(--cx-edge);
+  font-size: 13px;
+}
+.cp:not([data-view="list"]) .cx-items {
+  align-items: start;
+}
+.cp[data-view="list"] [data-quick-toggle] {
+  display: none;
+}
+.cp summary {
+  cursor: pointer;
+  list-style: none;
+}
+.cp summary::-webkit-details-marker {
+  display: none;
+}
+.cp-create[open] {
+  width: 100%;
+}
+.cp-create[open] summary,
+.cp-create[open] summary.cx-btn:hover {
+  background: var(--t-inset);
+  color: var(--t-fg);
+}
+.cp-create[open] summary i {
+  transform: rotate(45deg);
+}
+.cp-create .cp-form {
+  padding: 16px;
+  margin-top: 12px;
+}
+.cp-form,
+.cp .dx-native-time-add {
+  align-items: end;
+}
+.cp-form label,
+.cp .dx-native-time-add > label {
+  gap: 5px;
+  flex: 1 1 155px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.cp .cp-form :is(input, select),
+.cp .dx-native-time-add :is(input[type="time"], select) {
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  height: 40px;
+  border: 1px solid var(--t-border-strong);
+  border-radius: var(--t-radius);
+  padding: 0 10px;
+  background-color: var(--t-surface);
+  color: var(--t-fg);
+  font: 400 14px var(--t-font);
+}
+.cp .cp-form .cx-btn,
+.cp .cp-delete .cx-btn {
+  flex: none;
+  padding-inline: 14px;
+}
+.cp-schedule {
+  border-block: var(--cx-edge);
+  padding-block: 16px;
+}
+.cp .dx-native-timetable-body {
+  margin-top: 12px;
+}
+.cp .dx-native-times {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.cp .dx-native-times li {
+  padding: 4px 0;
+  gap: 6px;
+}
+.cp .dx-native-times form {
+  margin: 0 0 0 auto;
+}
+.cp .dx-native-days {
+  margin: 0;
+  padding: 0;
+  border: none;
+  gap: 4px;
+}
+.cp .dx-native-days legend {
+  padding: 0;
+  font-weight: 600;
+  margin-bottom: 5px;
+}
+.cp .dx-native-days label {
+  position: relative;
+  cursor: pointer;
+}
+.cp .dx-native-days input {
+  position: absolute;
+  opacity: 0;
+}
+.cp .dx-native-days span {
+  display: grid;
+  place-items: center;
+  width: 39px;
+  height: 40px;
+  border: var(--cx-edge);
+  border-radius: 7px;
+  font-size: 12px;
+}
+.cp .dx-native-days input:checked + span {
+  background: var(--t-fg);
+  color: var(--t-surface);
+}
+.cp .dx-native-days input:focus-visible + span {
+  outline: 2px solid var(--t-accent);
+}
+.cp .dx-native-timetable-help {
+  margin: 0;
+  line-height: 1.5;
+  font-size: 12px;
+}
+.cp-delete summary {
+  color: var(--t-fg-soft);
+  width: fit-content;
+  padding-block: 6px;
+}
+.cp .cp-delete .cx-btn {
+  color: var(--t-pill-danger-fg);
+  background: var(--t-pill-danger-bg);
+  margin-top: 10px;
+}
+@container (max-width:610px) {
+  .cp .cp-form :is(input, select),
+  .cp .dx-native-time-add :is(input[type="time"], select) {
+    font-size: 16px;
+    height: 44px;
+  }
+  .cp .cp-create .cp-form label {
+    flex-basis: 100%;
+  }
+}

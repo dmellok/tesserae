@@ -550,15 +550,18 @@
     </section>
 
     {# ---------------- CONTROLS ----------------
-       Only for a device with buttons or a touch panel. #}
+       Shown for buttons, touch monitoring or native control panels. #}
     {% if section.has_controls %}
     <section class="dx-dsec" id="controls" data-collapsible>
       {{ dsec_head('controls', 'hand-tap', 'Controls',
-          ('Custom button map' if section.button_map_json else 'Default button map') if section.button_map_capable else 'Touch panel') }}
+          ('Custom button map' if section.button_map_json else 'Default button map') if section.button_map_capable else ('Touch panel' if section.touch else 'Control panels')) }}
       <div class="dx-dsec-body" id="controls-body" data-collapsible-body>
         <div class="dx-grp" id="button-map" data-devsub>
           <div class="dx-grp-head">
-            <h3 class="dx-grp-title">{{ 'Button map' if section.button_map_capable else 'Touch' }}</h3>
+            <h3 class="dx-grp-title">{{ 'Button map' if section.button_map_capable else ('Touch' if section.touch else 'Native screen') }}</h3>
+            {% if section.control_panels_url %}
+            <a class="dx-btn is-sm" href="{{ section.control_panels_url }}"><i class="ph ph-hand-tap" aria-hidden="true"></i><span>Control panels</span></a>
+            {% endif %}
             {% if section.native_editor_url %}
             <a class="dx-btn is-sm" href="{{ section.native_editor_url }}" title="Experimental: design a page this screen draws itself, so a tap answers at once."><i class="ph ph-monitor" aria-hidden="true"></i><span>Native screen</span></a>
             {% endif %}

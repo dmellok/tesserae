@@ -11,12 +11,10 @@
       // Keep the name in the row's click target. The thumbnail and the
       // explicit Edit / Manage actions still open the full editor.
       for (const link of root.querySelectorAll(".cx-name h2 a")) {
+        // The thumbnail may open a preview while the title opens the editor.
+        link.dataset.gridHref ??= link.getAttribute("href");
         if (root.dataset.view === "list") link.removeAttribute("href");
-        else
-          link.setAttribute(
-            "href",
-            link.closest(".cx-item").querySelector(".cx-stage").getAttribute("href")
-          );
+        else link.setAttribute("href", link.dataset.gridHref);
       }
       for (const btn of toggle.querySelectorAll("[data-layout]")) {
         btn.setAttribute("aria-pressed", String(btn.dataset.layout === root.dataset.view));
@@ -81,22 +79,28 @@
   for (const form of root.querySelectorAll(".cx-quick")) {
     const row = form.closest(".cx-item");
     const button = row.querySelector(".cx-disclose");
-    const status = form.querySelector('[role="status"]');
+    const gridButton = row.querySelector("[data-quick-toggle]");
     function expand(open) {
       button.setAttribute("aria-expanded", String(open));
+      gridButton?.setAttribute("aria-expanded", String(open));
       form.hidden = !open;
     }
+    expand(!form.hidden);
+    gridButton?.addEventListener("click", () => expand(form.hidden));
     row.addEventListener("click", (event) => {
       if (root.dataset.view !== "list" || event.defaultPrevented) return;
-      if (event.target.closest("form, a[href], button:not(.cx-disclose)")) return;
+      if (event.target.closest(".cx-quick, form, a[href], button:not(.cx-disclose)")) return;
       if (!button.contains(event.target) && !window.getSelection()?.isCollapsed) return;
       expand(form.hidden);
     });
     row.addEventListener("keydown", (event) => {
-      if (event.key !== "Escape" || form.hidden || root.dataset.view !== "list") return;
+      if (event.key !== "Escape" || form.hidden) return;
       expand(false);
-      button.focus();
+      (root.dataset.view === "list" ? button : gridButton)?.focus();
     });
+    // A control panel has several independent native forms in one disclosure.
+    if (!form.matches("form")) continue;
+    const status = form.querySelector('[role="status"]');
     const clear = () => {
       status.textContent = "";
       status.classList.remove("cx-low");

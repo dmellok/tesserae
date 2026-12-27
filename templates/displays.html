@@ -54,6 +54,7 @@
         <div class="cx-quick-head">
           <strong>Display settings</strong>
           <a href="{{ manage }}#display">Panel</a>
+          {% if d.control_panels_url %}<a href="{{ d.control_panels_url }}">Control panels</a>{% endif %}
           <a href="{{ manage }}#schedule">Schedule</a>
           <a href="{{ manage }}#troubleshooting">Troubleshoot</a>
           <a href="{{ url_for('history.index',device=d.id) }}">Activity</a>

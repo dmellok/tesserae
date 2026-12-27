@@ -134,7 +134,8 @@
 
     <div class="ed-main" id="panels-main">
       <header class="tbar" id="panels-tbar">
-        <a class="tbtn" href="{{ back_url }}" title="Back to Dashboards" aria-label="Back to Dashboards"><i class="ph-bold ph-arrow-left"></i></a>
+        {% set back_label = 'Back to Control panels' if request.args.get('return_to') == 'controls' else 'Back to Dashboards' %}
+        <a class="tbtn" href="{{ back_url }}" title="{{ back_label }}" aria-label="{{ back_label }}"><i class="ph-bold ph-arrow-left"></i></a>
         {% if not _paper %}<span class="bmark" aria-hidden="true">{{ brand_mark.mark() }}</span>{% endif %}
         <div class="ed-name">
           <span class="ed-title" data-ne-title contenteditable="plaintext-only" spellcheck="false" role="textbox"

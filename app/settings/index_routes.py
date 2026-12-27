@@ -99,6 +99,14 @@ def _pending_pairings() -> list[dict[str, Any]]:
     ]
 
 
+def _control_panels_url(device: Device) -> str | None:
+    from app import native_routes
+
+    if native_routes.is_on() and native_routes.can_draw(device):
+        return url_for("native_admin.library", device=device.id)
+    return None
+
+
 @bp.get("/displays")
 def displays() -> str:
     """Read the same frame and timing data as device detail, without building its forms."""
@@ -128,6 +136,7 @@ def displays() -> str:
                 "low": low,
                 "power": battery["value"] if status["parsed"] else "Unknown",
                 "attention": low or health != "ok",
+                "control_panels_url": _control_panels_url(device),
                 "overview": overview,
             }
         )
@@ -1644,9 +1653,12 @@ def _build_device_section(store: Any, device: Device) -> dict[str, Any] | None:
         if section["touch"] and native_routes.is_on()
         else None
     )
-    # The Controls section (button map, touch monitor) only for a device
-    # that has one of them.
-    section["has_controls"] = bool(section["button_map_capable"] or section["touch_monitor_url"])
+    section["control_panels_url"] = _control_panels_url(device)
+    section["has_controls"] = bool(
+        section["button_map_capable"]
+        or section["touch_monitor_url"]
+        or section["control_panels_url"]
+    )
     section["push_now_endpoint"] = url_for("auth.devices_push_now", instance_id=device.id)
     section["overview"] = _device_overview(device, section)
     section["battery_card"] = (

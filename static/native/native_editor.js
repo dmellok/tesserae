@@ -8766,12 +8766,12 @@ $("zoom-fit").addEventListener("click", () => setZoom(0));
 const previewDialog = $("focus");
 const fitPanel = root.querySelector(".ne-fit");
 let returnView = null;
-$("expand").onclick = async () => {
+async function openPreview(fullscreen) {
   if (returnView || !doc || !tn) return;
   returnView = { zoom, tryIt, sel, deep, fullscreen: false };
   // The last top-layer element covers earlier ones. Enter browser fullscreen
   // before opening the dialog or Chromium covers the preview with the editor.
-  if (!document.fullscreenElement && document.fullscreenEnabled) {
+  if (fullscreen && !document.fullscreenElement && document.fullscreenEnabled) {
     try {
       await document.documentElement.requestFullscreen();
       returnView.fullscreen = document.fullscreenElement === document.documentElement;
@@ -8784,7 +8784,8 @@ $("expand").onclick = async () => {
   previewDialog.append(fitPanel);
   previewDialog.showModal();
   canvas.focus();
-};
+}
+$("expand").onclick = () => openPreview(true);
 $("exit").onclick = () => previewDialog.close();
 document.addEventListener("fullscreenchange", () => {
   if (returnView?.fullscreen && !document.fullscreenElement) previewDialog.close();
@@ -9003,6 +9004,9 @@ setInterval(() => {
 status(""); // the bar said "loading" until the page was here
 mapSoon();
 await refreshValues();
+// A link from Control panels opens the interactive preview without requesting
+// browser fullscreen, which requires a direct user gesture in this document.
+if (location.hash === "#preview") await openPreview(false);
 setInterval(refreshValues, 3000);
 // An agent building this panel over MCP: each save of its is taken as it
 // lands (the admin shell's follow toast says so, static/agent-follow.js),

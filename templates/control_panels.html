@@ -1,0 +1,100 @@
+{% extends "_base.html" %}
+{% import "_collection.html" as ui %}
+{% from "_panel_schedule.html" import schedule, destination %}
+{% block title %}Control panels, Tesserae{% endblock %}
+{% block page_class %}cx-page{% endblock %}
+{% block main %}
+<div class="cx cp" data-collection="controls">
+  <header class="cx-heading">
+    <div><h1>Control panels</h1><p>Design touch controls and schedule when they appear.</p></div>
+    {% if eligible %}
+    <details class="cp-create"{% if not groups %} open{% endif %}>
+      <summary class="cx-btn cx-primary"><i class="ph ph-plus" aria-hidden="true"></i>New control panel</summary>
+      <form class="cx-sheet cp-form" method="post" action="{{ url_for('pages.create') }}">
+        <input type="hidden" name="layout_kind" value="native">
+        <input type="hidden" name="return_to" value="controls">
+        {% if selected %}<input type="hidden" name="filtered" value="1">{% endif %}
+        <label>Panel name<input name="name" required pattern=".*\S.*" maxlength="{{ name_limit }}" placeholder="Living room controls"></label>
+        <label>Display<select name="native_device" required>
+          {% if eligible|length > 1 %}<option value="">Choose a display</option>{% endif %}
+          {% for d in eligible %}<option value="{{ d.id }}"{% if d.id == selected %} selected{% endif %}>{{ d.display_name }}</option>{% endfor %}
+        </select></label>
+        <button class="cx-btn cx-primary" type="submit">Create and edit</button>
+      </form>
+    </details>
+    {% endif %}
+  </header>
+  {% if selected %}
+  <div class="cp-filter"><i class="ph ph-monitor" aria-hidden="true"></i>{{ selected_name or 'Unknown display' }}
+    <a href="{{ url_for('native_admin.library') }}">All displays</a>
+  </div>
+  {% endif %}
+  {% if groups %}
+  <div class="cx-tools">{{ ui.search('Find a panel or display') }}{{ ui.switch() }}</div>
+  <div class="cx-items">
+    <div class="cx-columns" aria-hidden="true"><span>Control panel</span><span>Status</span><span>Display</span><span>Schedule</span><span>Actions</span></div>
+    {% for g in groups %}
+    {% for cp in g.natives %}
+    {% set key = g.key ~ '-' ~ cp.id %}
+    {% set edit = url_for('native_admin.editor', device_id=g.key, panel=cp.id, return_to='controls', filtered=1 if selected else none) %}
+    {% set manage = url_for('auth.device_page', instance_id=g.key) %}
+    <article id="panel-{{ key }}" class="cx-item" data-find-text="{{ g.key }} {{ g.name }}">
+      {{ ui.disclosure(key, cp.name) }}
+      <a class="cx-stage" href="{{ edit }}#preview" title="Live preview" aria-label="Preview {{ cp.name }} on {{ g.name }}">
+        <span class="cx-blank"><i class="ph ph-hand-tap" aria-hidden="true"></i><span>Preparing preview</span></span>
+        <img data-cx-preview src="{{ cp.thumb }}" alt="" loading="lazy" decoding="async">
+      </a>
+      <div class="cx-name"><h2><a href="{{ edit }}">{{ cp.name }}</a></h2><small>{{ cp.w }} × {{ cp.h }}</small></div>
+      <div class="cx-state"><span class="cx-pill{% if cp.enabled %} is-ok{% endif %}">{{ 'Active' if cp.enabled else 'Inactive' }}</span>
+        <small>{{ cp.pages }} page{{ 's' if cp.pages != 1 }}</small>
+      </div>
+      <div class="cx-field cx-frame"><span>Display</span><div><a href="{{ manage }}">{{ g.name }}</a>{% if cp.shared %}<small>Shared panel</small>{% endif %}</div></div>
+      <div class="cx-field cx-next"><span>Schedule</span><div>
+        {% set starts = g.timetable|selectattr('show', 'equalto', cp.id)|list %}
+        {% if starts %}{{ starts[0].at }} · {{ starts[0].when }}{% if starts|length > 1 %}<small>+{{ starts|length - 1 }} more</small>{% endif %}
+        {% else %}Manual{% endif %}
+      </div></div>
+      <div class="cx-actions">
+        <a class="cx-btn" href="{{ edit }}"><i class="ph ph-pencil-simple" aria-hidden="true"></i>Edit</a>
+        <button type="submit" form="switch-{{ key }}" class="cx-btn" title="{{ 'Return ' ~ g.name ~ ' to dashboards' if cp.enabled else 'Show on ' ~ g.name }} at the next check-in">{{ 'Deactivate' if cp.enabled else 'Activate' }}</button>
+        <button type="button" class="cx-btn cx-icon" data-quick-toggle aria-controls="quick-{{ key }}" aria-expanded="false" aria-label="Settings for {{ cp.name }}" title="Panel settings"><i class="ph ph-sliders-horizontal" aria-hidden="true"></i></button>
+      </div>
+      <form hidden id="switch-{{ key }}" method="post" action="{{ url_for('native_admin.panel_stop', device_id=g.key) if cp.enabled else url_for('native_admin.panel_show', device_id=g.key, panel_id=cp.id) }}">
+        <input type="hidden" name="return_to" value="controls">
+        <input type="hidden" name="panel" value="{{ cp.id }}">
+        {% if selected %}<input type="hidden" name="filtered" value="1">{% endif %}
+      </form>
+      <section class="cx-quick" id="quick-{{ key }}" aria-label="Settings for {{ cp.name }} on {{ g.name }}"{% if request.args.get('opened') != key %} hidden{% endif %}>
+        <div class="cx-quick-head"><strong>Panel settings</strong><a href="{{ edit }}#preview">Live preview</a><a href="{{ manage }}#controls">Display controls</a></div>
+        <form class="cp-form" method="post" action="{{ url_for('native_admin.panel_rename', device_id=g.key, panel_id=cp.id) }}">
+          {{ destination(cp.id) }}
+          <label>Panel name<input name="name" value="{{ cp.name }}" maxlength="{{ name_limit }}" required pattern=".*\S.*"></label>
+          <button class="cx-btn" type="submit">Rename</button>
+        </form>
+        {% if cp.shared %}<small>Renaming this panel also changes its name on linked displays.</small>{% endif %}
+        <div class="cp-schedule">
+          <strong>Schedule for {{ g.name }}</strong>
+          {{ schedule(g, cp.id) }}
+        </div>
+        <details class="cp-delete">
+          <summary>Delete control panel…</summary>
+          <form method="post" action="{{ url_for('native_admin.panel_delete', device_id=g.key, panel_id=cp.id) }}">
+            {{ destination(cp.id) }}
+            <p>Delete “{{ cp.name }}” and its scheduled times on {{ g.name }}?{% if cp.enabled %} The display will switch to {{ 'another panel' if g.natives|length > 1 else 'dashboards' }}.{% endif %} This cannot be undone.</p>
+            <button type="submit" class="cx-btn">Delete panel</button>
+          </form>
+        </details>
+      </section>
+    </article>
+    {% endfor %}
+    {% endfor %}
+  </div>
+  <p class="cx-no-results" role="status" hidden>No matching panels. Try a different panel or display name.</p>
+  {% elif not eligible %}
+  {{ ui.empty('monitor','Connect a compatible display','Add a touch display or a device with native screen firmware to create your first control panel.',url_for('auth.settings_area', area='devices', add=1) ~ '#add-device-panel','Add display') }}
+  {% else %}
+  <p>No control panels{% if selected_name %} on {{ selected_name }}{% endif %} yet. Create a panel to start designing its controls.</p>
+  {% endif %}
+</div>
+<script defer src="{{ url_for('static', filename='collections.js') }}"></script>
+{% endblock %}

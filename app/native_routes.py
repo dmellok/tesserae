@@ -914,7 +914,9 @@ def timetable_of(device: Device) -> list[dict[str, str]]:
             if row["show"] == TIMETABLE_DASHBOARDS
             else names.get(row["show"], "a panel that is gone")
         )
-        rows.append({"id": row["id"], "at": row["at"], "when": when, "what": what})
+        rows.append(
+            {"id": row["id"], "at": row["at"], "when": when, "what": what, "show": row["show"]}
+        )
     return rows
 
 
@@ -2010,8 +2012,20 @@ def _device_page_url(device: Device) -> str:
 
 
 def _answer(device: Device, panel_id: str | None, payload: dict[str, Any]) -> Response:
-    """JSON for the editor; for a form on the Dashboards list, the way back to
-    it with the panel's row open."""
+    """Answer the editor in JSON or return a form to its own list and row."""
+    if request.form.get("return_to") == "controls":
+        if not payload.get("ok"):
+            flash(str(payload["error"]), "error")
+        opened = request.form.get("opened")
+        key = f"{device.id}-{opened}" if opened and has_panel(device, opened) else None
+        return redirect(
+            url_for(
+                "native_admin.library",
+                device=device.id if request.form.get("filtered") else None,
+                opened=key,
+                _anchor=f"panel-{key}" if key else None,
+            )
+        )
     if request.form.get("return_to") == "dashboards":
         opened = f"cp-{device.id}-{panel_id}" if panel_id else None
         return redirect(url_for("pages.index", opened=opened))
@@ -2066,6 +2080,39 @@ def _preview_displays() -> list[tuple[str, str, int, int, int, int, int]]:
     return sorted(profiles, key=lambda p: p[1])
 
 
+@bp_admin.get("/")
+def library() -> str:
+    """The same panels and display timetables as the grouped dashboard manager."""
+    selected = request.args.get("device") or None
+    displays = sorted(_instances(), key=lambda d: d.display_name.casefold())
+    eligible = [d for d in displays if can_draw(d)]
+    groups = []
+    for device in displays:
+        if selected and device.id != selected:
+            continue
+        rows = panels_of(device)
+        if not rows:
+            continue
+        for panel in rows:
+            panel["shared"] = bool(linked_panels(device, panel["id"]))
+        groups.append(
+            {
+                "key": device.id,
+                "name": device.display_name,
+                "natives": rows,
+                "timetable": timetable_of(device),
+            }
+        )
+    return render_template(
+        "control_panels.html",
+        groups=groups,
+        eligible=eligible,
+        selected=selected,
+        selected_name=next((d.display_name for d in displays if d.id == selected), None),
+        name_limit=_PANEL_NAME_MAX,
+    )
+
+
 @bp_admin.get("/<device_id>")
 def editor(device_id: str) -> str:
     from app.panels_routes import appearance_options
@@ -2082,7 +2129,13 @@ def editor(device_id: str) -> str:
         panel_id=panel_id,
         panel_name=names.get(panel_id, _PANEL_NAME),
         also_on=len(linked_panels(device, panel_id)),
-        back_url=url_for("pages.index"),
+        back_url=(
+            url_for(
+                "native_admin.library", device=device.id if request.args.get("filtered") else None
+            )
+            if request.args.get("return_to") == "controls"
+            else url_for("pages.index")
+        ),
         # Offer Home Assistant first when opening a new draft.
         fresh=not _scene_path(device, panel_id).exists(),
         preview_displays=_preview_displays(),
@@ -2147,9 +2200,18 @@ def panel_new(device_id: str) -> Response:
 def panel_rename(device_id: str, panel_id: str) -> Response:
     device = _instance(device_id)
     body = request.get_json(silent=True) or request.form
-    if panel_id == _FIRST_PANEL and not panels(device) and _clean_name(body.get("name")):
+    if (
+        request.form.get("return_to") != "controls"
+        and panel_id == _FIRST_PANEL
+        and not panels(device)
+        and _clean_name(body.get("name"))
+    ):
         add_panel(device, body.get("name"))
     if not rename_panel(device, panel_id, body.get("name")):
+        if request.form.get("return_to") == "controls":
+            return _answer(
+                device, panel_id, {"ok": False, "error": "Check the panel and its name."}
+            )
         return jsonify({"ok": False, "error": "no such panel, or no name"}), 400  # type: ignore[return-value]
     name = next(p["name"] for p in panels(device) if p["id"] == panel_id)
     for other, its_id in linked_panels(device, panel_id):
@@ -2163,6 +2225,8 @@ def panel_show(device_id: str, panel_id: str) -> Response:
     the device is set to draw its own page."""
     device = _instance(device_id)
     if not show_panel(device, panel_id):
+        if request.form.get("return_to") == "controls":
+            return _answer(device, None, {"ok": False, "error": "That panel no longer exists."})
         return jsonify({"ok": False, "error": "no such panel"}), 404  # type: ignore[return-value]
     set_device_enabled(device, True)
     _hub().publish(device.id, "scene", {})
@@ -2183,6 +2247,8 @@ def timetable_add(device_id: str) -> Response:
             request.form.get("show"),
         )
     problem = add_timetable_entry(device, at, days, show)
+    if problem and request.form.get("return_to") == "controls":
+        return _answer(device, None, {"ok": False, "error": f"Schedule: {problem}."})
     if problem and request.form.get("return_to") == "dashboards":
         flash(f"Timetable: {problem}.", "error")
     if problem and request.form.get("return_to") != "dashboards":
@@ -2194,6 +2260,8 @@ def timetable_add(device_id: str) -> Response:
 def timetable_delete(device_id: str, entry_id: str) -> Response:
     device = _instance(device_id)
     if not drop_timetable_entry(device, entry_id) and request.form.get("return_to") != "dashboards":
+        if request.form.get("return_to") == "controls":
+            return _answer(device, None, {"ok": False, "error": "That time was already removed."})
         return jsonify({"ok": False, "error": "no such entry"}), 404  # type: ignore[return-value]
     return _answer(device, None, {"ok": True, "timetable": timetable(device)})
 
@@ -2204,6 +2272,16 @@ def panel_stop(device_id: str) -> Response:
     kept. It hears of it at its next check-in and restarts into frames."""
     device = _instance(device_id)
     shown = active_panel(device)
+    # A scheduled change may have activated a different panel since the page loaded.
+    if request.form.get("return_to") == "controls" and request.form.get("panel") != shown:
+        return _answer(
+            device,
+            None,
+            {
+                "ok": False,
+                "error": "The active panel changed. Check the display before deactivating it.",
+            },
+        )
     set_device_enabled(device, False)
     return _answer(device, shown if has_panel(device, shown) else None, {"ok": True})
 
@@ -2213,6 +2291,8 @@ def panel_delete(device_id: str, panel_id: str) -> Response:
     device = _instance(device_id)
     was_shown = active_panel(device) == panel_id
     if not delete_panel(device, panel_id):
+        if request.form.get("return_to") == "controls":
+            return _answer(device, None, {"ok": False, "error": "That panel no longer exists."})
         return jsonify({"ok": False, "error": "no such panel"}), 404  # type: ignore[return-value]
     if was_shown:
         _hub().publish(device.id, "scene", {})

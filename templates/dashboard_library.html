@@ -79,7 +79,9 @@
   {% else %}
     {{ ui.empty('squares-four','Create your first dashboard','Choose a grid or a freeform layout. You can preview it on a test display before connecting hardware.',url_for('pages.index',create=1),'Choose a layout') }}
   {% endif %}
-  <div class="cx-links"><a href="{{ url_for('bundles.import_form') }}">Import</a><a href="{{ url_for('pages.index',tab='archived') }}">Archived ({{ archived }})</a><a href="{{ url_for('pages.index') }}">Bulk actions and refresh settings</a></div>
+  <div class="cx-links">
+    {% if control_panels_enabled %}<a href="{{ url_for('native_admin.library') }}">Control panels</a>{% endif %}
+    <a href="{{ url_for('bundles.import_form') }}">Import</a><a href="{{ url_for('pages.index',tab='archived') }}">Archived ({{ archived }})</a><a href="{{ url_for('pages.index') }}">Bulk actions and refresh settings</a></div>
 </div>
 <script defer src="{{ url_for('static', filename='lineup_wake.js') }}"></script>
 <script defer src="{{ url_for('static', filename='dashboard_wake.js') }}"></script>

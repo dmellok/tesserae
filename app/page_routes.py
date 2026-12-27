@@ -1654,8 +1654,20 @@ def create() -> Response:
         device = registry.get(form.get("native_device") or "") if registry is not None else None
         if native_routes.is_on() and device is not None and native_routes.can_draw(device):
             panel_id = native_routes.add_panel(device, form.get("name"))
+            if form.get("return_to") == "controls":
+                return redirect(
+                    url_for(
+                        "native_admin.editor",
+                        device_id=device.id,
+                        panel=panel_id,
+                        return_to="controls",
+                        filtered=form.get("filtered"),
+                    )
+                )
             return redirect(url_for("native_admin.editor", device_id=device.id, panel=panel_id))
         flash("Pick a screen that can draw a control panel.", "error")
+        if form.get("return_to") == "controls" and native_routes.is_on():
+            return redirect(url_for("native_admin.library"))
         return redirect(url_for("pages.index", create=1))
     name = (form.get("name") or "").strip() or "Untitled dashboard"
     # Chosen on the create form when the install has no panel yet: the size to

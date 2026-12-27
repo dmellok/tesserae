@@ -1741,6 +1741,7 @@ def create_app(
             # Whether the toast may offer to open the canvas editor. The MCP
             # surface and the editor are separately gated, so with the editor
             # off the toast narrates but doesn't link anywhere.
+            "control_panels_enabled": native_routes.is_on(),
             "agent_editor_enabled": experiments.is_enabled("composer"),
             # The pictured list of what a new version brought, raised as a
             # dialog once after an update. None on every other request. See

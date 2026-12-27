@@ -340,42 +340,8 @@
   <details class="dx-native-timetable" data-native-timetable{% if g.timetable %} open{% endif %}>
     <summary><i class="ph ph-clock-clockwise" aria-hidden="true"></i><span>Timetable</span>
       <span class="dx-dash-muted">{% if g.timetable %}{{ g.timetable|length }} time{{ '' if g.timetable|length == 1 else 's' }}{% else %}show a control panel or the dashboards by the clock{% endif %}</span></summary>
-    <div class="dx-native-timetable-body">
-      {% if g.timetable %}
-      <ul class="dx-native-times">
-        {% for t in g.timetable %}
-        <li>
-          <span class="dx-dash-mono">{{ t.at }}</span>
-          <span class="dx-dash-muted">{{ t.when }}</span>
-          <i class="ph ph-arrow-right" aria-hidden="true"></i>
-          <strong>{{ t.what }}</strong>
-          <form method="post" action="{{ url_for('native_admin.timetable_delete', device_id=g.key, entry_id=t.id) }}" class="form form--inline">
-            <input type="hidden" name="return_to" value="dashboards">
-            <button type="submit" class="dx-btn-ghost-sm dx-btn-icon-only" title="Remove this time" aria-label="Remove {{ t.at }}"><i class="ph ph-x" aria-hidden="true"></i></button>
-          </form>
-        </li>
-        {% endfor %}
-      </ul>
-      {% endif %}
-      <form method="post" action="{{ url_for('native_admin.timetable_add', device_id=g.key) }}" class="dx-native-time-add">
-        <input type="hidden" name="return_to" value="dashboards">
-        <label><span>At</span><input type="time" name="at" class="dx-input" required aria-label="At what time"></label>
-        <fieldset class="dx-native-days" title="Leave them all clear for every day">
-          <legend>On</legend>
-          {% for _d in ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] %}
-          <label><input type="checkbox" name="days" value="{{ loop.index0 }}"><span>{{ _d }}</span></label>
-          {% endfor %}
-        </fieldset>
-        <label><span>Show</span>
-          <select name="show" class="dx-input" aria-label="What {{ g.name }} shows from then">
-            {% for cp in g.natives %}<option value="{{ cp.id }}">{{ cp.name }}</option>{% endfor %}
-            <option value="dashboards">Dashboards</option>
-          </select>
-        </label>
-        <button type="submit" class="dx-btn-ghost-sm"><i class="ph ph-plus" aria-hidden="true"></i><span>Add time</span></button>
-      </form>
-      <p class="dx-native-timetable-help">{{ g.name }} changes over at its next check-in after the time (a tap wakes it sooner). Days left clear mean every day. What you choose by hand in between stands until the next time.</p>
-    </div>
+    {% from "_panel_schedule.html" import schedule %}
+    {{ schedule(g) }}
   </details>
   {% endif %}
   {% for page in g.pages %}
