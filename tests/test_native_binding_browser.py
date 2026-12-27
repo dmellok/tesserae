@@ -440,3 +440,123 @@ def test_resize_moves_neighbour_and_delete_fills_gap(
         loc("[data-ne-undo]").click()
         expect(loc(".ne-node")).to_have_count(3)
         page.context.browser.close()
+
+
+def test_build_home_groups_meters_and_undoes_once(
+    live: tuple[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from playwright.sync_api import expect, sync_playwright
+
+    class Home(Areas):
+        @staticmethod
+        def render_template(template: str, timeout: int) -> str:
+            if "device_entities" in template:
+                return Areas.render_template(template, timeout)
+            return '[["Kitchen",["light.kitchen","switch.fan","sensor.power"]],["Porch",["light.porch","light.kitchen","lock.front"]]]'
+
+    base, client = live
+    monkeypatch.setattr(native_routes, "_ha_module", lambda _: Home)
+    with sync_playwright() as p:
+        page = _open(p, base)
+        loc = page.locator
+        home = loc("[data-ne-build-home]")
+        expect(home).to_have_text("Build home · 2 rooms")
+        home.click()
+        expect(loc(".ne-node")).to_have_count(2)
+        loc("[data-ne-undo]").click()
+        expect(loc(".ne-node")).to_have_count(0)
+        expect(loc(".ne-page:not(.ne-page-add)")).to_have_count(1)
+        loc("[data-ne-redo]").click()
+        expect(loc(".ne-node")).to_have_count(2)
+        loc(".ne-node").last.click()
+        expect(loc("[data-ne-inspector]")).to_contain_text("sensor.power")
+        scene = _saved(page, client)
+        pages = [item for item in scene["pages"] if not item.get("modal")]
+        assert [item["title"] for item in pages] == ["Kitchen", "Porch"]
+        assert [tile["entity"] for item in pages for tile in item["root"]["children"]] == [
+            "light.kitchen",
+            "switch.fan",
+            "light.porch",
+        ]
+        plug = pages[0]["root"]["children"][1]
+        detail = next(item for item in scene["pages"] if item["id"] == plug["hold"]["opens"])
+        meter = detail["root"]["children"][1]
+        assert scene["sources"][meter["bind"]]["ha"] == "sensor.power"
+        assert "action" not in meter
+        assert not native_lint.scene_warnings(scene)
+        page.context.browser.close()
+
+
+def test_grid_clipboard_and_context_actions(
+    live: tuple[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from playwright.sync_api import expect, sync_playwright
+
+    base, client = live
+    monkeypatch.setattr(native_routes, "_ha_module", lambda _: Areas)
+    with sync_playwright() as p:
+        page = _open(p, base)
+        loc = page.locator
+        nodes = loc(".ne-node")
+        for eid in ("switch.fan", "light.kitchen"):
+            loc(f'.ne-catalog-row[title="{eid}"]').click()
+        nodes.first.click()
+        nodes.nth(1).click(modifiers=["Shift"])
+        expect(loc('.ne-node[data-sel="1"]')).to_have_count(2)
+        nodes.first.click(button="right")
+        loc('[aria-label="Copy selection"]').click()
+        loc(".ne-page-add").click()
+        loc('[data-ne-dialog-list] button[title="Blank page"]').click()
+        page.keyboard.press("Control+v")
+        expect(nodes).to_have_count(2)
+        page.keyboard.press("Control+a")
+        page.keyboard.press("Delete")
+        expect(nodes).to_have_count(0)
+        page.keyboard.press("Control+z")
+        expect(nodes).to_have_count(2)
+        scene = _saved(page, client)
+        original, copy = [
+            item["root"]["children"] for item in scene["pages"] if not item.get("modal")
+        ]
+        for a, b in zip(original, copy, strict=True):
+            assert a["entity"] == b["entity"]
+            for key in ("id", "bind", "action", "hold"):
+                assert a[key] != b[key]
+            assert scene["actions"][b["action"]]["entity_id"] == a["entity"]
+        assert not native_lint.scene_warnings(scene)
+        page.context.browser.close()
+
+
+def test_repair_unavailable_tile_requires_confirmation(
+    live: tuple[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from playwright.sync_api import expect, sync_playwright
+
+    class Broken(House):
+        @classmethod
+        def get_states(cls) -> list[dict[str, Any]]:
+            return [
+                *super().get_states(),
+                {
+                    "entity_id": "lock.front_new",
+                    "state": "locked",
+                    "attributes": {"friendly_name": "New front door"},
+                },
+            ]
+
+    base, client = live
+    monkeypatch.setattr(native_routes, "_ha_module", lambda _: Broken)
+    with sync_playwright() as p:
+        page = _open(p, base)
+        loc = page.locator
+        loc('.ne-catalog-row[title="lock.front"]').click()
+        repair = loc('[data-ne-inspector] button[title="lock.front_new"]')
+        page.once("dialog", lambda dialog: dialog.dismiss())
+        repair.click()
+        expect(loc(".ne-node")).to_have_attribute("data-availability", "Unavailable")
+        page.once("dialog", lambda dialog: dialog.accept())
+        repair.click()
+        expect(loc(".ne-node[data-availability]")).to_have_count(0)
+        scene = _saved(page, client)
+        assert scene["pages"][0]["root"]["children"][0]["entity"] == "lock.front_new"
+        page.context.browser.close()

@@ -1263,6 +1263,7 @@ const LEVELS = {
 // Give a node its keys, and say where its values come from and what a tap does:
 // a Home Assistant entity, or values the server holds itself.
 function wire(node, entity) {
+  if (node.entity !== entity?.entity_id) delete node.related;
   const T = TYPES[node.type],
     id = node.id;
   const old = ha.entities.find((e) => e.entity_id === node.entity);
@@ -1688,6 +1689,96 @@ function graphKeys(node) {
   return keys;
 }
 
+// Grid selections live on one page. The clipboard is local to this editor
+// and snapshots generated bindings so rebinding the original cannot change it.
+let selectedTiles = [],
+  tileClipboard = null;
+function selection() {
+  if (deep || !kids()[sel]) return [];
+  return selectedTiles.length && selectedTiles.includes(sel) ? selectedTiles : [sel];
+}
+function selectTiles(indices) {
+  selectedTiles = indices;
+  sel = indices.at(-1) ?? -1;
+  deep = null;
+  drawOverlay();
+  drawInspector();
+  drawTree();
+}
+function toggleTile(i) {
+  const chosen = selection();
+  selectTiles(chosen.includes(i) ? chosen.filter((j) => j !== i) : [...chosen, i]);
+}
+function copyTiles() {
+  const tiles = selection().map((i) => kids()[i]);
+  if (!tiles.length) return;
+  const { sources, data, actions } = doc;
+  tileClipboard = structuredClone({ tiles, sources, data, actions });
+  status(tiles.length === 1 ? "Tile copied." : tiles.length + " tiles copied.");
+  tileTools();
+}
+function insertCopies(tiles, source) {
+  const draft = { ...grid(), children: [...kids()] };
+  const positions = [];
+  for (const tile of tiles) {
+    const span = spanOf(tile),
+      at = vacancy(draft, span);
+    if (!at) return status("No space for a copy. Add a row or column in Screen settings.");
+    draft.children.push({ at, span });
+    positions.push(at);
+  }
+  change(() => {
+    selectedTiles = tiles.map(
+      (tile, i) => kids().push({ ...copyPart(tile, source), at: positions[i] }) - 1
+    );
+    sel = selectedTiles.at(-1);
+  });
+  status(tiles.length === 1 ? "Tile copied to page." : tiles.length + " tiles copied to page.");
+}
+function pasteTiles() {
+  if (tileClipboard && grid() && !tryIt && !deep && !isSheet(doc.pages[page]))
+    insertCopies(tileClipboard.tiles, tileClipboard);
+}
+function tileTools(point = null) {
+  const bar = $("tile-tools"),
+    count = selection().length;
+  bar.hidden =
+    tryIt || deep != null || !grid() || isSheet(doc.pages[page]) || (!count && !tileClipboard);
+  bar.removeAttribute("style");
+  bar.replaceChildren();
+  if (bar.hidden) return;
+  const action = (label, icon, fn) => {
+    const button = el("button", { type: "button", title: label, onclick: fn }, phIcon(icon));
+    button.setAttribute("aria-label", label);
+    bar.append(button);
+  };
+  if (count) {
+    if (count > 1) bar.append(el("span", { textContent: count + " selected" }));
+    action("Copy selection", "copy", copyTiles);
+    action("Duplicate selection", "copy-simple", duplicateSelection);
+  }
+  if (tileClipboard) action("Paste tiles", "clipboard-text", pasteTiles);
+  if (count) action("Delete selection", "trash", removeSelected);
+  if (point) {
+    bar.style.position = "fixed";
+    bar.style.left = Math.max(4, Math.min(point.clientX, innerWidth - bar.offsetWidth - 8)) + "px";
+    bar.style.top = Math.max(4, Math.min(point.clientY, innerHeight - bar.offsetHeight - 8)) + "px";
+    bar.querySelector("button").focus({ preventScroll: true });
+  }
+}
+overlay.addEventListener("contextmenu", (e) => {
+  if (!doc || !grid() || tryIt || isSheet(doc.pages[page])) return;
+  const target = e.target.closest(".ne-node");
+  if (!target && !tileClipboard) return;
+  e.preventDefault();
+  const i = Number(target?.dataset.index);
+  if (!selection().includes(i)) selectTiles(target ? [i] : []);
+  tileTools(e);
+});
+document.addEventListener("pointerdown", (e) => {
+  const bar = $("tile-tools");
+  if (bar.style.position && !bar.contains(e.target)) tileTools();
+});
 function removeSelected() {
   if (deep) {
     const path = deep;
@@ -1701,12 +1792,14 @@ function removeSelected() {
   }
   if (sel < 0) return;
   change(() => {
-    const [gone] = kids().splice(sel, 1);
-    if (gone.id) forget(gone.id);
-    dropUnused(graphKeys(gone));
-    for (const inside of gone.type === "stack" ? (gone.children ?? []) : [])
-      if (inside.id) forget(inside.id);
-    peeks.delete(gone.id);
+    for (const i of [...selection()].sort((a, b) => b - a)) {
+      const [gone] = kids().splice(i, 1);
+      if (gone.id) forget(gone.id);
+      dropUnused(graphKeys(gone));
+      for (const inside of gone.type === "stack" ? (gone.children ?? []) : [])
+        if (inside.id) forget(inside.id);
+      peeks.delete(gone.id);
+    }
     if (autoArrange()) placeTiles(grid(), arrangeGrid(grid()));
     sel = -1;
     deep = null;
@@ -1715,7 +1808,7 @@ function removeSelected() {
 
 // Copy editor-owned bindings under fresh keys. Literal labels, entity IDs and
 // references to shared expert sources must survive even when they resemble IDs.
-function copyPart(original) {
+function copyPart(original, source = doc) {
   const copy = structuredClone(original);
   const visit = (n) => {
     if (n.hold_auto) {
@@ -1731,9 +1824,9 @@ function copyPart(original) {
           ? id + key.slice(from.length)
           : key;
       for (const suffix of tileSuffixes) {
-        for (const section of [doc.sources, doc.data])
-          if (Object.hasOwn(section, from + suffix))
-            section[id + suffix] = structuredClone(section[from + suffix]);
+        for (const section of ["sources", "data"])
+          if (Object.hasOwn(source[section], from + suffix))
+            doc[section][id + suffix] = structuredClone(source[section][from + suffix]);
       }
       for (const key of [...Object.keys(TYPES[n.type]?.keys ?? {}), "art", "while"])
         if (key in n) n[key] = renamed(n[key]);
@@ -1742,11 +1835,11 @@ function copyPart(original) {
         if (
           typeof key !== "string" ||
           !key.startsWith(from + ".") ||
-          !Object.hasOwn(doc.actions, key)
+          !Object.hasOwn(source.actions, key)
         )
           return key;
         const next = id + key.slice(from.length);
-        const spec = structuredClone(doc.actions[key]);
+        const spec = structuredClone(source.actions[key]);
         if (spec?.set) spec.set = renamed(spec.set);
         doc.actions[next] = spec;
         return next;
@@ -1766,15 +1859,11 @@ function duplicateSelection() {
   if (tryIt || deep || isSheet(doc.pages[page])) return;
   const tile = kids()[sel],
     here = doc.pages[page];
-  if (tile) {
-    const at = firstFree(...spanOf(tile));
-    if (!at) return status("No space for a copy. Add a row or column in Screen settings.");
-    change(() => {
-      kids().push({ ...copyPart(tile), at });
-      sel = kids().length - 1;
-    });
-    return status("Tile duplicated.");
-  }
+  if (tile)
+    return insertCopies(
+      selection().map((i) => kids()[i]),
+      doc
+    );
   change(() => {
     const id = freshPageId("page" + newId());
     const copy = {
@@ -1798,7 +1887,9 @@ function change(fn) {
   history.push(snapshot());
   if (history.length > 100) history.shift();
   future.length = 0;
+  const previousSelection = selectedTiles;
   fn();
+  if (previousSelection === selectedTiles) selectedTiles = [];
   fixGrounds();
   refresh();
   mapSoon();
@@ -2218,6 +2309,8 @@ const place = (node, box) =>
   });
 
 function drawOverlay() {
+  if (sel < 0 || deep || tryIt) selectedTiles = [];
+  tileTools();
   overlay.hidden = tryIt;
   overlay.replaceChildren();
   ghost = null;
@@ -2226,7 +2319,7 @@ function drawOverlay() {
   $("stage-hint").textContent = tryIt
     ? "Hold a tile or tap its handle for details. Press Escape to close."
     : g
-      ? "Drag to move or swap tiles. Drag an edge to resize. Choose Try panel to test controls."
+      ? "Drag to move or swap · Drag an edge to resize · Shift-click to select several"
       : isFree(rootNode())
         ? "Click to pick, Shift-click or drag round to pick several. Drags snap to edges and middles; Alt places freely, Shift keeps to one line. Arrows nudge."
         : "Click to pick a part of this page. Its layout is edited under Scene JSON.";
@@ -2254,6 +2347,8 @@ function drawOverlay() {
     node.onkeydown = (event) => {
       if (event.key !== "Enter" && event.key !== " ") return;
       event.preventDefault();
+      if (event.shiftKey) return toggleTile(i);
+      selectedTiles = [];
       sel = i;
       deep = null;
       if (matchMedia("(max-width: 900px)").matches) showLeftTab("element");
@@ -2262,15 +2357,16 @@ function drawOverlay() {
       drawTree();
       overlay.querySelector('[data-index="' + i + '"]')?.focus();
     };
-    node.dataset.sel = i === sel ? "1" : "0";
+    node.dataset.sel = selection().includes(i) ? "1" : "0";
+    node.setAttribute("aria-pressed", String(node.dataset.sel === "1"));
     place(node, geo.box(n.at[0], n.at[1], ...spanOf(n)));
-    if (i === sel)
+    if (i === sel && selection().length === 1)
       for (const edge of ["r", "b"]) {
         const bar = el("div", { className: "ne-edge" });
         bar.dataset.edge = edge;
         node.append(bar);
       }
-    if (i === sel) node.append(el("div", { className: "ne-handle" }));
+    if (i === sel && selection().length === 1) node.append(el("div", { className: "ne-handle" }));
     overlay.append(node);
   });
   updateAvailability();
@@ -2421,6 +2517,7 @@ document.addEventListener("keydown", (e) => {
 });
 
 function pickDeep(path) {
+  selectedTiles = [];
   queueMicrotask(drawTree);
   many = []; // a part picked alone; pickAlso and the marquee pick several
   sel = -1;
@@ -3111,7 +3208,7 @@ function drawTree() {
         at = [...path, i];
       const picked = deep
         ? deep.join() === at.join() || group().some((p) => p.join() === at.join())
-        : at.length === 1 && g && sel === i;
+        : at.length === 1 && g && selection().includes(i);
       const row = el("div", { className: "ne-layer" });
       row.style.paddingLeft = 4 + depth * 14 + "px";
       row.dataset.path = at.join("/");
@@ -3123,7 +3220,7 @@ function drawTree() {
             type: "button",
             className: "ne-layer-main",
             title: describe(child),
-            onclick: () => pickDeep(at),
+            onclick: (e) => (e.shiftKey && g && at.length === 1 ? toggleTile(i) : pickDeep(at)),
           },
           phIcon(layerIcon(child)),
           el("span", { textContent: describe(child) })
@@ -3515,6 +3612,7 @@ const local = (e) => {
 };
 
 overlay.addEventListener("pointerdown", (e) => {
+  if (e.button !== 0) return;
   if (e.target.closest(".ne-cell-add")) return; // a button of its own
   // A finger on something not yet picked only picks it, so a swipe still
   // scrolls the desk: what is picked can then be dragged.
@@ -3554,6 +3652,8 @@ overlay.addEventListener("pointerdown", (e) => {
     geo = cells(),
     n = kids()[index];
   if (matchMedia("(max-width: 900px)").matches) showLeftTab("element");
+  if (e.shiftKey || e.metaKey || e.ctrlKey) return toggleTile(index);
+  if (selection().length > 1) selectTiles([index]);
   if (touch && sel !== index) {
     sel = index;
     deep = null;
@@ -4004,17 +4104,14 @@ async function newPage() {
 }
 
 function addRoom(name, things, automatic = false) {
+  addRooms([{ name, things }], automatic);
+}
+
+function addRooms(rooms, automatic = true, compact = false) {
   const [cols, rows] = previewSize().grid;
   const gap = grid()?.gap;
-  const types = things.map(typeFor);
-  const pages = roomGrids(
-    cols,
-    rows,
-    types.map((type) => {
-      const [w, h] = TYPES[type].span;
-      return [Math.min(w, cols), Math.min(h, rows)];
-    })
-  );
+  let count = 0,
+    pageCount = 0;
   // A room built on a pristine draft should be the first page people see.
   // Preserve deliberately blank pages in saved panels and edited drafts.
   const reuse =
@@ -4026,27 +4123,69 @@ function addRoom(name, things, automatic = false) {
     !kids().length;
   change(() => {
     const first = reuse ? 0 : doc.pages.length;
-    for (const [i, layout] of pages.entries()) {
-      if (reuse && !i) {
-        Object.assign(doc.pages[0], gridPage(doc.pages[0].id, name, cols, rows));
-      } else
-        openNewPage(
-          gridPage(freshPageId("room"), i === 0 ? name : name + " " + (i + 1), cols, rows)
-        );
-      if (gap != null) grid().gap = gap;
-      // Preserve manual selection order in the inspector even when a large
-      // tile got its space first. Generated rooms open on their first page.
-      if (!automatic) layout.children.sort((a, b) => a.i - b.i);
-      for (const tile of layout.children)
-        putTile(types[tile.i], things[tile.i], tile.at, tile.span);
+    for (const { name, things } of rooms) {
+      count += things.length;
+      const types = things.map(typeFor);
+      const pages = roomGrids(
+        cols,
+        rows,
+        types.map((type) => {
+          const [w, h] = TYPES[type].span;
+          return [Math.min(w, cols), Math.min(h, rows)];
+        })
+      );
+      for (const [i, layout] of pages.entries()) {
+        // Fit sparse home pages to their contents. An explicit page keeps
+        // its unused cells for the next drag from the library.
+        if (compact) {
+          const items = layout.children;
+          if (
+            items.length === 4 &&
+            cols >= 2 &&
+            rows >= 2 &&
+            items.every((t) => t.span[0] === 1 && t.span[1] === 1)
+          )
+            items.forEach((t, index) => {
+              t.at = [index % 2, Math.floor(index / 2)];
+            });
+          layout.cols = Math.max(...items.map((t) => t.at[0] + t.span[0]));
+          layout.rows = Math.max(...items.map((t) => t.at[1] + t.span[1]));
+          if (layout.cols === 2 && layout.rows === 1 && rows > cols && items.length === 2) {
+            layout.cols = 1;
+            layout.rows = 2;
+            items[1].at = [0, 1];
+          }
+        }
+        if (reuse && !pageCount) {
+          Object.assign(doc.pages[0], gridPage(doc.pages[0].id, name, layout.cols, layout.rows));
+        } else
+          openNewPage(
+            gridPage(
+              freshPageId("room"),
+              i === 0 ? name : name + " " + (i + 1),
+              layout.cols,
+              layout.rows
+            )
+          );
+        if (gap != null) grid().gap = gap;
+        // Preserve manual selection order in the inspector even when a large
+        // tile got its space first. Generated rooms open on their first page.
+        if (!automatic) layout.children.sort((a, b) => a.i - b.i);
+        pageCount++;
+        for (const tile of layout.children) {
+          const thing = things[tile.i];
+          const node = putTile(types[tile.i], thing, tile.at, tile.span);
+          if (thing.related) node.related = structuredClone(thing.related);
+        }
+      }
     }
     if (automatic) page = first;
   });
   status(
     "Added " +
-      things.length +
-      (things.length === 1 ? " tile" : " tiles") +
-      (pages.length === 1 ? "." : " across " + pages.length + " pages.")
+      count +
+      (count === 1 ? " tile" : " tiles") +
+      (pageCount === 1 ? "." : " across " + pageCount + " pages.")
   );
 }
 
@@ -4110,7 +4249,8 @@ let catalogLimit = 100;
 // The optional registry request must never block a plain state search.
 let groups = new Map(),
   hiddenEntities = new Set(),
-  deviceNames = new Map();
+  deviceNames = new Map(),
+  deviceIds = new Map();
 let areaRequest = 0;
 async function registry(section) {
   const url = new URL(urls.entities, location.href);
@@ -4134,6 +4274,7 @@ async function loadAreas() {
     before = select.value;
   groups = new Map();
   deviceNames = new Map();
+  deviceIds = new Map();
   hiddenEntities = new Set(hidden);
   select.replaceChildren(new Option("All entities", ""));
   const available = new Set(ha.entities.map((e) => e.entity_id));
@@ -4144,8 +4285,12 @@ async function loadAreas() {
     const options = el("optgroup", { label });
     for (const [id, name, ids] of entries) {
       if (!ids.some((eid) => available.has(eid))) continue;
-      if (label === "Devices") for (const eid of ids) deviceNames.set(eid, name);
-      groups.set(id, { name, members: new Set(ids) });
+      if (label === "Devices")
+        for (const eid of ids) {
+          deviceNames.set(eid, name);
+          deviceIds.set(eid, id);
+        }
+      groups.set(id, { name, area: label === "Areas", members: new Set(ids) });
       options.append(new Option(name, id));
     }
     if (options.children.length) select.append(options);
@@ -4222,6 +4367,74 @@ function tileCaption(e) {
   const caption = e.domain === "light" && e.dimmable ? "Dimmer" : TYPES[typeFor(e)].name;
   return caption + " · " + state;
 }
+// Only the home shortcut curates the selection. Explicit area builds
+// always honour the visible list, including individually chosen sensors.
+const homeOrder = [
+  "light",
+  "switch",
+  "fan",
+  "cover",
+  "climate",
+  "media_player",
+  "lock",
+  "scene",
+  "vacuum",
+  "humidifier",
+  "water_heater",
+  "weather",
+  "binary_sensor",
+  "sensor",
+];
+function homeRooms(entities) {
+  const available = new Map(
+    entities
+      .filter((e) => homeOrder.includes(e.domain) && !["unknown", "unavailable"].includes(e.state))
+      .map((e) => [e.entity_id, e])
+  );
+  const rooms = [];
+  for (const { area, name, members } of groups.values()) {
+    if (!area) continue;
+    const things = [];
+    for (const id of members) {
+      const e = available.get(id);
+      if (!e) continue;
+      things.push(e);
+      available.delete(id);
+    }
+    if (!things.length) continue;
+    things.sort((a, b) => homeOrder.indexOf(a.domain) - homeOrder.indexOf(b.domain));
+    // Only fold readings when a device has one unambiguous primary control.
+    const devices = new Map();
+    for (const e of things) {
+      const device = deviceIds.get(e.entity_id);
+      if (!device) continue;
+      if (!devices.has(device)) devices.set(device, []);
+      devices.get(device).push(e);
+    }
+    const folded = new Set(),
+      related = new Map();
+    if (doc.touches === "auto")
+      for (const entries of devices.values()) {
+        const controls = entries.filter((e) => !["sensor", "binary_sensor"].includes(e.domain));
+        if (controls.length !== 1 || !["switch", "lock"].includes(controls[0].domain)) continue;
+        const readings = entries.filter((e) => e !== controls[0]).slice(0, 2);
+        if (!readings.length) continue;
+        for (const e of readings) folded.add(e);
+        related.set(
+          controls[0],
+          readings.map((e) => ({ entity: e.entity_id }))
+        );
+      }
+    rooms.push({
+      name,
+      things: things
+        .filter((e) => !folded.has(e))
+        .map((e) => (related.has(e) ? { ...e, related: related.get(e) } : e)),
+    });
+  }
+  return rooms;
+}
+
 function drawCatalog() {
   const list = $("catalog");
   const q = $("find").value.trim().toLowerCase();
@@ -4240,6 +4453,16 @@ function drawCatalog() {
   const results = q || $("show-extra").checked ? matches : filtered;
   // Only the visible selection is added. Unknown integrations remain available individually.
   const tiles = results.filter((e) => Object.hasOwn(DOMAIN_TYPE, e.domain));
+  const home = $("build-home");
+  const rooms = !group && !q && !ha.error && ha.configured ? homeRooms(filtered) : [];
+  home.hidden = !rooms.length;
+  home.textContent = "Build home · " + rooms.length + (rooms.length === 1 ? " room" : " rooms");
+  home.title =
+    "Add suggested controls by area. Skip hidden and unavailable entities. Undo together.";
+  home.onclick = () => {
+    const current = homeRooms(filtered);
+    if (current.length) addRooms(current, true, true);
+  };
   const build = $("build-room");
   build.hidden = !group || !tiles.length || !!ha.error || !ha.configured;
   build.textContent = "Create page · " + tiles.length + (tiles.length === 1 ? " tile" : " tiles");
@@ -4695,6 +4918,32 @@ function heldInput(key) {
   return null; // a list or a history: under Scene JSON
 }
 
+function suggestReplacement(node) {
+  const [domain, id] = node.entity.split(".");
+  const words = (text) =>
+    String(text)
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter((s) => s.length > 1);
+  const tokens = new Set(words(id + " " + (node.label ?? "")));
+  const candidates = ha.entities.filter(
+    (e) =>
+      e.domain === domain &&
+      e.entity_id !== node.entity &&
+      !secondaryEntity(e) &&
+      !["unavailable", "unknown"].includes(e.state) &&
+      accepts(node.type, e)
+  );
+  const score = (e) =>
+    [...new Set(words(e.entity_id.split(".")[1] + " " + e.name))].filter((w) => tokens.has(w))
+      .length;
+  candidates.sort((a, b) => score(b) - score(a));
+  return candidates.length === 1 ||
+    (candidates.length > 1 && score(candidates[0]) > score(candidates[1]))
+    ? candidates[0]
+    : null;
+}
+
 function drawInspector() {
   if (deep && !nodeAt(deep)) deep = null;
   const box = $("inspector"),
@@ -4705,9 +4954,23 @@ function drawInspector() {
   const node = !deep && host?.type === "stack" ? host.children[peekOf(host)] : host;
   const duplicate = $("duplicate");
   duplicate.hidden = !!deep || tryIt || isSheet(doc.pages[page]);
-  const label = host ? "Duplicate tile" : "Duplicate page";
+  const label =
+    selection().length > 1 ? "Duplicate tiles" : host ? "Duplicate tile" : "Duplicate page";
   duplicate.title = label + " (⌘/Ctrl+D)";
   duplicate.setAttribute("aria-label", label);
+  if (selection().length > 1) {
+    inspTitle(selection().length + " tiles", "selection");
+    return box.replaceChildren(
+      el("p", {
+        className: "ne-hint",
+        textContent:
+          "Shift-click to change the selection. Use the arrow keys to move these tiles together.",
+      }),
+      ...selection().map((i) =>
+        el("div", { className: "ne-entity" }, phIcon(layerIcon(kids()[i])), describe(kids()[i]))
+      )
+    );
+  }
   if (host && !node) return box.replaceChildren(stackSection(host));
   if (!node && isSheet(doc.pages[page])) {
     // A page a hold opens is the server's making: there is nothing here to set.
@@ -5105,6 +5368,53 @@ function drawInspector() {
       )
     );
     if (entity) shows[0].querySelector("small").dataset.entityState = entity.entity_id;
+    if (node.entity && ha.configured && !ha.error && (!entity || entity.state === "unavailable")) {
+      const suggestion = suggestReplacement(node);
+      if (suggestion)
+        shows.push(
+          el(
+            "button",
+            {
+              type: "button",
+              className: "ne-entity",
+              title: suggestion.entity_id,
+              onclick: () => bindEntity(node, suggestion),
+            },
+            phIcon("arrows-left-right"),
+            el(
+              "span",
+              {},
+              "Use " + suggestion.name + "?",
+              el("small", { textContent: "Suggested replacement · " + suggestion.entity_id })
+            )
+          )
+        );
+    }
+    if (
+      Array.isArray(node.related) &&
+      doc.touches === "auto" &&
+      (node.hold_auto || node.hold === undefined)
+    ) {
+      for (const link of node.related) {
+        if (!link?.entity) continue;
+        const reading = ha.entities.find((e) => e.entity_id === link.entity);
+        shows.push(
+          el(
+            "div",
+            { className: "ne-entity" },
+            phIcon("info"),
+            el(
+              "span",
+              {},
+              reading?.name ?? link.entity,
+              el("small", {
+                textContent: "On hold · " + (reading ? entityCaption(reading) : "Unavailable"),
+              })
+            )
+          )
+        );
+      }
+    }
     if (["value", "gauge", "state", "list", "chart"].includes(node.type)) {
       const from = doc.sources[node.bind ?? node.history] ?? doc.sources[node.history];
       shows.push(
@@ -6722,15 +7032,7 @@ function whenSection(node) {
     asIfRow.classList.add("ne-when-asif");
     // Not a <label>: a label hands a click on any of its buttons to its first one.
     rows.push(el("div", { className: "ne-field" }, "In the preview, as if", asIfRow));
-  } else
-    rows.push(
-      sentence,
-      el("p", {
-        className: "ne-says",
-        textContent:
-          "Always there. Show it or hide it by something in the house: music playing, a door open, somebody home.",
-      })
-    );
+  } else rows.push(sentence);
   rows.push(
     ex(
       field(
@@ -6754,7 +7056,7 @@ function whenSection(node) {
       )
     )
   );
-  return sec("when", "Show when", rows, key ? whenSummary(node) : "always");
+  return sec("when", "Show when", rows, key ? whenSummary(node) : "");
 }
 
 // ---- warnings --------------------------------------------------------------------
@@ -7044,6 +7346,7 @@ function sec(key, title, rows, note = "") {
 // its name and what it shows, and is wired again as the new kind.
 function become(node, type, entity) {
   const keep = { id: node.id, label: node.label };
+  const related = node.entity === entity?.entity_id ? node.related : null;
   // Where it stands goes with it: its cells on a grid, its pixels on a page drawn freely.
   for (const key of [
     "at",
@@ -7082,6 +7385,7 @@ function become(node, type, entity) {
     }
   }
   wire(node, entity ?? null);
+  if (related) node.related = related;
   if (rule && node.while) {
     doc.sources[node.while] =
       entity && node.while === liveKey(node) ? { ...rule, ha: entity.entity_id } : rule;
@@ -8436,6 +8740,23 @@ document.addEventListener("keydown", (e) => {
     wakePreview();
     return;
   }
+  if (doc && !typing && !tryIt && !deep && grid() && !isSheet(doc.pages[page])) {
+    if (e.key === "Escape" && (sel >= 0 || $("tile-tools").style.position)) return selectTiles([]);
+    if (e.metaKey || e.ctrlKey) {
+      const key = e.key.toLowerCase();
+      if (
+        key === "a" ||
+        (key === "c" && sel >= 0 && !window.getSelection()?.toString()) ||
+        (key === "v" && tileClipboard)
+      ) {
+        e.preventDefault();
+        if (e.repeat) return;
+        if (key === "a") return selectTiles(kids().map((_, i) => i));
+        if (key === "c") return copyTiles();
+        return pasteTiles();
+      }
+    }
+  }
   if (
     (e.metaKey || e.ctrlKey) &&
     e.key.toLowerCase() === "d" &&
@@ -8451,7 +8772,7 @@ document.addEventListener("keydown", (e) => {
     if (e.shiftKey) redo();
     else undo();
   }
-  if ((e.key === "Delete" || e.key === "Backspace") && !typing && (sel >= 0 || deep)) {
+  if ((e.key === "Delete" || e.key === "Backspace") && !typing && !tryIt && (sel >= 0 || deep)) {
     e.preventDefault();
     if (group().length) removeGroup();
     else removeSelected();
@@ -8474,11 +8795,15 @@ document.addEventListener("keydown", (e) => {
   ];
   if (nudge && !typing && !tryIt && sel >= 0 && grid()) {
     e.preventDefault();
-    const n = kids()[sel];
-    const at = n.at.map((v, i) => v + nudge[i]);
-    if (fits(...at, ...spanOf(n), sel))
+    const picked = selection();
+    const board = { ...grid(), children: kids().filter((_, i) => !picked.includes(i)) };
+    const positions = picked.map((index) => kids()[index].at.map((v, i) => v + nudge[i]));
+    if (positions.every((at, i) => fitsGrid(board, at, spanOf(kids()[picked[i]]))))
       change(() => {
-        n.at = at;
+        picked.forEach((index, i) => {
+          kids()[index].at = positions[i];
+        });
+        selectedTiles = [...picked];
       });
     else status("That cell is occupied or outside the page.");
     return;

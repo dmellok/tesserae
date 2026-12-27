@@ -58,6 +58,7 @@ ANY_NODE_KEYS: frozenset[str] = frozenset(
         "while",
         # the server's: "touches": "auto" reads a tile's entity (native_kit)
         "entity",
+        "related",  # additional read-only entities on the generated detail page
     }
 )
 

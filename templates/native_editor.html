@@ -209,6 +209,7 @@
             <input type="search" data-ne-find placeholder="Search by name or ID" aria-label="Search Home Assistant" autocomplete="off">
             <div class="ne-rooms" data-ne-rooms hidden>
               <select data-ne-area aria-label="Area or device"></select>
+              <button type="button" class="pbtn" data-ne-build-home hidden></button>
               <button type="button" class="pbtn" data-ne-build-room hidden></button>
             </div>
             <label class="ne-check ne-diagnostics" data-ne-diagnostics hidden><input type="checkbox" data-ne-show-extra><span data-ne-extra-label></span></label>
@@ -368,7 +369,10 @@
       <div class="cv-viewport ne-desk" id="panels-viewport">
         <div class="ne-feedback"><strong data-ne-dirty hidden>Unsaved</strong> <span data-ne-status role="status">loading…</span></div>
         <p class="ne-notice" data-ne-notice role="status" hidden></p>
-        <p class="ne-hint ne-stage-hint" data-ne-stage-hint></p>
+        <div class="ne-stage-head">
+          <p class="ne-hint ne-stage-hint" data-ne-stage-hint></p>
+          <div class="ne-tile-tools" role="group" aria-label="Tile actions" data-ne-tile-tools hidden></div>
+        </div>
         <dialog class="ne-focus" data-ne-focus aria-label="Interactive panel preview">
           <button type="button" data-ne-exit aria-label="Exit preview" title="Exit preview (Esc)"><i class="ph-bold ph-corners-in"></i></button>
         </dialog>

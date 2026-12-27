@@ -264,7 +264,7 @@
   height: 16px;
   border-radius: 50%;
   background: var(--t-accent);
-  border: 2px solid #fff;
+  border: 2px solid var(--ed-sheet);
   cursor: nwse-resize;
 }
 .ne-ghost {
@@ -931,6 +931,49 @@
 }
 .ne-desk .ne-notice {
   margin: 0;
+}
+.ne-stage-head {
+  display: grid;
+  min-height: 38px;
+  place-items: center;
+}
+.ne-stage-head:has(.ne-tile-tools:not([hidden])) .ne-stage-hint {
+  display: none;
+}
+.ne-tile-tools:not([hidden]) {
+  display: flex;
+  align-items: center;
+  background: var(--ed-sheet);
+  color: var(--t-fg);
+  border: 1px solid var(--t-border);
+  border-radius: 12px;
+  box-shadow: 0 5px 16px rgb(0 0 0 / 18%);
+  padding: 3px;
+  z-index: 20;
+}
+.ne-tile-tools span {
+  padding: 0 9px;
+  font: 600 12px var(--t-font);
+}
+.ne-tile-tools button {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  color: inherit;
+  width: 36px;
+  height: 30px;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 17px;
+}
+.ne-tile-tools button:is(:hover, :focus-visible) {
+  color: var(--t-accent);
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+.ne-tile-tools button:has(.ph-trash):is(:hover, :focus-visible) {
+  color: var(--t-warn);
 }
 .ne-stage-hint {
   margin: 0;
@@ -2336,6 +2379,7 @@ button.ne-warn-main:disabled {
     padding: 6px 10px;
     gap: 6px;
   }
+  .ne-stage-head:has(.ne-tile-tools[hidden]),
   .ne-stage-hint,
   .ne-page canvas,
   .ne-blank > i,
@@ -2400,6 +2444,7 @@ button.ne-warn-main:disabled {
   margin-left: auto;
 }
 .ne [data-ne-duplicate][hidden],
+.ne [data-ne-build-home][hidden],
 .ne [data-ne-build-room][hidden] {
   display: none;
 }
@@ -2434,6 +2479,7 @@ button.ne-warn-main:disabled {
     min-width: 0;
     min-height: 40px;
   }
+  .ne [data-ne-build-home],
   .ne [data-ne-build-room] {
     flex: none;
     min-height: 40px;
@@ -2493,6 +2539,15 @@ button.ne-warn-main:disabled {
 }
 .ne-ghost-swap::after {
   display: none;
+}
+.ne-catalog[aria-busy="true"]:empty {
+  min-height: 100px;
+  background: repeating-linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--t-fg) 5%, transparent) 0 38px,
+    transparent 38px 48px
+  );
+  border-radius: 8px;
 }
 .ne-node[data-availability]::after {
   content: attr(data-availability);

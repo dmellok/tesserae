@@ -526,7 +526,12 @@ _BUILDERS = {
 
 
 def sheet(
-    state: dict[str, Any], node_id: str, *, landscape: bool = True, ink: bool = False
+    state: dict[str, Any],
+    node_id: str,
+    *,
+    landscape: bool = True,
+    ink: bool = False,
+    related: tuple[dict[str, Any], ...] = (),
 ) -> dict[str, Any] | None:
     """Build a device window, with a read-only fallback for unfamiliar entities."""
     entity_id = str(state.get("entity_id") or "")
@@ -596,6 +601,29 @@ def sheet(
         )
     if not s.says:
         s.says.append("power" if domain in ("light", "fan") else "controls")
+    # Meter readings on a plug belong in its detail window. Related sources
+    # are always read-only, including when importing an edited scene.
+    for i, reading in enumerate(related[:2]):
+        eid = reading.get("entity_id")
+        if (
+            len(s.cards) >= 4
+            or not isinstance(eid, str)
+            or not eid.startswith(("sensor.", "binary_sensor."))
+        ):
+            continue
+        attrs = reading.get("attributes") or {}
+        label = str(attrs.get("friendly_name") or eid)
+        unit = attrs.get("unit_of_measurement")
+        s.add(
+            {
+                "type": "value" if unit else "state",
+                "label": label,
+                **({"unit": str(unit)} if unit else {}),
+                "icon": "info",
+                "bind": s.key(f"related_{i}", "—", {"ha": eid, "lock_status": True}),
+            },
+            label,
+        )
     if len(s.cards) == 1 and state.get("last_changed"):
         s.add(
             {
@@ -943,7 +971,13 @@ def auto_map(
         drop_sheet(scene, node_id)
         node.pop("hold", None)
         node.pop("hold_auto", None)
-        made = sheet(state, node_id, landscape=landscape, ink=ink)
+        links = node.get("related")
+        readings = tuple(
+            states.get(link["entity"], {"entity_id": link["entity"]})
+            for link in (links[:2] if isinstance(links, list) else [])
+            if isinstance(link, dict) and isinstance(link.get("entity"), str)
+        )
+        made = sheet(state, node_id, landscape=landscape, ink=ink, related=readings)
         if made is None:
             continue
         if isinstance(node.get("accent"), str):
