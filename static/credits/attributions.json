@@ -154,10 +154,16 @@
    "used_for": "Measured Spectra 6 and ACeP palettes behind the calibrated colour presets"
   },
   {
-   "name": "varanu5, PicPak 4.2\" BWRY calibration",
+   "name": "varanu5, PicPak calibration and Photo mode",
    "licence": "Contributed",
    "url": "https://github.com/varanu5",
-   "used_for": "The measured black, white, red and yellow palette for PicPak panels"
+   "used_for": "Four-colour calibration, 5s and 10s fast refresh modes, 16-shade profile adaptation, PicPak firmware and Tesserae integration"
+  },
+  {
+   "name": "Janos P Toth, original DBS encoder and panel measurements",
+   "licence": "MIT",
+   "url": "https://github.com/dmellok/tesserae/blob/main/app/chroma/dbs.py",
+   "used_for": "Perceptual dot search and measured colour data used in Photo mode"
   },
   {
    "name": "Bernhard Bablok, starter dashboards",

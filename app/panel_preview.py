@@ -36,6 +36,13 @@ def render_panel_preview(
         with Image.open(io.BytesIO(artifact)) as image:
             preview = image.convert("RGB")
     else:
+        photo_panel = None
+        if base_id == "esp32_bin" and settings.get("_picpak_chroma"):
+            from app.chroma.picpak import swatches, unpack
+
+            # The header identifies the physical mapping shared by several calibrations.
+            _, artifact = unpack(artifact)
+            photo_panel = settings["_picpak_chroma"]["panel"]
         pixels = width * height
         bits = len(artifact) * 8 // pixels
         if bits not in (1, 2, 4) or len(artifact) * 8 != pixels * bits:
@@ -44,7 +51,9 @@ def render_panel_preview(
         shifts = np.arange(8 - bits, -1, -bits, dtype=np.uint8)
         values = ((packed[:, None] >> shifts) & ((1 << bits) - 1)).ravel()
         gamut = canonicalise_gamut(panel.gamut)
-        if gamut.startswith("gray_"):
+        if photo_panel:
+            palette = [tuple(bytes.fromhex(value[1:])) for value in swatches(photo_panel)]
+        elif gamut.startswith("gray_"):
             # Eight-grey clients halve the sparse 4-bit wire values to 0..7.
             palette = [(round(index * 255 / ((1 << bits) - 1)),) * 3 for index in range(1 << bits)]
             colours = palette_for_gamut(gamut)

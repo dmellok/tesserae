@@ -27,7 +27,8 @@
 {% set is_calibration = True %}
 {% include '_device_page_head.html' %}
 
-{% if section.calibration_picture_quality %}
+{% set photo_mode = chroma and chroma.mode == 'photo' %}
+{% if not photo_mode and section.calibration_picture_quality %}
 <form method="post" action="{{ section.combined_endpoint }}"
       id="{{ _combined_form_id }}" class="device-combined-form" data-dirty-form></form>
 <input type="hidden" name="_active_tab" value="calibration" form="{{ _combined_form_id }}">
@@ -40,6 +41,102 @@
 <div class="dx-devpage-main dx-devpage-main--full" id="{{ section.id }}"
      data-device-card data-device-id="{{ section.device_id }}">
 
+  {% if chroma %}
+  <section class="dx-section-card dx-devsec" id="picpak-display" data-devsec>
+    <header class="dx-section-head">
+      <span class="dx-section-icon" aria-hidden="true"><i class="ph ph-images"></i></span>
+      <div class="dx-section-titleblock">
+        <h3 class="dx-section-title">PicPak display mode</h3>
+        <p class="dx-section-desc">Photo mode uses Perceptual DBS and a fixed refresh sequence. {% if chroma.speed is defined %}The selected mode also applies to built-in screens after the PicPak checks in.{% else %}In four-colour mode, the PicPak uses its configured refresh speed.{% endif %}</p>
+      </div>
+    </header>
+    <div class="dx-section-body">
+      <form class="form" method="post" action="{{ url_for('auth.picpak_chroma_save', instance_id=section.device_id) }}">
+        <div class="dx-picpak-options">
+          <label class="dx-palette-picker-label" for="picpak-mode">Display mode</label>
+          <select class="input" id="picpak-mode" name="mode">
+            {% if chroma.speed is defined %}
+            {% for value, label in (("native", "Native"), ("5s", "5 s"), ("10s", "10 s")) %}
+            <option value="{{ value }}" {% if chroma.speed == value %}selected{% endif %}>4 Colors · {{ label }}</option>
+            {% endfor %}
+            {% else %}
+            <option value="standard" {% if not photo_mode %}selected{% endif %}>4 Colors</option>
+            {% endif %}
+            <option value="photo" {% if not chroma.available %}disabled{% endif %} {% if photo_mode %}selected{% endif %}>{% if chroma.speed is defined %}Chroma 16 · Photo{% else %}16 Colors · Photo{% endif %} (~30 s)</option>
+          </select>
+        </div>
+        {% if not chroma.available %}
+        <p class="field-help" role="status">{{ chroma.compiler_help }}</p>
+        {% endif %}
+        <div id="picpak-photo" {% if not photo_mode %}hidden{% endif %}>
+          <div class="dx-picpak-options">
+            <label class="dx-palette-picker-label" for="picpak-panel">Colour calibration</label>
+            <select class="input" id="picpak-panel" name="panel" aria-describedby="picpak-profile-help">
+              {% for profile in chroma.swatches %}
+              <option value="{{ profile }}" {% if chroma.panel == profile %}selected{% endif %}>Profile {{ profile }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="dx-hint-band" id="picpak-profile-help">
+            <i class="ph ph-info" aria-hidden="true"></i>
+            <p><strong>Start with Profile A.</strong> If colours look too dark or washed out, try the same photo with <strong>Profile B or C</strong>.</p>
+          </div>
+          {% for profile, colors in chroma.swatches.items() %}
+          <div data-picpak-profile="{{ profile }}" {% if profile != chroma.panel %}hidden{% endif %}>
+            <p class="device-subhead">Profile {{ profile }} · 16 shades</p>
+            <div class="dx-palette-colors-grid">
+              {% for color in colors %}
+              <div class="dx-palette-color-cell">
+                <span class="dx-palette-color-name">{{ loop.index }}</span>
+                <span class="dx-picpak-swatch" style="background-color:{{ color }}"></span>
+                <span class="dx-palette-color-hex">{{ color }}</span>
+              </div>
+              {% endfor %}
+            </div>
+          </div>
+          {% endfor %}
+          <div class="dx-picpak-adjustments">
+            <p class="device-subhead">Photo adjustments</p>
+            <button type="button" class="button ghost" id="picpak-reset-adjustments">
+              <i class="ph ph-arrow-counter-clockwise" aria-hidden="true"></i> Reset adjustments
+            </button>
+          </div>
+          <div class="dx-tone-grid">
+            {% for key, label, low, high in [('exposure', 'Exposure', -100, 100), ('contrast', 'Contrast', 0, 200), ('saturation', 'Saturation', 0, 200)] %}
+            <label class="dx-tone-slider">
+              <span class="dx-tone-label">{{ label }}</span>
+              <input type="range" name="{{ key }}" min="{{ low }}" max="{{ high }}" value="{{ chroma[key] }}"
+                     data-default="{{ chroma.defaults[key] }}">
+              <output class="dx-tone-value">{{ chroma[key] }}</output>
+            </label>
+            {% endfor %}
+          </div>
+          <div class="dx-picpak-options">
+            <label for="picpak-source">Preview source</label>
+            <select class="input" id="picpak-source" name="source">
+              <option value="swatches">Palette swatches</option>
+              <option value="latest">Last sent image</option>
+            </select>
+          </div>
+          <p class="field-help" id="picpak-swatch-help" hidden>Shades 1–16 run left to right, starting at the top. Swatches skip photo adjustments and dithering.</p>
+          <div class="dx-pattern-actions">
+            <button type="button" class="button" id="picpak-preview">Preview</button>
+            <button type="button" class="button primary" id="picpak-send" {% if not photo_mode %}disabled{% endif %}>Send to panel</button>
+          </div>
+          {% if not photo_mode %}<p class="field-help">Save Chroma 16 before sending to the panel.</p>{% endif %}
+          <span role="status" id="picpak-status"></span>
+          <div><img id="picpak-image" alt="Photo mode preview" hidden></div>
+        </div>
+        <div id="picpak-apply" {% if not photo_mode %}hidden{% endif %}>
+          <p class="field-help">Saving applies to future images. It won’t refresh the display.</p>
+          <button type="submit" class="button primary">Save display settings</button>
+        </div>
+      </form>
+    </div>
+  </section>
+  {% endif %}
+
+  {% if not photo_mode %}
   {# COLOUR TEST PATTERNS #}
   {% if section.test_pattern_endpoint and section.test_patterns %}
   <section class="dx-section-card dx-devsec" id="patterns" data-devsec>
@@ -361,6 +458,7 @@
       <p class="dx-empty-help">This display's renderer exposes no colour controls.</p>
     </div>
   </div>
+  {% endif %}
   {% endif %}
 
 </div>

@@ -144,8 +144,15 @@ def transform(png_bytes: bytes, *, panel: Panel, settings: dict[str, Any]) -> by
             # differ.
             img = fit_to_panel(img, target_w=native_w, target_h=native_h, scale=fit, bg="white")
     # Per-device underscan: inset content so it clears a physical mat/bezel.
-    if panel.underscan:
+    # Indexed swatches already have an inset. Resampling would blend the shade IDs.
+    if panel.underscan and not (settings.get("_picpak_chroma") or {}).get("swatches"):
         img = underscan_image(img, underscan=panel.underscan)
+    if settings.get("_picpak_chroma"):
+        from app.chroma.picpak import encode
+
+        if panel.gamut != "bwry_4" or (native_w, native_h) != (400, 300):
+            raise ValueError("Chroma requires the PicPak 400 × 300 BWRY panel")
+        return encode(img, settings["_picpak_chroma"], vflip=panel.vflip)
     # v0.69.16: panels whose hardware scans bottom-to-top (PicPak
     # 4-colour BWRY, and any successor with the same UC81xx-class
     # driver quirk) need the row order reversed before pack so the

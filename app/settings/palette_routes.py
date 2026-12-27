@@ -20,6 +20,7 @@ from flask import Response as FlaskResponse
 from flask import current_app, flash, redirect, request, url_for
 from werkzeug.wrappers import Response
 
+from app.device_loader import Device
 from app.palette_profiles import (
     BUNDLED_PROFILES,
     PaletteProfile,
@@ -29,7 +30,7 @@ from app.palette_profiles import (
     slugify,
 )
 
-from ._shared import bp, devices, settings_store
+from ._shared import bp, device_status, devices, push_manager, settings_store
 
 
 def _profile_store() -> PaletteProfileStore:
@@ -56,6 +57,132 @@ def _redirect_to_calibration(instance_id: str) -> Response:
 
 def _now_iso() -> str:
     return datetime.now(UTC).replace(microsecond=0).isoformat()
+
+
+def _picpak_test(device: Device, updated: dict[str, Any], pattern: str, send: bool) -> Response:
+    from app.chroma.picpak import swatch_chart
+    from app.panel import device_panel
+    from app.panel_preview import render_panel_preview
+
+    from ._shared import renderers
+
+    target = device_panel(device)
+    renderer = renderers().get("esp32_bin")
+    if target is None or renderer is None:
+        return FlaskResponse("PicPak renderer unavailable", status=404)
+    fit = None
+    if pattern == "swatches":
+        updated = dict(updated, swatches=True)
+        source = swatch_chart(updated["panel"], target.w, target.h, target.underscan)
+    elif pattern == "latest":
+        previous = push_manager().picpak_source(device.id)
+        if previous is None:
+            return FlaskResponse("Send an image first or choose Palette swatches.", status=404)
+        digest, fit = previous
+        path = Path(current_app.config["DATA_ROOT"]) / "core" / "renders" / f"{digest}.png"
+        try:
+            source = path.read_bytes()
+        except FileNotFoundError:
+            return FlaskResponse("Image unavailable. Try Palette swatches.", status=404)
+    else:
+        return FlaskResponse("Unknown preview source.", status=400)
+    if send:
+        result = push_manager().push_image(
+            source,
+            source_label=f"test-pattern:chroma-{pattern}:{device.id}",
+            device_id=device.id,
+            fit=fit,
+            picpak_test=updated,
+        )
+        if result.status != "sent":
+            return FlaskResponse(
+                "Could not send the pattern. Check the device settings.", status=503
+            )
+        return FlaskResponse("Sent to panel. Wake the PicPak to fetch it.", mimetype="text/plain")
+    png = render_panel_preview(
+        source,
+        renderer=renderer,
+        panel=target,
+        settings={"_picpak_chroma": updated, "image_fit": fit},
+    )
+    return FlaskResponse(png, mimetype="image/png", headers={"Cache-Control": "no-store"})
+
+
+@bp.post("/settings/devices/<instance_id>/picpak-chroma")
+def picpak_chroma_save(instance_id: str) -> Response:
+    from app.chroma import LIMITS, check_encoder, picpak
+
+    device = devices().get(instance_id)
+    if device is None or not picpak.supported(device, device_status().get(instance_id) or {}):
+        return FlaskResponse("PicPak photo mode unavailable", status=404)
+    values = picpak.options(settings_store(), instance_id)
+    updated = dict(values)
+    mode = request.form.get("mode")
+    reported = picpak.display(device_status()[instance_id].get("parsed") or {})
+    speed = None
+    if reported is not None and mode in picpak.SPEEDS:
+        speed = picpak.SPEEDS.index(mode)
+        mode = "photo" if speed == 3 else "standard"
+    elif reported is not None and mode == "standard":
+        speed = 2
+    panel = request.form.get("panel")
+    if mode not in ("standard", "photo") or panel not in picpak.WIRE_PANEL:
+        return FlaskResponse("Invalid PicPak mode or panel", status=400)
+    preview = request.form.get("preview") == "1"
+    send = request.form.get("send") == "1"
+    if send and (preview or values["mode"] != "photo"):
+        return FlaskResponse("Save Chroma 16 before sending to the panel.", status=409)
+    if mode == "standard":
+        if preview or send:
+            return FlaskResponse("Select Photo mode to preview", status=400)
+        updated["mode"] = mode
+    else:
+        updated.update(mode=mode, panel=panel)
+    for name, (low, high) in LIMITS.items():
+        if mode == "photo" and name in request.form:
+            number = request.form.get(name, type=int)
+            if number is None or not low <= number <= high:
+                return FlaskResponse("Invalid photo adjustment", status=400)
+            updated[name] = number
+    test = preview or send
+    pattern = request.form.get("source", "swatches")
+    if mode == "photo" and not (test and pattern == "swatches"):
+        try:
+            check_encoder()
+        except RuntimeError as exc:
+            current_app.logger.warning("PicPak encoder unavailable", exc_info=True)
+            if test:
+                return FlaskResponse(str(exc), status=503)
+            flash(str(exc), "error")
+            return _redirect_to_calibration(instance_id)
+    if test:
+        return _picpak_test(device, updated, pattern, send)
+    from app.device_service import CONFIG_SAVE_LOCK
+
+    with CONFIG_SAVE_LOCK:
+        changes: dict[str, Any] = {}
+        values = picpak.options(settings_store(), instance_id)
+        if mode == "standard":
+            updated = dict(values, mode="standard")
+        if updated != values:
+            changes["picpak_chroma"] = updated
+        display = picpak.saved_display(settings_store(), instance_id) or reported
+        if display is not None:
+            old, rev = display
+            if speed is None:
+                speed = picpak.speed_for_mode(mode, old)
+            if speed != old:
+                if rev >= picpak.MAX_REVISION:
+                    return FlaskResponse("Display revision exhausted", status=409)
+                changes.update(picpak_mode=speed, picpak_rev=rev + 1)
+        if changes:
+            settings_store().update_item("devices", instance_id, changes)
+    if "picpak_chroma" in changes:
+        push_manager().invalidate_picpak(instance_id, format_changed=mode != values["mode"])
+    if "picpak_mode" in changes:
+        picpak.publish_display(current_app, device)
+    flash("PicPak display settings saved.", "ok")
+    return _redirect_to_calibration(instance_id)
 
 
 @bp.post("/settings/devices/<instance_id>/palette/apply")
