@@ -63,10 +63,23 @@ def test_paper_names_its_colours_since_it_cannot_show_them() -> None:
     assert [o["value"] for o in warmth] == [2700, 4000, 6000]
 
 
-def test_a_tile_whose_tap_says_everything_gets_no_page() -> None:
-    assert native_kit.sheet(PLUG, "n1") is None
-    assert native_kit.sheet({"entity_id": "switch.kettle", "state": "on"}, "n1") is None
-    assert native_kit.sheet({"entity_id": "sensor.mode", "state": "eco"}, "n1") is None
+def test_simple_controls_and_read_only_devices_get_a_window() -> None:
+    made = native_kit.sheet(PLUG, "n1")
+    assert made and made["page"]["modal"] and "n1_more.level" not in made["actions"]
+    made = native_kit.sheet({"entity_id": "switch.kettle", "state": "on"}, "n1")
+    assert made and made["actions"]["n1_more.tap"]["off"] == "switch.turn_off"
+    for entity in ("sensor.mode", "lock.door", "alarm_control_panel.home", "binary_sensor.latch"):
+        made = native_kit.sheet(
+            {
+                "entity_id": entity,
+                "state": "unavailable",
+                "last_changed": "2026-01-01T00:00:00+00:00",
+            },
+            "n1",
+        )
+        assert made and made["page"]["modal"] and not made["actions"]
+        assert made["sources"]["n1_more_changed"]["elapsed"]
+        assert made["sources"]["n1_more_status"]["ha"] == entity
 
 
 def test_a_player_s_volume_is_scaled_for_home_assistant() -> None:
@@ -149,27 +162,30 @@ def _scene() -> dict[str, Any]:
 def test_tiles_are_given_their_holds_and_a_chosen_one_is_left_alone() -> None:
     scene = _scene()
     states = {"light.sofa": LAMP, "light.plug": PLUG}
-    assert native_kit.auto_map(scene, states) == ["n1"]
+    assert native_kit.auto_map(scene, states) == ["n1", "n2"]
     tiles = scene["pages"][0]["root"]["children"]
     assert tiles[0]["hold"] == {"opens": "n1_more", "mark": True} and tiles[0]["hold_auto"] is True
-    assert "hold" not in tiles[1]
+    assert tiles[1]["hold"]["opens"] == "n2_more"
     assert tiles[2]["hold"] == {"action": "n3.scene"}
     assert tiles[3]["hold"] is False
-    assert [p["id"] for p in scene["pages"]] == ["home", "n1_more"]
+    assert [p["id"] for p in scene["pages"]] == ["home", "n1_more", "n2_more"]
     # Doing it again changes nothing: the page is rebuilt, not added twice.
     once = copy.deepcopy(scene)
-    assert native_kit.auto_map(scene, states) == ["n1"]
+    assert native_kit.auto_map(scene, states) == ["n1", "n2"]
     assert scene == once
-    # A lamp that has lost its colours loses its page, and what the page owned.
+    # A lamp that loses its colours keeps its power controls only.
     native_kit.auto_map(scene, {"light.sofa": {**PLUG, "entity_id": "light.sofa"}})
-    assert [p["id"] for p in scene["pages"]] == ["home"]
-    assert not [k for part in ("sources", "actions", "data") for k in scene[part] if "_more" in k]
-    assert "hold" not in scene["pages"][0]["root"]["children"][0]
+    assert {p["id"] for p in scene["pages"]} == {"home", "n1_more", "n2_more"}
+    assert {k for k in scene["actions"] if k.startswith("n1_more.")} == {"n1_more.tap"}
+    assert "n1_more_hue" not in scene["data"] and "n1_more_hue" not in scene["sources"]
 
 
 def test_a_tile_keeps_what_it_has_while_home_assistant_is_away() -> None:
     scene = _scene()
     native_kit.auto_map(scene, {"light.sofa": LAMP})
+    # The missing plug still has a read-only status window.
+    assert scene["sources"]["n2_more_status"]["ha"] == "light.plug"
+    assert not any(key.startswith("n2_more.") for key in scene["actions"])
     before = copy.deepcopy(scene)
     assert native_kit.auto_map(scene, {}) == []
     assert scene == before

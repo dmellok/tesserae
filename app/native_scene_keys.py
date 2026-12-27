@@ -403,5 +403,5 @@ DOCUMENT_KEYS: frozenset[str] = frozenset(
 
 # Keys of a page.
 PAGE_KEYS: frozenset[str] = frozenset(
-    {"id", "root", "title", "title_bind", "detail", "hidden", "pad", "background"}
+    {"id", "root", "title", "title_bind", "detail", "modal", "hidden", "pad", "background"}
 )

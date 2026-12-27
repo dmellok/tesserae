@@ -469,12 +469,12 @@ const DOMAIN_TYPE = {
   switch: "toggle",
   input_boolean: "toggle",
   siren: "toggle",
-  lock: "toggle",
+  lock: "state",
   cover: "actions",
   valve: "actions",
   vacuum: "actions",
   lawn_mower: "actions",
-  alarm_control_panel: "actions",
+  alarm_control_panel: "state",
   timer: "actions",
   sensor: "value",
   counter: "value",
@@ -538,7 +538,7 @@ function printerParts(entity) {
 const typeFor = (e) =>
   e.domain === "sensor" && /print/.test(e.entity_id) && printerParts(e)
     ? "print"
-    : e.domain === "sensor" && Number.isNaN(Number(e.state))
+    : e.domain === "sensor" && !e.unit && Number.isNaN(Number(e.state))
       ? "state"
       : (DOMAIN_TYPE[e.domain] ?? "state");
 
@@ -553,19 +553,28 @@ const leastOf = (type, g) => {
 // The kinds of entity a component is made for: they lead the picker when it is
 // opened from that component. Any entity can still be chosen.
 const ACCEPTS = {
-  toggle: ["switch", "input_boolean", "light", "fan", "lock", "siren", "humidifier", "automation"],
+  toggle: ["switch", "input_boolean", "light", "fan", "siren", "humidifier", "automation"],
   light: ["light", "fan", "humidifier"],
   value: ["sensor", "counter", "number", "input_number"],
   chart: ["sensor", "number", "input_number"],
   print: ["sensor"],
   gauge: ["sensor", "number", "input_number"],
-  state: ["binary_sensor", "person", "device_tracker", "sun", "update", "sensor"],
+  state: [
+    "lock",
+    "alarm_control_panel",
+    "binary_sensor",
+    "person",
+    "device_tracker",
+    "sun",
+    "update",
+    "sensor",
+  ],
   slider: ["number", "input_number", "light", "fan", "cover", "humidifier"],
   climate: ["climate", "water_heater"],
   media: ["media_player"],
   weather: ["weather"],
   button: ["scene", "script", "button", "input_button", "automation"],
-  actions: ["cover", "valve", "vacuum", "lawn_mower", "alarm_control_panel", "timer"],
+  actions: ["cover", "valve", "vacuum", "lawn_mower", "timer"],
   chips: ["select", "input_select", "climate", "fan"],
   image: ["camera", "image", "media_player", "person"],
   list: ["todo", "calendar"],
@@ -627,12 +636,6 @@ const KEYSETS = {
   valve: ["drop", ["arrow-up", "open_valve"], ["arrow-down", "close_valve"]],
   vacuum: ["robot", ["play", "start"], ["pause", "pause"], ["house", "return_to_base"]],
   lawn_mower: ["leaf", ["play", "start_mowing"], ["pause", "pause"], ["house", "dock"]],
-  alarm_control_panel: [
-    "shield-check",
-    ["shield-check", "alarm_arm_away"],
-    ["house", "alarm_arm_home"],
-    ["lock-open", "alarm_disarm"],
-  ],
   timer: ["timer", ["play", "start"], ["pause", "pause"], ["x", "cancel"]],
 };
 // The icon a reading or a state gets from what Home Assistant says it is of.
@@ -994,9 +997,28 @@ function normalise() {
 }
 
 const owns = (id, key) => key === id || key.startsWith(id + "_") || key.startsWith(id + ".");
+const tileSuffixes = new Set([
+  "",
+  "_art",
+  "_color",
+  "_live",
+  ...Object.values(TYPES).flatMap((t) => Object.values(t.keys ?? {}).map(([suffix]) => suffix)),
+]);
 function forget(id, parts = ["data", "sources", "actions"]) {
   for (const part of parts)
-    for (const k of Object.keys(doc[part])) if (owns(id, k)) delete doc[part][k];
+    for (const k of Object.keys(doc[part])) {
+      if (!owns(id, k)) continue;
+      // Only generated key names belong to this tile. Expert scenes can
+      // contain independent siblings like lamp and lamp_other.
+      const suffix = k.slice(id.length);
+      if (
+        owns(id + "_more", k) ||
+        (part === "actions"
+          ? /^\.(tap|set|level|next|previous|pick|tick|k\d+)$/.test(suffix)
+          : tileSuffixes.has(suffix))
+      )
+        delete doc[part][k];
+    }
   // The page its hold opened was the server's making for this node: it goes too.
   if (parts.includes("data")) dropSheet(id);
 }
@@ -1013,6 +1035,8 @@ function dropSheet(id) {
   const at = doc.pages.findIndex((p) => p.id === id + "_more");
   if (at < 0) return;
   doc.pages.splice(at, 1);
+  for (const part of ["data", "sources", "actions"])
+    for (const key of Object.keys(doc[part])) if (owns(id + "_more", key)) delete doc[part][key];
   if (page >= at && page > 0) page--;
 }
 
@@ -1089,11 +1113,7 @@ function holdField(node) {
   const says = el("small", {
     className: "ne-touch-says",
     textContent:
-      select.value === "=auto"
-        ? row?.hold
-          ? `${row.hold}.`
-          : "Nothing more to show for this one: a tap says it all."
-        : "",
+      select.value === "=auto" ? (row?.hold ? `${row.hold}.` : "Waiting for device details.") : "",
   });
   const parts = [field("A hold", select), says];
   if (node.hold_auto && node.hold?.opens)
@@ -1101,14 +1121,14 @@ function holdField(node) {
       el("button", {
         type: "button",
         className: "btn",
-        textContent: "See the page it opens",
+        textContent: "Preview device controls",
         onclick: () => {
           const at = doc.pages.findIndex((p) => p.id === node.hold.opens);
           if (at < 0) return;
-          page = at;
-          sel = -1;
-          deep = null;
-          refresh();
+          if (!tryIt) $("try").click();
+          tn._tnw_show_page(at);
+          wakePreview();
+          canvas.focus();
         },
       })
     );
@@ -1178,6 +1198,21 @@ function touchParts() {
 
 // How much, for the kinds that have a level: the attribute it is read from,
 // the service that sets it and under which name, and what full is.
+function accepts(type, entity) {
+  const d = entity.domain;
+  if (type === "state") return ACCEPTS.state.includes(d) || !DOMAIN_TYPE[d];
+  if (!ACCEPTS[type]?.includes(d)) return false;
+  if (type === "slider") {
+    if (d === "light") return entity.dimmable;
+    if (d === "fan") return entity.has_percentage;
+    if (d === "cover") return entity.has_position;
+  }
+  if (type === "chips" && d === "fan") return entity.has_presets;
+  if (d === "sensor" && ["value", "chart", "gauge"].includes(type))
+    return Boolean(entity.unit) || Number.isFinite(Number(entity.state));
+  return true;
+}
+
 const LEVELS = {
   light: ["brightness", "light.turn_on", "brightness_pct", 255],
   fan: ["percentage", "fan.set_percentage", "percentage", 0],
@@ -1189,7 +1224,55 @@ const LEVELS = {
 function wire(node, entity) {
   const T = TYPES[node.type],
     id = node.id;
+  const old = ha.entities.find((e) => e.entity_id === node.entity);
+  const autoLabel =
+    !node.label ||
+    node.label === T.node.label ||
+    node.label === old?.name ||
+    node.label === node.entity;
+  const rule = node.while === liveKey(node) ? doc.sources[node.while] : null;
+  if (node.hold_auto) {
+    dropSheet(id);
+    delete node.hold;
+    delete node.hold_auto;
+  }
+  if (node.entity) {
+    if (autoLabel) node.label = T.node.label;
+    if (
+      [
+        "lock",
+        "shield-check",
+        "fan",
+        "drop",
+        CLASS_ICON[old?.device_class],
+        DOMAIN_ICON[old?.domain],
+      ].includes(node.icon)
+    )
+      node.icon = T.node.icon;
+    if (
+      (node.on === "Locked" && node.off === "Unlocked") ||
+      (node.on === "Open" && node.off === "Closed")
+    ) {
+      delete node.on;
+      delete node.off;
+    }
+    if (node.unit === old?.unit || node.type === "slider") {
+      if (T.node.unit) node.unit = T.node.unit;
+      else delete node.unit;
+    }
+    if (["slider", "climate", "light"].includes(node.type))
+      for (const prop of ["min", "max", "step"]) delete node[prop];
+  }
   forget(id, ["sources", "actions"]);
+  if (rule) {
+    if (entity) doc.sources[node.while] = { ...rule, ha: entity.entity_id };
+    else delete node.while;
+  }
+  if (node.accent === "@" + id + "_color") {
+    if (entity?.domain === "light")
+      doc.sources[id + "_color"] = { ha: entity.entity_id, attribute: "rgb_color", as: "color" };
+    else delete node.accent;
+  }
   for (const [prop, [suffix, held]] of Object.entries(T.keys ?? {})) {
     node[prop] = id + suffix;
     if (!(node[prop] in doc.data)) doc.data[node[prop]] = held;
@@ -1217,7 +1300,18 @@ function wire(node, entity) {
     src(suffix, { attribute: level[0], ...(level[3] ? { percent_of: level[3] } : {}) });
   if (entity) {
     node.entity = eid;
-    if (T.node.label === node.label || !node.label) node.label = entity.name;
+    if (autoLabel) node.label = entity.name;
+    const bounds =
+      d === "climate" || d === "water_heater"
+        ? ["min_temp", "max_temp", "target_temp_step"]
+        : d === "humidifier"
+          ? ["min_humidity", "max_humidity"]
+          : ["min", "max", "step"];
+    if (["slider", "climate", "light"].includes(node.type)) {
+      bounds.forEach((attr, index) => {
+        if (Number.isFinite(entity[attr])) node[["min", "max", "step"][index]] = entity[attr];
+      });
+    }
     const icon = CLASS_ICON[entity.device_class] ?? DOMAIN_ICON[d];
     if (icon && node.icon === T.node.icon && ["value", "state", "gauge"].includes(node.type))
       node.icon = icon;
@@ -1231,7 +1325,14 @@ function wire(node, entity) {
       }
       break;
     case "state":
-      if (entity) src("", {});
+      if (entity) {
+        const sensitive = d === "lock" || d === "alarm_control_panel";
+        src("", sensitive ? { lock_status: true } : {});
+        if (sensitive) {
+          doc.data[id] = "unavailable";
+          node.icon = d === "lock" ? "lock" : "shield-check";
+        }
+      }
       break;
     case "chart":
       if (entity) {
@@ -1245,18 +1346,7 @@ function wire(node, entity) {
         node.action = act("tap", { set: id });
         break;
       }
-      if (d === "lock") {
-        src("", { on_state: "locked" });
-        node.on = "Locked";
-        node.off = "Unlocked";
-        node.icon = "lock";
-        node.action = act("tap", {
-          ha: "lock.lock",
-          on: "lock.lock",
-          off: "lock.unlock",
-          entity_id: eid,
-        });
-      } else if (d === "cover") {
+      if (d === "cover") {
         src("", { on_state: "open" });
         node.on = "Open";
         node.off = "Closed";
@@ -1282,7 +1372,7 @@ function wire(node, entity) {
         node.action_level = act("level", { set: id + "_level" });
         break;
       }
-      const level = LEVELS[d];
+      const level = accepts("slider", entity) ? LEVELS[d] : null;
       src("", {});
       node.action = act("tap", {
         ha: `${d}.toggle`,
@@ -1307,12 +1397,12 @@ function wire(node, entity) {
       if (!entity) node.action = act("set", { set: id });
       else if (level) {
         levelSource("", level);
-        node.max = 100;
+        node.max ??= 100;
         node.unit = "%";
         node.action = act("set", { ha: level[1], entity_id: eid, value_key: level[2] });
       } else {
         src("", {});
-        if (entity.unit) node.unit = entity.unit;
+        node.unit = entity.unit ?? "";
         node.action = act("set", { ha: `${d}.set_value`, entity_id: eid, value_key: "value" });
       }
       break;
@@ -1444,10 +1534,66 @@ function wire(node, entity) {
   }
 }
 
+// Offer conversion explicitly. An incompatible entity must never inherit the
+// old service, and a cancelled replacement must leave the document untouched.
+function bindEntity(node, entity) {
+  const type = accepts(node.type, entity) ? node.type : typeFor(entity);
+  const convert = type !== node.type;
+  const previous = ha.entities.find((e) => e.entity_id === node.entity);
+  const oldName = previous?.name ?? node.entity ?? node.label ?? TYPES[node.type].name;
+  if (convert && node.at && grid()) {
+    const [w, h] = leastOf(type, grid());
+    if (!fits(...node.at, w, h, kids().indexOf(node)))
+      return status("Make room for this control before replacing it.");
+  }
+  const replacing = node.entity && node.entity !== entity.entity_id;
+  if (
+    (replacing || convert || node.widget) &&
+    !window.confirm(
+      "Replace " +
+        oldName +
+        " (" +
+        TYPES[node.type].name +
+        ") with " +
+        entity.name +
+        " (" +
+        TYPES[type].name +
+        ")?\n" +
+        entity.entity_id +
+        "\nThe tile’s generated values and actions will be replaced."
+    )
+  )
+    return;
+  const renamed =
+    replacing && node.label && node.label !== oldName && node.label !== TYPES[node.type].node.label;
+  const keepLabel =
+    renamed &&
+    window.confirm(
+      "Keep the custom label “" + node.label + "”? Cancel to use “" + entity.name + "”."
+    );
+  change(() => {
+    if (replacing && !keepLabel) node.label = entity.name;
+    if (convert) become(node, type, entity);
+    else wire(node, entity);
+  });
+}
+
+// Drag preview, cell picker and insertion share the same footprint. Only
+// an explicit quick-add without a target may search the rest of the page.
+function placement(type, at) {
+  const g = grid();
+  const preferred = TYPES[type].span.map((size, i) => Math.min(size, i ? g.rows : g.cols));
+  for (const span of [preferred, leastOf(type, g)]) {
+    const where = at ?? firstFree(...span);
+    if (where && fits(...where, ...span)) return { where, span };
+  }
+  return null;
+}
+
 function addNode(type, at, entity = null, tweak = null) {
   const T = TYPES[type],
     g = grid();
-  showLeftTab("layers"); // where what was added is seen, picked
+  if ($("tabs").dataset.tab !== "home") showLeftTab("layers");
   if (!g) {
     // On a page drawn freely a component goes into the box picked, or the page's own.
     const into = deep && isFree(nodeAt(deep)) ? deep : [];
@@ -1463,19 +1609,14 @@ function addNode(type, at, entity = null, tweak = null) {
       deep = [...into, box.children.length - 1];
     });
   }
-  let span = [Math.min(T.span[0], g.cols), Math.min(T.span[1], g.rows)];
-  let where = at && fits(at[0], at[1], span[0], span[1]) ? at : null;
-  const least = leastOf(type, g);
-  if (at && !where && fits(at[0], at[1], least[0], least[1])) {
-    span = least;
-    where = at;
-  }
-  where ??= firstFree(span[0], span[1]);
-  if (!where) {
-    span = least;
-    where = firstFree(least[0], least[1]);
-  }
-  if (!where) return status("No room on this page. Add a row or a column, or another page.");
+  const spot = placement(type, at);
+  if (!spot)
+    return status(
+      at
+        ? "That control will not fit here. Choose another space."
+        : "No room on this page. Add a row or a column, or another page."
+    );
+  const { where, span } = spot;
   status("");
   change(() => {
     const node = { type, id: newId(), at: where, span, ...structuredClone(T.node) };
@@ -1604,7 +1745,24 @@ function writeJson() {
     text.value = JSON.stringify(doc, null, 2);
 }
 
+let previousSources = {};
 function refresh() {
+  updateDirty();
+  const sources = doc.sources ?? {};
+  const sourceKeys = new Set([...Object.keys(previousSources), ...Object.keys(sources)]);
+  let changed = false;
+  for (const key of sourceKeys) {
+    if (JSON.stringify(previousSources[key]) === JSON.stringify(sources[key])) continue;
+    told.delete(key);
+    shown.delete(key);
+    asIf.delete(key);
+    changed = true;
+  }
+  if (changed) {
+    previousSources = structuredClone(sources);
+    clearTimeout(valueTimer);
+    valueTimer = setTimeout(refreshValues, 100);
+  }
   const ok = withString(rendered(), (p) => tn._tnw_load(p));
   wakePreview(); // a paused preview still settles what was built again
   lintSoon();
@@ -1623,13 +1781,20 @@ function refresh() {
       }, ms);
   }
   writeJson();
-  $("look").value = doc.look === "os7" ? "os7" : "soft";
+  $("look").value = ["studio", "os7"].includes(doc.look) ? doc.look : "soft";
   $("icons").value = doc.icons === "regular" ? "regular" : "bold";
   // The accent every tile follows: the page's own colour, or the theme's.
   $("tint-wrap").hidden = kind !== 0;
   $("tint").value = /^#[0-9a-f]{6}$/i.test(doc.accent ?? "")
     ? doc.accent
-    : (doc.palette?.accent ?? (doc.theme === "light" ? "#e8590c" : "#ffb347"));
+    : (doc.palette?.accent ??
+      (doc.look === "studio"
+        ? doc.theme === "light"
+          ? "#006650"
+          : "#00de9d"
+        : doc.theme === "light"
+          ? "#e8590c"
+          : "#ffb347"));
   $("tint-reset").hidden = !doc.accent;
   {
     // A cadence the list does not have (an agent's, say) is shown as it is.
@@ -1820,13 +1985,16 @@ function drawPages() {
       }
       if (!dragType) return;
       e.preventDefault();
-      const type = dragType;
-      dragType = null;
+      if (isSheet(p)) return;
+      const type = dragType,
+        entity = dragEntity;
+      dragType = dragEntity = null;
       markDrop(-1);
       page = i;
       sel = -1;
       deep = null;
-      addNode(type);
+      refresh();
+      addNode(type, null, entity);
     });
     return card;
   });
@@ -1910,7 +2078,7 @@ function drawOverlay() {
   const g = grid(),
     geo = cells();
   $("stage-hint").textContent = tryIt
-    ? "Taps go to the preview. Untick Try it to arrange."
+    ? "Hold a tile or tap its handle for details. Press Escape to close."
     : g
       ? "Drag a component to move it, or onto one its size to swap them. Drag its edge or corner to size it. Click it again to pick what is inside it."
       : isFree(rootNode())
@@ -1924,7 +2092,7 @@ function drawOverlay() {
         place(cell, geo.box(c, r));
         // A cell with nothing on it offers to take something.
         const add = el("button", { type: "button", className: "ne-cell-add" }, phIcon("plus"));
-        add.setAttribute("aria-label", "Add here");
+        add.setAttribute("aria-label", "Add here, row " + (r + 1) + ", column " + (c + 1));
         add.title = "Add something here";
         add.addEventListener("click", () => addHere([c, r]));
         cell.append(add);
@@ -2007,8 +2175,32 @@ function underTapArea(e, path) {
 // What the left sheet shows: the page's layers, or one of the two steps away
 // from them (adding a part, the screen's settings).
 function showLeftTab(name) {
-  $("tabs").dataset.tab = name;
+  if (name !== "element") $("tabs").dataset.tab = name;
+  root.dataset.ptab = name === "add" ? "add" : name === "element" ? "element" : "layers";
+  for (const b of root.querySelectorAll("[data-ne-tab]"))
+    b.setAttribute("aria-pressed", String(b.dataset.neTab === name));
 }
+for (const b of root.querySelectorAll("[data-ne-tab]"))
+  b.onclick = () => showLeftTab(b.dataset.neTab);
+function toggleTools(open) {
+  $("tools").classList.toggle("is-open", open);
+  $("more").setAttribute("aria-expanded", String(open));
+}
+$("more").onclick = () => toggleTools(!$("tools").classList.contains("is-open"));
+document.addEventListener("click", (e) => {
+  if (e.target.closest("[data-ne-more]")) return;
+  if (
+    !e.target.closest("[data-ne-tools]") ||
+    e.target.closest("[data-ne-setup-open], [data-ne-share], [data-ne-demo], [data-ne-screens]")
+  )
+    toggleTools(false);
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && $("tools").classList.contains("is-open")) {
+    toggleTools(false);
+    $("more").focus();
+  }
+});
 
 function pickDeep(path) {
   queueMicrotask(drawTree);
@@ -3143,6 +3335,7 @@ overlay.addEventListener("pointerdown", (e) => {
   const index = Number(target.dataset.index),
     geo = cells(),
     n = kids()[index];
+  if (matchMedia("(max-width: 900px)").matches) showLeftTab("element");
   if (touch && sel !== index) {
     sel = index;
     deep = null;
@@ -3273,30 +3466,50 @@ overlay.addEventListener("dblclick", (e) => {
   const path = hitPath(e);
   if (path && path.length > 1) pickDeep(path);
 });
-overlay.addEventListener("pointercancel", endDrag);
+overlay.addEventListener("pointercancel", () => {
+  drag = freeDrag = marquee = null;
+  dropGhost();
+  markDrop(-1);
+  drawOverlay();
+});
 
 // From the palette: a click adds at the first free cells, a drag at the cell it is dropped on.
-let dragType = null;
+let dragType = null,
+  dragEntity = null;
+function dropTarget(e) {
+  if (!dragEntity) return null;
+  const node = kids()[Number(e.target.closest(".ne-node")?.dataset.index)];
+  const t = TYPES[node?.type];
+  return node?.id && t && t.entity !== false && !t.alone ? node : null;
+}
 overlay.addEventListener("dragover", (e) => {
   if (!dragType || !grid()) return;
   e.preventDefault();
   const geo = cells(),
     [c, r] = geo.at(...local(e)),
     g = grid();
-  const span = [
-    Math.min(TYPES[dragType].span[0], g.cols),
-    Math.min(TYPES[dragType].span[1], g.rows),
-  ];
-  const whole = fits(c, r, span[0], span[1]);
-  showGhost(geo.box(c, r, ...(whole ? span : [1, 1])), !whole && !fits(c, r, 1, 1));
+  const target = dropTarget(e);
+  if (target) return showGhost(geo.box(...target.at, ...spanOf(target)), false);
+  const spot = placement(dragType, [c, r]);
+  showGhost(geo.box(c, r, ...(spot?.span ?? leastOf(dragType, g))), !spot);
 });
 overlay.addEventListener("dragleave", dropGhost);
 overlay.addEventListener("drop", (e) => {
-  if (!dragType) return;
+  if (!dragType || !grid()) return;
   e.preventDefault();
-  const type = dragType;
-  dragType = null;
-  addNode(type, cells().at(...local(e)));
+  const type = dragType,
+    entity = dragEntity,
+    target = dropTarget(e);
+  dragType = dragEntity = null;
+  delete root.dataset.inserting;
+  dropGhost();
+  if (target) {
+    sel = kids().indexOf(target);
+    deep = null;
+    bindEntity(target, entity);
+    drawOverlay();
+    drawInspector();
+  } else addNode(type, cells().at(...local(e)), entity);
 });
 
 function drawPalette() {
@@ -3309,11 +3522,13 @@ function drawPalette() {
     );
     b.addEventListener("dragstart", (e) => {
       dragType = type;
+      root.dataset.inserting = "1";
       e.dataTransfer.setData("text/plain", type);
       e.dataTransfer.effectAllowed = "copy";
     });
     b.addEventListener("dragend", () => {
       dragType = null;
+      delete root.dataset.inserting;
       dropGhost();
     });
     return b;
@@ -3473,7 +3688,9 @@ async function newPage() {
     });
   }
   if (which === "media") {
-    const player = await pickEntity(["media_player"], "Media player: which one");
+    const player = await pickEntity(["media_player"], "Media player: which one", {
+      accept: (e) => e.domain === "media_player",
+    });
     if (!player) return;
     return change(() => {
       const [cols, rows] = wide ? [2, 2] : [2, 3];
@@ -3484,7 +3701,11 @@ async function newPage() {
   if (which === "clock") {
     const all = ha.entities.filter((e) => e.domain === "weather");
     const weather =
-      all.length > 1 ? await pickEntity(["weather"], "Clock and weather: which weather") : all[0];
+      all.length > 1
+        ? await pickEntity(["weather"], "Clock and weather: which weather", {
+            accept: (e) => e.domain === "weather",
+          })
+        : all[0];
     if (all.length > 1 && !weather) return;
     change(() => {
       const [cols, rows] = wide ? [4, 2] : [2, 4];
@@ -3496,22 +3717,19 @@ async function newPage() {
     return;
   }
   if (which === "room") {
-    // One thing after another, until the picker is closed without a choice.
-    const things = [];
-    for (;;) {
-      const next = await pickEntity(
-        ["light", "switch", "climate", "cover", "fan"],
-        things.length
-          ? `Room controls: ${things.length} chosen. Pick another, or close this to finish`
-          : "Room controls: pick the first thing"
-      );
-      if (!next) break;
-      if (!things.some((e) => e.entity_id === next.entity_id)) things.push(next);
-    }
-    if (!things.length) return;
+    const things = await pickEntity(
+      ["light", "switch", "climate", "cover", "fan"],
+      "Room controls",
+      { multiple: true }
+    );
+    if (!things?.length) return;
     change(() => {
       openNewPage(gridPage(freshPageId("room"), "Room", wide ? 4 : 2, wide ? 2 : 4));
-      for (const thing of things) putTile(typeFor(thing), thing);
+      for (const thing of things) {
+        if (putTile(typeFor(thing), thing)) continue;
+        openNewPage(gridPage(freshPageId("room"), "Room", wide ? 4 : 2, wide ? 2 : 4));
+        putTile(typeFor(thing), thing);
+      }
     });
   }
 }
@@ -3571,9 +3789,148 @@ const pickIcon = () =>
 // Home Assistant's entities: kinds down the side, a search over all of them,
 // and each row with what the entity says right now. `prefer` names the kinds
 // the asking component is made for; they come first.
+let catalogRequest = null;
+let catalogLimit = 100;
+function loadEntities() {
+  if (catalogRequest) return catalogRequest;
+  $("refresh-entities").disabled = true;
+  catalogRequest = (async () => {
+    try {
+      const resp = await fetch(urls.entities, { credentials: "same-origin" });
+      const next = await resp.json();
+      if (!resp.ok || !Array.isArray(next.entities)) throw new Error();
+      const reset = JSON.stringify(ha) !== JSON.stringify(next);
+      ha = next;
+      if (reset && !dragEntity) {
+        const active = document.activeElement;
+        if (!$("inspector").contains(active)) drawInspector();
+        if (!$("treebox").contains(active)) drawTree();
+        if (!$("catalog").contains(active)) drawCatalog();
+      }
+      if (
+        root.dataset.fresh === "1" &&
+        ha.configured &&
+        !kids().length &&
+        $("tabs").dataset.tab === "layers"
+      )
+        showLeftTab("home");
+      root.dataset.fresh = "0";
+    } catch {
+      ha.error = "Home Assistant did not respond.";
+      drawCatalog();
+    } finally {
+      $("refresh-entities").disabled = false;
+      catalogRequest = null;
+    }
+  })();
+  return catalogRequest;
+}
+
+function entityCaption(e) {
+  return e.entity_id + " · " + (e.state ?? "Unknown") + (e.unit ? " " + e.unit : "");
+}
+function tileCaption(e) {
+  return TYPES[typeFor(e)].name + " · " + (e.state ?? "Unknown") + (e.unit ? " " + e.unit : "");
+}
+function drawCatalog() {
+  const list = $("catalog");
+  const q = $("find").value.trim().toLowerCase();
+  const results = ha.entities.filter((e) => (e.name + " " + e.entity_id).toLowerCase().includes(q));
+  const hint = $("catalog-hint");
+  hint.textContent =
+    ha.error ??
+    (!ha.configured
+      ? "Connect Home Assistant in Settings → Widgets → Home Assistant Core."
+      : results.length
+        ? "Drag to a grid cell or select a row to add."
+        : q
+          ? "No matches."
+          : "Home Assistant returned no entities.");
+  const top = list.scrollTop;
+  list.replaceChildren();
+  if (ha.error) return;
+  let domain;
+  for (const entity of results.slice(0, catalogLimit)) {
+    if (domain !== entity.domain) {
+      domain = entity.domain;
+      list.append(el("h3", { textContent: domainName(domain) }));
+    }
+    const type = typeFor(entity);
+    const row = el(
+      "button",
+      {
+        type: "button",
+        className: "ne-catalog-row",
+        title: entity.entity_id,
+        draggable: true,
+        onclick: () => addNode(type, null, entity),
+      },
+      phIcon(domainIcon(domain)),
+      el(
+        "span",
+        { className: "ne-ha-name" },
+        entity.name,
+        el("small", {
+          textContent: tileCaption(entity),
+        })
+      ),
+      phIcon("plus")
+    );
+    row.ondragstart = (e) => {
+      dragType = type;
+      root.dataset.inserting = "1";
+      dragEntity = entity;
+      e.dataTransfer.effectAllowed = "copy";
+      e.dataTransfer.setData("text/plain", entity.entity_id);
+    };
+    row.ondragend = () => {
+      dragType = dragEntity = null;
+      delete root.dataset.inserting;
+      dropGhost();
+      markDrop(-1);
+    };
+    list.append(row);
+  }
+  if (results.length > catalogLimit)
+    list.append(
+      el("button", {
+        type: "button",
+        className: "pbtn",
+        textContent: "Show more results",
+        onclick: () => {
+          const first = catalogLimit;
+          catalogLimit += 100;
+          drawCatalog();
+          list.querySelectorAll(".ne-catalog-row")[first]?.focus();
+        },
+      })
+    );
+  list.scrollTop = top;
+}
+$("home").onclick = () => {
+  showLeftTab("home");
+  drawCatalog();
+  $("find").focus();
+};
+$("components").onclick = () => showLeftTab("add");
+$("refresh-entities").onclick = () => loadEntities();
+$("find").oninput = () => {
+  catalogLimit = 100;
+  drawCatalog();
+  $("catalog").scrollTop = 0;
+};
+
 const LIT = new Set(["on", "open", "playing", "home", "unlocked", "heat", "cool", "cleaning"]);
-function pickEntity(prefer = null, title = "Home Assistant") {
+function pickEntity(prefer = null, title = "Home Assistant", { accept, multiple = false } = {}) {
+  if (catalogRequest && !ha.entities.length)
+    return catalogRequest.then(() => pickEntity(prefer, title, { accept, multiple }));
+  if (ha.error) {
+    showLeftTab("home");
+    status(ha.error + " Retry in the Home Assistant list.");
+    return Promise.resolve(null);
+  }
   if (!ha.configured) {
+    showLeftTab("home");
     status("Home Assistant is not set up on this server (Settings, Widgets, Home Assistant Core).");
     return Promise.resolve(null);
   }
@@ -3583,13 +3940,20 @@ function pickEntity(prefer = null, title = "Home Assistant") {
     search = $("ha-search");
   $("ha-title").textContent = title;
   search.value = "";
-  let domain = "";
+  let domain = "",
+    limit = 400;
+  const selected = new Map();
+  const apply = $("ha-apply");
+  apply.hidden = !multiple;
+  apply.disabled = true;
+  apply.textContent = "Select controls";
   const rank = (d) => (prefer?.includes(d) ? 0 : d in DOMAIN_TYPE ? 1 : 2);
   return new Promise((resolve) => {
     const done = (value) => {
       resolve(value);
       dialog.close();
     };
+    apply.onclick = () => done([...selected.values()]);
     const row = (e) => {
       const said = e.state == null ? "" : String(e.state).replace(/_/g, " ");
       const state = el("span", {
@@ -3597,18 +3961,35 @@ function pickEntity(prefer = null, title = "Home Assistant") {
         textContent: said + (e.unit ? " " + e.unit : ""),
       });
       state.dataset.lit = LIT.has(e.state) ? "1" : "0";
-      return el(
+      const button = el(
         "button",
-        { type: "button", className: "ne-ha-row", title: e.entity_id, onclick: () => done(e) },
+        {
+          type: "button",
+          className: "ne-ha-row",
+          title: e.entity_id,
+          onclick: () => {
+            if (!multiple) return done(e);
+            if (selected.has(e.entity_id)) selected.delete(e.entity_id);
+            else selected.set(e.entity_id, e);
+            button.setAttribute("aria-pressed", String(selected.has(e.entity_id)));
+            apply.disabled = !selected.size;
+            apply.textContent = selected.size
+              ? "Add selected (" + selected.size + ")"
+              : "Select controls";
+          },
+        },
         el("span", { className: "ne-ha-ico" }, phIcon(domainIcon(e.domain))),
         el("span", { className: "ne-ha-name" }, e.name, el("small", { textContent: e.entity_id })),
         state
       );
+      if (multiple) button.setAttribute("aria-pressed", String(selected.has(e.entity_id)));
+      return button;
     };
     const draw = () => {
       const q = search.value.trim().toLowerCase();
       const found = ha.entities.filter(
-        (e) => !q || `${e.name} ${e.entity_id}`.toLowerCase().includes(q)
+        (e) =>
+          (!accept || accept(e)) && (!q || `${e.name} ${e.entity_id}`.toLowerCase().includes(q))
       );
       const counts = new Map();
       for (const e of found) counts.set(e.domain, (counts.get(e.domain) ?? 0) + 1);
@@ -3642,10 +4023,10 @@ function pickEntity(prefer = null, title = "Home Assistant") {
       const parts = [];
       let shown = 0;
       for (const d of domain ? [domain] : kinds) {
-        if (shown >= 400) break;
-        const rows = found.filter((e) => e.domain === d).slice(0, 400 - shown);
+        if (shown >= limit) break;
+        const rows = found.filter((e) => e.domain === d).slice(0, limit - shown);
         shown += rows.length;
-        const as = prefer ? "" : TYPES[typeFor(rows[0])]?.name;
+        const as = prefer || d === "sensor" ? "" : TYPES[typeFor(rows[0])]?.name;
         parts.push(
           el(
             "h3",
@@ -3656,6 +4037,19 @@ function pickEntity(prefer = null, title = "Home Assistant") {
           ...rows.map(row)
         );
       }
+      if (shown < (domain ? counts.get(domain) : found.length))
+        parts.push(
+          el("button", {
+            type: "button",
+            className: "pbtn",
+            textContent: "Show more results",
+            onclick: () => {
+              limit += 400;
+              draw();
+              list.querySelectorAll(".ne-ha-row")[shown]?.focus();
+            },
+          })
+        );
       if (!parts.length)
         parts.push(
           el("div", {
@@ -3667,7 +4061,11 @@ function pickEntity(prefer = null, title = "Home Assistant") {
         );
       list.replaceChildren(...parts);
     };
-    search.oninput = draw;
+    search.oninput = () => {
+      limit = 400;
+      draw();
+      list.scrollTop = 0;
+    };
     // Enter takes the first row: the form would otherwise close on it.
     search.onkeydown = (e) => {
       if (e.key !== "Enter") return;
@@ -4269,7 +4667,7 @@ function drawInspector() {
           className: "ne-entity",
           onclick: async () => {
             const chosen = await pickEntity(ACCEPTS[node.type], `${T.name}: shows`);
-            if (chosen) change(() => wire(node, chosen));
+            if (chosen) bindEntity(node, chosen);
           },
         },
         phIcon("house-line"),
@@ -4277,15 +4675,16 @@ function drawInspector() {
           "span",
           {},
           node.entity ? (entity?.name ?? node.entity) : "Choose from Home Assistant",
-          el("small", {
-            textContent: node.entity
-              ? `${node.entity}${entity?.state != null ? ` · ${entity.state}${entity.unit ? " " + entity.unit : ""}` : ""}`
-              : "a light, a sensor, a player, anything it has",
-          })
+          entity
+            ? el("small", { textContent: entityCaption(entity) })
+            : el("small", {
+                textContent: node.entity ? "Entity unavailable" : "Choose a device or sensor",
+              })
         ),
         phIcon("caret-right")
       )
     );
+    if (entity) shows[0].querySelector("small").dataset.entityState = entity.entity_id;
     if (["value", "gauge", "state", "list", "chart"].includes(node.type)) {
       const from = doc.sources[node.bind ?? node.history] ?? doc.sources[node.history];
       shows.push(
@@ -4370,7 +4769,9 @@ function drawInspector() {
           type: "button",
           className: "ne-entity",
           onclick: async () => {
-            const chosen = await pickEntity(ACCEPTS.image, "Picture: shows");
+            const chosen = await pickEntity(ACCEPTS.image, "Picture: shows", {
+              accept: (e) => accepts("image", e),
+            });
             if (!chosen) return;
             change(() => {
               const key =
@@ -4431,13 +4832,15 @@ function drawInspector() {
   // slider; a sensor as a number, a dial or a chart.
   const kinds = !tile
     ? []
-    : entity
-      ? Object.keys(TYPES).filter((t) => t === node.type || ACCEPTS[t]?.includes(entity.domain))
-      : Object.keys(TYPES).filter(
-          (t) =>
-            t === node.type ||
-            (TYPES[t].group === T.group && !TYPES[t].plain === !T.plain && !TYPES[t].alone)
-        );
+    : node.entity && !entity
+      ? [node.type]
+      : entity
+        ? Object.keys(TYPES).filter((t) => t === node.type || accepts(t, entity))
+        : Object.keys(TYPES).filter(
+            (t) =>
+              t === node.type ||
+              (TYPES[t].group === T.group && !TYPES[t].plain === !T.plain && !TYPES[t].alone)
+          );
   if (node.id && kinds.length > 1)
     sections.push(
       sec("kind", "Show it as", [
@@ -4509,7 +4912,20 @@ function drawInspector() {
       pressed = acts && ["box", "key"].includes(node.type);
     const mine = /^tap_\d+$/.test(node.action ?? "");
     const choose = async (title, alone) => {
-      const chosen = await pickEntity(null, title);
+      const chosen = await pickEntity(null, title, {
+        accept: (e) => {
+          if (node.type === "hue") return e.domain === "light";
+          if (node.type === "segments")
+            return ["select", "input_select", "climate"].includes(e.domain);
+          if (node.type === "bar" || node.type === "stepper")
+            return accepts("slider", e) || accepts("climate", e);
+          return (
+            accepts("toggle", e) ||
+            accepts("button", e) ||
+            ["cover", "media_player"].includes(e.domain)
+          );
+        },
+      });
       if (!chosen) return false;
       change(() => {
         const key = mine ? node.action : freshKey("tap");
@@ -5328,11 +5744,34 @@ function uploadParts(node, of) {
 const peeks = new Map();
 const peekOf = (stack) =>
   Math.min(peeks.get(stack.id) ?? 0, Math.max(0, (stack.children?.length ?? 1) - 1));
+const shownValue = (key) => shown.get(key);
 function rendered() {
-  if (tryIt) return JSON.stringify(doc);
+  // Keep legacy switches editable. The renderer treats null as off, so
+  // match the device's guarded status fallback for an indeterminate lock.
+  const present = (key, node) => {
+    if (
+      node?.type !== "toggle" ||
+      doc.sources[node.bind]?.on_state !== "locked" ||
+      !doc.sources[node.bind]?.ha?.startsWith("lock.")
+    )
+      return node;
+    if (typeof shownValue(node.bind) !== "boolean")
+      return {
+        ...node,
+        type: "state",
+        bind: "_missing_lock",
+        label: node.label || "Lock",
+        action: undefined,
+      };
+    return { ...node, guard: node.guard || { title: "Change " + (node.label || "lock") + "?" } };
+  };
+  const legacy = Object.values(doc.sources).some((s) => s?.on_state === "locked");
+  if (tryIt && !legacy) return JSON.stringify(doc);
   // While arranging, the page is not dimmed for being left alone and nothing is
   // laid over it: resting and alerts are seen when the page is tried.
   let shown = { ...doc };
+  if (legacy) shown.data = { ...doc.data, _missing_lock: "unavailable" };
+  if (tryIt) return JSON.stringify(shown, present);
   delete shown.rest;
   delete shown.alerts;
   if (hiddenParts.size) {
@@ -5353,7 +5792,7 @@ function rendered() {
   return JSON.stringify(shown, (key, value) =>
     value && value.type === "stack" && peeks.has(value.id)
       ? { ...value, peek: peekOf(value) }
-      : stills(key, value)
+      : stills(key, legacy ? present(key, value) : value)
   );
 }
 
@@ -6186,8 +6625,25 @@ function sec(key, title, rows, note = "") {
 function become(node, type, entity) {
   const keep = { id: node.id, label: node.label };
   // Where it stands goes with it: its cells on a grid, its pixels on a page drawn freely.
-  for (const key of ["at", "span", "while", "x", "y", "w", "h", "anchor"])
+  for (const key of [
+    "at",
+    "span",
+    "while",
+    "x",
+    "y",
+    "w",
+    "h",
+    "anchor",
+    "guard",
+    "when",
+    "unless",
+    "is",
+    "opens",
+    "accent",
+    "do",
+  ])
     if (node[key] !== undefined) keep[key] = node[key];
+  if (!node.hold_auto && node.hold !== undefined) keep.hold = node.hold;
   const rule = doc.sources[node.while]; // a stack's "show when" outlives the change of kind
   forget(node.id);
   for (const key of Object.keys(node)) delete node[key];
@@ -6207,7 +6663,8 @@ function become(node, type, entity) {
   }
   wire(node, entity ?? null);
   if (rule && node.while) {
-    doc.sources[node.while] = rule;
+    doc.sources[node.while] =
+      entity && node.while === liveKey(node) ? { ...rule, ha: entity.entity_id } : rule;
     doc.data[node.while] = false;
   }
 }
@@ -6227,22 +6684,49 @@ function showTesserae(node, chosen) {
 // saved the page (an agent, over MCP): the editor takes it, so the page is
 // seen coming together. With unsaved changes it only says so.
 let savedText = null,
-  savedMark = null;
+  savedMark = null,
+  saving = false,
+  valueTimer = 0,
+  previewSeq = 0,
+  lastPreview = 0;
+const dirty = () => savedText !== null && JSON.stringify(doc) !== savedText;
+function updateDirty() {
+  const changed = dirty();
+  $("dirty").hidden = !changed;
+  if (changed && $("status").textContent.startsWith("Saved")) status("");
+}
+window.addEventListener("beforeunload", (e) => {
+  if (!dirty()) return;
+  e.preventDefault();
+  e.returnValue = true;
+});
+
+async function readScene() {
+  const response = await fetch(urls.scene, { credentials: "same-origin" });
+  if (!response.ok) throw new Error("Could not load this panel.");
+  return { scene: await response.json(), mark: response.headers.get("ETag")?.replaceAll('"', "") };
+}
+
 async function followSaved(got) {
-  if (typeof got.enabled === "boolean" && document.activeElement !== $("enabled"))
+  if (
+    typeof got.enabled === "boolean" &&
+    document.activeElement !== $("enabled") &&
+    !$("enabled").disabled
+  )
     $("enabled").checked = got.enabled;
-  if (got.scene_mark == null) return false;
-  if (savedMark === null) {
-    savedMark = got.scene_mark;
+  if (!got.revision || got.revision === savedMark || saving) return false;
+  if (dirty()) {
+    status(
+      "This panel changed elsewhere. Your edits are still here. Reload to see the saved version."
+    );
     return false;
   }
-  if (got.scene_mark === savedMark) return false;
-  savedMark = got.scene_mark;
-  if (JSON.stringify(doc) !== savedText) {
-    status("This page was saved from somewhere else. Reload to see it; saving here replaces it.");
-    return false;
-  }
-  doc = await (await fetch(urls.scene, { credentials: "same-origin" })).json();
+  const base = savedMark;
+  const latest = await readScene();
+  if (dirty() || saving || savedMark !== base) return false;
+  doc = latest.scene;
+  savedMark = latest.mark;
+  future.length = 0;
   normalise();
   savedText = JSON.stringify(doc);
   page = Math.min(page, doc.pages.length - 1);
@@ -6255,6 +6739,8 @@ async function followSaved(got) {
 }
 
 async function refreshValues() {
+  const seq = ++previewSeq;
+  const body = JSON.stringify({ sources: doc.sources ?? {} });
   try {
     // Asked with the document's own sources, so a component shows what it is
     // bound to before the page is saved.
@@ -6263,16 +6749,43 @@ async function refreshValues() {
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sources: doc.sources ?? {} }),
+        body,
       })
     ).json();
+    if (seq < lastPreview || body !== JSON.stringify({ sources: doc.sources ?? {} })) return;
+    // A newer request may still be in flight on a slow connection. Only a
+    // newer response makes this one stale.
+    lastPreview = seq;
     if (await followSaved(got)) return refreshValues();
+    if (seq < lastPreview || body !== JSON.stringify({ sources: doc.sources ?? {} })) return;
     const before = JSON.stringify([...shown]);
-    for (const [key, value] of Object.entries(got.values ?? {})) setPreview(key, value);
+    let lockChanged = false;
+    for (const [key, value] of Object.entries(got.values ?? {})) {
+      if (doc.sources[key]?.on_state === "locked" && typeof shown.get(key) !== typeof value)
+        lockChanged = true;
+      setPreview(key, value);
+    }
+    if (lockChanged) refresh();
     if (JSON.stringify([...shown]) !== before) thumbsSoon();
     const device = $("device");
     device.dataset.on = got.connected ? "1" : "0";
     device.textContent = got.connected ? "● screen connected" : "○ screen not connected";
+    device.title = device.textContent;
+    for (const [key, value] of Object.entries(got.values ?? {})) {
+      const source = doc.sources[key];
+      if (!source?.ha || Object.keys(source).some((k) => k !== "ha" && k !== "lock_status"))
+        continue;
+      const entity = ha.entities.find((e) => e.entity_id === source.ha);
+      if (!entity) continue;
+      entity.state = value == null ? "unavailable" : String(value);
+      const current = $("inspector").querySelector("[data-entity-state]");
+      if (current?.dataset.entityState === entity.entity_id)
+        current.textContent = entityCaption(entity);
+      const row = $("catalog").querySelector(
+        '[title="' + CSS.escape(entity.entity_id) + '"] small'
+      );
+      if (row) row.textContent = tileCaption(entity);
+    }
     // What the screen's firmware said of itself on its last check-in.
     const fw = got.firmware,
       notice = $("notice");
@@ -6291,28 +6804,42 @@ async function refreshValues() {
 }
 
 async function save() {
+  if (saving || !doc) return false;
+  const sent = JSON.stringify(doc);
+  saving = $("save").disabled = true;
   status("Saving…");
-  const resp = await fetch(urls.scene, {
-    method: "PUT",
-    credentials: "same-origin",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(doc),
-  });
-  const got = await resp.json().catch(() => ({}));
-  if (resp.ok) {
-    savedText = JSON.stringify(doc);
-    if (got.scene_mark != null) savedMark = got.scene_mark;
+  try {
+    const resp = await fetch(urls.scene, {
+      method: "PUT",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json", "If-Match": '"' + savedMark + '"' },
+      body: sent,
+    });
+    const got = await resp.json().catch(() => ({}));
+    if (!resp.ok || !got.ok) {
+      status(got.error ?? "Could not save. Your edits are still here.");
+      return false;
+    }
+    savedText = sent;
+    savedMark = got.revision;
+    updateDirty();
+    status(
+      dirty()
+        ? "You have newer changes to save."
+        : !$("enabled").checked
+          ? 'Saved. Tick "Use on this screen" to show it.'
+          : got.connected
+            ? "Saved. Screen connected."
+            : "Saved. Waiting for the screen to connect."
+    );
+    refreshValues();
+    return !dirty();
+  } catch {
+    status("Could not confirm the save. Check the connection and try again.");
+    return false;
+  } finally {
+    saving = $("save").disabled = false;
   }
-  status(
-    !resp.ok
-      ? (got.error ?? "Could not save.")
-      : !$("enabled").checked
-        ? 'Saved. Tick "Use on this screen" to show it.'
-        : got.connected
-          ? "Saved and sent to the screen."
-          : "Saved. The screen takes it when it connects."
-  );
-  refreshValues();
 }
 
 // The preview's clock. Playing (as it always has been), it runs in real time
@@ -6364,6 +6891,17 @@ function frame(now) {
     image.data.set(tn.HEAPU8.subarray(p, p + image.data.length));
     ctx.putImageData(image, 0, 0);
   }
+  if (tryIt) {
+    const active = doc.pages[tn._tnw_page()];
+    const title = active?.modal ? active.title : "";
+    if (canvas.dataset.details !== title) {
+      canvas.dataset.details = title;
+      canvas.setAttribute(
+        "aria-label",
+        title ? title + " controls. Escape to close." : "Try panel"
+      );
+    }
+  }
   while (tn._tnw_take_action()) {
     /* a tap in the preview only shows; the screen's own taps act */
   }
@@ -6395,6 +6933,9 @@ const glassPoint = (e) => {
   const at = (v, of) => Math.max(0, Math.min(of - 1, Math.round(v)));
   return [at(((e.clientX - r.left) * W) / r.width, W), at(((e.clientY - r.top) * H) / r.height, H)];
 };
+canvas.addEventListener("contextmenu", (e) => {
+  if (tryIt) e.preventDefault();
+});
 canvas.addEventListener("pointerdown", (e) => {
   canvas.setPointerCapture(e.pointerId);
   point(e, true);
@@ -6415,6 +6956,8 @@ canvas.addEventListener("pointercancel", (e) => {
 
 $("try").addEventListener("change", (e) => {
   tryIt = e.target.checked;
+  canvas.tabIndex = tryIt ? 0 : -1;
+  if (!tryIt) delete canvas.dataset.details;
   sel = -1;
   deep = null;
   refresh(); // resting and alerts are part of the page only while it is tried
@@ -6480,6 +7023,12 @@ $("save").addEventListener("click", save);
       ...screens.map((s) => {
         const tick = el("input", { type: "checkbox", checked: s.on, disabled: s.here });
         tick.addEventListener("change", async () => {
+          if (tick.checked && (dirty() || savedMark === "0")) {
+            tick.checked = false;
+            dialog.close();
+            status("Save your panel before adding another screen.");
+            return;
+          }
           tick.disabled = true;
           const got = await send(root.dataset.screensUrl, { screen: s.id, on: tick.checked });
           if (got?.ok) {
@@ -6710,8 +7259,8 @@ $("save").addEventListener("click", save);
   // A code to scan: the file behind a link that lasts an hour, drawn as a QR
   // code with the library the canvas editor already carries.
   $("share-code").addEventListener("click", async () => {
-    if (JSON.stringify(doc) !== savedText)
-      return status("Save first: the file is made from the saved panel.");
+    if (savedMark === "0" || dirty())
+      return fail("Save first: the file is made from the saved panel.");
     const url = root.dataset.shareLinkUrl + (pictures.checked ? "&pictures=1" : "");
     const resp = await fetch(url, { method: "POST", credentials: "same-origin" });
     const got = await resp.json().catch(() => ({}));
@@ -6735,7 +7284,7 @@ $("save").addEventListener("click", save);
     $("share-code-box").hidden = false;
   });
   download.addEventListener("click", (e) => {
-    if (JSON.stringify(doc) !== savedText) {
+    if (savedMark === "0" || dirty()) {
       e.preventDefault();
       status("Save first: the file is made from the saved panel.");
       dialog.close();
@@ -6848,19 +7397,33 @@ $("save").addEventListener("click", save);
   });
 }
 $("enabled").addEventListener("change", async (e) => {
-  const resp = await fetch(urls.enabled, {
-    method: "POST",
-    credentials: "same-origin",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ enabled: e.target.checked }),
-  });
-  status(
-    !resp.ok
-      ? "Could not change that."
-      : e.target.checked
+  const input = e.target;
+  const enabled = input.checked;
+  if (enabled && (dirty() || savedMark === "0")) {
+    input.checked = false;
+    status("Save your changes before turning this panel on.");
+    return;
+  }
+  input.disabled = true;
+  try {
+    const resp = await fetch(urls.enabled, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ enabled }),
+    });
+    if (!resp.ok || !(await resp.json()).ok) throw new Error();
+    status(
+      enabled
         ? "On. The screen draws this panel from its next check-in."
         : "Off. The screen goes back to dashboards at its next check-in."
-  );
+    );
+  } catch {
+    input.checked = !enabled;
+    status("Could not change that. Check your connection.");
+  } finally {
+    input.disabled = false;
+  }
 });
 $("tint").addEventListener("change", (e) => change(() => (doc.accent = e.target.value)));
 $("tint-reset").addEventListener("click", () => change(() => delete doc.accent));
@@ -7007,7 +7570,9 @@ for (const [name] of KEYS) {
       own = `key.${name}`;
     let entity = null;
     if (value === "ha") {
-      entity = await pickEntity(null, "What this button switches");
+      entity = await pickEntity(null, "What this button switches", {
+        accept: (e) => accepts("toggle", e) || accepts("button", e),
+      });
       if (!entity) return drawKeys();
     }
     change(() => {
@@ -7153,9 +7718,13 @@ $("doorbell-add").addEventListener("click", async () => {
     "The doorbell, or who is at the door"
   );
   if (!bell) return;
-  const camera = await pickEntity(["camera"], "The camera to show");
+  const camera = await pickEntity(["camera"], "The camera to show", {
+    accept: (e) => e.domain === "camera",
+  });
   if (!camera) return;
-  const lock = await pickEntity(["lock"], "A lock to open from here (close this to have none)");
+  const lock = await pickEntity(["lock"], "A lock to open from here (close this to have none)", {
+    accept: (e) => e.domain === "lock",
+  });
   change(() => {
     let n = 1;
     while (doc.sources[`bell_${n}`] || doc.data[`bell_${n}`] !== undefined) n++;
@@ -7234,7 +7803,10 @@ $("doorbell-add").addEventListener("click", async () => {
 // to the screen at once. The glass here changes shape with it, so the page is
 // opened again; what is unsaved is saved first.
 $("turn")?.addEventListener("change", async (e) => {
-  if (JSON.stringify(doc) !== savedText) await save();
+  if (dirty() && !(await save())) {
+    e.target.value = e.target.dataset.previous;
+    return;
+  }
   const resp = await fetch(root.dataset.turnUrl, {
     method: "POST",
     credentials: "same-origin",
@@ -7243,6 +7815,7 @@ $("turn")?.addEventListener("change", async (e) => {
   });
   const got = await resp.json().catch(() => ({}));
   if (!resp.ok || !got.ok) return status(got.error ?? "Could not turn the screen.");
+  if (dirty()) return status("Screen turned. Save your latest edits before reloading.");
   window.location.reload();
 });
 $("look").addEventListener("change", (e) =>
@@ -7346,7 +7919,20 @@ $("json").addEventListener("input", () => {
 });
 
 document.addEventListener("keydown", (e) => {
-  const typing = e.target.closest?.("input, textarea, select, dialog");
+  const typing =
+    e.isComposing ||
+    e.target.isContentEditable ||
+    e.target.closest?.("input, textarea, select, dialog, [contenteditable]");
+  if (
+    e.key === "Escape" &&
+    tryIt &&
+    !e.target.closest?.("dialog") &&
+    doc.pages[tn._tnw_page()]?.modal
+  ) {
+    tn._tnw_show_page(page);
+    wakePreview();
+    return;
+  }
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z" && !typing) {
     e.preventDefault();
     if (e.shiftKey) redo();
@@ -7373,6 +7959,17 @@ document.addEventListener("keydown", (e) => {
   const nudge = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[
     e.key
   ];
+  if (nudge && !typing && !tryIt && sel >= 0 && grid()) {
+    e.preventDefault();
+    const n = kids()[sel];
+    const at = n.at.map((v, i) => v + nudge[i]);
+    if (fits(...at, ...spanOf(n), sel))
+      change(() => {
+        n.at = at;
+      });
+    else status("That cell is occupied or outside the page.");
+    return;
+  }
   if (nudge && deep && !typing && isFree(nodeAt(deep.slice(0, -1)))) {
     e.preventDefault();
     const by = e.shiftKey ? 8 : 1,
@@ -7394,7 +7991,15 @@ new ResizeObserver(() => {
 }).observe(overlay);
 
 $("glass").value = String(kind);
-doc = await (await fetch(urls.scene, { credentials: "same-origin" })).json();
+try {
+  const initial = await readScene();
+  doc = initial.scene;
+  savedMark = initial.mark;
+} catch (err) {
+  status("Could not open this panel. Reload to retry or return to Dashboards.");
+  $("save").disabled = true;
+  throw err;
+}
 // A page that has never been saved starts in the app's own light or dark. One
 // that has been saved keeps what it was given, dark when it says nothing.
 if (root.dataset.fresh === "1" && !doc.theme && !doc.theme_id)
@@ -7404,14 +8009,10 @@ normalise();
 savedText = JSON.stringify(doc);
 drawPalette();
 refresh();
-fetch(urls.entities, { credentials: "same-origin" })
-  .then((r) => r.json())
-  .then((got) => {
-    ha = got;
-    drawInspector();
-    drawTree(); // a camera is listed by its name, now that it is known
-  })
-  .catch(() => {});
+loadEntities();
+setInterval(() => {
+  if (!document.hidden && ha.configured && !$("ha").open && !dragEntity) loadEntities();
+}, 15000);
 status(""); // the bar said "loading" until the page was here
 mapSoon();
 await refreshValues();

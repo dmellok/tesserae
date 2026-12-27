@@ -64,9 +64,26 @@ where you can rename it, delete it, or show it.
 
 ## The editor
 
-Most pages start with **From Home Assistant**: choose the lights, sensors, players and so on, and each becomes a
-tile that suits it. **Widget data** shows any Tesserae widget's values as numbers and text, and **Dashboard** shows a
-dashboard or a widget as a picture.
+Open **Home Assistant** in Layers or **Home** on a phone to search by name or entity ID. Drag a result onto an empty grid cell
+to place and bind a tile. You can also select a result to fill the first space that fits, or tap an
+empty cell and choose **From Home Assistant**. A dimmable light gets a brightness control. A simple
+on/off light gets a switch. Locks and alarms start as status displays.
+
+- To change a binding, drop another entity onto the tile or choose its source in **Edit**.
+  Check the replacement before confirming. **Stop using Home Assistant** disconnects the tile.
+- To add several controls at once, choose **New page → Room controls**. Select entities, search again
+  to add more, then apply your selection. Undo reverses the whole addition.
+- On a small screen, use **Home**, **Add**, **Layers** and **Edit** along the bottom.
+- Save your changes before switching on **Use on this screen**. If another editor saves a newer
+  version, your draft stays open. Copy any changes you want to keep before reloading.
+
+Hold a tile in **Try it** or tap its bottom handle to open device details. On screens with the
+updated renderer, the controls appear in a centered window. Tap the close button or outside the
+window to dismiss it. Older firmware opens the same controls as a detail page. A custom hold or
+an explicit choice to disable holds takes priority. A guarded tile requires its usual confirmation.
+
+**Widget data** shows a Tesserae widget's values as numbers and text. **Dashboard** shows a dashboard
+or a widget as a picture.
 
 The parts you can drag onto a page come in two groups:
 
@@ -87,8 +104,9 @@ Along the top:
 The gear opens the **Screen** settings:
 
 - The page's grid: columns and rows.
-- How it looks: **Soft** or **System 7**, a theme, an accent colour, and bold or regular icons.
-  E-paper draws in its own greys whatever the theme.
+- **Look** offers **Studio**, **Soft** and **System 7**. New panels start in Studio.
+  Studio keeps the cards neutral and uses colour on switches, sliders and readings.
+  Custom palettes keep their colours and e-paper keeps its own inks. Older firmware falls back to Soft.
 - **Wakes:** how often a sleeping e-paper screen wakes by itself. See [E-paper screens](#e-paper-screens).
 - **Dims** and **At night**, for lit screens. See [Lit screens](#lit-screens).
 - **How it hangs**, for lit screens: which way the screen is mounted. This belongs to the screen, so it applies to
@@ -204,7 +222,8 @@ Pull down from the top edge of the screen for its **sheet**. It has:
 ## Share a control panel
 
 **Share** in the editor saves a control panel as a file to send to somebody or post.
-Nothing of your home is in the file: every light, sensor and camera it uses is replaced by a stand-in.
+The editor replaces Home Assistant bindings with stand-ins. Review the file before sharing it.
+Names, labels, custom text, codes and action data can still contain private details.
 Pictures you uploaded for it are left out unless you tick the box to include them.
 **Show a code to scan** gives a link to the file that works on the same network for an hour, without a login.
 

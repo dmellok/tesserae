@@ -92,7 +92,7 @@
   {# The native screen editor, on the canvas editor's shell: the same toolbar,
      the same sheets either side, the same inspector. What stands on the desk is
      the device's own renderer (tn.js), and under it every page of the screen. #}
-  <div class="ed ne{% if _paper %} ed--paper{% endif %}" data-ne
+  <div data-psheet="half" data-ptab="layers" class="ed ne{% if _paper %} ed--paper{% endif %}" data-ne
        data-device-id="{{ device_id }}" data-panel-id="{{ panel_id }}"
        data-scene-url="{{ url_for('native_admin.editor_scene', device_id=device_id, panel=panel_id) }}"
        data-values-url="{{ url_for('native_admin.editor_values', device_id=device_id, panel=panel_id) }}"
@@ -139,7 +139,7 @@
         <div class="ed-name">
           <span class="ed-title" data-ne-title contenteditable="plaintext-only" spellcheck="false" role="textbox"
                 aria-label="This control panel's name" title="Rename this control panel">{{ panel_name }}</span>
-          <span class="ed-sub"><span data-ne-where>control panel on {{ device_name }}{% if also_on %} and {{ also_on }} more{% endif %}</span><span aria-hidden="true"> · </span><span data-ne-dims></span><span aria-hidden="true"> · </span><span data-ne-status role="status">loading…</span></span>
+          <span class="ed-sub"><span data-ne-where>control panel on {{ device_name }}{% if also_on %} and {{ also_on }} more{% endif %}</span><span aria-hidden="true"> · </span><span data-ne-dims></span></span>
         </div>
         {# What in the page will not draw or work as written (app/native_lint.py):
            a count, and the list a click away. Hidden while there is nothing. #}
@@ -149,14 +149,17 @@
         <button type="button" class="tbtn" data-ne-redo title="Redo (Shift+Cmd/Ctrl+Z)" aria-label="Redo"><i class="ph-bold ph-arrow-clockwise"></i></button>
         <span class="tdiv"></span>
         <label class="tbtn ne-tbtn" title="Try it: taps and holds go to the page as a finger's would, not to the editor">
-          <input type="checkbox" data-ne-try class="sr"><i class="ph-bold ph-hand-tap"></i>
+          <input type="checkbox" data-ne-try aria-label="Try panel" class="sr"><i class="ph-bold ph-hand-tap"></i>
         </label>
+        <button class="tbtn" type="button" data-ne-more aria-label="More tools" aria-expanded="false"><i class="ph-bold ph-dots-three"></i></button>
+        <div class="ne-tools" data-ne-tools>
         <label class="ne-tsel" title="Which kind of screen the preview draws for">
           <i class="ph-bold ph-eye" aria-hidden="true"></i>
           <select data-ne-glass aria-label="Preview as">
             <option value="0">Lit screen</option>
             <option value="1">E-paper, four greys</option>
             <option value="2">E-paper, black and white</option>
+            <option value="3">E-paper, six colours</option>
           </select>
         </label>
         <button type="button" class="tbtn" data-ne-setup-open title="The screen's settings: theme, dimming, its buttons, alerts" aria-label="Screen settings"><i class="ph-bold ph-gear-six"></i></button>
@@ -174,7 +177,10 @@
           <label class="ne-enable" title="On: the screen draws this page itself. Off: it shows dashboards like any other screen. It changes over on its next check-in.">
             <input type="checkbox" data-ne-enabled {% if enabled %}checked{% endif %}> Use on this screen
           </label>
-          <button type="button" class="pbtn accent" data-ne-save title="Save and send to the screen"><i class="ph-bold ph-paper-plane-tilt"></i><span class="lbl">Save and send</span></button>
+        </div>
+        </div>
+        <div class="ne-submit">
+          <button type="button" class="pbtn accent" data-ne-save aria-label="Save and send" title="Save and send to the screen"><i class="ph-bold ph-paper-plane-tilt"></i><span class="lbl">Save and send</span></button>
         </div>
       </header>
 
@@ -182,11 +188,25 @@
          screen's own settings are each a step away from it and a step back. #}
       <aside id="panels-left" class="ed-col ed-left" aria-label="Layers, adding and the screen's settings">
         <section class="ed-sheet ed-tabsheet ne-tabs" data-ne-tabs data-tab="layers">
+          <div class="ed-pane ne-pane" data-pane="home">
+            <div class="ne-pane-head">
+              <button type="button" class="ne-back" data-ne-pane-back><i class="ph-bold ph-arrow-left"></i> Layers</button>
+              <button type="button" class="ne-back" data-ne-components>Components</button>
+            </div>
+            <div class="ne-pane-head">
+              <h2 class="ne-pane-title">Home Assistant</h2>
+              <button type="button" class="tbtn" data-ne-refresh-entities aria-label="Refresh entities"><i class="ph-bold ph-arrows-clockwise"></i></button>
+            </div>
+            <input type="search" data-ne-find placeholder="Search by name or ID" aria-label="Search Home Assistant" autocomplete="off">
+            <p class="ed-panehint" data-ne-catalog-hint></p>
+            <div class="ne-ha-list ne-catalog" data-ne-catalog></div>
+          </div>
           <div class="ed-pane ne-pane" data-pane="layers">
             <div class="ne-pane-head">
               <h2 class="ne-pane-title">Layers</h2>
               <button type="button" class="pbtn accent" data-ne-add-open title="Add something to this page"><i class="ph-bold ph-plus"></i> Add</button>
             </div>
+            <button type="button" class="pbtn ne-ha-add" data-ne-home><i class="ph-bold ph-house-line"></i> Home Assistant</button>
             <div class="pnb scroll" data-ne-treebox></div>
           </div>
           <div class="ed-pane ne-pane" data-pane="add">
@@ -217,7 +237,7 @@
               <div class="prow"><span class="plab">Rows</span><span class="ne-stepper" data-ne-step="rows" role="group" aria-label="Rows"></span></div>
               <h3>How it looks</h3>
               <label class="prow"><span class="plab">Look</span>
-                <select data-ne-look><option value="soft">Soft</option><option value="os7">System 7</option></select>
+                <select data-ne-look><option value="studio">Studio</option><option value="soft">Soft</option><option value="os7">System 7</option></select>
               </label>
               <label class="prow" data-ne-theme-wrap><span class="plab">Theme</span>
                 <select data-ne-theme>
@@ -273,7 +293,7 @@
               <h3>How it hangs</h3>
               <p class="ne-says">Which way this screen is mounted. Every control panel on it is laid out for the glass as it hangs, and its touches are turned with it. It is the screen's setting, not this panel's, and takes effect at once.</p>
               <label class="prow"><span class="plab">Turned</span>
-                <select data-ne-turn aria-label="How the screen is mounted">
+                <select data-ne-turn data-previous="{{ glass_turn }}" aria-label="How the screen is mounted">
                   <option value="0"{% if glass_turn == 0 %} selected{% endif %}>As it is made</option>
                   <option value="90"{% if glass_turn == 90 %} selected{% endif %}>A quarter turn right</option>
                   <option value="180"{% if glass_turn == 180 %} selected{% endif %}>Upside down</option>
@@ -321,6 +341,7 @@
       </aside>
 
       <div class="cv-viewport ne-desk" id="panels-viewport">
+        <div class="ne-feedback"><strong data-ne-dirty hidden>Unsaved</strong> <span data-ne-status role="status">loading…</span></div>
         <p class="ne-notice" data-ne-notice role="status" hidden></p>
         <p class="ne-hint ne-stage-hint" data-ne-stage-hint></p>
         <div class="ne-fit">
@@ -351,6 +372,12 @@
         <div class="ne-strip" data-ne-pages role="tablist" aria-label="Pages"></div>
       </div>
 
+      <nav class="ne-mobile" aria-label="Editing tools">
+        <button type="button" data-ne-tab="home">Home</button>
+        <button type="button" data-ne-tab="add">Add</button>
+        <button type="button" data-ne-tab="layers">Layers</button>
+        <button type="button" data-ne-tab="element">Edit</button>
+      </nav>
       <aside id="panels-right" class="ed-col ed-right" aria-label="Inspector">
         <section class="ed-sheet ed-insp" aria-labelledby="ne-insp-title">
           <div class="ed-insp-head">
@@ -369,11 +396,12 @@
           <h2 data-ne-ha-title>Home Assistant</h2>
           <button class="btn" value="cancel" aria-label="Close"><i class="ph-bold ph-x"></i></button>
         </header>
-        <div class="ne-ha-search"><i class="ph-bold ph-magnifying-glass"></i><input type="search" data-ne-ha-search placeholder="Search by name or entity" autocomplete="off"></div>
+        <div class="ne-ha-search"><i class="ph-bold ph-magnifying-glass"></i><input type="search" data-ne-ha-search aria-label="Search by name or entity" placeholder="Search by name or entity" autocomplete="off"></div>
         <div class="ne-ha-body">
           <nav class="ne-ha-rail" data-ne-ha-rail aria-label="Kinds"></nav>
           <div class="ne-ha-list" data-ne-ha-list></div>
         </div>
+        <button class="pbtn accent" data-ne-ha-apply type="button" hidden>Select controls</button>
       </form>
     </dialog>
 
@@ -417,7 +445,7 @@
         <header><h2>Share</h2><button class="btn" value="cancel" aria-label="Close"><i class="ph-bold ph-x"></i></button></header>
         <section class="ne-share-part" data-ne-share-out>
           <h3>Share this control panel</h3>
-          <p class="ne-screens-hint">Saves it as a file to send to somebody or post. Nothing of your home is in the file: every light, sensor and camera it uses is replaced by a stand-in, and whoever adds it picks their own.</p>
+          <p class="ne-screens-hint">Saves it as a file to send to somebody or post. Home Assistant bindings use stand-ins. Check labels, values, pictures, URLs and any scene codes for personal information before sharing.</p>
           <label class="ne-share-tick"><input type="checkbox" data-ne-share-pictures> Include the pictures I uploaded for it</label>
           <div class="ne-share-acts">
             <a class="pbtn" data-ne-share-download download><i class="ph-bold ph-download-simple"></i><span>Download the file</span></a>
