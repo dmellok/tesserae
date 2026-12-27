@@ -213,3 +213,130 @@ def test_display_profiles_keep_bindings_and_select_a_suitable_new_grid(
         expect(loc("[data-ne-dims]")).to_have_text("800×480")
         assert _saved(page, client) == original
         page.context.browser.close()
+
+
+class Areas(House):
+    @staticmethod
+    def render_template(template: str, timeout: int) -> str:
+        assert "area_entities" in template
+        return '[["Kitchen", ["light.kitchen", "sensor.power", "switch.fan"]]]'
+
+    @staticmethod
+    def get_states() -> list[dict[str, Any]]:
+        states = House.get_states()
+        states[0].update(state="off")
+        states[0]["attributes"].update(
+            brightness=None,
+            supported_color_modes=["color_temp", "hs"],
+            min_color_temp_kelvin=2200,
+            max_color_temp_kelvin=6500,
+        )
+        return states
+
+
+def test_area_build_and_independent_copies(
+    live: tuple[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from playwright.sync_api import expect, sync_playwright
+
+    base, client = live
+    monkeypatch.setattr(native_routes, "_ha_module", lambda _: Areas)
+    with sync_playwright() as p:
+        page = _open(p, base)
+        page.set_default_timeout(5000)
+        loc = page.locator
+        loc("[data-ne-area]").select_option("Kitchen")
+        expect(loc(".ne-catalog-row")).to_have_count(3)
+        loc("[data-ne-find]").fill("power")
+        expect(loc("[data-ne-build-room]")).to_have_text("Create page · 1 tile")
+        loc("[data-ne-find]").fill("")
+        loc("[data-ne-build-room]").click()
+        expect(loc(".ne-node")).to_have_count(3)
+        expect(loc("[data-ne-insp-title]")).to_have_text("Kitchen")
+        loc("[data-ne-duplicate]").click()
+        expect(loc("[data-ne-insp-title]")).to_have_text("Kitchen copy")
+        loc("[data-ne-undo]").click()
+        expect(loc("[data-ne-insp-title]")).to_have_text("Kitchen")
+        loc("[data-ne-redo]").click()
+        expect(loc("[data-ne-insp-title]")).to_have_text("Kitchen copy")
+        loc(".ne-node").first.click()
+        page.keyboard.press("Control+d")
+        expect(loc(".ne-node")).to_have_count(4)
+        loc("[data-ne-area]").select_option("")
+        page.on("dialog", lambda dialog: dialog.accept())
+        loc('.ne-catalog-row[title="light.porch"]').drag_to(loc(".ne-node").last)
+        expect(loc(".ne-entity").first).to_contain_text("light.porch")
+        scene = _saved(page, client)
+        pages = [p for p in scene["pages"] if not p.get("modal")]
+        assert len(pages) == 3
+        original, copy = [p["root"]["children"] for p in pages[1:]]
+        lights = [original[0], copy[0], copy[-1]]
+        assert len({n["id"] for n in lights}) == 3
+        assert len({n["hold"]["opens"] for n in lights}) == 3
+        for n, eid in zip(lights, ["light.kitchen", "light.kitchen", "light.porch"], strict=True):
+            assert scene["sources"][n["bind"]]["ha"] == eid
+            assert scene["actions"][n["action"]]["entity_id"] == eid
+            assert ("action_level" in n) == (eid == "light.kitchen")
+            if eid == "light.kitchen":
+                for suffix in (".warmth", ".hue"):
+                    assert scene["actions"][n["hold"]["opens"] + suffix]["entity_id"] == eid
+        assert not native_lint.scene_warnings(scene)
+        page.context.browser.close()
+
+
+def test_preview_state_recovery_and_cancelled_swap(
+    live: tuple[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from playwright.sync_api import expect, sync_playwright
+
+    class Changing(House):
+        power = "unavailable"
+        offline = False
+
+        @staticmethod
+        def render_template(template: str, timeout: int) -> str:
+            raise PermissionError("No area access")
+
+        @classmethod
+        def get_states(cls) -> list[dict[str, Any]]:
+            if cls.offline:
+                raise ConnectionError
+            states = super().get_states()
+            states[2]["state"] = cls.power
+            return states
+
+    base, client = live
+    monkeypatch.setattr(native_routes, "_ha_module", lambda _: Changing)
+    with sync_playwright() as p:
+        page = _open(p, base)
+        loc = page.locator
+        expect(loc("[data-ne-area]")).to_be_hidden()
+        loc('.ne-catalog-row[title="sensor.power"]').click()
+        loc('.ne-catalog-row[title="light.kitchen"]').click()
+        first = loc(".ne-node").first
+        expect(first).to_have_attribute("data-availability", "Unavailable")
+        scene = _saved(page, client)
+        Changing.power = "126"
+        expect(loc('.ne-catalog-row[title="sensor.power"]')).to_contain_text("126 W", timeout=7000)
+        expect(loc(".ne-node[data-availability]")).to_have_count(0)
+        Changing.offline = True
+        loc("[data-ne-refresh-entities]").click()
+        expect(first).to_have_attribute("data-availability", "Offline")
+        Changing.offline = False
+        loc("[data-ne-refresh-entities]").click()
+        expect(loc(".ne-node[data-availability]")).to_have_count(0)
+        first.press("Enter")
+        expect(first).to_have_attribute("data-sel", "1")
+        expect(loc("[data-ne-find]")).to_be_visible()
+        first.hover()
+        page.mouse.down()
+        target = loc(".ne-node").last.bounding_box()
+        assert target
+        page.mouse.move(target["x"] + 30, target["y"] + 30)
+        expect(loc(".ne-ghost canvas")).to_have_count(2)
+        page.keyboard.press("Escape")
+        page.mouse.up()
+        expect(loc(".ne-ghost")).to_have_count(0)
+        expect(loc("[data-ne-dirty]")).to_be_hidden()
+        assert _saved(page, client)["pages"][0] == scene["pages"][0]
+        page.context.browser.close()

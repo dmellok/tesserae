@@ -71,8 +71,16 @@ on/off light gets a switch. Locks and alarms start as status displays.
 
 - To change a binding, drop another entity onto the tile or choose its source in **Edit**.
   Check the replacement before confirming. **Stop using Home Assistant** disconnects the tile.
+- To build a room, select a Home Assistant area and choose **Create page**. Search first to include
+  only matching devices. The count includes all matching supported entities. The area picker appears
+  when Home Assistant provides area information through its template API.
 - To add several controls at once, choose **New page → Room controls**. Select entities, search again
   to add more, then apply your selection. Undo reverses the whole addition.
+- While dragging, check the preview for **Add**, **Bind**, **Move** or **Swap**. Press Escape to cancel
+  moving or resizing a tile. Use the arrow keys to nudge a selected grid tile.
+- Select a grid tile or a page and use the copy icon in the inspector or press Cmd+D or Ctrl+D.
+  The copy starts with the same devices. Rebinding a copied tile leaves the original unchanged.
+  Automatic long-press controls are rebuilt for the copy.
 - On a small screen, use **Home**, **Add**, **Layers** and **Edit** along the bottom.
 - Save your changes before switching on **Use on this screen**. If another editor saves a newer
   version, your draft stays open. Copy any changes you want to keep before reloading.

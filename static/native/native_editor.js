@@ -1558,11 +1558,8 @@ function bindEntity(node, entity) {
   const convert = type !== node.type;
   const previous = ha.entities.find((e) => e.entity_id === node.entity);
   const oldName = previous?.name ?? node.entity ?? node.label ?? TYPES[node.type].name;
-  if (convert && node.at && grid()) {
-    const [w, h] = leastOf(type, grid());
-    if (!fits(...node.at, w, h, kids().indexOf(node)))
-      return status("Make room for this control before replacing it.");
-  }
+  if (convert && node.at && grid() && !replacementSpot(node, entity).ok)
+    return status("Make room for this control before replacing it.");
   const replacing = node.entity && node.entity !== entity.entity_id;
   if (
     (replacing || convert || node.widget) &&
@@ -1597,6 +1594,14 @@ function bindEntity(node, entity) {
 
 // Drag preview, cell picker and insertion share the same footprint. Only
 // an explicit quick-add without a target may search the rest of the page.
+function replacementSpot(node, entity) {
+  const type = accepts(node.type, entity) ? node.type : typeFor(entity);
+  const span = spanOf(node).map((n, i) =>
+    type === node.type ? n : Math.max(n, leastOf(type, grid())[i])
+  );
+  return { span, ok: fits(...node.at, ...span, kids().indexOf(node)) };
+}
+
 function placement(type, at) {
   const g = grid();
   const preferred = TYPES[type].span.map((size, i) => Math.min(size, i ? g.rows : g.cols));
@@ -1680,8 +1685,89 @@ function removeSelected() {
   });
 }
 
+// Copy editor-owned bindings under fresh keys. Literal labels, entity IDs and
+// references to shared expert sources must survive even when they resemble IDs.
+function copyPart(original) {
+  const copy = structuredClone(original);
+  const visit = (n) => {
+    if (n.hold_auto) {
+      delete n.hold;
+      delete n.hold_auto; // mapTouches builds the copy's own detail page
+    }
+    if (n.id) {
+      const from = n.id,
+        id = newId();
+      n.id = id;
+      const renamed = (key) =>
+        typeof key === "string" && owns(from, key) && tileSuffixes.has(key.slice(from.length))
+          ? id + key.slice(from.length)
+          : key;
+      for (const suffix of tileSuffixes) {
+        for (const section of [doc.sources, doc.data])
+          if (Object.hasOwn(section, from + suffix))
+            section[id + suffix] = structuredClone(section[from + suffix]);
+      }
+      for (const key of [...Object.keys(TYPES[n.type]?.keys ?? {}), "art", "while"])
+        if (key in n) n[key] = renamed(n[key]);
+      if (n.accent === "@" + from + "_color") n.accent = "@" + id + "_color";
+      const action = (key) => {
+        if (
+          typeof key !== "string" ||
+          !key.startsWith(from + ".") ||
+          !Object.hasOwn(doc.actions, key)
+        )
+          return key;
+        const next = id + key.slice(from.length);
+        const spec = structuredClone(doc.actions[key]);
+        if (spec?.set) spec.set = renamed(spec.set);
+        doc.actions[next] = spec;
+        return next;
+      };
+      for (const key of ["action", "action_level", "action_next", "action_previous"])
+        if (key in n) n[key] = action(n[key]);
+      if (Array.isArray(n.keys))
+        for (const item of n.keys) if (item?.action) item.action = action(item.action);
+    }
+    for (const child of n.children ?? []) visit(child);
+  };
+  visit(copy);
+  return copy;
+}
+
+function duplicateSelection() {
+  if (tryIt || deep || isSheet(doc.pages[page])) return;
+  const tile = kids()[sel],
+    here = doc.pages[page];
+  if (tile) {
+    const at = firstFree(...spanOf(tile));
+    if (!at) return status("No space for a copy. Add a row or column in Screen settings.");
+    change(() => {
+      kids().push({ ...copyPart(tile), at });
+      sel = kids().length - 1;
+    });
+    return status("Tile duplicated.");
+  }
+  change(() => {
+    const id = freshPageId("page" + newId());
+    const copy = {
+      ...structuredClone(here),
+      id,
+      title: pageName(here) + " copy",
+      root: copyPart(here.root),
+    };
+    if (here.background && doc.sources[here.background]) {
+      copy.background = "bg_" + id;
+      doc.sources[copy.background] = structuredClone(doc.sources[here.background]);
+    }
+    openNewPage(copy);
+  });
+  status("Page duplicated.");
+}
+$("duplicate").onclick = duplicateSelection;
+
+const snapshot = () => ({ scene: JSON.stringify(doc), page });
 function change(fn) {
-  history.push(JSON.stringify(doc));
+  history.push(snapshot());
   if (history.length > 100) history.shift();
   future.length = 0;
   fn();
@@ -1693,9 +1779,9 @@ function change(fn) {
 function stepBack(from, to) {
   const last = from.pop();
   if (!last) return;
-  to.push(JSON.stringify(doc));
-  doc = JSON.parse(last);
-  page = Math.min(page, doc.pages.length - 1);
+  to.push(snapshot());
+  doc = JSON.parse(last.scene);
+  page = Math.min(last.page, doc.pages.length - 1);
   sel = -1;
   deep = null;
   reshape();
@@ -2120,6 +2206,20 @@ function drawOverlay() {
     if (!n.at) return;
     const node = el("div", { className: "ne-node" });
     node.dataset.index = i;
+    node.tabIndex = 0;
+    node.setAttribute("role", "button");
+    node.setAttribute("aria-label", "Edit " + describe(n));
+    node.onkeydown = (event) => {
+      if (event.key !== "Enter" && event.key !== " ") return;
+      event.preventDefault();
+      sel = i;
+      deep = null;
+      if (matchMedia("(max-width: 900px)").matches) showLeftTab("element");
+      drawOverlay();
+      drawInspector();
+      drawTree();
+      overlay.querySelector('[data-index="' + i + '"]')?.focus();
+    };
     node.dataset.sel = i === sel ? "1" : "0";
     place(node, geo.box(n.at[0], n.at[1], ...spanOf(n)));
     if (i === sel)
@@ -2131,13 +2231,49 @@ function drawOverlay() {
     if (i === sel) node.append(el("div", { className: "ne-handle" }));
     overlay.append(node);
   });
+  updateAvailability();
   drawPick();
 }
 
-function showGhost(box, bad) {
+// Annotate stale data only while editing. Never change the saved value or
+// substitute a guessed device state (especially for locks).
+function updateAvailability() {
+  if (tryIt || !grid()) return;
+  for (const tile of overlay.querySelectorAll(".ne-node")) {
+    const n = kids()[Number(tile.dataset.index)];
+    if (!n?.entity) continue;
+    const entity = ha.entities.find((e) => e.entity_id === n.entity);
+    const label = ha.error
+      ? "Offline"
+      : !ha.configured
+        ? ""
+        : !entity || entity.state === "unavailable"
+          ? "Unavailable"
+          : entity.state === "unknown"
+            ? "Unknown"
+            : "";
+    if (label) tile.dataset.availability = label;
+    else delete tile.dataset.availability;
+    tile.setAttribute("aria-label", "Edit " + describe(n) + (label ? ", " + label : ""));
+  }
+}
+
+function showGhost(box, bad, label, source = -1) {
   ghost ??= overlay.appendChild(el("div", { className: "ne-ghost" }));
   place(ghost, box);
   ghost.dataset.bad = bad ? "1" : "0";
+  ghost.dataset.label = label;
+  if (source >= 0) previewTile(ghost, source);
+}
+// Reuse the already painted tiles. Moving the pointer never rewires a device.
+function previewTile(target, source) {
+  if (target.dataset.source === String(source)) return;
+  const r = rect(source);
+  if (!r || r.w <= 0 || r.h <= 0) return;
+  const preview = el("canvas", { width: r.w, height: r.h });
+  preview.getContext("2d").drawImage(canvas, r.x, r.y, r.w, r.h, 0, 0, r.w, r.h);
+  target.replaceChildren(preview);
+  target.dataset.source = source;
 }
 const dropGhost = () => {
   ghost?.remove();
@@ -3437,13 +3573,21 @@ overlay.addEventListener("pointermove", (e) => {
   drag.moved =
     at[0] !== n.at[0] || at[1] !== n.at[1] || span[0] !== spanOf(n)[0] || span[1] !== spanOf(n)[1];
   if (drag.moved) {
-    showGhost(geo.box(at[0], at[1], span[0], span[1]), !drag.ok);
+    const label = !drag.ok
+      ? "No room"
+      : drag.swap >= 0
+        ? "Swap"
+        : drag.kind === "size"
+          ? span.join(" × ")
+          : "Move";
+    showGhost(geo.box(...at, ...span), !drag.ok, label, drag.kind === "move" ? drag.index : -1);
     ghost.dataset.swap = drag.swap >= 0 ? "1" : "0";
     // Where the other tile would go.
     let back = overlay.querySelector(".ne-ghost-swap");
     if (drag.swap >= 0) {
       back ??= overlay.appendChild(el("div", { className: "ne-ghost ne-ghost-swap" }));
       place(back, geo.box(n.at[0], n.at[1], span[0], span[1]));
+      previewTile(back, drag.swap);
     } else back?.remove();
   } else dropGhost();
 });
@@ -3459,7 +3603,16 @@ function endDrag(e) {
     dropGhost();
     return moveToPage(d.index, over);
   }
-  if (d?.moved && d.ok)
+  if (!d) return;
+  const bounds = overlay.getBoundingClientRect();
+  if (
+    e.clientX < bounds.left ||
+    e.clientX > bounds.right ||
+    e.clientY < bounds.top ||
+    e.clientY > bounds.bottom
+  )
+    return dropGhost();
+  if (d.moved && d.ok)
     change(() => {
       const n = kids()[d.index];
       if (d.swap >= 0) {
@@ -3470,9 +3623,9 @@ function endDrag(e) {
       n.at = d.at;
       n.span = d.span;
     });
-  else if (d) dropGhost();
+  else dropGhost();
   // A click on a component that was already picked picks what is under it.
-  if (d && !d.moved && d.again && d.path && d.path.length > 1) pickDeep(d.path);
+  if (!d.moved && d.again && d.path && d.path.length > 1) pickDeep(d.path);
 }
 overlay.addEventListener("pointerup", endDrag);
 // While a tile is dragged, the page under the pointer says it would take it.
@@ -3483,6 +3636,13 @@ overlay.addEventListener("dblclick", (e) => {
   if (!grid()) return;
   const path = hitPath(e);
   if (path && path.length > 1) pickDeep(path);
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && drag) {
+    drag = null;
+    dropGhost();
+    markDrop(-1);
+  }
 });
 overlay.addEventListener("pointercancel", () => {
   drag = freeDrag = marquee = null;
@@ -3504,14 +3664,23 @@ overlay.addEventListener("dragover", (e) => {
   if (!dragType || !grid()) return;
   e.preventDefault();
   const geo = cells(),
-    [c, r] = geo.at(...local(e)),
-    g = grid();
+    [c, r] = geo.at(...local(e));
   const target = dropTarget(e);
-  if (target) return showGhost(geo.box(...target.at, ...spanOf(target)), false);
+  const name = dragEntity?.name ?? TYPES[dragType].name;
+  if (target) {
+    const { span, ok } = replacementSpot(target, dragEntity);
+    return showGhost(
+      geo.box(...target.at, ...(ok ? span : spanOf(target))),
+      !ok,
+      ok ? "Bind · " + name : "No room"
+    );
+  }
   const spot = placement(dragType, [c, r]);
-  showGhost(geo.box(c, r, ...(spot?.span ?? leastOf(dragType, g))), !spot);
+  showGhost(geo.box(c, r, ...(spot?.span ?? [1, 1])), !spot, spot ? "Add · " + name : "No room");
 });
-overlay.addEventListener("dragleave", dropGhost);
+overlay.addEventListener("dragleave", (e) => {
+  if (!overlay.contains(e.relatedTarget)) dropGhost();
+});
 overlay.addEventListener("drop", (e) => {
   if (!dragType || !grid()) return;
   e.preventDefault();
@@ -3741,16 +3910,33 @@ async function newPage() {
       { multiple: true }
     );
     if (!things?.length) return;
-    const [cols, rows] = previewSize().grid;
-    change(() => {
-      openNewPage(gridPage(freshPageId("room"), "Room", cols, rows));
-      for (const thing of things) {
-        if (putTile(typeFor(thing), thing, null, null, false)) continue;
-        openNewPage(gridPage(freshPageId("room"), "Room", cols, rows));
-        putTile(typeFor(thing), thing);
-      }
-    });
+    addRoom("Room", things);
   }
+}
+
+function addRoom(name, things) {
+  const [cols, rows] = previewSize().grid;
+  let count = 0;
+  const next = () => {
+    count++;
+    openNewPage(gridPage(freshPageId("room"), count === 1 ? name : name + " " + count, cols, rows));
+  };
+  change(() => {
+    next();
+    for (const thing of things) {
+      if (putTile(typeFor(thing), thing, null, null, false)) continue;
+      next();
+      putTile(typeFor(thing), thing);
+    }
+  });
+  status(
+    "Added " +
+      things.length +
+      (things.length === 1 ? " tile" : " tiles") +
+      " across " +
+      count +
+      (count === 1 ? " page." : " pages.")
+  );
 }
 
 // ---- pickers -----------------------------------------------------------------
@@ -3810,9 +3996,37 @@ const pickIcon = () =>
 // the asking component is made for; they come first.
 let catalogRequest = null;
 let catalogLimit = 100;
-function loadEntities() {
+// The optional registry request must never block a plain state search.
+let areas = new Map();
+let areaRequest = 0;
+async function loadAreas() {
+  const request = ++areaRequest;
+  const url = new URL(urls.entities, location.href);
+  url.searchParams.set("areas", "1");
+  let rooms = [];
+  try {
+    const response = await fetch(url);
+    if (response.ok) rooms = (await response.json()).areas ?? [];
+  } catch {
+    // Some installations expose states but no registry.
+  }
+  if (request !== areaRequest) return;
+  const select = $("area"),
+    before = select.value;
+  areas = new Map(rooms.map(([name, ids]) => [name, new Set(ids)]));
+  select.replaceChildren(
+    new Option("All areas", ""),
+    ...rooms.map(([name]) => new Option(name, name))
+  );
+  if (areas.has(before)) select.value = before;
+  $("rooms").hidden = !areas.size;
+  if (!dragEntity && !$("catalog").contains(document.activeElement)) drawCatalog();
+}
+function loadEntities(withAreas = false) {
   if (catalogRequest) return catalogRequest;
   $("refresh-entities").disabled = true;
+  $("catalog").setAttribute("aria-busy", "true");
+  if (!ha.entities.length) $("catalog-hint").textContent = "Loading Home Assistant…";
   catalogRequest = (async () => {
     try {
       const resp = await fetch(urls.entities, { credentials: "same-origin" });
@@ -3820,7 +4034,9 @@ function loadEntities() {
       if (!resp.ok || !Array.isArray(next.entities)) throw new Error();
       const reset = JSON.stringify(ha) !== JSON.stringify(next);
       ha = next;
-      if (reset && !dragEntity) {
+      if (withAreas && ha.configured) loadAreas();
+      if (!ha.configured) $("rooms").hidden = true;
+      if ((reset || withAreas) && !dragEntity) {
         const active = document.activeElement;
         if (!$("inspector").contains(active)) drawInspector();
         if (!$("treebox").contains(active)) drawTree();
@@ -3838,6 +4054,8 @@ function loadEntities() {
       ha.error = "Home Assistant did not respond.";
       drawCatalog();
     } finally {
+      updateAvailability();
+      $("catalog").setAttribute("aria-busy", "false");
       $("refresh-entities").disabled = false;
       catalogRequest = null;
     }
@@ -3849,20 +4067,39 @@ function entityCaption(e) {
   return e.entity_id + " · " + (e.state ?? "Unknown") + (e.unit ? " " + e.unit : "");
 }
 function tileCaption(e) {
-  return TYPES[typeFor(e)].name + " · " + (e.state ?? "Unknown") + (e.unit ? " " + e.unit : "");
+  const state =
+    e.state === "unavailable"
+      ? "Unavailable"
+      : e.state === "unknown" || e.state == null
+        ? "Unknown"
+        : e.state + (e.unit ? " " + e.unit : "");
+  return TYPES[typeFor(e)].name + " · " + state;
 }
 function drawCatalog() {
   const list = $("catalog");
   const q = $("find").value.trim().toLowerCase();
-  const results = ha.entities.filter((e) => (e.name + " " + e.entity_id).toLowerCase().includes(q));
+  const area = $("area").value,
+    members = areas.get(area);
+  const results = ha.entities.filter(
+    (e) =>
+      (!members || members.has(e.entity_id)) &&
+      (e.name + " " + e.entity_id).toLowerCase().includes(q)
+  );
+  // Only the visible selection is added. Unknown integrations remain available individually.
+  const tiles = results.filter((e) => Object.hasOwn(DOMAIN_TYPE, e.domain));
+  const build = $("build-room");
+  build.hidden = !members || !tiles.length || !!ha.error || !ha.configured;
+  build.textContent = "Create page · " + tiles.length + (tiles.length === 1 ? " tile" : " tiles");
+  build.onclick = () => addRoom(area, tiles);
   const hint = $("catalog-hint");
+  hint.classList.toggle("ne-placement-hint", !!(results.length && !ha.error && ha.configured));
   hint.textContent =
     ha.error ??
     (!ha.configured
       ? "Connect Home Assistant in Settings → Widgets → Home Assistant Core."
       : results.length
         ? "Drag to a grid cell or select a row to add."
-        : q
+        : q || members
           ? "No matches."
           : "Home Assistant returned no entities.");
   const top = list.scrollTop;
@@ -3895,6 +4132,7 @@ function drawCatalog() {
       ),
       phIcon("plus")
     );
+    row.dataset.state = entity.state;
     row.ondragstart = (e) => {
       dragType = type;
       root.dataset.inserting = "1";
@@ -3929,11 +4167,11 @@ function drawCatalog() {
 $("home").onclick = () => {
   showLeftTab("home");
   drawCatalog();
-  $("find").focus();
+  if (!matchMedia("(max-width: 900px)").matches) $("find").focus();
 };
 $("components").onclick = () => showLeftTab("add");
-$("refresh-entities").onclick = () => loadEntities();
-$("find").oninput = () => {
+$("refresh-entities").onclick = () => loadEntities(true);
+$("area").onchange = $("find").oninput = () => {
   catalogLimit = 100;
   drawCatalog();
   $("catalog").scrollTop = 0;
@@ -4307,6 +4545,11 @@ function drawInspector() {
     host = deep ? nodeAt(deep) : kids()[sel];
   // A stack is worked on through the tile of it that is picked.
   const node = !deep && host?.type === "stack" ? host.children[peekOf(host)] : host;
+  const duplicate = $("duplicate");
+  duplicate.hidden = !!deep || tryIt || isSheet(doc.pages[page]);
+  const label = host ? "Duplicate tile" : "Duplicate page";
+  duplicate.title = label + " (⌘/Ctrl+D)";
+  duplicate.setAttribute("aria-label", label);
   if (host && !node) return box.replaceChildren(stackSection(host));
   if (!node && isSheet(doc.pages[page])) {
     // A page a hold opens is the server's making: there is nothing here to set.
@@ -4456,7 +4699,7 @@ function drawInspector() {
       })
     );
     if (!isSheet(here)) parts.push(...touchParts());
-    if (doc.pages.length > 1)
+    if (doc.pages.filter((p) => !isSheet(p)).length > 1)
       parts.push(
         el("hr"),
         el("button", {
@@ -6803,8 +7046,12 @@ async function refreshValues() {
       const row = $("catalog").querySelector(
         '[title="' + CSS.escape(entity.entity_id) + '"] small'
       );
-      if (row) row.textContent = tileCaption(entity);
+      if (row) {
+        row.textContent = tileCaption(entity);
+        row.closest(".ne-catalog-row").dataset.state = entity.state;
+      }
     }
+    updateAvailability();
     // What the screen's firmware said of itself on its last check-in.
     const fw = got.firmware,
       notice = $("notice");
@@ -6913,6 +7160,7 @@ function frame(now) {
   if (tryIt) {
     const active = doc.pages[tn._tnw_page()];
     const title = active?.modal ? active.title : "";
+    if (active?.modal) pressed.remove();
     if (canvas.dataset.details !== title) {
       canvas.dataset.details = title;
       canvas.setAttribute(
@@ -6952,28 +7200,59 @@ const glassPoint = (e) => {
   const at = (v, of) => Math.max(0, Math.min(of - 1, Math.round(v)));
   return [at(((e.clientX - r.left) * W) / r.width, W), at(((e.clientY - r.top) * H) / r.height, H)];
 };
+// The overlay stays outside the native canvas so the saved layout and
+// the renderer’s hit testing are unchanged.
+const pressed = el("div", { className: "ne-pressed" });
+function showPress([x, y]) {
+  pressed.remove();
+  const active = doc.pages[tn._tnw_page()];
+  if (active?.modal || active?.root?.type !== "grid") return;
+  const scale = canvas.clientWidth / W;
+  for (let i = 0; i < (active.root.children?.length ?? 0); i++) {
+    const r = rect(i);
+    if (!r || x < r.x || x >= r.x + r.w || y < r.y || y >= r.y + r.h) continue;
+    place(pressed, {
+      left: r.x * scale,
+      top: r.y * scale,
+      width: r.w * scale,
+      height: r.h * scale,
+    });
+    $("glassbox").append(pressed);
+    return;
+  }
+}
 canvas.addEventListener("contextmenu", (e) => {
   if (tryIt) e.preventDefault();
 });
 canvas.addEventListener("pointerdown", (e) => {
   canvas.setPointerCapture(e.pointerId);
   point(e, true);
-  if (tryIt) press = { at: performance.now(), from: glassPoint(e) };
+  if (tryIt) {
+    press = { at: performance.now(), from: glassPoint(e) };
+    showPress(press.from);
+  }
 });
 canvas.addEventListener("pointermove", (e) => {
+  if (press && pressed.isConnected) {
+    const [x, y] = glassPoint(e);
+    if (Math.hypot(x - press.from[0], y - press.from[1]) > 10) pressed.remove();
+  }
   if (e.buttons) point(e, true);
 });
 canvas.addEventListener("pointerup", (e) => {
   point(e, false);
   if (press && onPress) onPress(press.from, glassPoint(e), performance.now() - press.at, press.at);
+  pressed.remove();
   press = null;
 });
 canvas.addEventListener("pointercancel", (e) => {
   point(e, false);
+  pressed.remove();
   press = null;
 });
 
 $("try").addEventListener("change", (e) => {
+  pressed.remove();
   tryIt = e.target.checked;
   canvas.tabIndex = tryIt ? 0 : -1;
   if (!tryIt) delete canvas.dataset.details;
@@ -7906,7 +8185,7 @@ $("tess-add").addEventListener("click", async () => {
     });
 });
 $("orient").addEventListener("change", (e) => {
-  history.push(JSON.stringify(doc));
+  history.push(snapshot());
   if (e.target.value === "portrait") doc.orientation = "portrait";
   else delete doc.orientation;
   turnPages();
@@ -7927,7 +8206,7 @@ $("json").addEventListener("input", () => {
       $("error").textContent = "Not JSON: " + err.message;
       return;
     }
-    history.push(JSON.stringify(doc));
+    history.push(snapshot());
     doc = parsed;
     normalise();
     sel = -1;
@@ -7949,6 +8228,16 @@ document.addEventListener("keydown", (e) => {
   ) {
     tn._tnw_show_page(page);
     wakePreview();
+    return;
+  }
+  if (
+    (e.metaKey || e.ctrlKey) &&
+    e.key.toLowerCase() === "d" &&
+    !typing &&
+    !$("duplicate").hidden
+  ) {
+    e.preventDefault();
+    if (!e.repeat) duplicateSelection();
     return;
   }
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z" && !typing) {
@@ -8023,7 +8312,7 @@ normalise();
 savedText = JSON.stringify(doc);
 drawPalette();
 refresh();
-loadEntities();
+loadEntities(true);
 setInterval(() => {
   if (!document.hidden && ha.configured && !$("ha").open && !dragEntity) loadEntities();
 }, 15000);

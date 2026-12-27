@@ -2777,12 +2777,43 @@ def editor_warnings(device_id: str) -> Response:
     return resp
 
 
+# Area membership lives in the entity/device registries, not /api/states.
+# Ask only on opening or explicitly refreshing the library. Restricted HA
+# accounts can still use the ordinary entity list without template access.
+_AREA_TEMPLATE = """
+{% set ns = namespace(rooms=[]) %}
+{% for id in areas() %}
+  {% set ns.rooms = ns.rooms + [[area_name(id), area_entities(id) | list]] %}
+{% endfor %}
+{{ ns.rooms | to_json }}
+"""
+
+
+def _editor_areas(mod: Any) -> list[tuple[str, list[str]]]:
+    if not callable(getattr(mod, "render_template", None)):
+        return []
+    try:
+        rooms = json.loads(mod.render_template(_AREA_TEMPLATE, timeout=4))
+        return sorted(
+            (name, [eid for eid in ids if isinstance(eid, str)])
+            for name, ids in rooms
+            if isinstance(name, str) and name and isinstance(ids, list)
+        )
+    except Exception:
+        current_app.logger.debug("native: area lookup unavailable", exc_info=True)
+        return []
+
+
 @bp_admin.get("/<device_id>/entities.json")
 def editor_entities(device_id: str) -> Response:
     """Distinguish no configuration, a failed connection and an empty home."""
     _instance(device_id)
     app_obj: Flask = current_app._get_current_object()  # type: ignore[attr-defined]
     mod = _ha_module(app_obj)
+    if request.args.get("areas") == "1":
+        resp = jsonify(areas=_editor_areas(mod))
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
     entities: list[dict[str, Any]] = []
     if mod is not None:
         try:

@@ -206,7 +206,11 @@
               <button type="button" class="tbtn" data-ne-refresh-entities aria-label="Refresh entities"><i class="ph-bold ph-arrows-clockwise"></i></button>
             </div>
             <input type="search" data-ne-find placeholder="Search by name or ID" aria-label="Search Home Assistant" autocomplete="off">
-            <p class="ed-panehint" data-ne-catalog-hint></p>
+            <div class="ne-rooms" data-ne-rooms hidden>
+              <select data-ne-area aria-label="Home Assistant area"></select>
+              <button type="button" class="pbtn" data-ne-build-room hidden></button>
+            </div>
+            <p class="ed-panehint" data-ne-catalog-hint role="status"></p>
             <div class="ne-ha-list ne-catalog" data-ne-catalog></div>
           </div>
           <div class="ed-pane ne-pane" data-pane="layers">
@@ -392,6 +396,7 @@
             <span class="ed-sq" aria-hidden="true"></span>
             <h2 class="ed-insp-title" id="ne-insp-title" data-ne-insp-title>Page</h2>
             <span class="ed-insp-meta" data-ne-insp-meta></span>
+            <button type="button" class="tbtn" data-ne-duplicate hidden><i class="ph-bold ph-copy" aria-hidden="true"></i></button>
           </div>
           <div class="ed-insp-body ne-inspector" data-ne-inspector></div>
         </section>
