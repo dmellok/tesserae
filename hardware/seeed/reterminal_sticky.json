@@ -65,6 +65,12 @@
       "max": 60,
       "help": "Seconds to stay awake after a touch interaction so follow-up taps skip the deep-sleep wake latency (boot + WiFi). 0 sleeps immediately. Only applies while touch input is enabled."
     },
+    "ha_alert_enabled": {
+      "type": "boolean",
+      "label": "Home Assistant buzzer alerts",
+      "default": false,
+      "help": "Allow the Play alert button in MQTT discovery to play a short double beep at the configured volume. The panel must check in within 30 seconds. Quiet hours silence alerts. Requires compatible firmware."
+    },
     "beep_enabled": {
       "type": "boolean",
       "label": "Beep on interaction",

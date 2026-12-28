@@ -26,6 +26,12 @@ which you can flash from Chrome or Edge at
 The [reTerminal Sticky](https://www.seeedstudio.com/reTerminal-Sticky-p-6861.html)
 (480×800 portrait, 4-level grey, touch) uses the same firmware as kind `seeed_reterminal_sticky`.
 
+With compatible Sticky firmware, the device settings offer three options.
+
+- For touch after a button press, enable **Touch input**, choose **Button only (touch while awake)** and set a nonzero button wake window. The touch controller sleeps between wakes.
+- If the SD slot is empty, enable **Skip SD card** to avoid probing it on each wake. Turn this off and let the panel check in and sleep before using a card again.
+- With Home Assistant MQTT discovery active, enable **Home Assistant buzzer alerts** and press **Play alert** in Home Assistant for a short double beep. The Sticky must check in over REST within 30 seconds. The alert cannot wake it. Quiet hours and zero volume silence it. **Beep on interaction** is independent.
+
 Supported [Seeed XIAO ePaper](https://www.seeedstudio.com/category/Boards/XIAO-Series.html) devices:
 
 | Model | Panel | Colour | Resolution |

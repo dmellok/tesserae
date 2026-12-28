@@ -2058,3 +2058,24 @@ def test_a_command_finishing_after_stop_is_logged_not_published(
     assert not worker.is_alive()
     assert len(client.published) == published  # nothing published after the stop
     assert "Lounge: b superseded" in caplog.text
+
+
+def test_only_sticky_exposes_a_buzzer_action(tmp_path: Path) -> None:
+    sticky = _FakeDevice("hall", "Hall")
+    sticky.kind_of = "seeed_reterminal_sticky"
+    calls: list[str] = []
+    ha, client, _, _ = _wire(
+        tmp_path,
+        devices=_FakeRegistry([sticky, _FakeDevice("other", "Other")]),
+        hooks=HaHooks(alert_fn=calls.append),
+    )
+    ha.start()
+    try:
+        topic = "homeassistant/button/tesserae/dev_hall_alert/config"
+        assert json.loads(_payload_for(client, topic) or b"{}")["payload_press"] == "alert"
+        assert not _payload_for(client, topic.replace("hall", "other"))
+        for device in ("hall", "other"):
+            ha._on_device_cmd(f"tesserae/ha/dev/{device}/cmd/action", b"alert")
+        assert calls == ["hall"]
+    finally:
+        ha.stop()

@@ -2166,6 +2166,11 @@ def post_status(device_id: str) -> Response:
                 patches = _frame_patches_doc(device.id, latest_digest)
                 if patches is not None:
                     response["overlay_patches"] = patches
+    if device.kind_of == "seeed_reterminal_sticky":
+        from app.ha_alerts import take_alert
+
+        if take_alert(current_app, device.id):
+            response["buzzer_alert"] = True
     return jsonify(response)
 
 

@@ -656,6 +656,11 @@ A device that sleeps gets it on its next timer wake.
 
 The status `config` block includes settings declared by the hardware kind:
 
+- On an opted-in Sticky (`config.ha_alert_enabled` is true), a top-level
+  `buzzer_alert: true` in the status response requests one double beep at
+  `config.beep_volume`. Never store or replay the command. Older clients
+  ignore it. The server coalesces pending requests, drops them after 30
+  seconds or on restart, and ignores repeats for five seconds after delivery.
 - `skip_sd_card` on reTerminal Sticky skips the slot probe from the next
   wake. The default is false. Keep it false for offline content.
 - `touch_enabled`: boolean.
