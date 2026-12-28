@@ -656,6 +656,8 @@ A device that sleeps gets it on its next timer wake.
 
 The status `config` block includes settings declared by the hardware kind:
 
+- `skip_sd_card` on reTerminal Sticky skips the slot probe from the next
+  wake. The default is false. Keep it false for offline content.
 - `touch_enabled`: boolean.
 - `touch_linger_s`: 0-60.
 - `touch_wake`: `"tap"` keeps scanning for a single tap. `"gesture"` waits for

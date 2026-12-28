@@ -691,7 +691,14 @@ def test_sticky_button_only_wake_keeps_touch_input(app: Flask) -> None:
     token = _register_kind(app, client, "sticky", "seeed_reterminal_sticky")
     app.config["SETTINGS_STORE"].patch_section(
         "devices",
-        {"sticky": {"touch_enabled": True, "touch_wake": "button", "button_wake_s": 30}},
+        {
+            "sticky": {
+                "touch_enabled": True,
+                "touch_wake": "button",
+                "button_wake_s": 30,
+                "skip_sd_card": True,
+            }
+        },
     )
     status = client.post(
         "/api/v1/device/sticky/status",
@@ -703,3 +710,4 @@ def test_sticky_button_only_wake_keeps_touch_input(app: Flask) -> None:
     assert config["touch_enabled"] is True
     assert config["touch_wake"] == "button"
     assert config["button_wake_s"] == 30
+    assert config["skip_sd_card"] is True

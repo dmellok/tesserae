@@ -374,6 +374,9 @@ def test_papermono_is_its_own_kind_sharing_the_sticky_wire_contract(
     # Touch wake (#327) is a GT911 mode: the Sticky and the E1003 offer it,
     # the PaperMono's FocalTech controller has no such mode and never sees it.
     sticky_ext = sticky.manifest["config_schema"]
+    assert sticky_ext["skip_sd_card"]["default"] is False
+    assert sticky.validate_config({"sleep_interval_s": 300, "skip_sd_card": True}) == (True, None)
+    assert not sticky.validate_config({"sleep_interval_s": 300, "skip_sd_card": "yes"})[0]
     assert sticky_ext["touch_wake"]["type"] == "select"
     assert sticky_ext["touch_wake"]["default"] == "tap"
     assert [c["value"] for c in sticky_ext["touch_wake"]["choices"]] == ["tap", "gesture", "button"]

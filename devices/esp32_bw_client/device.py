@@ -236,6 +236,8 @@ def validate_config(payload: dict[str, Any]) -> tuple[bool, str | None]:
             return False, f"button_wake_s must be 0..{BUTTON_WAKE_MAX_S} (got {wake})"
     # Touch fields: optional here so the shared validator accepts every
     # board's form; a kind without a digitiser never sends them.
+    if "skip_sd_card" in payload and not isinstance(payload["skip_sd_card"], bool):
+        return False, "skip_sd_card must be a boolean"
     if "touch_enabled" in payload and not isinstance(payload["touch_enabled"], bool):
         return False, "touch_enabled must be a boolean"
     if "touch_linger_s" in payload:
