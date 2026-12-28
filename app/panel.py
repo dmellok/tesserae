@@ -108,7 +108,7 @@ DESIGN_SIZES: list[dict[str, object]] = [
     {"w": 540, "h": 960, "label": '4.7" portrait (M5Paper)'},
     {"w": 1072, "h": 1448, "label": '6" e-reader'},
     {"w": 1872, "h": 1404, "label": '10.3" landscape'},
-    {"w": 1200, "h": 1600, "label": '13.3" portrait'},
+    {"w": 1200, "h": 1600, "label": '7.09" / 13.3" portrait'},
     {"w": 1600, "h": 1200, "label": '13.3" landscape'},
 ]
 

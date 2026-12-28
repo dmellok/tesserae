@@ -1,0 +1,25 @@
+{
+  "tesserae_compat": "1.x",
+  "id": "seeed_ee02_709",
+  "name": "Seeed XIAO ePaper DIY Kit (7.09\" EE02)",
+  "vendor": "Seeed Studio",
+  "url": "https://www.seeedstudio.com/XIAO-ePaper-DIY-Kit-7-09inch-Color-ePaper-Display-p-7074.html",
+  "icon": "device-tablet",
+  "description": "Seeed kit 7074 pairs an EE02 board (XIAO ESP32-S3 Plus) with a 7.09\" GDEB0709E01 Spectra 6 display, three buttons and a 3000 mAh battery.",
+  "protocol": "esp32_client",
+  "panel": {
+    "w": 1200,
+    "h": 1600,
+    "orientation": "portrait",
+    "name": "7.09 inch Spectra 6 ePaper (1200x1600)",
+    "gamut": "spectra_6",
+    "native_w": 1200,
+    "native_h": 1600
+  },
+  "protocol_config": {
+    "model_header": "Seeed_EE02_709"
+  },
+  "refresh_floor_s": 60,
+  "image_format": "bin",
+  "notes_md": "Experimental. One kit opened the Wi-Fi portal and displayed the setup screen. Flash `seeed-ee02-709` and use the Wi-Fi setup portal. The 13.3\" EE02 has a separate firmware target. Both accept the same 960000-byte Spectra 6 frame, packed two pixels per byte in portrait order."
+}

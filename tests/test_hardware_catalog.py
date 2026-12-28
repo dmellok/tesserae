@@ -97,6 +97,31 @@ def test_bundled_hardware_loads_against_real_protocols(
     assert sku.manifest["vendor"] == "Seeed Studio"
 
 
+def test_ee02_kits_share_frames_but_have_distinct_ota_kinds(
+    tmp_path: Path, device_schema_path: Path, hardware_schema_path: Path
+) -> None:
+    registry = device_loader.discover(
+        REPO_ROOT / "devices",
+        schema_path=device_schema_path,
+        data_root=tmp_path,
+        hardware_dir=REPO_ROOT / "hardware",
+        hardware_schema_path=hardware_schema_path,
+    )
+    kit = registry.devices["seeed_ee02_709"]
+    large = registry.devices["seeed_ee02"]
+    assert kit.id != large.id
+    assert kit.kind_of is None and large.kind_of is None
+    assert "7.09" in kit.display_name and "13.3" in large.display_name
+    assert kit.manifest["protocol_config"]["model_header"] == "Seeed_EE02_709"
+    assert kit.manifest["_catalog_entry"]["protocol"] == "esp32_client"
+    assert kit.renderer_ids == large.renderer_ids == ["esp32_bin"]
+    assert kit.panel is not None
+    assert (kit.panel["w"], kit.panel["h"]) == (1200, 1600)
+    assert (kit.panel["native_w"], kit.panel["native_h"]) == (1200, 1600)
+    assert kit.panel["orientation"] == "portrait"
+    assert kit.panel["gamut"] == "spectra_6"
+
+
 def test_xiao_75_c3_panel_is_its_own_kind_sharing_the_mono_wire_contract(
     tmp_path: Path, device_schema_path: Path, hardware_schema_path: Path
 ) -> None:

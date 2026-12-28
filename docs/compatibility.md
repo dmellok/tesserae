@@ -95,6 +95,7 @@ The XIAO 7.5" and TRMNL 7.5" OG DIY Kit also run the TRMNL BYOS firmware if you 
 | SKU | Panel | Gamut | Protocol / Renderer | Kind id |
 |---|---|---|---|---|
 | [Seeed XIAO ePaper EE02 (13.3")](https://www.seeedstudio.com/XIAO-ePaper-DIY-Kit-EE02-for-13-3-Spectratm-6-E-Ink.html?sensecap_affiliate=YcT0R1h&referring_service=link) | 1200×1600 portrait | `spectra_6` | `esp32_client` (inherit) | `seeed_ee02` |
+| [Seeed XIAO ePaper DIY Kit (7.09" EE02)](https://www.seeedstudio.com/XIAO-ePaper-DIY-Kit-7-09inch-Color-ePaper-Display-p-7074.html) | 1200×1600 portrait | `spectra_6` | `esp32_client` (inherit) | `seeed_ee02_709` |
 | [Seeed XIAO ePaper EE03 (10.3" mono)](https://www.seeedstudio.com/XIAO-ePaper-DIY-Kit-EE03-for-10-3-Monochrome-ePaper-Display.html?sensecap_affiliate=YcT0R1h&referring_service=link) | 1872×1404 | `gray_16` | `esp32_client` <br> `esp32_gray_bin` | `seeed_ee03` |
 | [Seeed XIAO ePaper EE04 (7.3" Spectra 6)](https://www.seeedstudio.com/XIAO-ePaper-Display-Board-EE04-p-6560.html) | 800×480 | `spectra_6` | `esp32_client` (inherit) | `seeed_ee04_73e6` |
 | [Seeed XIAO ePaper EE04 (7.5" mono)](https://www.seeedstudio.com/XIAO-ePaper-Display-Board-EE04-p-6560.html) | 800×480 | `mono` / `gray_4` | `esp32_bw_client` <br> `esp32_bw_bin`, `esp32_gray2_bin` | `seeed_ee04_75` |

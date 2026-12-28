@@ -17,9 +17,16 @@ Use native Tesserae firmware for supported Seeed panels. Setup takes about ten m
 | Seeed reTerminal E1003 | 10.3", 1872×1404 | Mono + 16-level greyscale |
 | Seeed reTerminal E1004 | 13.3", 1200×1600 | 6-colour Spectra 6 |
 | Seeed XIAO EE02 | 13.3", 1200×1600 | 6-colour Spectra 6 |
+| Seeed XIAO ePaper DIY Kit (EE02, experimental) | 7.09", 1200×1600 | 6-colour Spectra 6 |
 | Seeed XIAO EE03 | 10.3", 1872×1404 | Mono + 16-level greyscale |
 | Seeed XIAO 7.5" ePaper Panel (C3, integrated) | 7.5", 800×480 | Mono B/W |
 | Seeed XIAO ePaper 7.5" (S3, TRMNL OG DIY Kit) | 7.5", 800×480 | Mono B/W |
+
+!!! note "XIAO EE02 kits"
+    Check the screen size before flashing. Both sizes use 1200×1600 frames.
+    The 7.09" kit (7074) uses `seeed-ee02-709` and registers as `seeed_ee02_709`.
+    The 13.3" kit uses `seeed-ee02`. Flashing replaces the factory firmware.
+    On the 7.09" kit, use the Wi-Fi setup portal and allow about 30 seconds for a full refresh.
 
 !!! warning "Two different XIAO 7.5-inch products"
     These use identical images but need different firmware and updates:
@@ -108,7 +115,7 @@ Set the refresh interval on the dashboard's **Schedules** card. For battery devi
 | E1002 | Six inks: black, white, yellow, red, blue, green. Refresh takes about 30 seconds; this is normal. |
 | E1003 | Photos use 16 grey levels instead of 1-bit dots. Rotate to portrait, 1872 pixels tall, for lists. |
 | E1004 | Same colours as E1002, with a larger screen. Refresh takes roughly 40 seconds. Seeed advertises up to 6 months per charge at one refresh daily. |
-| XIAO EE02 | Same image format as E1004. Smaller, cheaper driver board without the reTerminal case. |
+| XIAO EE02 (13.3") | Same image format as E1004. Smaller, cheaper driver board without the reTerminal case. |
 | XIAO EE03 | Same panel and image format as E1003. No reTerminal case or touch overlay. |
 | XIAO 7.5" ePaper Panel (C3) | Same image format as E1001. No battery reporting or user buttons, only Boot and Reset. No page-turn bindings. Needs device-firmware v1.16.0 or later. |
 | XIAO ePaper 7.5" (S3) | Same image format as E1001 and C3. A separate ESP32-S3 Plus board, sold as the TRMNL 7.5" (OG) DIY Kit. The [TRMNL OG quickstart](trmnl.md) also works for it. |
