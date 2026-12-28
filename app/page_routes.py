@@ -32,6 +32,7 @@ import re
 import time
 import uuid
 from collections.abc import Mapping
+from copy import deepcopy
 from typing import Any, Final
 from urllib.parse import urlsplit
 
@@ -2818,6 +2819,31 @@ _CELL_CONTENT_FIELDS: Final = (
     "update_on_change",
     "update_schedule",
 )
+
+
+@bp.post("/<page_id>/cells/<cell_id>/copy")
+def copy_cell(page_id: str, cell_id: str) -> Response:
+    """Copy saved widget settings within this dashboard, preserving the empty slot."""
+    page = _store().get(page_id)
+    if page is None:
+        abort(404)
+    body = request.get_json(silent=True)
+    source_id = body.get("source") if isinstance(body, dict) else None
+    source = next((c for c in page.cells if c.id == source_id), None)
+    target = next((c for c in page.cells if c.id == cell_id), None)
+    if source is None or target is None:
+        return _flash_save(False, "No such cell.")
+    if page.status_bar_cell_id in (source.id, target.id):
+        return _flash_save(False, "The status bar can't be copied or replaced.")
+    if not source.plugin or target.plugin:
+        return _flash_save(False, "Choose a widget and an empty destination cell.")
+
+    content = {field: deepcopy(getattr(source, field)) for field in _CELL_CONTENT_FIELDS}
+    copied = target.model_copy(update=content)
+    cells = [copied if c.id == cell_id else c for c in page.cells]
+    _store().save(page.model_copy(update={"cells": cells}))
+    current_app.config.get("PREVIEW_CACHE", {}).pop(page_id, None)
+    return _flash_save(True, "Widget copied.")
 
 
 @bp.post("/<page_id>/cells/<cell_id>/swap")
