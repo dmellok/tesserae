@@ -47,8 +47,10 @@ PARTS (lay these out yourself inside a card, a row or a col: any layout is a sce
                         anything else is written as is (no [ ] escapes), but a letter is read as a token even in a word
                         ("Due" would turn its D into the day): put words in "prefix" or a text of their own.
          "prefix" goes before the minutes or the time, never before "Now" or "just now". They take
-         "$" paths in an each ("until": "$.estimated"). Each is written again when its value changes and
-         as each minute turns, lit and paper (paper prints only when the text changed). Bind the raw
+         "$" paths in an each ("until": "$.estimated"). Each is written again when its value changes and,
+         while awake, as each minute turns, lit and paper (paper prints only when the text changed). They
+         do not wake a sleeping paper screen: it redraws them at its next "wake_every" or on a tap (set
+         "wake_every": 60 to count down each minute while asleep, at the cost of battery). Bind the raw
          time (ISO with a zone, or epoch), not one a "convert" made into "H:mm".
   icon   icon, size, muted
   key    icon, size, action; with bind + icon_on it shows icon_on while the value is on or "playing"

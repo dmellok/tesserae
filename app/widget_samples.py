@@ -914,6 +914,9 @@ def _gtfs() -> dict[str, Any]:
             "direction": "0" if minutes % 2 else "1",
             "minutes": minutes,
             "time": time,
+            # Frozen gallery date matching "now": "13:26" at Canal St (EDT);
+            # live clock-relative timestamps come from gtfs's demo: fixtures.
+            "at": f"2026-10-01T{time}:00-04:00",
             "delay": delay,
             "route": route,
             "headsign": headsign,

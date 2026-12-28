@@ -34,8 +34,8 @@ import unicodedata
 import urllib.request
 import zipfile
 from collections.abc import Callable, Iterator
+from datetime import UTC, datetime, timedelta
 from datetime import date as _date
-from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -717,7 +717,7 @@ def _demo(name: str, title: str) -> dict[str, Any]:
         available = ", ".join(sorted(p.stem for p in FIXTURES.glob("*.json")))
         return {"error": f"No demo fixture '{name}'. Try: {available}."}
 
-    now = datetime.now().astimezone()
+    now = datetime.now().astimezone().replace(microsecond=0)
     arrivals = []
     for i, entry in enumerate(fixture.get("arrivals") or []):
         minutes = _int(entry.get("in"), 0)
@@ -729,6 +729,7 @@ def _demo(name: str, title: str) -> dict[str, Any]:
                 "stop_id": "DEMO",
                 "minutes": minutes,
                 "time": when.strftime("%H:%M"),
+                "at": when.isoformat(timespec="seconds"),
                 "sched": (when - timedelta(minutes=delay)).strftime("%H:%M"),
                 "delay": delay,
                 "route": entry.get("route", ""),
@@ -774,8 +775,10 @@ def _scheduled(
     routes = table.get("routes") or {}
     trips = table.get("trips") or {}
     services = table.get("services") or {}
-    lo = now + timedelta(minutes=walk)
-    hi = now + timedelta(minutes=horizon)
+    tz = now.tzinfo
+    now_utc = now.astimezone(UTC)
+    lo_utc = now_utc + timedelta(minutes=walk)
+    hi_utc = now_utc + timedelta(minutes=horizon)
 
     out: list[dict[str, Any]] = []
     today = now.date()
@@ -784,9 +787,12 @@ def _scheduled(
         active = {sid for sid, spec in services.items() if _runs_on(spec, day)}
         if not active:
             continue
-        # GTFS service day = noon minus 12h, which lands on the right wall
-        # clock across a DST boundary (a plain midnight can be ambiguous).
-        base = datetime(day.year, day.month, day.day, 12, tzinfo=now.tzinfo) - timedelta(hours=12)
+        # GTFS service day = noon minus 12h in real (UTC) time, which lands on
+        # the exact instant across a DST boundary (plain midnight or wall-clock
+        # arithmetic can be ambiguous or nonexistent).
+        base_utc = datetime(day.year, day.month, day.day, 12, tzinfo=tz).astimezone(
+            UTC
+        ) - timedelta(hours=12)
         stop_names = table.get("stop_names") or {}
         for trip_id, sec, *rest in table.get("times") or []:
             trip = trips.get(trip_id)
@@ -794,20 +800,22 @@ def _scheduled(
                 continue
             if basis == "departure" and len(rest) > 1:
                 sec = rest[1]
-            when = base + timedelta(seconds=sec)
-            if when < lo or when > hi:
+            when_utc = base_utc + timedelta(seconds=sec)
+            if when_utc < lo_utc or when_utc > hi_utc:
                 continue
+            when = when_utc.astimezone(tz)
             route = routes.get(trip[0]) or {}
             out.append(
                 {
                     "trip_id": trip_id,
                     "stop_id": trip[4],
-                    "minutes": int((when - now).total_seconds() // 60),
+                    "minutes": int((when_utc - now_utc).total_seconds() // 60),
                     "time": when.strftime("%H:%M"),
+                    "at": when.isoformat(timespec="seconds"),
                     # Kept so an RT prediction can be expressed as a delay
                     # against the timetable; stripped before the payload ships.
                     "sched": when.strftime("%H:%M"),
-                    "sched_epoch": when.timestamp(),
+                    "sched_epoch": when_utc.timestamp(),
                     "seq": rest[0] if rest else 0,
                     "stop_name": stop_names.get(trip[4], ""),
                     "delay": 0,
@@ -953,6 +961,7 @@ def _apply_realtime(
 ) -> bool:
     """Overlay RT predictions onto scheduled arrivals in place."""
     live = False
+    now_utc = now.astimezone(UTC)
     for a in arrivals:
         if canceled and any(c in canceled for c in _trip_keys(a["trip_id"])):
             # Keep the row at its scheduled time but flag it: "the 14:05 is
@@ -965,9 +974,11 @@ def _apply_realtime(
             epoch = rt.get(f"{candidate}|{a['stop_id']}")
             if epoch is None:
                 continue
-            when = datetime.fromtimestamp(epoch, tz=now.tzinfo)
-            a["minutes"] = int((when - now).total_seconds() // 60)
+            when_utc = datetime.fromtimestamp(epoch, tz=UTC)
+            when = when_utc.astimezone(now.tzinfo)
+            a["minutes"] = int((when_utc - now_utc).total_seconds() // 60)
             a["time"] = when.strftime("%H:%M")
+            a["at"] = when.isoformat(timespec="seconds")
             a["live"] = True
             if tracks:
                 a["track"] = tracks.get(f"{candidate}|{a['stop_id']}", "")
