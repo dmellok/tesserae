@@ -1,7 +1,10 @@
 <p align="center">
   <a name="tesserae"></a>
-  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/brand/wordmark-on-dark.svg">
-    <img src="docs/assets/brand/wordmark.svg" alt="Tesserae Server" width="232"></picture>
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/brand/wordmark.svg">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/brand/wordmark-on-dark.svg">
+    <img src="docs/assets/brand/wordmark.svg" alt="Tesserae Server" width="336">
+  </picture>
 </p>
 
 <p align="center">
