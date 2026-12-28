@@ -418,3 +418,28 @@ def test_compose_paints_buttons_on_a_turned_frame(
     panel.update({"w": 480, "h": 800})
     body = client.get(f"/compose/{cid}?for_push=1&device_id=sticky").get_data(as_text=True)
     assert '"t3_owned": true' in body
+
+
+def test_explicit_button_font_keeps_tap_and_does_not_reserve_a_blank_box(app: Flask) -> None:
+    client = app.test_client()
+    _sign_in(client)
+    cid = _new_canvas(client)
+    _bind_device(app, cid, "sticky", proto_v=2)
+    for width in (252, 235):
+        button = {
+            "kind": "button",
+            "id": "lamp",
+            "label": "Lamp",
+            "x": 0,
+            "y": 0,
+            "size": 48,
+            "w": width,
+            "h": 140,
+            "on_tap": "page:scenes",
+        }
+        assert client.post(f"/pages/canvas/c/{cid}/save", json={"els": [button]}).status_code == 200
+        body = client.get(f"/compose/{cid}?for_push=1&device_id=sticky").get_data(as_text=True)
+        payload = json.loads(re.findall(r"data-el='([^']+)'", body)[0])
+        assert payload["size"] == 48 and payload["w"] == width
+        assert payload["t3_owned"] is False
+        assert 'data-on-tap="page:scenes"' in body

@@ -3595,6 +3595,12 @@
       mount.appendChild(lrow);
     }
     if (e.kind === "button") {
+      mount.appendChild(decoSlider(e, "Label px", "size", 0, 200));
+      var labelHint = el("div", "muted");
+      labelHint.style.cssText = "font-size:11px;margin:0 0 8px";
+      labelHint.textContent =
+        "0 uses the default. A custom size draws the button on the server. State changes appear on refresh.";
+      mount.appendChild(labelHint);
       var irow = el("div", "prow");
       irow.innerHTML = '<span class="plab">Icon</span>';
       var ibtn = el(

@@ -175,7 +175,9 @@ def _primitive_for(el: Element, wire: WireFn | None) -> dict[str, Any] | None:
     base: dict[str, Any] = {"id": el.id, "type": el.kind, "rect": rect}
 
     if el.kind == "button":
-        if not el.on_tap:
+        # The firmware has a single 20px label atlas. Use the same server
+        # paint and on_tap path as a turned frame for an explicit size.
+        if not el.on_tap or (el.label and el.size > 0):
             return None
         tier, kind = classify_action(el.on_tap)
         base["action"] = {"tier": tier, "type": kind}

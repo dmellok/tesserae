@@ -300,3 +300,13 @@ def test_spec_carries_turn_and_moves_the_digest() -> None:
 
 def test_turned_spec_validates_against_the_schema() -> None:
     _validator().validate(build_frame_spec(_mixed_els(), upright=False, turn=90))
+
+
+def test_only_explicitly_sized_button_text_uses_the_server_painter() -> None:
+    button = _sample_els()[1]
+    assert is_spec_primitive(button)
+    button.size = 48
+    assert not is_spec_primitive(button)
+    assert build_frame_spec([button])["primitives"] == []
+    button.label = ""
+    assert is_spec_primitive(button)  # An icon-only button needs no custom font.
