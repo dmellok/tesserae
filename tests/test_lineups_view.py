@@ -675,6 +675,7 @@ def test_find_clash() -> None:
     clash = find_clash(a, [b])
     assert clash is not None and clash.other.id == "b" and clash.day == 1
     assert clash.message_for_window() == "Overlaps B on Tue (08:00–10:00)."
+    assert find_clash(replace(a, priority=-1), [b]) is None
     assert find_clash(replace(a, days=(0,)), [b]) is None
     assert find_clash(a, [replace(b, enabled=False)]) is None
     # A window that wraps past midnight runs on its own day's clock only (the
@@ -4634,3 +4635,11 @@ def test_route_says_always_on_for_an_always_on_kind_only(
     device = app.config["DEVICE_REGISTRY"].get("panel")
     monkeypatch.setitem(device.manifest, "always_on", True)
     assert label() == "Always on"
+
+
+def test_dragging_across_a_lower_priority_window_is_allowed(client: Any, app: Flask) -> None:
+    deck = _deck(app, "morning")
+    app.config["DECK_STORE"].upsert(deck.model_copy(update={"advance_priority": 5}))
+    resp = client.post("/decks/morning/window", json={"start": "16:00", "end": "18:00"})
+    assert resp.status_code == 200
+    assert _deck(app, "morning").advance_anchor == "16:00"

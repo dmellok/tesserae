@@ -100,6 +100,18 @@ class DeviceRotationStateStore:
             self._save_raw(raw)
             return updated
 
+    def clear_lineup_overrides(self) -> None:
+        """Disabling HA controls must not leave an inaccessible schedule filter."""
+        with self._lock:
+            raw = self._load_raw()
+            changed = False
+            for record in raw.values():
+                if isinstance(record, dict) and "lineup_override_id" in record:
+                    del record["lineup_override_id"]
+                    changed = True
+            if changed:
+                self._save_raw(raw)
+
     def delete(self, device_id: str) -> bool:
         """Remove a device's manual state so time-based rotation resumes
         immediately. Returns True if a record existed."""

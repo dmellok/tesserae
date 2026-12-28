@@ -1437,8 +1437,11 @@ class Scheduler:
         panel (or is already showing it), False to retry, None when there
         is nothing to catch up."""
         candidates: list[tuple[float, int, int, Callable[[], bool | None]]] = []
+        selected = self._lineup_overrides().get(device_id)
         if entry.cycles:
             for rotation in self._cycle_records():
+                if selected and rotation.id != selected:
+                    continue
                 if not rotation.enabled or not self._cycle_reaches(rotation, device_id):
                     continue
                 state = self.compute_step_state(rotation, now)
@@ -1461,6 +1464,8 @@ class Scheduler:
                     )
                 )
         for schedule_id, fire in list(entry.fires.items()):
+            if selected and schedule_id != selected:
+                continue
             replay = self._missed_fire_to_replay(device_id, schedule_id, fire, now)
             if replay is None:
                 # Deleted, disabled, no longer aimed at this display, or
@@ -1712,11 +1717,15 @@ class Scheduler:
         if not lapsed:
             return
         rotations = {r.id: r for r in self._cycle_records()}
+        selected = self._lineup_overrides(states)
         for state in lapsed:
             if state.device_id in paused:
                 continue  # rejoins once the display's own pause is over
             sent = _sent_hold(state)
+            chosen = selected.get(state.device_id)
             rotation = rotations.get(state.rotation_id or "")
+            if chosen and state.rotation_id != chosen:
+                rotation = None
             if sent is not None:
                 # A hold set by a send (#663) kept the display out of every
                 # lineup it is in, so it rejoins whichever one is running
@@ -1726,7 +1735,8 @@ class Scheduler:
                     (
                         r
                         for r in self._lineups_reaching(state.device_id)
-                        if self.compute_step_state(r, now) is not None
+                        if (not chosen or chosen == r.id)
+                        and self.compute_step_state(r, now) is not None
                     ),
                     None,
                 )
@@ -2232,11 +2242,15 @@ class Scheduler:
         if self._deck_store is None or self._deck_nav_store is None:
             return
         paused = self._paused_or_read(now, paused)
-        sent_held = self._sent_held(now)
+        states = self._hold_states()
+        sent_held = self._sent_held(now, states)
+        selected = self._lineup_overrides(states)
         for deck in self._deck_store.all():
             if not deck.enabled or deck.home_timeout_minutes <= 0 or not deck.device_ids:
                 continue
             for device_id in deck.device_ids:
+                if selected.get(device_id, deck.id) != deck.id:
+                    continue
                 if device_id in paused:
                     continue  # returns home once the display's pause is over
                 if device_id in sent_held:
@@ -2494,21 +2508,30 @@ class Scheduler:
         # next slot, though the send had been told it was held. Nothing is
         # caught up when the hold ends: the display takes the lineup again
         # at its next slot, as a held display takes the next step.
-        held = set(self._sent_held(now))
+        states = self._hold_states()
+        overridden = {
+            d for d, selected in self._lineup_overrides(states).items() if selected != schedule.id
+        }
+        held = set(self._sent_held(now, states)) | overridden
         exclude: set[str] | None = None
         if held:
             targets = (
                 device_filter if device_filter is not None else self._page_devices(schedule.page_id)
             )
             for device_id in sorted(targets & held):
-                self._log_deck_skip(device_id, schedule.id, schedule.page_id, "held by a send")
+                reason = "lineup override" if device_id in overridden else "held by a send"
+                self._log_deck_skip(device_id, schedule.id, schedule.page_id, reason)
             if targets and targets <= held:
                 # Every display is held: the slot counts, so it is not tried
                 # again on every tick, and the next one comes round as usual.
                 with self._lock:
                     self._last_fired[schedule.id] = now.timestamp()
                     self._last_status[schedule.id] = "held"
-                    self._last_reason[schedule.id] = "every display is held by a send"
+                    self._last_reason[schedule.id] = (
+                        "all displays held or following a lineup override"
+                        if targets & overridden
+                        else "every display is held by a send"
+                    )
                 return
             if device_filter is not None:
                 device_filter = device_filter - held
@@ -3412,16 +3435,35 @@ class Scheduler:
                 return idx
         return None
 
-    def _held_device_ids(self, rotation_id: str, now: datetime) -> set[str]:
-        """Devices currently inside a manual hold for this rotation
-        (physical button / touch page-away, ``override_until`` in the
-        future). Empty when the state store isn't wired."""
+    def _lineup_overrides(self, states: dict[str, Any] | None = None) -> dict[str, str]:
+        """An override only counts while its lineup can still play on the panel."""
+        if self._deck_store is None:
+            return {}
+        if states is None:
+            states = self._hold_states()
+        out: dict[str, str] = {}
+        for device_id, state in states.items():
+            chosen = getattr(state, "lineup_override_id", None)
+            if not chosen:
+                continue
+            deck = self._deck_store.get(chosen)
+            if deck and deck.enabled and deck.pages and device_id in deck.device_ids:
+                out[device_id] = chosen
+        return out
+
+    def _hold_states(self) -> dict[str, Any]:
+        """Unlike the tick's pause snapshot, read holds and lineup selections
+        just before delivery. A manual send can land while a tick is running."""
         if self._rotation_state_store is None:
-            return set()
+            return {}
         try:
-            states = self._rotation_state_store.all()
+            return dict(self._rotation_state_store.all())
         except Exception:
-            return set()
+            return {}
+
+    def _held_device_ids(self, rotation_id: str, now: datetime) -> set[str]:
+        """Displays held by a manual send, a press or another lineup override."""
+        states = self._hold_states()
         # A hold set by a send keeps the display out of every lineup it is
         # in, not only the one recorded beside it: a display can sit in a
         # morning lineup and an evening one.
@@ -3431,7 +3473,7 @@ class Scheduler:
             if s.override_until is not None
             and now < s.override_until
             and (s.rotation_id == rotation_id or _sent_hold(s) is not None)
-        }
+        } | {d for d, selected in self._lineup_overrides(states).items() if selected != rotation_id}
 
     # -- holds set by a send (#663) --------------------------------------
 
@@ -3596,14 +3638,12 @@ class Scheduler:
         waiting = sent.minutes if sent is not None and sent.awaiting_digest else None
         return state.override_until, waiting, state.rotation_id is not None
 
-    def _sent_held(self, now: datetime) -> dict[str, SentHold]:
+    def _sent_held(
+        self, now: datetime, states: dict[str, Any] | None = None
+    ) -> dict[str, SentHold]:
         """Displays inside a hold that a send set, with what was asked."""
-        if self._rotation_state_store is None:
-            return {}
-        try:
-            states = self._rotation_state_store.all()
-        except Exception:
-            return {}
+        if states is None:
+            states = self._hold_states()
         return {
             s.device_id: sent
             for s in states.values()
@@ -4333,8 +4373,11 @@ class Scheduler:
         if self._deck_store is not None:
             decks = {d.id: d for d in self._deck_store.all()}
 
+        chosen = self._lineup_overrides().get(device_id)
         cycles: list[CycleRecord] = []
         for rotation in self._cycle_records():
+            if chosen and chosen != rotation.id:
+                continue
             deck = decks.get(rotation.id)
             explicit = list(rotation.device_ids) or (list(deck.device_ids) if deck else [])
             device_pages: frozenset[str] | None = None
@@ -4367,6 +4410,8 @@ class Scheduler:
 
         timed: list[TimedRecord] = []
         for schedule in self._timed_records():
+            if chosen and chosen != schedule.id:
+                continue
             deck = decks.get(schedule.id)
             explicit = list(deck.device_ids) if deck is not None else []
             if explicit:
@@ -4388,6 +4433,8 @@ class Scheduler:
         home_returns: list[HomeReturnRecord] = []
         if self._deck_store is not None and self._deck_nav_store is not None:
             for deck in decks.values():
+                if chosen and chosen != deck.id:
+                    continue
                 if not deck.enabled or deck.home_timeout_minutes <= 0:
                     continue
                 if device_id not in deck.device_ids:

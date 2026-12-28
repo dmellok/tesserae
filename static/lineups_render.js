@@ -1248,10 +1248,11 @@
     return [[s, l.kind === "interval" && e < DAY_MIN ? e + 1 : e]];
   }
   // Other windows relative to each candidate start day, including overnight spill.
-  function obstacles(ed, l, days) {
+  function obstacles(ed, l, days, includeRanked = false) {
     const out = [];
     ed.lineups.forEach((o) => {
-      if (o.id === l.id || !o.window || !o.enabled) return;
+      if (o.id === l.id || !o.window || !o.enabled || l.enabled === false) return;
+      if (!includeRanked && (l.priority ?? 0) !== (o.priority ?? 0)) return;
       const [s, e] = winOf(o);
       days.forEach((on, day) => {
         if (!on) return;
@@ -1268,9 +1269,9 @@
     });
     return out;
   }
-  function clash(ed, l, s, e, days) {
+  function clash(ed, l, s, e, days, includeRanked = false) {
     const mine = windowSpans(l, s, e);
-    return obstacles(ed, l, days).find((b) =>
+    return obstacles(ed, l, days, includeRanked).find((b) =>
       mine.some(([a, z]) => a < Math.max(b.e, b.s + 1) && Math.max(z, a + 1) > b.s)
     );
   }

@@ -988,3 +988,45 @@ def test_a_tick_reads_the_pause_state_once(tmp_path: Path) -> None:
         rig.sched._tick_once(at(0, 30))
     assert reads == 1
     assert rig.push.calls  # and the tick did fire things for the unpaused display
+
+
+def test_lineup_override_filters_other_cycles_and_timed_fires_on_one_display(
+    tmp_path: Path,
+) -> None:
+    rig = _rig(tmp_path)
+    rig.decks.upsert(_cycle(["frame", "hall"]))
+    rig.decks.upsert(
+        _cycle(["frame"], id="chosen", pages=[DeckPage(page_id="x"), DeckPage(page_id="y")])
+    )
+    rig.decks.upsert(
+        _cycle(
+            ["frame", "hall"],
+            id="timed",
+            advance_trigger="daily",
+            advance_fires_at="00:15",
+            pages=[DeckPage(page_id="z")],
+        )
+    )
+    rig.states.patch("frame", {"lineup_override_id": "chosen"})
+    rig.sched._tick_once(at(0, 0))
+    assert ("x", frozenset({"frame"})) in rig.push.to()
+    upcoming = rig.sched.upcoming_for_device("frame", now=at(0, 1), hours=2)
+    assert {event.lineup_id for event in upcoming} == {"chosen"}
+    assert ("a", frozenset({"hall"})) in rig.push.to()
+    assert len(rig.push.calls) == 2
+    rig.push.calls.clear()
+    rig.sched._tick_once(at(0, 15))
+    assert rig.push.to() == [("z", frozenset({"hall"}))]
+    rig.push.calls.clear()
+    rig.states.patch("frame", {"lineup_override_id": None})
+    rig.sched._tick_once(at(0, 30))
+    assert ("b", frozenset({"frame"})) in rig.push.to()
+
+
+def test_override_is_ignored_when_its_lineup_no_longer_plays_here(tmp_path: Path) -> None:
+    rig = _rig(tmp_path)
+    rig.decks.upsert(_cycle(["frame"]))
+    rig.decks.upsert(_cycle(["hall"], id="elsewhere"))
+    rig.states.patch("frame", {"lineup_override_id": "elsewhere"})
+    rig.sched._tick_once(at(0, 0))
+    assert ("a", frozenset({"frame"})) in rig.push.to()

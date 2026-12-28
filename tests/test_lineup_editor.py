@@ -753,6 +753,7 @@ def test_a_reordered_rotation_resyncs_and_others_do_not(app: Flask) -> None:
 @pytest.mark.parametrize(
     "other",
     [
+        {"advance_priority": -1},  # explicitly ranked overlap
         {"device_ids": ["study"]},  # another display
         {"advance_anchor": "10:00", "advance_end_at": "12:00"},  # starts as this ends
         {"advance_days_of_week": [5, 6]},  # other days
@@ -1572,3 +1573,34 @@ def test_the_sidebar_sets_one_dashboard_to_when_requested(app: Flask) -> None:
     page = _stored(app).pages[0]
     assert (page.refresh_interval_minutes, page.render_on_request) == (0, False)
     assert post("soon").status_code == 400
+
+
+def test_ranked_overlap_round_trips_and_cannot_be_turned_into_a_new_tie(app: Flask) -> None:
+    _register(app, "hall")
+    base = dict(device_ids="hall", when="at", start="06:00")
+    assert _create(app, name="Base", page_ids=["a"], **base)["ok"]
+    other = _create(app, name="Other", page_ids=["b"], advance_priority="8", **base)
+    assert other["ok"] and _stored(app, other["id"]).advance_priority == 8
+    change = dict(deck_id=other["id"], device_ids="hall", pages="b")
+    assert _save(app, advance_priority="0", **change).status_code == 409
+    assert _stored(app, other["id"]).advance_priority == 8
+    assert _save(app, advance_priority="-1", **change).status_code == 200
+    assert _stored(app, other["id"]).advance_priority == -1
+
+
+def test_moving_to_a_shared_display_is_a_new_tie(app: Flask) -> None:
+    _register(app, "hall")
+    _register(app, "study")
+    for name, device, page in [("Base", "hall", "b"), ("Other", "study", "a")]:
+        _deck(
+            app,
+            id=name.lower(),
+            name=name,
+            device_ids=[device],
+            pages=[DeckPage(page_id=page)],
+            advance="timer",
+            advance_trigger="daily",
+            advance_fires_at="06:00",
+        )
+    assert _save(app, deck_id="other", device_ids="hall").status_code == 409
+    assert _stored(app, "other").device_ids == ["study"]

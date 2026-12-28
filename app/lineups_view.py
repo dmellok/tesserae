@@ -858,6 +858,7 @@ class LineupView(_Dict):
     #: "until Printer B print status is running"); ``status_title`` is the full sentence
     status_reason: str = ""
     status_title: str = ""
+    priority: int = 0  # shared with the timeline drag and day-toggle guards
     #: see ``LineupInput.priority_mode``
     priority_mode: bool = False
 
@@ -1624,14 +1625,14 @@ def _overlap(a: _Block, b: _Block) -> bool:
 
 
 def find_clashes(candidate: LineupInput, others: Sequence[LineupInput]) -> list[Clash]:
-    """Every (other lineup, day) where another enabled lineup meets
+    """Every (other lineup, day) where an equally ranked enabled lineup meets
     ``candidate``'s runs. Each weekday is judged on its own, as the
     scheduler does (see :func:`day_spans`)."""
     out: list[Clash] = []
     seen: set[tuple[str, int]] = set()
     mine = _blocks_for(candidate)
     for other in others:
-        if other.id == candidate.id or not other.enabled:
+        if other.id == candidate.id or not other.enabled or other.priority != candidate.priority:
             continue
         for b in _blocks_for(other):
             for a in mine:
@@ -1656,11 +1657,15 @@ def clash_keys(
     common display (default: all do). Comparing the sets for the snapshot
     before and after a batch of edits finds exactly the clashes the batch
     introduces, however many lineups moved."""
+    # Different priorities explicitly resolve a simultaneous send.
+    priorities = {lu.id: lu.priority for lu in lineups}
     blocks = {lu.id: _blocks_for(lu) for lu in lineups if lu.enabled and lu.kind != "manual"}
     ids = sorted(blocks)
     out: set[tuple[str, str, int]] = set()
     for i, a_id in enumerate(ids):
         for b_id in ids[i + 1 :]:
+            if priorities[a_id] != priorities[b_id]:
+                continue
             if shares is not None and not shares(a_id, b_id):
                 continue
             for a in blocks[a_id]:
@@ -3500,6 +3505,7 @@ def _lineup_view(
         ),
         sort_minutes=sort_minutes,
         off_why=off_why,
+        priority=lineup.priority,
         priority_mode=lineup.priority_mode,
         status_reason=standing.reason if standing and status == standing.status else "",
         status_title=standing.title if standing and status == standing.status else "",

@@ -108,6 +108,10 @@ class DeviceRotationState(BaseModel):
     # it never touches.
     automation_pause_until: datetime | None = None
 
+    # Home Assistant's optional per-display scheduler filter. Bindings,
+    # manual navigation and the other displays on each lineup stay intact.
+    lineup_override_id: str | None = None
+
     # Debounce fingerprints for the last processed button event.
     # ``last_button_event_id`` is the monotonic counter the firmware
     # sends; incoming events with an id ``<= last_button_event_id``

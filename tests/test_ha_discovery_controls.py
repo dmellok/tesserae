@@ -346,6 +346,65 @@ def test_device_lineup_select_none_unbinds(tmp_path: Path) -> None:
     assert _payload_for(client, "tesserae/ha/dev/lounge/state/lineup") == LINEUP_NONE.encode()
 
 
+def test_lineup_override_is_explicit_per_display_and_preserves_assignments(tmp_path: Path) -> None:
+    decks, nav, settings = _stores(tmp_path)
+    states = DeviceRotationStateStore(tmp_path / "rot.json")
+    decks.upsert(_deck(device_ids=["lounge", "hall"]))
+    decks.upsert(_deck(id="eve", name="Evening"))
+    decks.upsert(_deck(id="off", name="Off", enabled=False))
+    decks.upsert(_deck(id="elsewhere", name="Elsewhere", device_ids=["hall"]))
+    before = decks.all()
+    ha, client, pm, _ = _wire(
+        tmp_path,
+        devices=_FakeRegistry([_FakeDevice("lounge", "Lounge"), _FakeDevice("hall", "Hall")]),
+        hooks=HaHooks(
+            deck_store=decks,
+            deck_nav_store=nav,
+            settings_store=settings,
+            rotation_state_store=states,
+        ),
+    )
+    topic = "homeassistant/select/tesserae/dev_lounge_lineup_override/config"
+    status = "tesserae/ha/dev/lounge/state/lineup_override"
+    cmd = "tesserae/ha/dev/lounge/cmd/lineup_override"
+    ha.start()
+    try:
+        cfg = json.loads(_payload_for(client, topic) or b"{}")
+        assert cfg["options"] == ["(automatic)", "Evening", "Morning"]
+        assert cfg["command_topic"] == cmd
+        assert _payload_for(client, status) == b"(automatic)"
+        ha._on_device_cmd(cmd, b"Evening")
+        assert ha._wait_commands_idle()
+        assert pm.push.call_args.kwargs["device_ids"] == {"lounge"}
+        assert states.get("lounge").lineup_override_id == "eve"
+        assert states.get("hall") is None
+        assert _payload_for(client, status) == b"Evening"
+        assert decks.all() == before
+        pm.push.return_value = PushResult(status="failed", page_id="home", error="offline")
+        ha._on_device_cmd(cmd, b"Morning")
+        assert ha._wait_commands_idle()
+        assert states.get("lounge").lineup_override_id == "eve"
+        assert _payload_for(client, status) == b"Evening"
+        ha._on_device_cmd(cmd, b"(automatic)")
+        assert ha._wait_commands_idle()
+        assert states.get("lounge").lineup_override_id is None
+        assert _payload_for(client, status) == b"(automatic)"
+        assert pm.push.call_count == 2
+        states.patch("lounge", {"lineup_override_id": "eve"})
+        decks.delete("eve")
+        assert states.get("lounge").lineup_override_id is None
+        states.patch("lounge", {"lineup_override_id": "morning"})
+        settings.patch_section("app", {"ha_discovery_lineup_controls": False})
+        ha.refresh_entity_configs()
+        assert states.get("lounge").lineup_override_id is None
+        assert _payload_for(client, topic) == b""
+        ha._on_device_cmd(cmd, b"Morning")
+        assert ha._wait_commands_idle()
+        assert pm.push.call_count == 2
+    finally:
+        ha.stop()
+
+
 # ---------- hub switches ----------
 
 
