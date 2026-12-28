@@ -79,7 +79,8 @@ Each font file keeps its copyright and licence. The notices are listed below.
 | Source | Used for | Licence |
 |---|---|---|
 | [paperlesspaper / epdoptimize](https://github.com/paperlesspaper/epdoptimize) | Measured Spectra 6 and ACeP palettes behind the calibrated colour presets | Apache-2.0 |
-| [varanu5, PicPak 4.2" BWRY calibration](https://github.com/varanu5) | The measured black, white, red and yellow palette for PicPak panels | Contributed |
+| [varanu5, PicPak calibration and Photo mode](https://github.com/varanu5) | Four-colour calibration, 5s and 10s fast refresh modes, 16-shade profile adaptation, PicPak firmware and Tesserae integration | Contributed |
+| [Janos P Toth, original DBS encoder and panel measurements](https://github.com/dmellok/tesserae/blob/main/app/chroma/dbs.py) | Perceptual dot search and measured colour data used in Photo mode | MIT |
 | [Bernhard Bablok, starter dashboards](https://github.com/bablokb) | The six starter dashboards offered on the Dashboards page | Contributed |
 
 ## Services widgets read from

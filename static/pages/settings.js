@@ -721,6 +721,86 @@
     update();
   }
 
+  function initPicpakDisplay(card) {
+    const form = card.querySelector("form");
+    const mode = form.elements.mode;
+    const savedMode = mode.value;
+    const preview = card.querySelector("#picpak-preview");
+    const send = card.querySelector("#picpak-send");
+    const image = card.querySelector("#picpak-image");
+    const status = card.querySelector("#picpak-status");
+    const reset = card.querySelector("#picpak-reset-adjustments");
+    const sliders = Array.from(card.querySelectorAll('input[type="range"][data-default]'));
+    let revision = 0;
+
+    function update() {
+      revision++;
+      if (image.src) URL.revokeObjectURL(image.src);
+      image.removeAttribute("src");
+      image.hidden = true;
+      status.textContent = "";
+      const photo = mode.value === "photo";
+      card.toggleAttribute("data-photo", photo);
+      card.querySelector("#picpak-photo").hidden = !photo;
+      card.querySelector("#picpak-swatch-help").hidden = form.elements.source.value !== "swatches";
+      card.querySelector("#picpak-apply").hidden = !photo && savedMode === mode.value;
+      card.querySelectorAll("[data-picpak-profile]").forEach(function (group) {
+        group.hidden = group.dataset.picpakProfile !== form.elements.panel.value;
+      });
+      sliders.forEach(function (input) {
+        input.parentElement.querySelector("output").value = input.value;
+      });
+      reset.disabled = sliders.every((input) => input.value === input.dataset.default);
+    }
+    reset.addEventListener("click", function () {
+      sliders.forEach(function (input) {
+        input.value = input.dataset.default;
+      });
+      update();
+    });
+    form.addEventListener("input", update);
+    update();
+    async function runTest(action) {
+      const current = revision;
+      const body = new FormData(form);
+      body.set(action, "1");
+      preview.disabled = send.disabled = true;
+      status.textContent = action === "send" ? "Sending…" : "Rendering…";
+      try {
+        const response = await fetch(form.action, { method: "POST", body });
+        if (action === "send") {
+          status.textContent =
+            response.ok && response.headers.get("content-type")?.startsWith("text/plain")
+              ? await response.text()
+              : "Send failed. Check the source and saved display mode.";
+          return;
+        }
+        if (!response.ok || response.headers.get("content-type") !== "image/png") {
+          if (current === revision)
+            status.textContent =
+              response.status === 404
+                ? "Send an image first or choose Palette swatches."
+                : "Preview unavailable. Check the server configuration.";
+          return;
+        }
+        const blob = await response.blob();
+        if (current !== revision) return;
+        if (image.src) URL.revokeObjectURL(image.src);
+        image.src = URL.createObjectURL(blob);
+        image.hidden = false;
+        status.textContent = "";
+      } catch {
+        if (current === revision)
+          status.textContent = action === "send" ? "Send failed." : "Preview unavailable.";
+      } finally {
+        preview.disabled = false;
+        send.disabled = savedMode !== "photo";
+      }
+    }
+    preview.addEventListener("click", () => runTest("preview"));
+    send.addEventListener("click", () => runTest("send"));
+  }
+
   // ---- Palette apply form (Calibration tab) ---------------------------
   // The picker's attribution + notes lines are baked into the initial
   // render for the currently-active slug. When the user picks a different
@@ -1014,6 +1094,7 @@
     document.querySelectorAll("[data-segmented-group]").forEach(initSegmented);
     document.querySelectorAll("[data-kind-row]").forEach(initKindRow);
     document.querySelectorAll("[data-test-pattern-form]").forEach(initTestPatternForm);
+    document.querySelectorAll("#picpak-display").forEach(initPicpakDisplay);
     document.querySelectorAll("[data-palette-apply-form]").forEach(initPaletteApplyForm);
     // Delete-details cancel (v0.69.2): the Cancel button inside the
     // expanded delete confirmation closes the <details> without

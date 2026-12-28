@@ -122,6 +122,10 @@ docs = [
 include = ["app*"]
 exclude = ["data*", "plugins*", "renderers*", "devices*", "tests*"]
 
+[tool.setuptools.package-data]
+"app.chroma" = ["search.c"]
+"app.chroma.picpak" = ["*.json"]
+
 # ---------- ruff ----------
 [tool.ruff]
 line-length = 100

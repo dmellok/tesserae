@@ -35,7 +35,7 @@ from app import (
     renderer_loader,
 )
 from app.device_loader import drop_battery_readings, marked_no_battery
-from app.device_service import awake_poll_interval_s
+from app.device_service import PICPAK_CHROMA_KINDS, awake_poll_interval_s
 from app.discovery import DiscoveryCache, device_id_from_status_topic
 from app.embedded_broker import EmbeddedBroker
 from app.ha_discovery import HomeAssistantDiscovery
@@ -525,6 +525,19 @@ def record_status_heartbeat(
     elif restart_prev is not None:
         entry["restart"] = restart_prev
     status_cache[device.id] = entry
+    if getattr(device, "kind_of", None) in PICPAK_CHROMA_KINDS:
+        from app.chroma import picpak
+
+        changed = picpak.receive_display(app, device, parsed)
+        capability_changed = prev.get("picpak_chroma") != merged.get("picpak_chroma")
+        if "PUSH_MANAGER" in app.config and (
+            changed
+            or (
+                capability_changed
+                and picpak.options(app.config["SETTINGS_STORE"], device.id)["mode"] == "photo"
+            )
+        ):
+            app.config["PUSH_MANAGER"].repaint_picpak(device.id)
     # Persist the merged heartbeat so a restart seeds the cache with the
     # last known readings (the store skips steady beats itself). A parse
     # error keeps the previous good snapshot.

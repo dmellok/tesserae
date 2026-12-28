@@ -2052,8 +2052,22 @@ def device_calibration(instance_id: str) -> str | Response:
         return redirect(url_for("auth.settings_area", area="devices"))
     if not section["capabilities"]["calibration"]:
         abort(404)
+    from app.chroma import COMPILER_HELP, encoder_available, picpak
+
+    chroma = None
+    if picpak.supported(devices().get(instance_id), device_status().get(instance_id) or {}):
+        chroma = picpak.options(settings_store(), instance_id)
+        reported = picpak.display(device_status()[instance_id].get("parsed") or {})
+        if reported is not None:
+            saved = picpak.saved_display(settings_store(), instance_id) or reported
+            chroma["speed"] = picpak.SPEEDS[saved[0]]
+        chroma["available"] = encoder_available()
+        chroma["compiler_help"] = COMPILER_HELP
+        chroma["defaults"] = picpak.DEFAULTS
+        chroma["swatches"] = {key: picpak.swatches(key) for key in picpak.WIRE_PANEL}
     return render_template(
         "device_calibration.html",
+        chroma=chroma,
         section=section,
         active_area="devices",
         calibrating="",
