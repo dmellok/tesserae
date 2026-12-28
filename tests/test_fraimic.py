@@ -351,6 +351,26 @@ def test_push_reaches_an_awake_frame_straight_away(app: Flask) -> None:
     assert ("upload", 64) in frame.calls
 
 
+def test_repeated_picture_waits_for_success_then_stays_sent(app: Flask) -> None:
+    device, frame, clock, pub, _ = _scheduled(app)
+    _plant(app, "hall", "d1")
+    pub.update_state(device, {"last_digest": "d1"})
+    latest = app.config["PUSH_MANAGER"]._latest_renders["hall"]
+    latest["send_request"] = "resend"
+    frame.upload_error = FraimicError(503, "buffer_not_ready")
+    pub.tick()
+    assert not pub.load_state(device).get("last_send_request")
+    frame.upload_error = None
+    clock.now += fraimic.TICK_S
+    pub.tick()
+    assert pub.load_state(device)["last_send_request"] == "resend"
+    uploads = _names(frame).count("upload")
+    pub.on_push()
+    clock.now += fraimic.TICK_S
+    pub.tick()
+    assert _names(frame).count("upload") == uploads
+
+
 def test_busy_frame_retried_next_tick(app: Flask) -> None:
     device = _make_frame(app)
     _plant(app, "hall", "d1")

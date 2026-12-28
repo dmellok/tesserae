@@ -218,6 +218,28 @@ def test_unchanged_frame_is_not_resent_even_after_restart(app: Flask) -> None:
     assert ("note", "Unchanged") in [(way, text) for _, way, text in exchanges(app, "office_frame")]
 
 
+def test_same_picture_resend_waits_for_art_and_survives_restart(app: Flask) -> None:
+    _make_frame(app, token_secret="tok-1")
+    _plant_render(app, "office_frame", "aaa111")
+    tv = FakeTV()
+    pub = _publisher(app, tv)
+    pub.on_push()
+    latest = app.config["PUSH_MANAGER"]._latest_renders["office_frame"]
+    latest["send_request"] = "again"
+    tv.art_mode = False
+    pub.on_push()
+    assert len(tv.uploads) == 1
+    assert pub.pending_digest(_device(app)) == "aaa111"
+    tv.art_mode = True
+    pub.poll_once()
+    assert len(tv.uploads) == 2
+    _publisher(app, tv).on_push()
+    assert len(tv.uploads) == 2
+    latest["send_request"] = "once-more"
+    pub.on_push()
+    assert len(tv.uploads) == 3
+
+
 def test_keeps_newest_uploads_and_deletes_only_its_own(app: Flask) -> None:
     _make_frame(app, keep_on_tv=2)
     tv = FakeTV()

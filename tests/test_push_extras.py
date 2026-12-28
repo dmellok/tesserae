@@ -194,6 +194,7 @@ def test_republish_replays_original_device_targets(tmp_path: Path, panel_png: by
     assert latest["composition_digest"] == first.composition_digest
     # REST clients get one forced 200 so the panel repaints (v0.149.5).
     assert latest["force_refetch"] is True
+    assert latest["send_request"]
     rows = event_log.list(type="push")
     assert rows[0].source == "resend"
     assert rows[0].extra["device_ids"] == ["dev1"]
