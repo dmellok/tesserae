@@ -1505,7 +1505,11 @@ def test_move_stages_shows_pending_saves_and_cancel_and_discard_reset(
         dlg.locator("[data-ok]").click()
         page.locator("dialog.bind-dialog:not(.dxe-move-dialog)").wait_for(state="visible")
         _bind_move(page)
+        # Art runs on the destination at 6 AM. Resolve the new tie before saving.
+        assert "Clashes with Art" in page.locator("#dxe-prio-why").inner_text()
+        page.locator("#dxe-prio").fill("1")
         _save(page)
+        assert store.get("morning").advance_priority == 1
         assert store.get("morning").device_ids == ["tv"]
         assert app.config["PAGE_STORE"].get("weather").device_ids == ["tv"]
         assert _loc(page).startswith("On tv")
