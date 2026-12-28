@@ -1452,7 +1452,7 @@ class ButtonService:
             return result
 
         magnitude = int(value) if value is not None else 0
-        if isinstance(spec, str) and value is not None:
+        if value is not None:
             spec = substitute_value(spec, value)
 
         if isinstance(spec, dict):
