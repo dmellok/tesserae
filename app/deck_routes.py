@@ -2382,7 +2382,7 @@ def _check_batch(
     page_devices: dict[str, list[str]],
 ) -> None:
     """Refuse (``_EditError`` 409) a batch that makes two lineups on a shared
-    display meet. The clash sets of the whole snapshot before and the whole
+    display meet at equal priority. The clash sets of the whole snapshot before and the whole
     snapshot after are compared, so two windows that both move into each
     other are caught, while a clash that already existed (the scheduler
     settles overlaps by priority) does not block an unrelated edit."""
@@ -2392,8 +2392,15 @@ def _check_batch(
         touched |= displays.get(deck_id, set())
     relevant = {i for i, ds in displays.items() if ds & touched}
 
+    # Compare the actual shared displays in each snapshot. Using the new
+    # bindings for both would grandfather a tie on a newly added panel.
+    previous = {i: set(_deck_displays(before[i], page_devices)) for i in relevant if i in before}
+
     def shares(a: str, b: str) -> bool:
-        return bool(displays.get(a, set()) & displays.get(b, set()))
+        return bool(displays[a] & displays[b])
+
+    def already_shared(a: str, b: str) -> bool:
+        return (displays[a] & displays[b]) <= (previous[a] & previous[b])
 
     def inputs(snapshot: dict[str, Deck]) -> list[LineupInput]:
         return [
@@ -2403,7 +2410,7 @@ def _check_batch(
         ]
 
     final = {lu.id: lu for lu in inputs(after)}
-    new = clash_keys(list(final.values()), shares) - clash_keys(inputs(before), shares)
+    new = clash_keys(list(final.values()), shares) - clash_keys(inputs(before), already_shared)
     for deck_id in order:
         mine = sorted(k for k in new if deck_id in k[:2])
         if not mine:
@@ -3290,6 +3297,7 @@ def create_lineup() -> Response:
         )
         deck = _merged_deck(
             deck,
+            advance_priority=_form_int(form, "advance_priority", -1000, 1000, 0),
             pages=[
                 {
                     **p.model_dump(),
@@ -3339,7 +3347,7 @@ def create_lineup() -> Response:
 
     def plan(decks: dict[str, Deck]) -> tuple[list[Deck], list[str]]:
         # The new-lineup page has the editor's rule: a window that meets
-        # another lineup on the display is refused. Quiet hours warn.
+        # another at equal priority on the display is refused. Quiet hours warn.
         if deck.id in decks:
             raise _EditError("A lineup with that id was just made; try again.", 409, deck.id)
         with using_time_cycle(cycle):
@@ -3869,8 +3877,6 @@ def _editor_state(deck: Deck | None) -> dict[str, Any]:
         "now": (vm or {}).get("now"),
         "timeCycle": (vm or {}).get("time_cycle") or _time_cycle(),
         "lineup": lineup,
-        # Every lineup's priority: the editor names the ones that overlap.
-        "priorities": {d.id: d.advance_priority for d in all_decks},
         "urls": {
             "save": url_for("decks.editor_save"),
             "create": url_for("decks.create_lineup"),

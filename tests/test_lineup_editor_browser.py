@@ -638,10 +638,13 @@ def test_new_lineup_steps_and_creates(real: tuple[str, Flask]) -> None:
         assert page.locator(".dxe-done").first.inner_text().startswith("")
         assert "Display" in page.locator(".dxe-done").first.inner_text()
         page.locator('[data-when="between"]').click()
-        # (Art pushes at 06:00 on the TV: a window from 07:00 stays clear of it.)
-        page.locator('[data-time="start"]').fill("07:00")
+        # Art pushes on the TV at 06:00. Explicit priority allows this window.
+        page.locator('[data-time="start"]').fill("05:00")
         page.locator('[data-time="end"]').fill("16:30")
         page.locator('[data-time="end"]').dispatch_event("change")
+        assert "Clashes with Art" in page.locator("#dxe-prio-why").inner_text()
+        page.locator("#dxe-prio").fill("5")
+        assert "This lineup wins" in page.locator("#dxe-prio-why").inner_text()
         page.locator("[data-goto='3']").click()
         assert page.locator(".dxe-done").count() == 2
         assert "No dashboards yet" in page.locator(".dxe-none").inner_text()
@@ -669,10 +672,11 @@ def test_new_lineup_steps_and_creates(real: tuple[str, Flask]) -> None:
         assert page.url.endswith(f"/decks/{d.id}/edit")
         assert (d.name, d.device_ids, d.page_ids) == ("Day art", ["tv"], ["photos", "clock"])
         assert d.advance_mode == "scheduled"
+        assert d.advance_priority == 5
         assert len(d.pages[1].conditions) == 1
         assert (d.advance_trigger, d.advance_anchor, d.advance_end_at) == (
             "cycle",
-            "07:00",
+            "05:00",
             "16:30",
         )
         assert errors == []
@@ -2196,7 +2200,7 @@ def test_priority_says_whether_it_applies_and_min_hold_shows_when_it_does(
     dashboard's lineup form offers it (#625), and its note says whether
     another lineup on the display runs at the same time; Min hold sits under
     Timing only for a rotation that a press, a rule or another lineup can cut
-    short. A new overlap is refused on Save, and the edit says so."""
+    short. A new equal-priority overlap is refused on Save, and the edit says so."""
     from playwright.sync_api import sync_playwright
 
     base, app = real
@@ -2215,17 +2219,20 @@ def test_priority_says_whether_it_applies_and_min_hold_shows_when_it_does(
         # A TV with no buttons, nothing overlapping, no rules: neither.
         browser, page, errors = _open(p, base, "/decks/eve/edit")
         assert page.locator("#dxe-prio-why").inner_text() == (
-            "Nothing else runs at this time. Where two lineups do, the higher number wins."
+            "Nothing else runs at this time. If two updates are due together, the higher priority wins."
         )
         assert page.locator("#dxe-hold").count() == 0
         # Moved over Art's 6 AM push: a clash the save would refuse.
         page.locator('[data-time="start"]').fill("05:00")
         page.locator('[data-time="start"]').dispatch_event("change")
         warn = page.locator(".dxe-warn.is-err").inner_text().replace(nbsp, " ")
-        assert warn == "Clashes with Art at 6 AM; move it to save."
-        assert page.locator("#dxe-prio-why").inner_text() == (
-            "Nothing else runs at this time. Where two lineups do, the higher number wins."
-        )
+        assert "Clashes with Art at 6 AM (priority 0)" in warn
+        assert "different priority" in warn
+        page.locator("#dxe-prio").fill("-2")
+        assert page.locator(".dxe-warn.is-err").count() == 0
+        assert "Art wins when both are due" in page.locator("#dxe-prio-why").inner_text()
+        page.locator("#dxe-prio").fill("3")
+        assert "This lineup wins when both are due" in page.locator("#dxe-prio-why").inner_text()
         _settle(page)
         browser.close()
         # An overlap it already has: Priority and Min hold, each saying why.
@@ -2233,7 +2240,7 @@ def test_priority_says_whether_it_applies_and_min_hold_shows_when_it_does(
         browser, page, errors = _open(p, base, "/decks/eve/edit")
         assert page.locator(".dxe-warn.is-err").count() == 0
         assert page.locator("#dxe-prio-why").inner_text().replace(nbsp, " ") == (
-            "Overlaps Art at 6 AM (priority 0). Higher number wins."
+            "Overlaps Art at 6 AM (priority 0). This existing tie can stay."
         )
         assert page.locator("#dxe-hold-why").inner_text() == (
             "Stays at least 5 min before another lineup can replace it."

@@ -333,9 +333,9 @@
   // The other lineups on display `x.display` that run at the same time as
   // lineup state `x` on a shared day. [{l, days}]
   function overlapsOf(x) {
-    const v = viewOf(x.display);
+    const views = [x.display, ...(S.displays || []).slice(1)].map(viewOf).filter(Boolean);
     const mode = x.when.mode;
-    if (!v || mode === "manual" || !x.enabled) return [];
+    if (!views.length || mode === "manual" || !x.enabled) return [];
     const s = T(x.when.start);
     const e = mode === "between" ? (x.when.end === "24:00" ? DAY_MIN : T(x.when.end)) : s;
     if (!Number.isFinite(s) || !Number.isFinite(e)) return [];
@@ -344,9 +344,16 @@
       id: S.deckId,
       kind: mode === "at" ? "daily" : x.steps.length > 1 ? "cycle" : "interval",
     };
-    return (v.lineups || [])
-      .filter((l) => l.id !== S.deckId && l.enabled && l.window)
-      .map((l) => {
+    const others = new Map();
+    for (const view of views) {
+      for (const l of view.lineups || []) {
+        if (l.id === S.deckId || !l.enabled || !l.window) continue;
+        if (!others.has(l.id)) others.set(l.id, { l, displays: new Set() });
+        others.get(l.id).displays.add(view.id);
+      }
+    }
+    return [...others.values()]
+      .map(({ l, displays }) => {
         const days = [0, 1, 2, 3, 4, 5, 6].filter(
           (i) =>
             x.when.days[i] &&
@@ -355,31 +362,36 @@
               mine,
               s,
               end,
-              DAYS.map((_, d) => d === i)
+              DAYS.map((_, d) => d === i),
+              true // include other priorities so the note can explain who wins
             )
         );
-        return days.length ? { l, days } : null;
+        return days.length ? { l, days, displays } : null;
       })
       .filter(Boolean);
   }
 
-  // Overlaps it already had are kept, and Priority decides between them;
-  // a save that makes a new one is refused (app.deck_routes), so the edit
-  // says so instead. {known: [{l, days}], fresh: [{l, days}]}
-  const savedOverlaps = new Set();
+  // Preserve existing ties on the same days and displays. Changing an
+  // already ranked overlap into a tie is a new conflict, just as on save.
   function overlaps() {
-    if (S.isNew) return { known: [], fresh: [] };
-    if (!savedOverlaps.size)
-      overlapsOf(initial()).forEach(({ l, days }) =>
-        days.forEach((d) => savedOverlaps.add(`${l.id}:${d}`))
-      );
+    const saved = new Set();
+    if (!S.isNew) {
+      overlapsOf(initial()).forEach(({ l, days, displays }) => {
+        if (l.priority === S.priority) {
+          displays.forEach((id) => days.forEach((day) => saved.add(`${id}:${l.id}:${day}`)));
+        }
+      });
+    }
     const known = [];
     const fresh = [];
-    overlapsOf(st).forEach(({ l, days }) => {
-      const old = days.filter((d) => savedOverlaps.has(`${l.id}:${d}`));
-      const added = days.filter((d) => !savedOverlaps.has(`${l.id}:${d}`));
-      if (old.length) known.push({ l, days: old });
+    overlapsOf(st).forEach(({ l, days, displays }) => {
+      const added = days.filter(
+        (day) =>
+          l.priority === st.priority &&
+          [...displays].some((id) => !saved.has(`${id}:${l.id}:${day}`))
+      );
       if (added.length) fresh.push({ l, days: added });
+      else known.push({ l, days });
     });
     return { known, fresh };
   }
@@ -394,6 +406,7 @@
       x.when.end,
       x.when.days,
       x.interval,
+      x.priority,
       x.mode,
       x.steps.map((s) => [s.id, s.dwell]),
     ]);
@@ -756,6 +769,7 @@
           id,
           name: st.name || "This lineup",
           kind: k,
+          priority: st.priority,
           enabled: true,
           days: st.when.days.slice(),
           window: {
@@ -958,18 +972,6 @@
       out.push(
         `<p class="dxe-warn">${ico("info")}<span>Only the first dashboard is sent.</span><button type="button" class="dxe-link" data-end="add">Add end time</button></p>`
       );
-    // A new overlap is refused on Save: say so here, with what it meets.
-    overlaps()
-      .fresh.slice(0, 1)
-      .forEach(({ l, days }) => {
-        const on = days.length === 7 ? "" : ` on ${daysText(DAYS.map((_, i) => days.includes(i)))}`;
-        const at = l.window.is_point
-          ? `at ${R.clock(l.window.start_min)}`
-          : R.clockRange(l.window.start_min, l.window.end_min);
-        out.push(
-          `<p class="dxe-warn is-err">${ico("layers")}<span>Clashes with ${esc(l.name)} ${esc(at)}${esc(on)}; move it to save.</span></p>`
-        );
-      });
     const p = pause();
     const quiet = p ? quietDaysAt(w.s) : [];
     const on = someDays(quiet);
@@ -1007,25 +1009,34 @@
   // the field is always offered on a lineup with a time, as the dashboard's
   // own lineup form offers it: hiding it until an overlap existed read as an
   // option that had gone missing (#625). The note says whether it applies.
-  function priorityHtml() {
-    const over = overlaps().known;
-    if (!over.length && st.when.mode === "manual") return "";
-    const named = over.slice(0, 2).map(({ l, days }) => {
-      const p = (S.priorities || {})[l.id];
-      const on = days.length === 7 ? "" : daysText(DAYS.map((_, i) => days.includes(i)));
+  function priorityNote() {
+    const { known, fresh } = overlaps();
+    const notes = [...fresh, ...known].map(({ l, days }) => {
+      const on = days.length === 7 ? "" : ` on ${daysText(DAYS.map((_, i) => days.includes(i)))}`;
       const when = l.window.is_point
         ? `at ${R.clock(l.window.start_min)}`
         : R.clockRange(l.window.start_min, l.window.end_min);
-      return `${l.name} ${on ? `${on} ` : ""}${when}${p !== undefined ? ` (priority ${p})` : ""}`;
+      const detail = `${l.name} ${when}${on} (priority ${l.priority})`;
+      if (l.priority === st.priority) {
+        if (fresh.some((item) => item.l.id === l.id))
+          return `Clashes with ${detail}. Choose a different priority or time to save.`;
+        return `Overlaps ${detail}. This existing tie can stay.`;
+      }
+      const winner = st.priority > l.priority ? "This lineup" : l.name;
+      return `Overlaps ${detail}. ${winner} wins when both are due together.`;
     });
-    const more = over.length > 2 ? ` and ${over.length - 2} more` : "";
-    const why = over.length
-      ? `Overlaps ${named.join(" and ")}${more}. Higher number wins.`
-      : "Nothing else runs at this time. Where two lineups do, the higher number wins.";
+    const why =
+      notes.join(" ") ||
+      "Nothing else runs at this time. If two updates are due together, the higher priority wins.";
+    return `<p class="${fresh.length ? "dxe-warn is-err" : "dxe-note"}" id="dxe-prio-why" aria-live="polite">${ico("layers")}<span>${esc(why)}</span></p>`;
+  }
+  function priorityHtml() {
+    if (st.when.mode === "manual") return "";
     return (
       `<div class="dxe-field"><label class="dxe-label" for="dxe-prio">Priority</label><div class="dxe-ctl">` +
       `<input type="number" class="dxe-in dxe-num" id="dxe-prio" data-fk="prio" data-priority min="-1000" max="1000" value="${esc(st.priority)}" aria-describedby="dxe-prio-why">` +
-      `<p class="dxe-note" id="dxe-prio-why">${ico("layers")}<span>${esc(why)}</span></p></div></div>`
+      priorityNote() +
+      "</div></div>"
     );
   }
 
@@ -2928,6 +2939,7 @@
     if (st.when.mode === "manual") fd.append("intent", "manual");
     else {
       fd.append("when", st.when.mode);
+      fd.append("advance_priority", String(st.priority));
       fd.append("start", st.when.start);
       if (st.when.mode === "between") fd.append("end", st.when.end);
       st.when.days.forEach((on, i) => on && fd.append("days", String(i)));
@@ -3298,8 +3310,12 @@
     }
     if (d.lead !== undefined)
       return change(() => (st.lead = Number(t.value) || 0), { draw: false });
-    if (d.priority !== undefined)
-      return change(() => (st.priority = Number(t.value) || 0), { draw: false });
+    if (d.priority !== undefined) {
+      const value = Math.max(-1000, Math.min(1000, Math.trunc(Number(t.value) || 0)));
+      change(() => (st.priority = value), { draw: false });
+      $("dxe-prio-why").outerHTML = priorityNote();
+      return;
+    }
     if (d.hold !== undefined) {
       change(() => (st.minHold = Number(t.value) || 0), { draw: false });
       // The line under it follows as you type; nothing else depends on it.
@@ -3349,8 +3365,12 @@
     // Nothing else is drawn from these: the footer alone, so tabbing on
     // keeps the next field in place.
     // Min hold can lengthen the dashboards on the day bar, so that follows.
+    if (d.priority !== undefined) {
+      t.value = String(st.priority);
+      return drawFooter();
+    }
     if (d.hold !== undefined) return draw();
-    if (d.lead !== undefined || d.priority !== undefined) return drawFooter();
+    if (d.lead !== undefined) return drawFooter();
   });
 
   root.addEventListener(
