@@ -1463,6 +1463,7 @@ def _build_device_section(store: Any, device: Device) -> dict[str, Any] | None:
         # ``renderers.<clone_id>.<field>`` path (the fields are
         # just hidden from the Rendering tab in v0.67+).
         "calibration_picture_quality": calibration_picture_quality,
+        "em32dx_photo_tone": device.kind_of == "samsung_em32dx",
         # Per-device quiet-hours override. Read from the
         # manifest so the form can preselect the user's
         # current setting; ``quiet_hours_endpoint`` is None on

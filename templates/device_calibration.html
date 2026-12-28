@@ -430,6 +430,13 @@
       {% for pq in section.calibration_picture_quality %}
       {% if not loop.first %}<hr class="dx-divider">{% endif %}
       <p class="device-subhead">{{ pq.base_name }} · tone &amp; dither</p>
+      {% if section.em32dx_photo_tone and pq.base_id == 'circuitpython_png' %}
+      <div>
+        <button type="button" class="button" data-photo-tone="{{ pq.clone_id }}" data-saturation="1.5" data-contrast="1.1">Vivid photo</button>
+        <button type="button" class="button ghost" data-photo-tone="{{ pq.clone_id }}" data-saturation="1" data-contrast="1">Neutral</button>
+        <p class="field-help">For pale photos, try 1.5× saturation and 1.1× contrast. Both presets keep your dither setting. Save and send the same photo again to compare.</p>
+      </div>
+      {% endif %}
       <div class="dx-field-grid">
         {% for field in pq.fields %}
           {% set value = pq.state.get(field.name, field.get('default', '')) %}

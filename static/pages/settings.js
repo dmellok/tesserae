@@ -1094,6 +1094,21 @@
     document.querySelectorAll("[data-segmented-group]").forEach(initSegmented);
     document.querySelectorAll("[data-kind-row]").forEach(initKindRow);
     document.querySelectorAll("[data-test-pattern-form]").forEach(initTestPatternForm);
+    document.querySelectorAll("[data-photo-tone]").forEach((button) => {
+      button.addEventListener("click", () => {
+        const section = button.closest("[data-devsec]");
+        for (const key of ["saturation", "contrast"]) {
+          const name = button.dataset.photoTone + ":" + key;
+          const field = section.querySelector(
+            'input[type="range"][name="' + CSS.escape(name) + '"]'
+          );
+          if (!field) continue;
+          field.value = button.dataset[key];
+          field.dispatchEvent(new Event("input", { bubbles: true }));
+          field.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+      });
+    });
     document.querySelectorAll("#picpak-display").forEach(initPicpakDisplay);
     document.querySelectorAll("[data-palette-apply-form]").forEach(initPaletteApplyForm);
     // Delete-details cancel (v0.69.2): the Cancel button inside the
