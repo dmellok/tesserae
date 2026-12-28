@@ -454,6 +454,7 @@ function heroBlock(arrivals, size, walk = 0, opts = {}) {
   // The hero is "the one you'll actually catch", so a cancelled trip never
   // claims it; it still shows in the "then" strip below.
   const next = arrivals.find((a) => !a.canceled) || arrivals[0];
+  walk = next.walk_minutes ?? walk;
   // With a walk time set, the number you actually need is when to leave, not
   // when the train arrives. The arrival time stays visible underneath.
   const shown = walk > 0 ? Math.max(0, Number(next.minutes) - walk) : Number(next.minutes);

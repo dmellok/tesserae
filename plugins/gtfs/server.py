@@ -1,4 +1,4 @@
-"""Approaching-vehicle board for one GTFS stop, plus optional GTFS-RT.
+"""Approaching-vehicle board for GTFS stops, plus optional GTFS-RT.
 
 Two very different upstreams behind one ``fetch()``:
 
@@ -27,7 +27,9 @@ import io
 import json
 import math
 import re
+import secrets
 import struct
+import tempfile
 import threading
 import time
 import unicodedata
@@ -40,7 +42,17 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from flask import Blueprint, current_app, render_template, request
+from flask import (
+    Blueprint,
+    abort,
+    current_app,
+    flash,
+    redirect,
+    render_template,
+    request,
+    url_for,
+)
+from werkzeug.wrappers import Response
 
 TIMETABLE_TTL_S = 12 * 3600
 RT_TTL_S = 20
@@ -153,10 +165,112 @@ def _preset_urls(
     return spec["gtfs_url"], spec["rt_url"], spec["alerts_url"], spec.get("vehicles_url", "")
 
 
+# Only stable local IDs go into cells. A feed URL can contain a key.
+_FEEDS_LOCK = threading.Lock()
+_URL_FIELDS = ("gtfs_url", "rt_url", "alerts_url", "vehicles_url")
+
+
+def _feeds(data_dir: Path) -> dict[str, Any]:
+    try:
+        data = json.loads((data_dir / "feeds.json").read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+    if not isinstance(data, dict):
+        raise ValueError("Invalid GTFS feeds file")
+    return data
+
+
+def _saved_choices(data_dir: Path) -> list[dict[str, str]]:
+    out = []
+    for fid, feed in _feeds(data_dir).items():
+        if not feed["stops"]:
+            continue
+        name = feed["name"]
+        out.append({"value": f"{fid}/all", "label": f"{name} · All saved stops"})
+        for key, stop in feed["stops"].items():
+            out.append(
+                {"value": f"{fid}/{key}", "label": f"{name} · {stop['name']} ({stop['stop_id']})"}
+            )
+    return out
+
+
+def _saved_board(
+    options: dict[str, Any], data_dir: Path
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    selected = options.get("saved_stops")
+    if not isinstance(selected, list) or not selected:
+        raise ValueError("Choose saved stops in this widget or add them in GTFS Stop Finder.")
+    refs = [str(value).partition("/") for value in selected]
+    fid = refs[0][0]
+    if any(key != fid for key, _, _ in refs):
+        raise ValueError("Use one feed per board. Choose stops from the same feed.")
+    feed = _feeds(data_dir).get(fid)
+    if not feed:
+        raise ValueError("This saved feed is missing. Choose a feed in the widget editor.")
+    stops = feed["stops"]
+    keys = [key for _, _, key in refs]
+    if not stops or any(key != "all" and key not in stops for key in keys):
+        raise ValueError("A saved stop is missing. Check the selection in the widget editor.")
+    selected_stops = list(stops.values()) if "all" in keys else [stops[key] for key in keys]
+    # A manual setup remains in the cell if the user switches back. It must
+    # never contribute a URL, stop or filter to a saved board.
+    resolved = {
+        **options,
+        **{field: feed[field] for field in _URL_FIELDS},
+        "preset": "custom",
+        "preset_2": "",
+        "stop": "",
+        "stop_2": "",
+        "direction": "any",
+        "routes": "",
+        "walk_minutes": 0,
+        "stop_id": ",".join(sorted({stop["stop_id"] for stop in selected_stops})),
+        "title": str(options.get("title") or "").strip()
+        or (selected_stops[0]["name"] if len(selected_stops) == 1 else feed["name"]),
+    }
+    return resolved, selected_stops
+
+
+def _saved_arrivals(
+    arrivals: list[dict[str, Any]], stops: list[dict[str, Any]], table: dict[str, Any]
+) -> list[dict[str, Any]]:
+    """Match a platform or its parent. Count a departure only once even
+    if the widget includes both, preferring the more specific match."""
+    by_id: dict[str, list[tuple[dict[str, Any], set[str]]]] = {}
+    for stop in stops:
+        routes = {r.strip().casefold() for r in stop["routes"].split(",") if r.strip()}
+        by_id.setdefault(stop["stop_id"], []).append((stop, routes))
+    result = []
+    for row in arrivals:
+        sid = row["stop_id"]
+        parent = table["station_of"].get(sid, sid)
+        candidates = by_id.get(sid, [])
+        if parent != sid:
+            candidates = candidates + by_id.get(parent, [])
+        for stop, routes in candidates:
+            if stop["direction"] not in ("any", row["direction"]):
+                continue
+            if routes and not routes.intersection(
+                (row["route_id"].casefold(), row["route"].casefold())
+            ):
+                continue
+            if row["minutes"] < stop["walk_minutes"]:
+                continue
+            result.append({**row, "stop_name": stop["name"], "walk_minutes": stop["walk_minutes"]})
+            break
+    return result
+
+
 def fetch(
     options: dict[str, Any], settings: dict[str, Any], *, ctx: dict[str, Any]
 ) -> dict[str, Any]:
     del settings
+    saved: list[dict[str, Any]] = []
+    if options.get("source") == "saved":
+        try:
+            options, saved = _saved_board(options, Path(ctx["data_dir"]))
+        except ValueError as invalid:
+            return {"error": str(invalid)}
     gtfs_url = str(options.get("gtfs_url") or "").strip()
     stop_opt = str(options.get("stop_id") or "").strip()
     rt_url = str(options.get("rt_url") or "").strip()
@@ -220,6 +334,10 @@ def fetch(
     # parse cached for 12 hours.
     _warm_stop_index(gtfs_url, data_dir)
     key = hashlib.sha1(f"{gtfs_url}|{stop_opt}".encode()).hexdigest()[:16]
+    # Saved boards need a stop per call, including when one trip calls
+    # at several selected stops. Older timetables only have one per trip.
+    if saved:
+        key = "saved_" + key
     tt_path = data_dir / f"tt2_{key}.json"
     err_path = data_dir / f"err_{key}.json"
 
@@ -299,9 +417,19 @@ def fetch(
             vehicles,
             table.get("stop_coords") or {},
         )
+    if saved:
+        if any(stop["stop_id"] not in stop_ids for stop in saved):
+            return {"error": "A saved stop is missing from the feed. Check GTFS Stop Finder."}
+        arrivals = _saved_arrivals(arrivals, saved, table)
+        live = any(a["live"] for a in arrivals)
     if alerts_url:
         routes = {a["route_id"] for a in arrivals}
-        found = _alerts(alerts_url, data_dir, key, stop_ids, routes)
+        # The alert cache holds filtered text. Saved boards can share a
+        # timetable but have different routes or service alert feeds.
+        alert_key = key
+        if saved:
+            alert_key += "_" + _url_key(json.dumps([alerts_url, sorted(routes)]))
+        found = _alerts(alerts_url, data_dir, alert_key, stop_ids, routes)
         # A real service alert outranks the "live feed is down" note.
         if found:
             note = found[0]
@@ -331,7 +459,7 @@ def fetch(
 
 
 def choices(name: str) -> list[dict[str, str]]:
-    """Cell-option choices. Only ``stops`` is served.
+    """Cell-option choices for saved boards and preset stops.
 
     The host calls this once per plugin when the editor loads, with no cell
     context — so it can't know which feed a *particular* cell uses. That's why
@@ -340,6 +468,8 @@ def choices(name: str) -> list[dict[str, str]]:
     this never downloads inline: a cold index kicks a background build and
     says so, and the next editor open has the list.
     """
+    if name == "saved_stops":
+        return _saved_choices(_data_dir())
     if name != "stops":
         return []
     data_dir = _data_dir()
@@ -512,20 +642,131 @@ def _stop_from_choice(value: str, gtfs_url: str) -> str:
 # ----------------------------------------------------------------------
 
 
-def blueprint() -> Blueprint:
-    """``/plugins/gtfs/``, search a feed for the stop ID a cell needs.
+def _field(name: str, limit: int = 120) -> str:
+    value = request.form.get(name, "").strip()
+    if len(value) > limit:
+        raise ValueError(f"Use at most {limit} characters for {name}.")
+    return value
 
-    Typing a raw ``stop_id`` is the worst part of setting this widget up: the
-    IDs live inside a zip nobody wants to download and grep. This page does
-    that lookup, and inspecting a stop lists which routes call there and what
-    each ``direction_id`` actually means in headsign terms — the two things
-    the cell editor can't tell you.
-    """
+
+def _update_feed(previous: dict[str, Any]) -> dict[str, Any]:
+    name = _field("name")
+    if not name:
+        raise ValueError("Give the feed a name.")
+    feed = {**previous, "name": name, "stops": previous.get("stops", {})}
+    preset = _field("preset")
+    if preset in PRESETS:
+        for field in _URL_FIELDS:
+            feed[field] = PRESETS[preset].get(field, "")
+    else:
+        for field in _URL_FIELDS:
+            # Never echo stored URLs into the edit form. API keys can be
+            # part of the URL. A blank edit leaves the address alone.
+            value = _field(field, 4096) or previous.get(field, "")
+            if field != "gtfs_url" and _field("clear_" + field):
+                value = ""
+            if field == "gtfs_url" and not value:
+                raise ValueError("Choose a preset or enter a static GTFS zip URL.")
+            if value:
+                urls = value.split(",") if field in ("rt_url", "vehicles_url") else [value]
+                for url in urls:
+                    parsed = urllib.parse.urlsplit(url.strip())
+                    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+                        raise ValueError("Use a complete HTTP or HTTPS feed address.")
+            feed[field] = value
+    return feed
+
+
+def _stop_settings() -> dict[str, Any]:
+    name, sid = _field("name"), _field("stop_id", 256)
+    direction = _field("direction") or "any"
+    walk = _int(_field("walk_minutes") or "0", -1)
+    if not name or not sid or "," in sid:
+        raise ValueError("Give this stop a name and select a single stop ID.")
+    if direction not in ("any", "0", "1") or not 0 <= walk <= 1440:
+        raise ValueError("Choose a direction and enter a walking time from 0 to 1440 minutes.")
+    return {
+        "name": name,
+        "stop_id": sid,
+        "direction": direction,
+        "routes": _field("routes", 512),
+        "walk_minutes": walk,
+    }
+
+
+def blueprint() -> Blueprint:
+    """Search feeds, inspect platforms and manage reusable stops."""
     bp = Blueprint("gtfs_admin", __name__, template_folder="templates")
+
+    @bp.post("/feeds")
+    def update() -> Response:
+        if not _may_manage():
+            abort(403)
+        fid = request.form.get("feed", "")
+        key = request.form.get("key", "")
+        action = request.form.get("action", "")
+        with _FEEDS_LOCK:
+            path = _data_dir() / "feeds.json"
+            feeds = _feeds(path.parent)
+            if fid and fid not in feeds:
+                abort(404)
+            try:
+                if action == "feed":
+                    feed = _update_feed(feeds.get(fid, {}))
+                    if any(
+                        k != fid and f["name"].casefold() == feed["name"].casefold()
+                        for k, f in feeds.items()
+                    ):
+                        raise ValueError("Choose a different feed name.")
+                    fid = fid or secrets.token_hex(8)
+                    feeds[fid] = feed
+                elif fid and action == "remove_feed":
+                    if feeds[fid]["stops"]:
+                        raise ValueError("Remove the saved stops before deleting this feed.")
+                    del feeds[fid]
+                    fid = ""
+                elif fid and action in ("stop", "remove_stop"):
+                    stops = feeds[fid]["stops"]
+                    if key and key not in stops:
+                        abort(404)
+                    if action == "stop":
+                        stop = _stop_settings()
+                        if any(
+                            k != key and v["name"].casefold() == stop["name"].casefold()
+                            for k, v in stops.items()
+                        ):
+                            raise ValueError("Give each stop on this feed a distinct name.")
+                        stops[key or secrets.token_hex(8)] = stop
+                    elif key:
+                        del stops[key]
+                    else:
+                        abort(400)
+                else:
+                    abort(400)
+            except ValueError as err:
+                flash(str(err), "error")
+                return redirect(url_for(".index", feed=fid or None))
+            # Replace the file atomically, with private permissions even
+            # on a server where the default umask allows group reads.
+            with tempfile.TemporaryDirectory(dir=path.parent) as temp:
+                staged = Path(temp) / path.name
+                staged.touch(mode=0o600)
+                staged.write_text(json.dumps(feeds), encoding="utf-8")
+                staged.replace(path)
+        return redirect(url_for(".index", feed=fid or None))
 
     @bp.get("/")
     def index() -> str:
-        feed_url = (request.args.get("feed_url") or "").strip()
+        can_manage = _may_manage()
+        feeds = _feeds(_data_dir()) if can_manage else {}
+        fid = request.args.get("feed", "")
+        if not request.args and feeds:
+            fid = next(iter(feeds))
+        if fid and fid not in feeds:
+            abort(404)
+        feed = feeds.get(fid)
+        direct_url = (request.args.get("feed_url") or "").strip() if not fid else ""
+        feed_url = feed["gtfs_url"] if feed else direct_url
         query = (request.args.get("q") or "").strip()
         inspect = (request.args.get("inspect") or "").strip()
         stops: list[dict[str, str]] = []
@@ -534,12 +775,10 @@ def blueprint() -> Blueprint:
         truncated = 0
 
         if feed_url and not _may_fetch(feed_url):
-            # Defence in depth: this page turns a query arg into an outbound
-            # request, so an unauthenticated caller only gets the preset
-            # feeds — fixed, known hosts. Arbitrary URLs need a session.
             error = "Sign in to search a feed that isn't one of the presets."
-            feed_url = ""
-        if feed_url:
+            feed_url = direct_url = ""
+        searched = bool(direct_url or inspect or "q" in request.args)
+        if feed_url and searched:
             try:
                 raw = _feed_bytes(feed_url, _data_dir())
                 if inspect:
@@ -553,24 +792,27 @@ def blueprint() -> Blueprint:
             except Exception as err:
                 error = f"Couldn't read the feed: {type(err).__name__}"
 
+        if detail and feed:
+            nickname = detail["stop_name"] or inspect
+            if any(s["name"].casefold() == nickname.casefold() for s in feed["stops"].values()):
+                nickname = f"{nickname} ({inspect})"
+            detail["nickname"] = nickname
         return render_template(
             "gtfs/index.html",
-            feed_url=feed_url,
+            feeds=feeds,
+            feed=feed,
+            fid=fid,
+            can_manage=can_manage,
+            feed_url=direct_url,
             query=query,
             stops=stops,
             truncated=truncated,
             detail=detail,
             inspect=inspect,
             error=error,
+            searched=searched,
             fixtures=sorted(p.stem for p in FIXTURES.glob("*.json")),
-            # One entry per distinct static feed: the MTA's eight presets
-            # differ only in which realtime feed they pair with, and the
-            # finder only ever reads the static one.
-            presets=list(
-                {
-                    spec["gtfs_url"]: spec["label"].split(" (")[0] for spec in PRESETS.values()
-                }.items()
-            ),
+            presets=PRESETS,
         )
 
     return bp
@@ -584,8 +826,10 @@ def _may_fetch(feed_url: str) -> bool:
     admin UI is already open to the local network and gating this one field
     would only break the finder for its actual users.
     """
-    if any(spec["gtfs_url"] == feed_url for spec in PRESETS.values()):
-        return True
+    return any(spec["gtfs_url"] == feed_url for spec in PRESETS.values()) or _may_manage()
+
+
+def _may_manage() -> bool:
     from app.auth import is_authed, password_required
 
     if is_authed():
@@ -614,12 +858,12 @@ SEARCH_LIMIT = 60
 
 
 def _search_stops(raw: bytes, query: str) -> tuple[list[dict[str, str]], int]:
-    """Substring search over ``stops.txt``. Returns ``(rows, dropped_count)``.
+    """Find all search terms in any order in ``stops.txt``. Returns ``(rows, dropped_count)``.
 
     Only ``stops.txt`` is read — it's the small member, so this stays fast
     even on a feed whose ``stop_times.txt`` is hundreds of MB.
     """
-    needle = query.casefold()
+    terms = _name_key(query).split()
     rows: list[dict[str, str]] = []
     dropped = 0
     with zipfile.ZipFile(io.BytesIO(raw)) as zf:
@@ -627,7 +871,9 @@ def _search_stops(raw: bytes, query: str) -> tuple[list[dict[str, str]], int]:
         for row in _rows(zf, names, "stops.txt"):
             name = row.get("stop_name", "")
             sid = row.get("stop_id", "")
-            if needle and needle not in name.casefold() and needle not in sid.casefold():
+            description = row.get("stop_desc", "")
+            haystack = _name_key(f"{name} {sid} {description}")
+            if not all(term in haystack for term in terms):
                 continue
             if len(rows) >= SEARCH_LIMIT:
                 dropped += 1
@@ -636,6 +882,7 @@ def _search_stops(raw: bytes, query: str) -> tuple[list[dict[str, str]], int]:
                 {
                     "stop_id": sid,
                     "stop_name": name,
+                    "stop_desc": description,
                     "parent_station": row.get("parent_station", ""),
                     "location_type": row.get("location_type", ""),
                 }
@@ -675,6 +922,7 @@ def _inspect_stop(raw: bytes, stop_opt: str) -> dict[str, Any]:
     routes = table.get("routes") or {}
     return {
         "stop_id": stop_opt,
+        "stop_desc": table["stop_desc"],
         "stop_name": table.get("stop_name", ""),
         "stop_ids": table.get("stop_ids") or [],
         "tz": table.get("tz", ""),
@@ -805,10 +1053,11 @@ def _scheduled(
                 continue
             when = when_utc.astimezone(tz)
             route = routes.get(trip[0]) or {}
+            sid = rest[2] if len(rest) > 2 else trip[4]
             out.append(
                 {
                     "trip_id": trip_id,
-                    "stop_id": trip[4],
+                    "stop_id": sid,
                     "minutes": int((when_utc - now_utc).total_seconds() // 60),
                     "time": when.strftime("%H:%M"),
                     "at": when.isoformat(timespec="seconds"),
@@ -817,7 +1066,7 @@ def _scheduled(
                     "sched": when.strftime("%H:%M"),
                     "sched_epoch": when_utc.timestamp(),
                     "seq": rest[0] if rest else 0,
-                    "stop_name": stop_names.get(trip[4], ""),
+                    "stop_name": stop_names.get(sid, ""),
                     "delay": 0,
                     "route": route.get("short") or route.get("long") or trip[0],
                     "route_id": trip[0],
@@ -1515,7 +1764,7 @@ def _distil(raw: bytes, stop_opt: str) -> dict[str, Any]:
 
         # stop_times.txt is the big one (hundreds of MB for a subway feed),
         # so it streams and keeps only rows at this stop.
-        times: list[tuple[str, int, int, int]] = []
+        times: list[tuple[str, int, int, int, str]] = []
         at_stop: dict[str, str] = {}
         for row in _rows(zf, names, "stop_times.txt"):
             sid = row.get("stop_id", "")
@@ -1530,7 +1779,13 @@ def _distil(raw: bytes, stop_opt: str) -> dict[str, Any]:
             # compared against to answer "how many stops away is it". Both
             # times are kept: at a terminus the departure is the useful one.
             times.append(
-                (trip_id, arr, _int(row.get("stop_sequence"), 0), dep if dep is not None else arr)
+                (
+                    trip_id,
+                    arr,
+                    _int(row.get("stop_sequence"), 0),
+                    dep if dep is not None else arr,
+                    sid,
+                )
             )
             at_stop[trip_id] = sid
         times.sort(key=lambda t: t[1])
@@ -1596,6 +1851,8 @@ def _distil(raw: bytes, stop_opt: str) -> dict[str, Any]:
         "built": time.time(),
         "stop_name": stop_name,
         "stop_names": platform_names,
+        "stop_desc": picked.get(stop_opt, {}).get("stop_desc", ""),
+        "station_of": station_of,
         "stop_coords": stop_coords,
         "stop_ids": sorted(stop_ids),
         "tz": tz or "UTC",
@@ -1643,7 +1900,7 @@ def _rows(zf: zipfile.ZipFile, names: dict[str, str], member: str) -> Iterator[d
 def _http_only_opener() -> urllib.request.OpenerDirector:
     opener = urllib.request.build_opener(urllib.request.HTTPHandler, urllib.request.HTTPSHandler)
     for scheme in ("file", "ftp", "data"):
-        opener.handle_open.pop(scheme, None)
+        opener.handle_open.pop(scheme, None)  # type: ignore[attr-defined]  # CPython dispatch table
     return opener
 
 

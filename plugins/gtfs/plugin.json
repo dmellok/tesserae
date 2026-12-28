@@ -1,10 +1,10 @@
 {
   "tesserae_compat": "1.x",
   "name": "GTFS / GTFS-RT",
-  "version": "0.14.0",
+  "version": "0.15.0",
   "kind": "widget",
   "locales": ["en", "cs", "de", "es", "fr", "it", "lt", "nb", "nl", "pl", "pt", "sk", "sv", "zh-CN", "zh-TW"],
-  "description": "Approaching vehicles at a stop (or two), from any GTFS feed. Presets for the NYC Subway and BART, live times and delays from GTFS-RT TripUpdates, service alerts, vehicle positions, and an optional split-by-direction board.",
+  "description": "Combine departures from saved stops or configure a single board. Includes live predictions, service alerts and vehicle positions from compatible GTFS feeds.",
   "icon": "ph-bus",
   "category": "transport",
   "supports": {
@@ -16,6 +16,33 @@
     ]
   },
   "cell_options": [
+    {
+      "name": "source",
+      "type": "select",
+      "label": "Stops",
+      "default": "manual",
+      "choices": [
+        {
+          "value": "manual",
+          "label": "Set up in this widget"
+        },
+        {
+          "value": "saved",
+          "label": "Use saved stops"
+        }
+      ]
+    },
+    {
+      "name": "saved_stops",
+      "type": "multiselect",
+      "label": "Saved stops",
+      "default": [],
+      "choices_from": "saved_stops",
+      "show_if": {
+        "source": "saved"
+      },
+      "help": "Choose stops from one feed or its All saved stops option. Add or edit them in GTFS Stop Finder. Each stop has its own routes, direction and walking time."
+    },
     {
       "name": "preset",
       "type": "select",
@@ -63,7 +90,10 @@
           "value": "mta_sir",
           "label": "NYC Subway (Staten Island Railway)"
         }
-      ]
+      ],
+      "show_if": {
+        "source": "manual"
+      }
     },
     {
       "name": "gtfs_url",
@@ -72,6 +102,7 @@
       "label": "GTFS feed URL",
       "default": "",
       "show_if": {
+        "source": "manual",
         "preset": "custom"
       },
       "help": "Link to the agency's static GTFS .zip (e.g. https://rrgtfsfeeds.s3.amazonaws.com/gtfs_subway.zip). Downloaded and distilled to just this stop's timetable, then cached for 12 hours. Set it to 'demo:delayed' (or demo:mixed / on_time / buses / no_service / cancellations) to paint a canned board with no network.",
@@ -97,6 +128,7 @@
       "label": "TripUpdates URL",
       "default": "",
       "show_if": {
+        "source": "manual",
         "preset": "custom"
       },
       "help": "Optional. Protobuf TripUpdates feed; arrivals it covers show a live marker and use the predicted time. Some agencies require an API key in the URL.",
@@ -122,6 +154,7 @@
       "label": "ServiceAlerts URL",
       "default": "",
       "show_if": {
+        "source": "manual",
         "preset": "custom"
       },
       "help": "Optional. Protobuf ServiceAlerts feed; an alert naming this stop or one of its routes shows in the widget's title bar. Often the same base URL as TripUpdates with a different path.",
@@ -147,6 +180,7 @@
       "label": "VehiclePositions URL",
       "default": "",
       "show_if": {
+        "source": "manual",
         "preset": "custom"
       },
       "help": "Optional. Protobuf VehiclePositions feed, for agencies that publish vehicles separately from TripUpdates (most do; the MTA bundles them). Turn on Show stops away under More options to see it: stops out when the feed counts them, straight-line distance from the stop when it only reports coordinates.",
@@ -171,7 +205,10 @@
       "label": "Stop",
       "default": "",
       "choices_from": "stops",
-      "help": "Stops on the preset feeds, labelled with the routes that call there. Using a custom feed instead? Leave this blank and fill in Stop ID. The list is built from the feed the first time you open this editor."
+      "help": "Stops on the preset feeds, labelled with the routes that call there. Using a custom feed instead? Leave this blank and fill in Stop ID. The list is built from the feed the first time you open this editor.",
+      "show_if": {
+        "source": "manual"
+      }
     },
     {
       "name": "stop_id",
@@ -180,6 +217,7 @@
       "label": "Stop ID",
       "default": "",
       "show_if": {
+        "source": "manual",
         "stop": ""
       },
       "help": "stop_id from the feed's stops.txt, for feeds the Stop dropdown doesn't cover. A parent station ID picks up all its platforms (e.g. 'A34' = Canal St A/C/E); comma-separate to pick specific platforms ('A34N,A34S'). A stop name works too ('Canal St'): every stop of that name and its platforms, which keeps working on feeds whose ids change between releases. The Stop Finder at /plugins/gtfs/ looks these up for any feed."
@@ -203,16 +241,16 @@
           "value": "1",
           "label": "Direction 1"
         }
-      ]
+      ],
+      "show_if": {
+        "source": "manual"
+      }
     },
     {
       "name": "layout",
       "type": "select",
       "label": "Layout",
       "default": "list",
-      "show_if": {
-        "direction": "any"
-      },
       "help": "Split shows two columns grouped by direction, each headed by where those trains go. Only applies to a large cell; anywhere else it falls back to the single list.",
       "choices": [
         {
@@ -248,7 +286,10 @@
       "default": "",
       "advanced": true,
       "choices_from": "stops",
-      "help": "Adds a second station to the same board, merged by time, for example the subway entrance on one corner and the one round the block. Rows show which stop each train leaves from once two are set."
+      "help": "Adds a second station to the same board, merged by time, for example the subway entrance on one corner and the one round the block. Rows show which stop each train leaves from once two are set.",
+      "show_if": {
+        "source": "manual"
+      }
     },
     {
       "name": "preset_2",
@@ -256,6 +297,7 @@
       "label": "Second stop's realtime feed",
       "default": "",
       "show_if": {
+        "source": "manual",
         "stop_2": {
           "not": ""
         }
@@ -312,7 +354,10 @@
       "label": "Routes",
       "default": "",
       "advanced": true,
-      "help": "Comma-separated route names to show ('A,C'), matching what the badges display. Blank shows every route calling at the stop."
+      "help": "Comma-separated route names to show ('A,C'), matching what the badges display. Blank shows every route calling at the stop.",
+      "show_if": {
+        "source": "manual"
+      }
     },
     {
       "name": "walk_minutes",
@@ -321,7 +366,10 @@
       "label": "Walk time",
       "default": 0,
       "advanced": true,
-      "help": "Minutes to walk to the stop. Hides anything you could no longer catch, and turns the small-cell hero into a 'leave in N min' countdown instead of an arrival time. 0 shows everything from now."
+      "help": "Minutes to walk to the stop. Hides anything you could no longer catch, and turns the small-cell hero into a 'leave in N min' countdown instead of an arrival time. 0 shows everything from now.",
+      "show_if": {
+        "source": "manual"
+      }
     },
     {
       "name": "time_basis",

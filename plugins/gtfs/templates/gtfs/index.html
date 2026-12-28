@@ -2,114 +2,211 @@
 {% from "_components.html" import card_head, button, empty_state %}
 {% block title %}GTFS Stop Finder, Tesserae{% endblock %}
 
+{% block head_extra %}
+<style>
+  .gt-feeds, .gt-line { display:flex; flex-wrap:wrap; gap:.75rem; align-items:center; }
+  .gt-line { padding:.85rem 0; border-top:1px solid var(--t-border); }
+  .gt-place { flex:1 1 11rem; min-width:0; overflow-wrap:anywhere; }
+  .gt-place small { display:block; color:var(--t-fg-soft); margin-top:.2rem; }
+  .gt-tools summary { cursor:pointer; font-weight:600; padding:.55rem 0; }
+  .gt-tools .form { margin-block:.65rem 1rem; }
+  .gt-tools .field { min-width:0; }
+  .gt-tools .table :is(th, td) { text-align:left; padding:.4rem .65rem .4rem 0; vertical-align:top; }
+  .gt-tools .table { width:100%; }
+  .gt-route { display:inline-flex; justify-content:center; min-width:2.4em; padding:.15em .5em; border-radius:.35em; font-weight:600; }
+  .gt-tools [id^="gt-"] { scroll-margin-top:5rem; }
+  .gt-tools .gt-table { max-width:100%; overflow:auto; }
+  .gt-tools .gt-feeds a[aria-current] { font-weight:700; text-decoration:underline; }
+  .gt-tools code { overflow-wrap:anywhere; }
+  .gt-tools .gt-fields { display:grid; gap:.85rem; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); }
+  .gt-tools .gt-remove { margin-top:1rem; }
+  @media (max-width: 540px) {
+    .gt-line .gt-place { flex-basis:100%; }
+    .gt-tools .gt-line { gap:.4rem; }
+  }
+</style>
+{% endblock %}
+
+{% macro feed_form(edit=false) %}
+<form method="post" action="{{ url_for('.update') }}" class="form">
+  {% if edit %}<input type="hidden" name="feed" value="{{ fid }}">{% endif %}
+  <div class="gt-fields">
+    <label class="field">Feed name
+      <input name="name" required maxlength="120" placeholder="Chicago" value="{{ feed.name if edit else '' }}">
+    </label>
+    <label class="field">Source
+      <select name="preset">
+        <option value="custom">{{ 'Keep or edit addresses' if edit else 'Custom URLs' }}</option>
+        {% for key, preset in presets.items() %}<option value="{{ key }}">{{ preset.label }}</option>{% endfor %}
+      </select>
+    </label>
+  </div>
+  <p class="field-help">A preset supplies all the addresses below.{% if edit %} Leave a field blank to keep its address.{% endif %}</p>
+  <label class="field">Static GTFS zip URL
+    <input type="url" name="gtfs_url" placeholder="{{ 'Saved' if edit else 'https://example.org/gtfs.zip' }}">
+  </label>
+  <details>
+    <summary>Realtime feeds (optional)</summary>
+    {% for key, label in [('rt_url','Trip updates'), ('alerts_url','Service alerts'), ('vehicles_url','Vehicle positions')] %}
+      <label class="field">{{ label }} URL
+        <input name="{{ key }}" placeholder="{{ 'Saved' if edit and feed[key] else 'https://' }}">
+      </label>
+      {% if edit and feed[key] %}<label><input type="checkbox" name="clear_{{ key }}"> Remove {{ label|lower }} URL</label>{% endif %}
+    {% endfor %}
+    <p class="field-help">Use GTFS Realtime protobuf feeds. Separate multiple trip or vehicle feeds with commas.</p>
+  </details>
+  <div class="actions">{{ button('Save feed' if edit else 'Add feed', name='action', value='feed', icon='floppy-disk') }}</div>
+</form>
+{% endmacro %}
+
+{% macro stop_form(stop, key='') %}
+<form class="form" method="post" action="{{ url_for('.update') }}">
+  <input type="hidden" name="feed" value="{{ fid }}">
+  <input type="hidden" name="key" value="{{ key }}">
+  <input type="hidden" name="stop_id" value="{{ stop.stop_id }}">
+  <div class="gt-fields">
+    <label class="field">Stop nickname
+      <input name="name" required maxlength="120" value="{{ stop.name if key else stop.nickname }}">
+    </label>
+    <label class="field">Direction
+      <select name="direction">
+        {% for value, text in [('any', 'Any direction'), ('0', 'Direction 0'), ('1', 'Direction 1')] %}
+        <option value="{{ value }}"{% if stop.direction == value %} selected{% endif %}>{{ text }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label class="field">Routes
+      <input name="routes" placeholder="All routes" value="{{ stop.routes if key else '' }}" maxlength="512">
+    </label>
+    <label class="field">Walk time (minutes)
+      <input type="number" name="walk_minutes" min="0" max="1440" required value="{{ stop.walk_minutes if key else 0 }}">
+    </label>
+  </div>
+  <p class="field-help">Separate route names or IDs with commas. Departures you cannot reach on foot are hidden.</p>
+  <div class="actions">{{ button('Save changes' if key else 'Save stop', name='action', value='stop', icon='floppy-disk') }}</div>
+</form>
+{% endmacro %}
+
+{% macro remove_form(key='') %}
+<details class="gt-remove">
+  <summary>Remove {{ 'stop' if key else 'feed' }}</summary>
+  <form method="post" action="{{ url_for('.update') }}" class="form">
+    <input type="hidden" name="feed" value="{{ fid }}">
+    <input type="hidden" name="key" value="{{ key }}">
+    <p>Widgets that use this {{ 'stop' if key else 'feed' }} may need a new selection.</p>
+    <div class="actions">{{ button('Confirm removal', variant='danger', name='action', value='remove_stop' if key else 'remove_feed') }}</div>
+  </form>
+</details>
+{% endmacro %}
+
 {% block main %}
+<div class="gt-tools">
 <div class="page-head">
   <h1><i class="ph-bold ph-bus" aria-hidden="true"></i> GTFS Stop Finder</h1>
-  <p class="page-blurb">Look up the <code>stop_id</code> a GTFS cell needs, without downloading and grepping the feed yourself. Search by stop name or ID, then inspect a stop to see which routes call there and what each direction actually means.</p>
+  <p class="page-blurb">Save a feed, find your stop and give it a name. In a GTFS widget, choose <strong>Use saved stops</strong> to reuse it.</p>
 </div>
+{% if can_manage %}
+<section class="card">
+  {{ card_head('Transit feeds', icon_name='train', level=2) }}
+  {% if feeds %}
+  <nav class="gt-feeds" aria-label="Transit feeds">
+    {% for id, item in feeds.items() %}
+    <a href="{{ url_for('.index', feed=id) }}"{% if fid == id %} aria-current="page"{% endif %}>{{ item.name }} ({{ item.stops|length }})</a>
+    {% endfor %}
+    <a href="{{ url_for('.index', lookup=1) }}">Search without saving</a>
+  </nav>
+  {% endif %}
+  <details{% if not feeds and not feed_url %} open{% endif %}><summary>Add a feed</summary>{{ feed_form() }}</details>
+  {% if feed %}
+  <details><summary>Edit {{ feed.name }}</summary>{{ feed_form(true) }}
+    {% if not feed.stops %}{{ remove_form() }}{% endif %}
+  </details>
+  {% endif %}
+</section>
+{% endif %}
 
 <section class="card">
-  {{ card_head('Search a feed', icon_name='magnifying-glass', level=2) }}
-  <form method="get" action="{{ url_for('gtfs_admin.index') }}" class="form">
-    <div class="field">
-      <label for="feed-url">GTFS feed URL</label>
-      <input type="url" id="feed-url" name="feed_url" required
-             placeholder="https://rrgtfsfeeds.s3.amazonaws.com/gtfs_subway.zip"
-             value="{{ feed_url }}">
-      <p class="field-help">The same zip URL you'll put in the cell. Cached for 12 hours after the first download, so searching is instant afterwards.</p>
-    </div>
-    <div class="field">
-      <label for="feed-q">Stop name or ID</label>
-      <input type="text" id="feed-q" name="q" value="{{ query }}" placeholder="Canal St">
-      <p class="field-help">Substring match, case-insensitive. Leave blank to list everything (first {{ 60 }} shown).</p>
-    </div>
+  {{ card_head('Find a stop on ' ~ feed.name if feed else 'Search without saving', icon_name='magnifying-glass', level=2) }}
+  <form method="get" action="{{ url_for('.index', _anchor='gt-results') }}" class="form">
+    {% if feed %}<input type="hidden" name="feed" value="{{ fid }}">
+    {% else %}
+    <label class="field" for="feed-url">GTFS feed URL
+      <input type="url" id="feed-url" name="feed_url" required placeholder="https://example.org/gtfs.zip" value="{{ feed_url }}">
+    </label>
+    {% endif %}
+    <label class="field" for="feed-q">Stop name, description or ID
+      <input id="feed-q" type="search" name="q" value="{{ query }}" placeholder="Fullerton Western">
+    </label>
+    <p class="field-help">Use words in any order. Leave blank to browse the first 60 stops.</p>
     <div class="actions">{{ button('Search', icon='magnifying-glass') }}</div>
   </form>
-
-  {% if presets %}
-  <p class="field-help">Presets:
-    {% for url, name in presets %}<a href="{{ url_for('gtfs_admin.index', feed_url=url, q=query) }}">{{ name }}</a>{{ ' · ' if not loop.last }}{% endfor %}
-    — the cell editor has the same list, split by realtime line group.</p>
+  {% if not feed %}
+  <p class="field-help">Use a public URL here. For addresses with keys, save a feed above instead.</p>
+  <p class="field-help">Quick search · {% for key in ('bart','mta_ace') %}<a href="{{ url_for('.index', feed_url=presets[key].gtfs_url, q=query) }}">{{ presets[key].label.split(' (')[0] }}</a>{{ ' · ' if not loop.last }}{% endfor %}</p>
   {% endif %}
-
-  {% if error %}
-  <p class="field-help" role="alert"><i class="ph-bold ph-warning-circle" aria-hidden="true"></i> {{ error }}</p>
-  {% endif %}
+  {% if error %}<p id="gt-results" role="alert">{{ error }}</p>{% endif %}
 </section>
+
 
 {% if detail %}
-<section class="card">
+<section class="card" id="gt-results">
   {{ card_head(detail.stop_name or detail.stop_id, icon_name='map-pin', level=2) }}
-  <p class="lede">
-    <code>{{ detail.stop_id }}</code> covers {{ detail.stop_ids|length }} platform{{ '' if detail.stop_ids|length == 1 else 's' }}
-    ({{ detail.stop_ids|join(', ') }}) · {{ detail.trips }} trips · timezone {{ detail.tz }}
-  </p>
-
-  <h3 class="dx-subhead">Routes calling here</h3>
+  {% if detail.stop_desc %}<p class="lede">{{ detail.stop_desc }}</p>{% endif %}
+  <p><code>{{ detail.stop_id }}</code> · Platforms {{ detail.stop_ids|join(', ') }} · {{ detail.trips }} trips · {{ detail.tz }}</p>
   <p>
     {% for r in detail.routes %}
-      <span class="pill" style="min-width:2.4em;justify-content:center;{% if r.color %}background:{{ r.color }};color:{{ r.text_color }}{% endif %}">{{ r.name }}</span>
-    {% else %}
-      <span class="field-help">None found.</span>
-    {% endfor %}
+      <span class="gt-route" style="{% if r.color %}background:{{ r.color }};color:{{ r.text_color }}{% endif %}">{{ r.name }}</span>
+    {% else %}No routes found.{% endfor %}
   </p>
-
-  <h3 class="dx-subhead">Directions</h3>
+  <div class="gt-table">
   <table class="table">
-    <thead>
-      <tr><th><code>direction</code> option</th><th>Goes to</th><th>Routes</th><th>Platforms</th></tr>
-    </thead>
+    <thead><tr><th>Direction</th><th>Goes to</th><th>Routes</th><th>Platforms</th></tr></thead>
     <tbody>
       {% for d in detail.directions %}
-      <tr>
-        <td><code>{{ d.direction }}</code></td>
-        <td>{{ d.headsigns|join(', ') or '—' }}</td>
-        <td>{{ d.routes|join(', ') }}</td>
-        <td>{{ d.platforms|join(', ') }}</td>
-      </tr>
+      <tr><td>{{ d.direction }}</td><td>{{ d.headsigns|join(', ') or '—' }}</td><td>{{ d.routes|join(', ') }}</td><td>{{ d.platforms|join(', ') }}</td></tr>
       {% endfor %}
     </tbody>
   </table>
-  <p class="field-help">GTFS doesn't say what <code>direction_id</code> 0 and 1 mean — each agency picks. Match the headsigns above to the way you travel, then set the cell's Direction option. Or set the cell's Stop ID to a single platform instead.</p>
+  </div>
+  <p class="field-help">Each agency assigns its own direction numbers. Check the destinations above or leave the direction open for a one-way stop.</p>
+  {% if feed %}{{ stop_form(detail) }}{% endif %}
+  <a href="{{ url_for('.index', feed=fid or none, feed_url=feed_url or none, q=query, _anchor='gt-results') }}">Back to results</a>
 </section>
-{% endif %}
-
-{% if stops %}
-<section class="card">
+{% elif stops %}
+<section class="card" id="gt-results">
   {{ card_head('%d matching stop%s' % (stops|length, '' if stops|length == 1 else 's'), icon_name='list', level=2) }}
-  <table class="table">
-    <thead>
-      <tr><th>Stop ID</th><th>Name</th><th>Parent station</th><th></th></tr>
-    </thead>
-    <tbody>
-      {% for s in stops %}
-      <tr>
-        <td><code>{{ s.stop_id }}</code></td>
-        <td>{{ s.stop_name }}</td>
-        <td>{% if s.parent_station %}<code>{{ s.parent_station }}</code>{% else %}—{% endif %}</td>
-        <td>
-          <a href="{{ url_for('gtfs_admin.index', feed_url=feed_url, q=query, inspect=s.stop_id) }}">Inspect</a>
-        </td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-  {% if truncated %}
-  <p class="field-help">{{ truncated }} more match — narrow the search.</p>
-  {% endif %}
-  <p class="field-help">Use a parent station ID to get every platform on one board, or a single platform ID (often the parent plus a direction suffix) to get one direction only.</p>
+  {% for s in stops %}
+  <div class="gt-line">
+    <div class="gt-place">
+      <strong>{{ s.stop_name }}</strong>
+      {% if s.stop_desc %}<small>{{ s.stop_desc }}</small>{% endif %}
+      {% if s.parent_station %}<small>Parent station {{ s.parent_station }}</small>{% endif %}
+    </div>
+    <code>{{ s.stop_id }}</code>
+    <a href="{{ url_for('.index', feed=fid or none, feed_url=feed_url or none, q=query, inspect=s.stop_id, _anchor='gt-results') }}" aria-label="Inspect {{ s.stop_name }} {{ s.stop_id }}">Inspect</a>
+  </div>
+  {% endfor %}
+  {% if truncated %}<p class="field-help">{{ truncated }} more match. Add another word to narrow your search.</p>{% endif %}
 </section>
-{% elif feed_url and not detail and not error %}
-<section class="card">
-  {{ empty_state('magnifying-glass', 'No stops matched', 'Try a shorter search, or leave the box blank to list the first stops in the feed.') }}
-</section>
+{% elif searched and not error %}
+<section class="card" id="gt-results">{{ empty_state('magnifying-glass', 'No stops matched', 'Try another street name or remove a search term.') }}</section>
 {% endif %}
 
+{% if feed and feed.stops %}
 <section class="card">
-  {{ card_head('No feed handy?', icon_name='flask', level=2) }}
-  <p class="lede">Set a cell's GTFS feed URL to one of these to paint a canned board with no network at all — useful for checking how delays, cancellations and empty stops look on your panel.</p>
-  <p>
-    {% for f in fixtures %}<code>demo:{{ f }}</code>{{ ' · ' if not loop.last }}{% endfor %}
-  </p>
+  {{ card_head('Saved stops on ' ~ feed.name, icon_name='map-pin', level=2) }}
+  {% for key, stop in feed.stops.items() %}
+  <details>
+    <summary>{{ stop.name }} · {{ stop.stop_id }} · {{ stop.routes or 'All routes' }}{% if stop.direction != 'any' %} · Direction {{ stop.direction }}{% endif %} · {{ stop.walk_minutes }} min walk</summary>
+    <a href="{{ url_for('.index', feed=fid, inspect=stop.stop_id, _anchor='gt-results') }}">Inspect stop</a>
+    {{ stop_form(stop, key) }}{{ remove_form(key) }}
+  </details>
+  {% endfor %}
 </section>
+{% endif %}
+<details class="card"><summary>Try a sample board</summary>
+  <p>Use one of these examples as the GTFS feed URL in a manually configured widget.</p>
+  <p>{% for f in fixtures %}<code>demo:{{ f }}</code>{{ ' · ' if not loop.last }}{% endfor %}</p>
+</details>
+</div>
 {% endblock %}

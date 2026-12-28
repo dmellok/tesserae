@@ -350,7 +350,7 @@ Tesserae includes 37 widgets. To add your own, put its folder under `plugins/<id
 
     ---
 
-    Approaching vehicles at a stop (or two), from any GTFS feed. Presets for the NYC Subway and BART, live times and delays from GTFS-RT TripUpdates, service alerts, vehicle positions, and an optional split-by-direction board.
+    Combine departures from saved stops or configure a single board. Includes live predictions, service alerts and vehicle positions from compatible GTFS feeds.
 
     **Sizes:** `xs` `sm` `md` `lg`
 
