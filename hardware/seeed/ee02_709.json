@@ -21,5 +21,5 @@
   },
   "refresh_floor_s": 60,
   "image_format": "bin",
-  "notes_md": "Experimental, awaiting a hardware test. Flash `seeed-ee02-709` and use the Wi-Fi setup portal. The 13.3\" EE02 has a separate firmware target. Both accept the same 960000-byte Spectra 6 frame, packed two pixels per byte in portrait order."
+  "notes_md": "Experimental. One kit opened the Wi-Fi portal and displayed the setup screen. Flash `seeed-ee02-709` and use the Wi-Fi setup portal. The 13.3\" EE02 has a separate firmware target. Both accept the same 960000-byte Spectra 6 frame, packed two pixels per byte in portrait order."
 }
