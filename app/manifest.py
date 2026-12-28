@@ -129,13 +129,10 @@ def _gesture_entries(region: dict[str, Any]) -> list[tuple[str, dict[str, Any], 
     return out
 
 
-def _feedback(gesture: str, action: dict[str, Any], value_text: str | None) -> dict[str, Any]:
+def _feedback(gesture: str, region: dict[str, Any]) -> dict[str, Any]:
     if gesture == "slide":
-        fb: dict[str, Any] = {"mode": "slider", "track": "vertical"}
-        if value_text:
-            fb["value_text"] = value_text
-        return fb
-    return {"mode": "invert"}
+        return {"mode": "slider", "track": "vertical"}
+    return {"mode": "none" if region.get("feedback") == "none" else "invert"}
 
 
 def build_interaction_manifest(
@@ -189,7 +186,7 @@ def build_interaction_manifest(
                 "rect": {"x": wire[0], "y": wire[1], "w": wire[2], "h": wire[3]},
                 "gestures": gestures_block,
                 "action": action,
-                "feedback": _feedback(gesture, action, None),
+                "feedback": _feedback(gesture, region),
             }
             out_regions.append(entry)
     if len(out_regions) > max_regions:

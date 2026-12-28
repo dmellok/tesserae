@@ -143,6 +143,21 @@ Reference those names from HTML or a DOM built by JavaScript:
 The action stays in validated settings; the markup holds only its name.
 Elements added by JavaScript after the first paint work too.
 
+On a protocol v2 display, a tap or swipe normally inverts the target briefly.
+If the action can leave the picture unchanged, add `data-touch-feedback="none"`
+to that target to skip the inversion while the action runs.
+
+```html
+<button data-on-tap="@toggle" data-touch-feedback="none">Lights</button>
+```
+
+The same attribute works on interactive widget markup. Other targets keep
+their usual feedback. Sliders and controls drawn by the firmware are unaffected.
+
+If you only change the attribute, the image may stay identical and the display
+may keep its cached controls. After rendering the updated page, use **Resend**
+in **History** once to fetch the new controls.
+
 ## Verifying it works
 
 Open the device card's **Touch monitor**.

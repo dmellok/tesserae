@@ -12,6 +12,7 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ### Added
 
+- Code elements and widgets can use `data-touch-feedback="none"` on individual tap or swipe targets to skip the temporary colour inversion on protocol v2 displays. The action still runs.
 - In **GTFS Stop Finder**, save feeds and stops with nicknames, directions, routes and walking times. GTFS widgets can share all or selected stops on a feed. Search matches words in any order and shows the agency's stop description. Existing widgets keep their settings ([discussion #806](https://github.com/dmellok/tesserae/discussions/806)).
 - Each **GTFS / GTFS-RT** arrival now has an ISO 8601 `at` timestamp with a UTC offset. Bind `"until": "$.at"` to count down to a live prediction or its scheduled time, including after midnight and across daylight saving changes (#804). Sleeping displays redraw on their next wake or tap.
 - The **Seeed XIAO 7.09" ePaper DIY Kit** has its own experimental device profile, `seeed_ee02_709`, for 1200×1600 Spectra 6 frames and firmware updates.
