@@ -71,6 +71,7 @@ export function dayLabel(d, i, locale, t) {
 
 export default function render(shadow, ctx) {
   const data = ctx?.data ?? {};
+  const bento = ctx?.cell?.style === "bento";
   const locale = ctx?.locale || "en";
   const t = ctx?.t || ((key, fallback) => fallback ?? key);
   const css = `<link rel="stylesheet" href="/static/style/spectra-widgets.css">`;
@@ -78,7 +79,7 @@ export default function render(shadow, ctx) {
   if (data.error) {
     shadow.innerHTML = `
       ${css}
-      <div class="w" data-widget="weather_forecast">
+      <div class="w${bento ? " bento" : ""}" data-widget="weather_forecast">
         <div class="w-title"><i class="ph-bold ph-warning-circle"></i><h3>${escapeHtml(t("forecast", "Forecast"))}</h3></div>
         <div class="w-body"><p class="u-muted">${escapeHtml(data.error)}</p></div>
       </div>`;
@@ -320,7 +321,7 @@ export default function render(shadow, ctx) {
     shadow.innerHTML = `
       ${css}
       <style>${layout}.w-body{padding:var(--space-2)}.wxf-rows{flex:1;min-height:0}</style>
-      <div class="w" data-widget="weather_forecast"><div class="w-body">
+      <div class="w${bento ? " bento" : ""}" data-widget="weather_forecast"><div class="w-body">
         <div class="wxf-rows">${rows || `<p class="u-muted">${escapeHtml(t("no_forecast", "No forecast."))}</p>`}</div>
       </div></div>`;
     return;
@@ -329,14 +330,14 @@ export default function render(shadow, ctx) {
     shadow.innerHTML = `
       ${css}
       <style>${layout}.w-body{padding:var(--space-2)}.wxf-chart{flex:1;min-height:0;height:100%;position:relative}</style>
-      <div class="w" data-widget="weather_forecast"><div class="w-body">
+      <div class="w${bento ? " bento" : ""}" data-widget="weather_forecast"><div class="w-body">
         <div class="wxf-chart">${chartReady ? '<canvas></canvas>' : `<p class="u-muted">${escapeHtml(t("no_chart_data", "No chart data"))}</p>`}</div>
       </div></div>`;
   } else {
     shadow.innerHTML = `
       ${css}
       <style>${layout}</style>
-      <div class="w" data-widget="weather_forecast">
+      <div class="w${bento ? " bento" : ""}" data-widget="weather_forecast">
         ${titleBar}
         <div class="w-body wxf-body">
           <div class="wxf-rows">${rows || `<p class="u-muted">${escapeHtml(t("no_forecast", "No forecast."))}</p>`}</div>
@@ -362,7 +363,7 @@ export default function render(shadow, ctx) {
       labels,
       values,
       color: t.accent1,
-      fill: true,
+      fill: !bento,
       showY: true,
     });
   }

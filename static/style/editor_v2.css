@@ -1675,6 +1675,10 @@
 /* A choice longer than a half-width select ends in an ellipsis; widgets.js
    puts the whole name in its title. */
 #ev2 .ev2-oi--short select {
+  /* Slightly tighter than a full-width select so "Use dashboard" fits
+     whole at the phone's 16px text; the chevron ends 22px from the edge. */
+  padding-left: 10px;
+  padding-right: 28px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }

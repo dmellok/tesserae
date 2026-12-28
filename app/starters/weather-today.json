@@ -75,7 +75,7 @@
           }
         ],
         "theme": "ink-primary",
-        "style": "standard",
+        "style": "bento",
         "gap": 11,
         "corner_radius": 7,
         "custom_css": "",

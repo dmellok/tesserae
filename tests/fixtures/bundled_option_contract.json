@@ -533,6 +533,9 @@
     }
   },
   "ha_energy": {
+    "solar_first": {
+      "default": false
+    },
     "solar_entity": {
       "default": ""
     },
@@ -559,6 +562,9 @@
     }
   },
   "ha_entities": {
+    "hero_entity": {
+      "default": ""
+    },
     "title": {
       "default": "Entities"
     },
@@ -657,9 +663,6 @@
       "default": ""
     },
     "show_progress": {
-      "default": true
-    },
-    "show_waveform": {
       "default": true
     },
     "show_art_bleed": {

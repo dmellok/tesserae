@@ -111,7 +111,8 @@ export default function render(shadow, ctx) {
   // accent. Stays subtle so the text remains the focal element; we
   // mix the accent into the surface at the phase's `tint` percent and
   // fall back to the plain surface in the bottom-right corner.
-  const widgetBackground = showTone
+  const bento = ctx?.cell?.style === "bento";
+  const widgetBackground = showTone && !bento
     ? `radial-gradient(ellipse at 30% 25%,
         color-mix(in oklab, ${phase.accent} ${phase.tint}%, var(--surface)) 0%,
         var(--surface) 75%)`
@@ -170,8 +171,9 @@ export default function render(shadow, ctx) {
   shadow.innerHTML = `
     <link rel="stylesheet" href="/static/style/spectra-widgets.css">
     <style>${layout}</style>
-    <div class="w" data-widget="clock_word">
+    <div class="w${bento ? " bento" : ""}" data-widget="clock_word">
       <div class="w-body" style="justify-content:center;align-items:flex-start;gap:var(--space-3)">
+        ${bento ? `<div class="clock-minute" style="background:${showTone ? phase.accent : "var(--text-primary)"}">${now.toLocaleTimeString(ctx?.locale || "en", { hour: "2-digit", minute: "2-digit" })}</div>` : ""}
         <div class="word-hero">
           ${escapeHtml(text)}
           ${showDot ? `<span class="seconds-dot"></span>` : ""}

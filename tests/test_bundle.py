@@ -371,6 +371,23 @@ def test_duplicate_keeps_the_status_bar_pointing_at_the_copy(app: Flask) -> None
 # -- the retired dashboard wake interval (#629) ------------------------------
 
 
+def test_import_without_styles_pins_legacy_grid_and_canvas(app: Flask) -> None:
+    store = app.config["PAGE_STORE"]
+    store.save(_grid())
+    store.save(_canvas(app))
+    doc = _export(app, ["aaaaaaaaaaaa", "bbbbbbbbbbbb"])
+    for entry in doc["dashboards"]:
+        page = entry["page"]
+        page.pop("style", None)
+        if page.get("canvas"):
+            page["canvas"].pop("style", None)
+        store.delete(page["id"])
+    _apply(app, doc)
+    assert store.get("aaaaaaaaaaaa").style == "standard"
+    canvas = store.get("bbbbbbbbbbbb")
+    assert canvas.style == canvas.canvas.style == "standard"
+
+
 def test_an_old_export_with_a_wake_interval_imports_and_ignores_it(app: Flask) -> None:
     """A file written before #629 carries ``sleep_interval_s`` on a
     dashboard. It imports cleanly, the dashboard arrives without it, and a

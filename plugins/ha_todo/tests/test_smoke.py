@@ -63,8 +63,8 @@ def test_todo_renders_items_per_variant(client: FlaskClient, variant: str, size:
     # Two sample items that aren't substrings of anything else in the
     # page chrome; if the data didn't reach the cell these would be
     # absent.
-    assert "Pay the electric bill" in body
-    assert "Refill prescription" in body
+    assert "Lemons" in body
+    assert "Olive oil" in body
 
 
 def test_todo_error_when_not_configured(app: Flask, client: FlaskClient, monkeypatch) -> None:

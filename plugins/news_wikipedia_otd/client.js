@@ -272,7 +272,7 @@ export default function render(shadow, ctx) {
   shadow.innerHTML = `
     ${css}
     <style>${layout}</style>
-    <div class="w" data-widget="news_wikipedia_otd">
+    <div class="w${ctx?.cell?.style === "bento" ? " bento stories" : ""}" data-widget="news_wikipedia_otd">
       <div class="w-title">
         <i class="ph-bold ${titlePh}" style="color:${accent}"></i>
         <h3>${onDate}</h3>

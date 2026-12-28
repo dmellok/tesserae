@@ -206,7 +206,7 @@ export default function render(shadow, ctx) {
   shadow.innerHTML = `
     ${css}
     <style>${layout}</style>
-    <div class="w" data-widget="ha_lights">
+    <div class="w${ctx?.cell?.style === "bento" ? " bento readings" : ""}" data-widget="ha_lights">
       <div class="w-title">
         <i class="ph-bold ph-lightbulb" style="color:${onCount > 0 ? "var(--accent-2)" : "var(--accent-3)"}"></i>
         <h3>${escapeHtml(place)}</h3>

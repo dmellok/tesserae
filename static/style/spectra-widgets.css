@@ -10,6 +10,7 @@
    light-DOM scope and don't pierce shadow boundaries, without this
    @import the widget icons render as bare squares. */
 @import url("../icons/phosphor/bold/style.css");
+@import url("spectra-bento.css");
 
 /* ---- Generic widget shell ------------------------------------------------- */
 .w {
@@ -1157,5 +1158,137 @@
   }
   .img-meta .sub {
     display: none;
+  }
+}
+
+/* Only Bento widgets use these rules. Cell overrides select their own layout. */
+.w.bento {
+  container: bento / size;
+  --label-transform: none;
+  --ls-label: normal;
+  background: var(--surface);
+  padding: var(--bento-inset);
+  gap: var(--bento-gap);
+  font-size: var(--bento-type);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.12;
+}
+.bento .w-title {
+  font-size: 1em;
+  min-height: 0;
+  color: var(--text-primary);
+}
+.bento .w-title h3,
+.bento .w-title .w-title-meta {
+  font-size: 1em;
+  color: inherit;
+}
+.bento .tile,
+.bento .list-row {
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: var(--bento-radius);
+  background: var(--surface-sunken);
+}
+.bento .feature {
+  background: var(--accent-4);
+  color: var(--on-accent);
+}
+
+/* Short status lists: a single focal reading, followed by the remaining readings in source order. Long lists
+   and narrow columns retain the compact name / value pairing. */
+.bento .entity-tiles {
+  gap: var(--bento-gap);
+}
+.bento .entity-tiles .list-row {
+  --item-ink: var(--state-ink, var(--text-primary));
+  display: grid;
+  flex: 1 1 0;
+  padding: 0 var(--bento-gap);
+  gap: var(--bento-gap);
+  border: 0;
+  background: var(--surface);
+}
+.bento .list-meta {
+  font-size: 1.2em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.bento .list-lead {
+  gap: 0.35em;
+}
+.bento .entity-tiles .list-row.is-changed {
+  border-inline-start: var(--stroke-3) solid var(--accent-4);
+}
+@container bento (min-width: 280px) and (min-height: 170px) {
+  .bento .entity-tiles:not(:has(> :nth-child(7))) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-rows: minmax(0, 1fr);
+  }
+  .bento .entity-tiles:has(> :nth-child(5)):not(:has(> :nth-child(7))) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .bento .entity-tiles:not(:has(> :nth-child(7))) .list-row {
+    container-type: size;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: center;
+    background: var(--surface-sunken);
+    padding: var(--bento-inset);
+    gap: var(--bento-inset);
+  }
+  .bento .entity-tiles .list-row:only-child {
+    grid-column: 1 / -1;
+  }
+  .bento .entity-tiles:not(:has(> :nth-child(7))) .list-row:first-child {
+    --item-ink: var(--on-accent);
+    background: var(--state-ink, var(--accent-4));
+    color: var(--on-accent);
+  }
+  .bento .entity-tiles .list-row:first-child:is(:nth-last-child(3), :nth-last-child(5)) {
+    grid-row: span 2;
+  }
+  /* Give the lead icon its own line only in a full-height tile. */
+  .bento
+    .entity-tiles
+    .list-row:first-child:is(
+      :only-child,
+      :nth-last-child(2),
+      :nth-last-child(3),
+      :nth-last-child(5)
+    ) {
+    --lead-direction: column;
+    --label-basis: auto;
+    --lead-alignment: flex-start;
+    --lead-icon: min(45cqw, 33cqh);
+    --reading-size: min(36cqw, 40cqh);
+  }
+  .bento .entity-tiles:not(:has(> :nth-child(7))) .list-lead {
+    flex: 0 1 auto;
+    flex-flow: var(--lead-direction, row) wrap;
+    align-items: var(--lead-alignment, center);
+    font-size: clamp(12px, min(12cqw, 24cqh), 40px);
+  }
+  .bento .list-lead > i {
+    font-size: var(--lead-icon, var(--icon-sm));
+  }
+  .bento .entity-tiles:not(:has(> :nth-child(7))) .list-title {
+    flex: 1 1 var(--label-basis, 60%);
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    font-size: 1em;
+  }
+  .bento .entity-tiles:not(:has(> :nth-child(7))) .list-meta {
+    /* Reserve more width for translated or multi-word states. */
+    font-size: clamp(
+      12px,
+      calc(160cqw / var(--reading-length, 1)),
+      var(--reading-size, min(26cqw, 42cqh))
+    );
+    letter-spacing: -0.035em;
   }
 }

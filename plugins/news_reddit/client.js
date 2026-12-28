@@ -104,7 +104,7 @@ export default function render(shadow, ctx) {
       ? `<span class="rd-score"><i class="ph-bold ph-arrow-fat-up"></i>${escapeHtml(fmtScore(p.score))}</span>`
       : "";
     const subBits = [];
-    if (p.author) subBits.push(`u/${escapeHtml(p.author)}`);
+    if (p.author) subBits.push(`<span class="rd-author">u/${escapeHtml(p.author)}</span>`);
     if (p.comments != null) subBits.push(`<span><i class="ph-bold ph-chat-circle"></i>${escapeHtml(fmtScore(p.comments))}</span>`);
     if (ago) subBits.push(`<span>${escapeHtml(ago)}</span>`);
     return `
@@ -155,6 +155,7 @@ export default function render(shadow, ctx) {
       flex-direction: column;
       align-items: flex-end;
       gap: 1px;
+      max-width: 45%;
       flex: 0 0 auto;
     }
     .rd-score {
@@ -169,10 +170,19 @@ export default function render(shadow, ctx) {
       font-size: .85em;
     }
     .rd-sub {
-      color: var(--text-muted);
+      display: flex;
+      align-items: center;
+      gap: var(--space-1);
+      max-width: 100%;
+      white-space: nowrap;
+      color: var(--text-secondary);
       font-weight: var(--fw-semi);
-      font-size: .75em;
+      font-size: var(--fs-label);
       font-variant-numeric: tabular-nums;
+    }
+    .rd-author {
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
     .rd-sub i {
       font-size: .9em;
@@ -183,7 +193,7 @@ export default function render(shadow, ctx) {
   shadow.innerHTML = `
     ${css}
     <style>${layout}</style>
-    <div class="w" data-widget="news_reddit">
+    <div class="w${ctx?.cell?.style === "bento" ? " bento stories" : ""}" data-widget="news_reddit">
       <div class="w-title">
         <i class="ph-bold ph-reddit-logo" style="color:${accent}"></i>
         <h3>r/${escapeHtml(sub)}</h3>

@@ -33,7 +33,7 @@ function fmtW(v) {
 // series is null after the current slot, so its line stops at now and
 // the "now" pip rides its last point. Yesterday's series renders as a
 // thin dashed ghost; today's as a thick filled line in the flow accent.
-function comparisonSparklineSvg({ today, yesterday, accent }) {
+function comparisonSparklineSvg({ today, yesterday, accent, showNow }) {
   const w = 320;
   const h = 56;
   const padX = 6;
@@ -78,9 +78,10 @@ function comparisonSparklineSvg({ today, yesterday, accent }) {
   const firstX = xFor(firstIdx, todaySeries.length);
   const todayFillPath = `${todayPath} L ${lastX.toFixed(2)} ${(padY + innerH).toFixed(2)} L ${firstX.toFixed(2)} ${(padY + innerH).toFixed(2)} Z`;
 
-  const nowPip = `
+  // Legacy full-day curves have no current-time bin.
+  const nowPip = showNow ? `
       <circle cx="${lastX.toFixed(2)}" cy="${yFor(todaySeries[lastIdx]).toFixed(2)}" r="3.5"
-              fill="${accent}" stroke="var(--surface)" stroke-width="1.5"/>`;
+              fill="${accent}" stroke="var(--surface)" stroke-width="1.5"/>` : "";
 
   return `
     <svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"
@@ -181,6 +182,10 @@ export default function render(shadow, ctx) {
     Charge: t("charge", "Charge"),
     Export: t("export", "Export"),
   };
+  const options = ctx?.cell?.options ?? {};
+  const frag = ctx?.fragment || "full";
+  const bento = frag === "full" && ctx?.cell?.style === "bento";
+  const solarFirst = frag === "full" && options.solar_first === true;
   const flow = data.flow || "mixed";
   const sunPhase = sunGlyph(data.hour);
 
@@ -193,12 +198,14 @@ export default function render(shadow, ctx) {
   const soc = data.battery_soc;
 
   const flows = decomposeFlows(values);
-  const accent = flow === "solar" ? "var(--accent-2)"
+  const accent = solarFirst || bento ? "var(--text-primary)"
+              : flow === "solar" ? "var(--accent-2)"
               : flow === "grid" ? "var(--accent-5)"
               : flow === "battery" ? "var(--accent-3)"
               : "var(--accent-4)";
   const compSparkline = comparisonSparklineSvg({
     today: data.sparkline_today || data.sparkline || [],
+    showNow: Array.isArray(data.sparkline_today),
     yesterday: data.sparkline_yesterday || [],
     accent,
   });
@@ -324,8 +331,138 @@ export default function render(shadow, ctx) {
     }
   `;
 
+  const readoutLayout = `
+    .w.energy-solar { gap: var(--space-2); }
+    .energy-solar .w-title-meta,
+    .energy-readout .energy-spark-legend,
+    .energy-readout .energy-chips > span { color: var(--text-primary); }
+    .energy-readout {
+      gap: var(--space-2);
+      justify-content: space-evenly;
+      font-variant-numeric: tabular-nums;
+    }
+    .energy-power {
+      display: grid;
+      grid-template-columns: 1.1fr 1fr;
+      align-items: center;
+      gap: var(--space-2);
+    }
+    .energy-power .stat-value {
+      font-size: min(var(--fs-display), 10cqw);
+      white-space: nowrap;
+    }
+    .energy-loads {
+      display: grid;
+      gap: var(--space-1);
+      line-height: var(--lh-snug);
+    }
+    .energy-loads strong { font-weight: var(--fw-bold); white-space: nowrap; }
+    .energy-loads i { font-size: var(--icon-sm); }
+    .energy-readout .energy-chips > span { background: var(--surface-sunken); }
+    .energy-readout .energy-spark-legend {
+      display: flex;
+      text-transform: var(--label-transform, uppercase);
+    }
+    .energy-readout .energy-spark-wrap {
+      flex: 1 1 0;
+      min-height: 1.5em;
+      max-height: 36cqh;
+    }
+    .energy-readout .is-ghost .key-line { opacity: 1; border-color: var(--text-secondary); }
+    .energy-readout path[stroke] { vector-effect: non-scaling-stroke; stroke-width: var(--stroke-2); }
+    .energy-readout path[stroke-dasharray] {
+      opacity: 1;
+      stroke: var(--text-secondary);
+      stroke-width: var(--stroke-1);
+      stroke-dasharray: 6 4;
+    }
+    @container (max-height: 420px) {
+      .w.energy-solar { padding: var(--space-3); gap: var(--space-1); }
+      .energy-readout { gap: var(--space-1); }
+      .energy-readout .energy-chips { gap: var(--space-1); }
+      .energy-loads { font-size: var(--fs-label); }
+    }
+    @container (max-width: 360px) and (min-height: 360px) {
+      .energy-power { grid-template-columns: 1fr; }
+      .energy-power .stat-value { font-size: min(var(--fs-display), 16cqw); }
+    }
+  `;
+
+  const bentoLayout = `
+    .energy-head, .energy-power, .energy-rail-legend, .energy-loads {
+      display: flex;
+      gap: var(--bento-gap);
+      min-height: 0;
+    }
+    .energy-head { align-items: center; flex: none; flex-wrap: wrap; }
+    .energy-head .w-title { flex: 1 1 auto; min-width: 0; max-width: 100%; }
+    .energy-head .energy-chips { gap: var(--bento-gap); }
+    .energy-head .energy-chips > span {
+      color: var(--text-primary);
+      font-size: 1em;
+      background: var(--surface);
+      padding: 0;
+    }
+    .energy-soc i { color: var(--accent-3); }
+    .energy-today-chip i { color: var(--accent-2); }
+    .energy-power { flex: 1 1 0; }
+    .energy-power .feature {
+      flex: 0 0 44%;
+      container-type: size;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: var(--bento-inset);
+      background: var(--text-primary);
+      color: var(--surface);
+      font-weight: var(--fw-bold);
+    }
+    .feature .stat-caption { color: inherit; font-size: min(13cqw, 28cqh); }
+    .feature .stat-value {
+      color: inherit;
+      font-size: min(26cqw, 52cqh);
+      letter-spacing: -0.045em;
+      line-height: 1;
+      white-space: nowrap;
+    }
+    .energy-power .energy-sankey {
+      flex: 1 1 0;
+      min-width: 0;
+      height: 100%;
+    }
+    .energy-spark-key:only-child .key-line { display: none; }
+    .energy-loads { flex: 1 1 0; flex-direction: column; justify-content: space-evenly; }
+    .energy-loads strong { font-size: 1.45em; white-space: nowrap; }
+    .energy-rail-legend { flex: none; font-size: 1em; }
+    .energy-rail-legend .energy-rail-key {
+      flex: 1 1 0;
+      border-radius: var(--bento-radius);
+      padding: var(--bento-gap);
+      background: var(--surface-sunken);
+    }
+    .energy-rail-key .energy-rail-key-name { text-transform: none; }
+    .energy-rail-key .energy-rail-key-name span { color: var(--text-primary); }
+    .energy-rail-key .energy-rail-key-value { font-size: 1.5em; color: var(--text-primary); }
+    .energy-spark-legend {
+      display: flex;
+      text-transform: none;
+      font-size: 1em;
+      color: var(--text-primary);
+    }
+    .energy-spark-wrap { height: 18%; }
+    .energy-spark-wrap path[opacity]:not([stroke]) { display: none; }
+    .energy-spark-wrap path[stroke-dasharray] { opacity: 1; stroke: var(--text-secondary); }
+    @container bento (max-width: 290px) {
+      .energy-head, .energy-rail-legend, .energy-loads, .energy-spark-legend { font-size: 10px; }
+      .energy-head .energy-chips i, .energy-rail-key-name i { display: none; }
+      .energy-power .feature { flex-basis: 38%; padding: 3px; justify-content: space-evenly; }
+      .feature .stat-caption { font-size: 10px; }
+      .energy-rail-key .energy-rail-key-value, .energy-loads strong { font-size: 1.15em; }
+      .energy-spark-wrap { height: 13%; }
+    }
+  `;
+
   const chips = [];
-  const options = ctx?.cell?.options ?? {};
   const showYesterday = options.show_solar_yesterday === true;
   if (soc != null) {
     chips.push(`<span class="energy-soc"><i class="ph-bold ph-battery-charging"></i>${Math.round(Number(soc))}%</span>`);
@@ -348,21 +485,27 @@ export default function render(shadow, ctx) {
     Export:  { icon: "ph-arrow-up-right",     color: "var(--accent-5)" },
   };
   const railOrder = ["Solar", "Battery", "Grid", "House", "Charge", "Export"];
+  // The diagram reports allocated watts. Pull the leading source out
+  // of its legend, retaining the same total even with partial sensors.
+  const lead = bento && !solarFirst ? flows[0]?.from : null;
   const railLegend = railOrder
-    .filter((k) => railTotals[k] > 0)
+    .filter((k) => railTotals[k] > 0 && k !== lead)
     .map((k) => {
       const meta = RAIL_META[k];
+      const label = escapeHtml(RAIL_LABELS[k] || k);
       return `
         <div class="energy-rail-key" style="border-left:3px solid ${meta.color}">
-          <span class="energy-rail-key-name" style="color:${meta.color}"><i class="ph-bold ${meta.icon}"></i>${escapeHtml(RAIL_LABELS[k] || k)}</span>
+          <span class="energy-rail-key-name" style="color:${meta.color}"><i class="ph-bold ${meta.icon}"></i>${bento ? `<span>${label}</span>` : label}</span>
           <span class="energy-rail-key-value">${escapeHtml(fmtW(railTotals[k]))}</span>
         </div>`;
     }).join("");
 
+  const hasYesterday = Array.isArray(data.sparkline_yesterday)
+    && data.sparkline_yesterday.filter(Number.isFinite).length >= 2;
   const sparkBlock = compSparkline ? `
     <div class="energy-spark-legend">
       <span class="energy-spark-key"><span class="key-line" style="background:${accent}"></span>${escapeHtml(t("today", "Today"))}</span>
-      <span class="energy-spark-key is-ghost"><span class="key-line"></span>${escapeHtml(t("yesterday", "Yesterday"))}</span>
+      ${(!solarFirst && !bento) || hasYesterday ? `<span class="energy-spark-key is-ghost"><span class="key-line"></span>${escapeHtml(t("yesterday", "Yesterday"))}</span>` : ""}
     </div>
     <div class="energy-spark-wrap">${compSparkline}</div>` : "";
 
@@ -370,7 +513,20 @@ export default function render(shadow, ctx) {
   // widget. ``ctx.fragment`` selects which; "full" (default) is the whole
   // card. sankey / trend / stats each fill their own box. The sankey init
   // below is guarded on the canvas being present, so trend / stats skip it.
-  const frag = ctx?.fragment || "full";
+  const heading = `
+      <div class="w-title">
+        <i class="ph-bold ${sunPhase.icon}" style="color:${sunPhase.color}"></i>
+        <h3>${escapeHtml(place)}</h3>
+        <span class="w-title-meta">${escapeHtml(data.time || "")}</span>
+      </div>`;
+  const head = bento ? `<div class="energy-head">${heading}
+    ${chips.length ? `<div class="energy-chips">${chips.join("")}</div>` : ""}
+  </div>` : heading;
+  const feature = (rail, value) => `
+    <div class="tile feature">
+      <span class="stat-caption"><i class="ph-bold ${RAIL_META[rail].icon}"></i> ${escapeHtml(RAIL_LABELS[rail])}</span>
+      <div class="stat-value">${escapeHtml(value)}</div>
+    </div>`;
   let inner;
   if (frag === "sankey") {
     inner = `<div class="w-body"><div class="energy-sankey" style="flex:1 1 auto;height:100%"><canvas></canvas></div></div>`;
@@ -380,13 +536,54 @@ export default function render(shadow, ctx) {
     inner = `<div class="w-body" style="justify-content:center;align-items:center">${
       chips.length ? `<div class="energy-chips">${chips.join("")}</div>` : `<p class="u-muted">${escapeHtml(t("no_stats", "No stats."))}</p>`
     }</div>`;
-  } else {
-    inner = `
-      <div class="w-title">
-        <i class="ph-bold ${sunPhase.icon}" style="color:${sunPhase.color}"></i>
-        <h3>${escapeHtml(place)}</h3>
-        <span class="w-title-meta">${escapeHtml(data.time || "")}</span>
+  } else if (solarFirst) {
+    // Read the sensors directly. A rail total is only the portion of a
+    // reading that could be allocated to the other configured sensors.
+    const reading = (role) => {
+      const watts = data[`${role}_w`];
+      if (data.missing_power?.includes(role) || !Number.isFinite(watts)) return "–";
+      return fmtW(role === "grid" || role === "battery" ? Math.abs(watts) : watts);
+    };
+    const rows = [
+      ["house", "House", "ph-house"],
+      values.battery > 0
+        ? ["battery", "Charge", "ph-battery-plus"]
+        : ["battery", "Battery", values.battery < 0 ? "ph-arrow-down-left" : "ph-minus"],
+      values.grid < 0
+        ? ["grid", "Export", "ph-arrow-up-right"]
+        : ["grid", "Grid", values.grid > 0 ? "ph-arrow-down-left" : "ph-lightning"],
+    ].map(([role, rail, icon]) => `
+      <div class="u-spread">
+        <span><i class="ph-bold ${icon}"></i> ${escapeHtml(RAIL_LABELS[rail])}</span>
+        <strong>${reading(role)}</strong>
+      </div>`).join("");
+    inner = bento ? `${head}
+      <div class="energy-power">
+        ${feature("Solar", reading("solar"))}
+        <div class="energy-loads">${rows}</div>
       </div>
+      ${sparkBlock}` : `${heading}
+      <div class="w-body status-body energy-readout">
+        <div class="energy-power">
+          <div class="lockup">
+            <span class="stat-caption">${escapeHtml(RAIL_LABELS.Solar)}</span>
+            <div class="stat-value">${reading("solar")}</div>
+          </div>
+          <div class="energy-loads">${rows}</div>
+        </div>
+        ${chips.length ? `<div class="energy-chips">${chips.join("")}</div>` : ""}
+        ${sparkBlock}
+      </div>`;
+  } else if (bento) {
+    inner = `${head}
+      <div class="energy-power">
+        ${lead ? feature(lead, fmtW(railTotals[lead])) : ""}
+        <div class="energy-sankey"><canvas></canvas></div>
+      </div>
+      ${railLegend ? `<div class="energy-rail-legend">${railLegend}</div>` : ""}
+      ${sparkBlock}`;
+  } else {
+    inner = `${heading}
       <div class="w-body" style="gap:var(--space-2)">
         ${chips.length ? `<div class="energy-chips">${chips.join("")}</div>` : ""}
         <div class="energy-sankey"><canvas></canvas></div>
@@ -398,9 +595,10 @@ export default function render(shadow, ctx) {
   shadow.innerHTML = `
     ${css}
     <style>${layout}
+      ${bento ? bentoLayout : solarFirst ? readoutLayout : ""}
       ${frag === "trend" ? ".energy-spark-wrap{height:100%;flex:1 1 auto}" : ""}
     </style>
-    <div class="w" data-widget="ha_energy">${inner}</div>`;
+    <div class="w${bento ? " bento" : solarFirst ? " energy-solar" : ""}" data-widget="ha_energy">${inner}</div>`;
 
   const sankeyCanvas = shadow.querySelector(".energy-sankey canvas");
   const tok = tokens(shadow.host);
@@ -426,14 +624,22 @@ export default function render(shadow, ctx) {
     // * (nodes - 1)` out for the bands themselves; with 120px pad
     // and a ~280px canvas the three right-side ribbons share ~40px
     // of band height between them, sitting in airy negative space.
+    // The chart places end-aligned sink labels a fixed 4px from the
+    // rail. Add a half-em of breathing room as the type scales up.
+    const labels = { ...RAIL_LABELS };
+    if (bento) {
+      for (const key of ["House", "Charge", "Export"]) labels[key] += "\u2002";
+      // An empty string would fall back to the raw node key.
+      if (lead) labels[lead] = " ";
+    }
     sankey(sankeyCanvas, {
       tokens: tok,
       flows,
       colors,
-      labels: RAIL_LABELS,
-      colorMode: "gradient",
-      nodePadding: 120,
-      labelSize: 12,
+      labels,
+      colorMode: bento ? "to" : "gradient",
+      nodePadding: bento ? Math.round(sankeyCanvas.offsetHeight * 0.08) : 120,
+      labelSize: bento ? Math.min(30, Math.max(10, sankeyCanvas.offsetWidth / 20)) : 12,
     });
   } else {
     // No active flows, paint a muted message in the chart area

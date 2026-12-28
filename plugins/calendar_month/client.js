@@ -136,6 +136,7 @@ export default function render(shadow, ctx) {
     return;
   }
 
+  const bento = ctx?.cell?.style === "bento";
   const days = Array.isArray(data.days) ? data.days : [];
   const weekdayDates = WEEK_ANCHOR_DAYS.map((day) => new Date(2026, 0, day)); // Mon..Sun
   const orderedDates = (data.week_start === "sunday")
@@ -229,7 +230,7 @@ export default function render(shadow, ctx) {
 
     return `
       <div class="${classes.join(" ")}" style="${heatStyle}">
-        <span class="mc-num">${escapeHtml(numText)}</span>
+        <span class="mc-num${bento && data.rolling && d.day === 1 ? " is-boundary" : ""}">${escapeHtml(numText)}</span>
         <div class="mc-dots">${body}</div>
       </div>`;
   }).join("");
@@ -305,6 +306,123 @@ export default function render(shadow, ctx) {
     .cal-head-title { font-size: calc(1em * var(--mc-dash-title-scale, 1)); }
     .cal-head-meta { font-size: calc(1em * var(--mc-dash-title-scale, 1)); }
   `;
+
+  if (bento) {
+    // Read the highlighted date from the grid, including its configured
+    // week start. The browser's local date may be on a different day.
+    const index = days.findIndex((d) => d.is_today);
+    const today = days[index];
+    const weekday = today ? localizedFull(orderedDates[index % 7], "weekday", locale) : "";
+    // Fill spare agenda lines with the next dates in this grid, always
+    // identifying future events and respecting each day's configured cap.
+    const shortDate = new Intl.DateTimeFormat(locale, {day: "numeric", month: "short"});
+    const agenda = days.slice(Math.max(0, index)).flatMap((day) => {
+      const when = new Date(day.date + "T12:00:00");
+      const date = day.is_today ? "" : Number.isNaN(when.getTime()) ? day.day : shortDate.format(when);
+      return (day.events || []).slice(0, maxPerDay).map((ev) =>
+        `<span>${date ? `<b>${escapeHtml(date)}</b> ` : ""}${escapeHtml(ev.summary)}${showLocations && ev.location ? ` · ${escapeHtml(ev.location)}` : ""}</span>`
+      );
+    }).slice(0, 5).join("");
+    shadow.innerHTML = `
+      ${css}
+      <style>
+        ${layout}
+        .month-sheet, .mc-body {
+          display: flex;
+          flex-direction: column;
+          min-height: 0;
+          min-width: 0;
+          gap: var(--bento-gap);
+          flex: 1 1 0;
+        }
+        .month-sheet .almanac {
+          display: flex;
+          align-items: center;
+          gap: var(--bento-gap);
+          color: var(--text-primary);
+          background: var(--surface);
+          font-weight: var(--fw-bold);
+        }
+        .month-label { font-size: calc(1.2em * var(--mc-dash-title-scale)); }
+        .month-label span { font-weight: var(--fw-medium); }
+        .date-focus, .agenda { display: none; }
+        .week-start { margin-inline-start: auto; font-size: calc(0.92em * var(--mc-dash-title-scale)); }
+        .mc-dow, .mc-grid { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0.5cqmin; }
+        .mc-dow { font-size: 1em; color: var(--text-secondary); }
+        .mc-dow span { overflow: hidden; text-overflow: ellipsis; }
+        .mc-grid { background: var(--surface); grid-auto-rows: minmax(0, 1fr); min-height: 0; }
+        .mc-grid .mc-cell {
+          padding: var(--mc-row-pad) 0.4cqmin;
+          gap: 0;
+          overflow: hidden;
+          border-radius: calc(var(--bento-radius) * 0.65);
+        }
+        .mc-grid .is-out { background: var(--surface); opacity: 1; }
+        .is-out .mc-num { font-weight: var(--fw-medium); color: var(--text-secondary); }
+        .mc-grid .mc-num { font-size: calc(1em * var(--mc-header-scale)); }
+        .mc-grid .mc-cell .mc-dots { margin: 0; gap: 0.1em; }
+        .mc-grid .mc-text, .mc-grid .mc-more {
+          font-size: calc(max(10px, 0.7em) * var(--mc-event-scale));
+          color: var(--text-primary);
+        }
+        .bars .mc-cell { justify-content: center; }
+        .bars .mc-num {
+          align-self: center;
+          font-size: calc(5.7cqmin * var(--mc-header-scale));
+          padding: 0.08em 0.24em;
+          border-radius: 0.28em;
+        }
+        .bars .mc-num.is-boundary { font-size: calc(4cqmin * var(--mc-header-scale)); }
+        .bars .mc-cell .mc-dots {
+          flex: 0 0 2.6cqmin;
+          flex-direction: row;
+          align-items: center;
+          justify-content: center;
+        }
+        .bars .mc-strips { width: 64%; height: max(2px, 0.8cqmin); gap: max(2px, 0.5cqmin); }
+        .bars .mc-strip { border-radius: 1em; }
+        .bars .mc-more { align-self: center; }
+        @container bento (min-width: 510px) and (min-aspect-ratio: 6/5) {
+          .month-sheet.bars { flex-direction: row; }
+          .bars .almanac {
+            flex: 0 0 28%;
+            background: var(--accent-1);
+            color: var(--on-accent);
+            flex-direction: column;
+            align-items: flex-start;
+            justify-content: space-between;
+            padding: var(--bento-inset);
+          }
+          .bars .month-label { font-size: calc(4.9cqmin * var(--mc-dash-title-scale)); }
+          .bars .month-label span { display: block; }
+          .bars .date-focus { display: block; font-size: 4.7cqmin; }
+          .date-focus strong { display: block; font-size: 18cqmin; letter-spacing: -0.06em; }
+          .bars .week-start { margin: 0; }
+          .bars .agenda { display: grid; gap: 0.35em; max-width: 100%; font-size: calc(0.78em * var(--mc-event-scale)); }
+          .agenda span { overflow-wrap: anywhere; }
+          .agenda b { font-size: 0.78em; font-weight: var(--fw-medium); white-space: nowrap; }
+        }
+        @container bento (max-width: 280px) {
+          .mc-dow { font-size: 0.85em; }
+          .month-sheet .almanac { font-size: 0.85em; }
+        }
+      </style>
+      <div class="w bento" data-widget="calendar_month" style="${styleAttr}">
+        <div class="month-sheet ${display}">
+          <div class="almanac tile">
+            <div class="month-label">${escapeHtml(localizedFull(monthDate, "month", locale))} <span>${escapeHtml(year)}</span></div>
+            ${today ? `<div class="date-focus"><strong>${escapeHtml(today.day)}</strong>${escapeHtml(weekday)}</div>` : ""}
+            ${agenda ? `<div class="agenda">${agenda}</div>` : ""}
+            ${showWeekStart ? `<span class="week-start">${escapeHtml(weekStartLabel)}</span>` : ""}
+          </div>
+          <div class="mc-body">
+            <div class="mc-dow">${dowHeader}</div>
+            <div class="mc-grid">${cells}</div>
+          </div>
+        </div>
+      </div>`;
+    return;
+  }
 
   shadow.innerHTML = `
     ${css}

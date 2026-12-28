@@ -151,7 +151,7 @@ export default function render(shadow, ctx) {
       display: flex;
       flex-direction: column;
       gap: 3px;
-      padding: var(--space-2) var(--space-3);
+      padding: var(--space-1) var(--space-3);
       border-radius: var(--radius-1);
     }
     .hn-row.is-zebra {
@@ -205,9 +205,10 @@ export default function render(shadow, ctx) {
     .hn-sub {
       display: flex;
       gap: var(--space-2);
-      color: var(--text-muted);
+      color: var(--text-secondary);
       font-weight: var(--fw-semi);
-      font-size: .75em;
+      font-size: var(--fs-label);
+      white-space: nowrap;
       font-variant-numeric: tabular-nums;
     }
     .hn-sub-item {
@@ -239,7 +240,7 @@ export default function render(shadow, ctx) {
   shadow.innerHTML = `
     ${css}
     <style>${layout}</style>
-    <div class="w" data-widget="news_hacker_news">
+    <div class="w${ctx?.cell?.style === "bento" ? " bento stories" : ""}" data-widget="news_hacker_news">
       <div class="w-title">
         <i class="ph-bold ph-flame" style="color:var(--accent-1)"></i>
         <h3>${heading}</h3>

@@ -74,6 +74,7 @@ def test_a_starter_is_a_clean_export_that_imports(app: Flask, slug: str) -> None
     (page_id,) = report.page_ids.values()
     saved = app.config["PAGE_STORE"].get(page_id)
     assert saved is not None and saved.device_ids == [] and len(saved.cells) >= 1
+    assert saved.style == "bento"
     assert report.missing == sorted(missing)
 
 

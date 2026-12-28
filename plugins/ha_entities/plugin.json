@@ -23,6 +23,14 @@
       "choices_from": "entity"
     },
     {
+      "name": "hero_entity",
+      "type": "select",
+      "label": "Featured entity in Bento",
+      "default": "",
+      "choices_from": "entity",
+      "help": "Choose an entity in this list to lead the tiles. Leave blank to use the first."
+    },
+    {
       "name": "overrides",
       "type": "entity_overrides",
       "label": "Names, icons and formats",

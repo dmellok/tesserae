@@ -109,6 +109,7 @@ def test_catalog_includes_appearance(app: Flask) -> None:
     _sign_in(client)
     ap = client.get("/pages/canvas/catalog.json").get_json()["appearance"]
     assert any(t["value"] == "light" for t in ap["themes"])
+    assert ap["styles"][0]["id"] == "bento"
     assert any(s["id"] == "standard" for s in ap["styles"])
     assert isinstance(ap["fonts"], list)
 
@@ -140,6 +141,10 @@ def test_appearance_roundtrips(app: Flask, monkeypatch: pytest.MonkeyPatch) -> N
     )
     doc = client.get(f"/pages/canvas/c/{cid}/doc.json").get_json()
     assert doc["theme"] == "dark" and doc["style"] == "editorial" and doc["bg"] == "#101014"
+    # Older clients may omit the style on a subsequent autosave.
+    saved = client.post(f"/pages/canvas/c/{cid}/save", json={"els": []})
+    assert saved.status_code == 200
+    assert client.get(f"/pages/canvas/c/{cid}/doc.json").get_json()["style"] == "editorial"
 
 
 def test_doc_and_save_carry_rev(app: Flask) -> None:
@@ -413,6 +418,7 @@ def test_migrate_canvases_to_pages(tmp_path: Path) -> None:
     k = pstore.get("k1")
     assert k is not None and k.layout_kind == "canvas" and k.device_ids == ["dev_a"]
     assert k.canvas is not None and k.canvas.w == 800 and k.canvas.theme == "dark"
+    assert k.style == k.canvas.style == "standard"
     assert k.canvas.els[0].widget == "clock"
     kept = pstore.get("collide")
     assert kept is not None and kept.name == "Keep me" and kept.layout_kind == "grid"
