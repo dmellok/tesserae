@@ -82,7 +82,7 @@
           }
         ],
         "theme": "light",
-        "style": "standard",
+        "style": "bento",
         "gap": 7,
         "corner_radius": 6,
         "custom_css": "",

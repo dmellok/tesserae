@@ -1,0 +1,1117 @@
+/* Bento layouts share one rhythm. Keep the colour roles on the theme,
+   including on Paper, where the two surface colours can be identical. */
+.bento:is(.readings, .stories, .tasks) .list-body > div,
+.bento :is(.list-row, .tile, .db-row, .climate-tile, .climate-hero, .ah-totals .cell),
+.bento.frame[data-mode="block"] .chip {
+  outline: var(--bento-outline);
+  outline-offset: -1px;
+}
+.w.bento .w-title h3,
+.w.bento :is(.list-title, .db-name, .climate-tile-name, .otd-title, .otd-page) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-overflow: clip;
+  line-height: 1.1;
+}
+.w.bento .w-title .w-title-meta {
+  flex-shrink: 0;
+  font-size: 0.9em;
+}
+.w.bento:is(
+    .stories,
+    .tasks,
+    .readings,
+    [data-widget="ha_automation_history"],
+    [data-widget="ha_climate"],
+    [data-widget="device_battery"]
+  )
+  .w-title-meta {
+  text-transform: uppercase;
+}
+.bento:is(.readings, .stories, .tasks) .list-body,
+.bento .db-list {
+  display: grid;
+  flex: 1 1 0;
+  min-height: 0;
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-rows: minmax(0, 1fr);
+  gap: var(--bento-gap);
+}
+.bento:is(.readings, .stories, .tasks) .list-body > div,
+.bento .db-list .db-row {
+  min-width: 0;
+  min-height: 0;
+  padding: var(--bento-gap);
+  background: var(--surface-sunken);
+  border: 0;
+  border-radius: var(--bento-radius);
+  box-shadow: none;
+  gap: 0.3em;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+}
+.bento:is(.readings, .stories, .tasks) .list-lead {
+  flex: 0 1 auto;
+  gap: 0.35em;
+}
+.bento.readings .list-body > div:is(.is-unsecured, :has(.bat-critical)) {
+  background: var(--accent-1-soft);
+  border-inline-start: var(--stroke-3) solid var(--accent-1);
+}
+.bento.readings .list-body > .is-on {
+  background: var(--accent-2-soft);
+}
+.bento.readings .list-body .list-title {
+  font-size: 1em;
+}
+.bento.readings
+  :is(.bat-meta, .lock-state, .zone-state, .sensor-row-value, .bri-value, .list-meta) {
+  font-weight: var(--fw-bold);
+  font-size: 1.55em;
+  line-height: 1.04;
+  letter-spacing: -0.03em;
+  white-space: normal;
+}
+.bento.readings :is(.sensor-row-meta, .light-meta, .bat-meta) {
+  justify-content: space-between;
+  max-width: 100%;
+}
+.bento.readings .sensor-row-value .u-muted {
+  font-size: 0.68em;
+}
+.bento.readings .list-body .zone-avatar {
+  width: 1.6em;
+  height: 1.6em;
+}
+.bento.readings .bri-wrap {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.bento.readings :is(.bri-track, .db-bar, .bat-svg-wrap) {
+  max-width: 100%;
+}
+.bento.readings :is(.hist-headline, .chart-legend, .stat-body),
+.bento .climate-tile,
+.bento .climate-hero,
+.bento .ah-totals .cell,
+.bento .ah-rank .tile {
+  background: var(--surface-sunken);
+  border-radius: var(--bento-radius);
+  padding: var(--bento-gap);
+}
+.bento.readings .hist-headline-v,
+.bento.readings .stat-body .stat-value {
+  font-size: clamp(22px, 11cqmin, 110px);
+}
+.bento .climate-grid {
+  flex: 1 1 0;
+  grid-template-columns: repeat(auto-fit, minmax(min(42%, 9em), 1fr));
+  grid-auto-rows: minmax(0, 1fr);
+  gap: var(--bento-gap);
+}
+.bento .climate-grid .climate-tile {
+  min-height: 0;
+  min-width: 0;
+}
+.bento .climate-grid .climate-tile-dial {
+  aspect-ratio: auto;
+  flex: 1 1 0;
+  max-height: none;
+  min-height: 0;
+}
+/* Pull both scale endpoints inward and below the arc in its 200-unit viewBox. */
+.bento[data-widget="ha_climate"] svg text[text-anchor="start"] {
+  transform: translate(-12px, 12px);
+  text-anchor: middle;
+}
+.bento[data-widget="ha_climate"] svg text[text-anchor="end"] {
+  transform: translate(12px, 12px);
+  text-anchor: middle;
+}
+.bento .climate-grid .climate-tile-name {
+  font-size: 1em;
+  text-transform: none;
+}
+.bento .db-list .db-pct {
+  font-size: 1.9em;
+}
+.bento .db-list .db-bar {
+  height: max(var(--stroke-3), 0.32em);
+  background: var(--surface);
+  outline: var(--stroke-1) solid var(--edge);
+}
+.bento .db-list .db-meta {
+  justify-content: space-between;
+  font-size: 0.9em;
+}
+.bento .ah-stack {
+  flex: 1;
+  gap: var(--bento-gap);
+}
+.bento .ah-rank .most,
+.bento .ah-totals .cell:first-child {
+  background: var(--accent-4);
+  color: var(--on-accent);
+}
+.bento .ah-rank .most :is(.lab, .ct, .lab i),
+.bento .ah-totals .cell:first-child .l {
+  color: inherit;
+}
+.bento .ah-rank .nm {
+  white-space: normal;
+}
+.bento .ah-recent .list-body {
+  flex: 1;
+  display: grid;
+  grid-auto-rows: minmax(0, 1fr);
+}
+.bento .ah-recent .arow {
+  background: var(--surface);
+  padding: 0;
+  box-shadow: none;
+}
+.bento .ah-recent .list-meta {
+  font-size: 0.9em;
+}
+@container bento (max-width: 460px) {
+  .bento .ah-stack {
+    font-size: clamp(9px, 4.6cqmin, 13px);
+    --fs-caption: 0.94em;
+    gap: 2px;
+  }
+  .bento .ah-stack :is(.ah-totals, .ah-recent, .ah-rank) {
+    display: flex;
+    gap: 2px;
+  }
+  .bento .ah-stack .ah-rank {
+    flex-direction: row;
+  }
+  .bento .ah-stack .cell {
+    padding: 3px;
+  }
+  .bento .ah-rank .tile {
+    padding: 0.5em 0.7em;
+  }
+}
+.bento[data-widget="gtfs"] :is(.gt-row, .gt-hero, .gt-rows .list-row) {
+  background: var(--surface-sunken);
+  border-radius: var(--bento-radius);
+  border: 0;
+}
+.bento.size-sm[data-widget="gtfs"] .gt-rows {
+  gap: var(--bento-gap);
+}
+.bento.size-sm[data-widget="gtfs"] .gt-row {
+  padding: 0 0.65em;
+  gap: 0.65em;
+}
+.bento.size-sm[data-widget="gtfs"] .gt-sign {
+  font-size: 1.25em;
+}
+.bento.size-sm[data-widget="gtfs"] .gt-when {
+  font-size: 0.9em;
+  flex-wrap: wrap;
+}
+.bento.size-sm[data-widget="gtfs"] .gt-min {
+  align-items: center;
+  gap: 0.4em;
+}
+.bento.size-sm[data-widget="gtfs"] .gt-min .v {
+  font-size: 1.85em;
+}
+.bento[data-widget="gtfs"] .gt-hero-min {
+  color: var(--accent-4);
+}
+.bento[data-widget="gtfs"] .gt-sign {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+@container bento (min-width: 280px) {
+  .bento.readings .list-body:has(> :nth-child(2)),
+  .bento.stories .list-body:has(> :nth-child(3)) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .bento:is(.readings, .stories) .list-body:has(> :nth-child(odd):last-child) > :first-child {
+    grid-column: 1 / -1;
+  }
+  .bento.readings .list-body:has(> :nth-child(7)) > div {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 0.9em;
+  }
+  .bento.readings .list-body:has(> :nth-child(7)) .bri-wrap {
+    max-width: 4em;
+  }
+}
+@container bento (min-width: 520px) {
+  .bento.readings .list-body:has(> :nth-child(6):last-child) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .bento.readings .list-body:not(:has(> :nth-child(7))) > div {
+    padding: var(--bento-inset);
+    gap: 0.65em;
+  }
+  .bento.readings :is(.bat-meta, .lock-state, .zone-state, .sensor-row-value, .list-meta) {
+    font-size: 1.85em;
+  }
+  /* Scale with the grid without making each tile a query container:
+     the widgets use the full cell width to decide when to show metadata. */
+  .bento.readings .list-body:not(:has(> :nth-child(6))) .sensor-row-value:only-child {
+    font-size: min(9cqw, 14cqh);
+    overflow-wrap: anywhere;
+  }
+  .bento.readings .list-body:not(:has(> :nth-child(6))) :is(.zone-state, .lock-state) {
+    font-size: min(7cqw, 11cqh);
+    overflow-wrap: anywhere;
+  }
+  .bento.readings .list-body:not(:has(> :nth-child(7))) .bat-meta {
+    font-size: min(6cqw, 10cqh);
+  }
+  .bento .db-list {
+    grid-template-columns: 1.1fr 1fr;
+  }
+  .bento .db-list .db-row:first-child {
+    grid-row: span 2;
+    padding: var(--bento-inset);
+  }
+  .bento .db-row:first-child .db-head {
+    flex-direction: column;
+  }
+  .bento .db-row:first-child .db-pct {
+    font-size: 3.8em;
+  }
+  .bento .db-list:not(:has(> :nth-child(4))) .db-row:first-child .db-pct {
+    font-size: min(17cqw, 27cqh);
+  }
+  .bento .ah-stack {
+    display: grid;
+    grid-template-columns: 36% minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .bento .ah-rank {
+    grid-row: 1 / -1;
+    flex-direction: column;
+  }
+  .bento .ah-rank .tile {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding: var(--bento-inset);
+    gap: 0.45em;
+  }
+  .bento .ah-rank .nm {
+    font-size: 1.35em;
+  }
+  .bento .ah-recent .list-body {
+    justify-content: stretch;
+    align-content: start;
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-rows: minmax(0, 2.35em);
+    gap: 0.25em;
+  }
+  .bento .ah-recent .arow {
+    padding-inline: 0.4em;
+  }
+}
+@container bento (max-width: 279px) {
+  .bento.readings .list-body,
+  .bento.tasks .list-body {
+    gap: 2px;
+  }
+  .bento.readings .list-body > div {
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 10px;
+    padding: 0 3px;
+  }
+  .bento.readings .list-body > div > :last-child {
+    font-size: 1.1em;
+  }
+  .bento .climate-tile-head {
+    flex-wrap: wrap;
+  }
+  .bento .db-list .db-pct {
+    font-size: 1.2em;
+  }
+  .bento .db-list .db-row {
+    padding: 2px;
+  }
+  .bento .db-list .db-meta {
+    font-size: 9px;
+  }
+}
+
+/* The headline and its source stay together. Put votes, age and comments
+   on a separate baseline so they don't squeeze the headline into a sliver. */
+.bento.stories .list-body > div {
+  justify-content: space-evenly;
+  font-size: clamp(11px, 3.8cqmin, 32px);
+}
+.bento.stories .list-body > div:first-child {
+  background: var(--accent-4-soft);
+  border-inline-start: var(--stroke-3) solid var(--accent-4);
+}
+.bento.stories :is(.hn-row-head, .rss-row-head, .otd-row-lead) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25em;
+}
+.bento.stories :is(.hn-row-head, .rss-row-head) .list-lead {
+  flex: 1 1 100%;
+}
+.bento.stories :is(.list-title, .otd-title) {
+  display: block;
+  font-size: 1.07em;
+  font-weight: var(--fw-bold);
+  overflow: visible;
+}
+.bento.stories :is(.hn-score-cell, .rd-meta, .rd-sub, .hn-sub) {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.4em;
+  max-width: 100%;
+  flex-wrap: wrap;
+  font-size: 0.93em;
+}
+.bento.stories .rd-meta .rd-author {
+  max-width: none;
+  white-space: normal;
+}
+/* Leave a separate line for the years and half a dot at each endpoint. */
+.bento.stories .otd-tl {
+  width: auto;
+  align-self: stretch;
+  flex: none;
+  height: calc(0.8em + 16px);
+  margin: 0 max(5px, var(--bento-gap)) var(--bento-gap);
+}
+.bento.stories .otd-tl-axis {
+  inset: 5px 0 auto;
+  background: var(--edge);
+}
+.bento.stories .otd-pip {
+  top: 2px;
+  box-shadow: none;
+}
+.bento.stories .otd-tl-label {
+  font-size: 0.8em;
+  line-height: 1;
+}
+.bento.stories .list-body .otd-row {
+  flex: 1 1 0;
+  justify-content: center;
+  gap: 0.25em;
+}
+.bento.stories .otd-row-lead {
+  flex: 0 1 auto;
+  flex-wrap: nowrap;
+}
+.bento.stories .list-body:not(:has(> :nth-child(3))) .otd-title {
+  font-size: 1.3em;
+}
+.bento.stories .otd-year {
+  order: -1;
+  font-size: 1.65em;
+}
+.bento.stories .w-body > .list-body {
+  min-height: 0;
+}
+@container bento (max-width: 460px) {
+  .bento.stories .list-body > div {
+    padding: 0 4px;
+    gap: 1px;
+  }
+  .bento.stories .list-body :is(.list-title, .otd-title) {
+    font-size: 1em;
+  }
+  .bento.stories .hn-bar-track {
+    height: 2px;
+  }
+}
+@container bento (max-width: 279px) {
+  .bento.stories .list-body {
+    gap: 2px;
+  }
+  .bento.stories .list-body > div {
+    font-size: 10px;
+  }
+}
+
+/* Tasks keep one ordered checklist alongside a summary. Never sort completed
+   or overdue items here: the list and HA already own that order. */
+.w.bento.tasks .list-body > div {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 var(--bento-gap);
+}
+.bento.tasks .list-body .list-lead {
+  flex: 1;
+}
+.bento.tasks .list-body :is(.is-overdue, :has(.ph-warning)) {
+  background: var(--accent-1-soft);
+  border-inline-start: var(--stroke-3) solid var(--accent-1);
+}
+.bento.tasks .list-body > :has(.ph-check-square) {
+  background: var(--surface);
+}
+.bento.tasks .todo-progress-track {
+  outline: var(--stroke-1) solid var(--edge);
+}
+@container (min-width: 320px) and (min-aspect-ratio: 6/5) {
+  .w.bento.tasks {
+    display: grid;
+    grid-template-columns: minmax(0, 30%) minmax(0, 1fr);
+    grid-template-rows: 1fr auto;
+  }
+  .w.bento.tasks .w-title {
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    background: var(--accent-4);
+    color: var(--on-accent);
+    border-radius: var(--bento-radius);
+    padding: var(--bento-inset);
+  }
+  .w.bento.tasks .w-title > i {
+    font-size: 3.2em;
+    color: inherit !important;
+  }
+  .w.bento.tasks .w-title h3 {
+    font-size: 1.56em;
+  }
+  .w.bento.tasks .w-title-meta {
+    margin: 0;
+    white-space: normal;
+    color: inherit !important;
+  }
+  .w.bento.tasks .list-body {
+    grid-column: 2;
+    grid-row: 1 / -1;
+    font-size: 1.15em;
+  }
+  .bento.tasks .todo-progress {
+    flex-direction: column-reverse;
+    align-items: stretch;
+    gap: var(--bento-gap);
+  }
+  .bento.tasks .todo-progress-track {
+    flex: none;
+  }
+  .bento.tasks .todo-progress-text {
+    font-size: 1.7em;
+    text-align: left;
+  }
+}
+@container bento (max-width: 279px) {
+  .bento.tasks .w-title {
+    flex-wrap: wrap;
+    gap: 2px;
+  }
+  .bento.tasks .w-title .w-title-meta {
+    font-size: 10px;
+  }
+  .bento.tasks .list-body {
+    font-size: 11px;
+  }
+}
+
+/* A record sleeve beside a type block. With bleed enabled the photograph
+   reaches the edge, keeping the metadata on its own opaque ground. */
+.w.bento[data-widget="ha_media"] .img-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  gap: var(--bento-gap);
+}
+.bento .img-body :is(.img-hero, .img-meta),
+.bento .cam-grid .cam-tile {
+  border-radius: var(--bento-radius);
+  min-width: 0;
+}
+.bento .img-body .img-meta {
+  justify-content: center;
+  gap: var(--bento-gap);
+  background: var(--surface-sunken);
+  padding: var(--bento-inset);
+}
+.bento .img-body .img-meta :is(.title, .sub) {
+  display: block;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  color: var(--text-primary);
+}
+.bento .img-meta .title {
+  font-size: min(8cqw, 11cqh);
+  line-height: 1;
+  letter-spacing: -0.035em;
+}
+.bento .img-meta .img-progress {
+  margin-top: var(--bento-inset);
+}
+.bento .img-meta .img-progress-track {
+  background: var(--surface);
+  outline: var(--stroke-1) solid var(--edge);
+}
+.bento .img-meta .img-progress-times {
+  color: var(--text-primary);
+  font-size: 0.9em;
+}
+.w.bento.is-bleed {
+  padding: 0;
+}
+.bento[data-widget="ha_camera"] .cam-ts {
+  background: var(--text-primary);
+  color: var(--surface);
+}
+.bento[data-widget="ha_camera"] :is(.img-overlay, .cam-overlay) {
+  inset-inline: var(--bento-inset);
+  bottom: var(--bento-inset);
+  padding: var(--bento-gap);
+  border-radius: var(--bento-radius);
+  background: var(--text-primary);
+  color: var(--surface);
+  width: fit-content;
+  max-width: 90%;
+}
+.bento[data-widget="ha_camera"]
+  :is(.img-overlay, .cam-overlay)
+  :is(.sub, .cam-sub, .title, .cam-name) {
+  color: inherit !important;
+  opacity: 1;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-shadow: none;
+}
+@container bento (max-width: 279px) {
+  .w.bento[data-widget="ha_media"] .img-body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+  .bento .img-body .img-meta {
+    font-size: 10px;
+    padding: 3px;
+    gap: 2px;
+  }
+  .bento .img-meta .img-progress {
+    margin-top: 2px;
+  }
+}
+
+.w.bento[data-widget="countdown_date"] .w-body {
+  gap: var(--bento-gap);
+  align-items: stretch;
+}
+.w.bento .cd-hero {
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  background: var(--surface-sunken);
+  border-radius: var(--bento-radius);
+  gap: var(--bento-gap);
+}
+.w.bento .cd-hero .num {
+  font-size: min(26cqw, 40cqh);
+}
+.w.bento .cd-hero .suf {
+  display: block;
+  font-size: 1.3em;
+}
+.w.bento .cd-label {
+  display: flex;
+  order: -1;
+  font-size: 1.35em;
+}
+.w.bento .cd-meta {
+  display: flex;
+  color: var(--text-primary);
+}
+.w.bento .cd-progress {
+  display: block;
+  outline: var(--stroke-1) solid var(--edge);
+}
+
+/* Status strips keep their fixed dimensions and orientation. The standalone
+   block has room for an identity tile and a grid of telemetry readings. */
+.bento.frame {
+  font-variant-numeric: tabular-nums;
+}
+.bento.frame[data-mode="block"] {
+  border: 0;
+  background: var(--surface);
+  color: var(--text-primary);
+  padding: var(--bento-inset);
+  gap: var(--bento-gap);
+}
+.bento.frame[data-mode="block"] .identity {
+  background: var(--identity-bg, var(--accent-4));
+  color: var(--identity-ink, var(--on-accent));
+  padding: var(--bento-gap);
+  border-radius: var(--bento-radius);
+}
+.bento.frame[data-mode="block"] .name {
+  font-size: var(--bento-type);
+  white-space: normal;
+}
+.bento.frame[data-mode="block"] .rule {
+  display: none;
+}
+.bento.frame[data-mode="block"] .chips {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: minmax(0, 1fr);
+  align-items: stretch;
+  gap: var(--bento-gap);
+}
+.bento.frame[data-mode="block"] .chip {
+  background: var(--surface-sunken);
+  color: var(--text-primary);
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.25em;
+  border-radius: var(--bento-radius);
+}
+.bento.frame[data-mode="block"] .chip-value,
+.bento.frame[data-mode="block"] .chip-icon i,
+.bento.frame[data-mode="block"] .environment-metric i {
+  font-size: min(6cqw, 9cqh);
+}
+.bento.frame[data-mode="block"] .environment-chip {
+  font-size: 0.75em;
+}
+.bento.frame[data-mode="block"] .environment-chip :is(.chip-value, .environment-metric i) {
+  font-size: min(4.5cqw, 7cqh);
+}
+
+@container (min-width: 520px) {
+  .bento.frame[data-mode="block"]
+    .chips:not(:has(> :nth-child(5)))
+    .chip:not(.environment-chip)
+    :is(.chip-value, .chip-icon i) {
+    font-size: min(7.5cqw, 12cqh);
+  }
+  .bento.frame[data-mode="block"]
+    .chips:not(:has(> :nth-child(5)))
+    .environment-chip
+    :is(.chip-value, .environment-metric i) {
+    font-size: min(5.4cqw, 8.5cqh);
+  }
+}
+
+.w.bento.art-edge[data-widget="ha_media"] {
+  padding: 0;
+}
+.bento.art-edge .w-title {
+  padding: var(--bento-inset) var(--bento-inset) 0;
+}
+.bento.art-edge .img-body .img-hero {
+  border-radius: 0 var(--bento-radius) 0 0;
+}
+
+/* Forecast: the same range scale runs underneath each pair of temperatures.
+   The large view keeps the week trend in its own strip below the days. */
+.bento .wxf-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--bento-gap);
+}
+.bento .wxf-rows {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  gap: var(--bento-gap);
+}
+.bento .wxf-rows .wxf-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-areas: "day day" "icon icon" "lo hi" "bar bar" "rain rain";
+  justify-items: center;
+  align-content: space-evenly;
+  min-width: 0;
+  padding: var(--bento-gap);
+  background: var(--surface-sunken);
+  border-radius: var(--bento-radius);
+  font-size: min(3.4cqw, 5.4cqh);
+  gap: 0.2em;
+}
+.bento .wxf-rows .is-today {
+  background: var(--accent-4-soft);
+  outline: var(--stroke-1) solid var(--accent-4);
+  outline-offset: calc(-1 * var(--stroke-1));
+}
+.bento .wxf-rows .wxf-day {
+  grid-area: day;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-overflow: clip;
+  color: var(--text-primary);
+  font-size: 1em;
+  text-transform: none;
+}
+.bento .wxf-rows .wxf-icon {
+  grid-area: icon;
+  font-size: 2.7em;
+}
+.bento .wxf-rows .wxf-hi {
+  grid-area: hi;
+  font-size: 1.18em;
+}
+.bento .wxf-rows .wxf-lo {
+  grid-area: lo;
+  display: block;
+  color: var(--text-secondary);
+}
+.bento .wxf-rows .wxf-rain {
+  grid-area: rain;
+  display: flex;
+  font-size: 0.92em;
+}
+.bento .wxf-rows .wxf-bar {
+  display: block;
+  width: 95%;
+  grid-area: bar;
+  background: var(--surface);
+  outline: var(--stroke-1) solid var(--edge);
+}
+.bento .wxf-rows .wxf-bar-fill {
+  background: var(--accent-5);
+}
+.bento .wxf-body .wxf-chart {
+  flex: 0 0 32%;
+  border-radius: var(--bento-radius);
+  padding: var(--bento-gap);
+}
+@container bento (max-width: 300px) {
+  .bento .wxf-rows {
+    grid-auto-flow: row;
+    grid-template-rows: none;
+    grid-auto-rows: minmax(0, 1fr);
+  }
+  .bento .wxf-rows .wxf-row {
+    grid-template-columns: 3.3em 1.5em 2.1em 1fr 2.1em 3.4em;
+    grid-template-areas: "day icon lo bar hi rain";
+    font-size: 10px;
+    padding: 1px;
+    gap: 1px;
+  }
+  .bento .wxf-rows .wxf-icon {
+    font-size: 1.35em;
+  }
+}
+
+/* Hourly: a compact current reading next to the time-series plot. */
+.bento .hr-body {
+  gap: var(--bento-gap);
+}
+.bento .hr-body .hr-icons {
+  padding: var(--bento-gap) 0;
+  border-radius: var(--bento-radius);
+  background: var(--surface-sunken);
+}
+.bento .hr-range {
+  display: flex;
+  color: var(--text-primary);
+}
+.bento .hr-range .now {
+  font-size: 1.2em;
+}
+/* Match the circular current-hour point without relying on an icon glyph. */
+.bento .hr-key .hr-now-dot {
+  flex: none;
+  width: 1em;
+  height: 1em;
+  background: currentColor;
+  border-radius: 50%;
+}
+.bento .hr-key .hr-now-dot::before {
+  content: none;
+}
+.bento .hr-body .hr-legend {
+  justify-content: space-evenly;
+}
+@container (min-width: 500px) and (min-aspect-ratio: 6/5) {
+  .w.bento[data-widget="weather_hourly"]:has(.w-title .hr-range) {
+    display: grid;
+    grid-template-columns: 28% minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .w.bento[data-widget="weather_hourly"] .w-title {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    padding: var(--bento-inset);
+    background: var(--surface-sunken);
+    border-radius: var(--bento-radius);
+  }
+  .w.bento .w-title .hr-range {
+    margin: 0;
+    flex-wrap: wrap;
+    white-space: normal;
+    gap: 0.2em;
+    font-size: 1.32em;
+  }
+  .w.bento .w-title .hr-range .now {
+    flex: 1 1 100%;
+    font-size: 1.85em;
+    font-weight: var(--fw-bold);
+    letter-spacing: -0.04em;
+  }
+  .w.bento .hr-range .now + .sep {
+    display: none;
+  }
+}
+@container bento (max-width: 280px) {
+  .bento[data-widget="weather_hourly"] .w-title {
+    flex-wrap: wrap;
+    gap: 2px;
+  }
+  .bento[data-widget="weather_hourly"] .hr-range {
+    flex-basis: 100%;
+    margin: 0;
+  }
+}
+
+/* Clocks. The face and the date share one instant. Keep the dial whole
+   on square cells, which already have a date plate inside the face. */
+.bento[data-widget="clock_analog"] .w-body {
+  min-width: 0;
+  background: var(--surface-sunken);
+  border-radius: var(--bento-radius);
+}
+.bento .clock-date {
+  display: none;
+}
+@container (min-aspect-ratio: 5/4) and (min-width: 280px) {
+  .w.bento[data-widget="clock_analog"]:has(.clock-date) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 33%;
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .bento .clock-date {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--bento-gap);
+    background: var(--accent-1);
+    color: var(--on-accent);
+    border-radius: var(--bento-radius);
+    font-weight: var(--fw-bold);
+    font-size: 3.65cqw;
+  }
+  .bento .clock-date strong {
+    font-size: 18cqw;
+    line-height: 1;
+    letter-spacing: -0.06em;
+  }
+}
+.bento .clock-minute {
+  border-radius: var(--bento-radius);
+  padding: 0.22em 0.5em;
+  color: var(--on-accent);
+  font-weight: var(--fw-bold);
+  font-size: 1.45em;
+}
+.bento[data-widget="clock_word"] .word-hero {
+  font-size: min(10cqw, 14cqh);
+  line-height: 1;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.bento[data-widget="clock_word"] .phase-badge {
+  align-self: flex-end;
+  text-transform: none;
+  font-size: 1em;
+  color: var(--text-primary);
+  border-radius: var(--bento-radius);
+}
+@container bento (min-width: 520px) {
+  .bento[data-widget="clock_word"] :is(.word-hero, .phase-badge, .clock-minute) {
+    align-self: center;
+    text-align: center;
+  }
+  .bento[data-widget="clock_word"] .word-hero {
+    font-size: min(14cqw, 18cqh);
+  }
+}
+.bento[data-widget="clock_sunrise_sunset"] .status-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: var(--bento-gap);
+}
+.bento .sun-arc-wrap {
+  min-width: 0;
+  padding: 0;
+}
+.bento .sun-arc-wrap .sun-arc {
+  min-height: 0;
+}
+.bento[data-widget="clock_sunrise_sunset"] :is(.status-hero, .status-grid) {
+  background: var(--surface-sunken);
+  border-radius: var(--bento-radius);
+  padding: var(--bento-gap);
+  gap: var(--bento-gap);
+}
+.bento[data-widget="clock_sunrise_sunset"] .status-hero {
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+.bento[data-widget="clock_sunrise_sunset"] .status-hero > i {
+  font-size: 14cqmin;
+}
+.bento[data-widget="clock_sunrise_sunset"] .status-state {
+  font-size: 10cqmin;
+}
+.bento[data-widget="clock_sunrise_sunset"] .status-grid {
+  grid-column: 1 / -1;
+  grid-template-columns: 1fr 1fr;
+}
+.bento[data-widget="clock_sunrise_sunset"] .status-cell .v {
+  font-size: 1.9em;
+}
+.bento[data-widget="clock_sunrise_sunset"] .status-hero:only-child,
+.bento[data-widget="clock_sunrise_sunset"] .status-hero:has(+ .status-grid) {
+  grid-column: 1 / -1;
+}
+
+/* The hour rail and event positions stay on the original time scale.
+   Use space between lanes in place of repeating grid lines. */
+.bento .cal-head-rule {
+  display: none;
+}
+.bento .cal-head-row {
+  gap: 0.4em;
+  flex-wrap: wrap;
+}
+.bento .cal-head-row :is(.cal-head-title, .cal-head-meta) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  color: inherit;
+}
+.bento .tt .tt-lane.has-rule {
+  background-image: none;
+  background-color: var(--surface);
+  min-width: 0;
+}
+.bento .tt .tt-lane.is-weekend {
+  background-color: var(--surface-sunken);
+}
+.bento .tt .tt-lane.is-today {
+  background-color: var(--accent-1-soft);
+}
+.bento .tt .tt-hours {
+  color: var(--text-secondary);
+  padding-right: var(--bento-gap);
+}
+.bento .tt .tt-event:not(.tt-bar),
+.bento .tt .tt-allday-pill {
+  border-radius: 0 var(--bento-radius) var(--bento-radius) 0;
+}
+/* Try the time and place alongside the title in a short event. The
+   calendar measures the wrapped lines before deciding what fits. */
+.bento .tt .tt-event:has(> .tt-inline) {
+  flex-flow: row wrap;
+  align-content: flex-start;
+  align-items: center;
+  column-gap: 0.5em;
+}
+.bento .tt .tt-event:has(> .tt-inline) > * {
+  max-width: 100%;
+}
+.bento .tt.is-week {
+  grid-template-columns: auto repeat(7, minmax(0, 1fr));
+  gap: var(--bento-gap) 0.45cqmin;
+}
+.bento .tt .tt-col-head {
+  padding: 0.32em 0;
+  background: var(--surface-sunken);
+  border-radius: var(--bento-radius);
+  color: var(--text-primary);
+  min-width: 0;
+  font-size: 1em;
+  overflow-wrap: anywhere;
+}
+.bento .tt .tt-col-head.is-today {
+  color: var(--on-accent);
+  background: var(--accent-1);
+}
+.bento .tt .tt-col-head:is(.is-today, .is-weekend) :is(.tt-col-dow, .tt-col-day) {
+  color: inherit;
+  background: none;
+}
+.bento .tt.is-week .tt-event {
+  left: 0;
+  right: 0;
+  padding-inline: 0.12em;
+  border-radius: 0 0.3em 0.3em 0;
+}
+.bento .tt.is-week .tt-event .tt-name {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+@container bento (min-width: 520px) and (min-aspect-ratio: 6/5) {
+  .bento[data-widget="calendar_day"] .w-body {
+    display: grid;
+    grid-template-columns: 26% minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .bento[data-widget="calendar_day"] .cal-head {
+    grid-row: 1 / -1;
+    background: var(--accent-1);
+    color: var(--on-accent);
+    padding: var(--bento-inset);
+    border-radius: var(--bento-radius);
+  }
+  .bento[data-widget="calendar_day"] .cal-head-row {
+    height: 100%;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: space-between;
+  }
+  .bento[data-widget="calendar_day"] .cal-head-title {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-evenly;
+    flex: 1;
+    font-size: calc(1.2em * var(--tt-header-scale, 1));
+  }
+  .bento .cal-head-title .num {
+    font-size: 14cqw;
+    margin: 0;
+    color: inherit;
+    letter-spacing: -0.06em;
+  }
+  .bento[data-widget="calendar_day"] .tt-body {
+    grid-row: 2;
+  }
+  .bento[data-widget="calendar_day"] .cal-head + .tt-body {
+    grid-row: 1 / -1;
+  }
+  .bento[data-widget="calendar_week"] .cal-head-title {
+    font-size: calc(1.45em * var(--tt-dash-title-scale, 1));
+  }
+}
+@container bento (max-width: 460px) {
+  .bento .tt.is-week .tt-col-head {
+    font-size: 10px;
+  }
+  .bento .tt.is-week .tt-event {
+    border-left-width: var(--stroke-1);
+    padding-block: var(--tt-row-pad, 0);
+  }
+  .bento .tt.is-week .tt-event .tt-name {
+    font-size: calc(9px * var(--tt-title-scale, 1));
+  }
+}

@@ -280,7 +280,7 @@ Tesserae includes 37 widgets. To add your own, put its folder under `plugins/<id
 
     ![ha_media](../screenshots/widgets/ha_media.png)
 
-    Now-playing tile for a Home Assistant media_player entity, title, artist, album, album art, progress bar with elapsed / remaining stamps, and a track-deterministic SVG waveform glyph. A blurred copy of the album art bleeds behind the body so the cell picks up the album's palette. Requires the Home Assistant Core plugin.
+    Shows the track, artist, album and cover art from a Home Assistant media player. When the player reports its position and duration, a progress bar shows elapsed and total time. The optional background tint comes from the cover art. Requires the Home Assistant Core plugin.
 
     **Sizes:** `sm` `md` `lg`
 

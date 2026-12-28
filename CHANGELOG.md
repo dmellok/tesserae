@@ -6,6 +6,13 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+### Widgets
+
+- **Bento** is the default style for new dashboards. Existing dashboards keep their current look. Choose **Bento** in the style picker to switch a dashboard or a single cell. Bento uses flat fills and readable type in six inks and mono, principles shared with the planned Phoenix engine, which is still in design.
+- **Home Assistant, Media** keeps the cover art and playback progress. The decorative waveform and its switch are gone. Saved dashboards can keep the old setting.
+- **Home Assistant, Energy** can **Lead with solar production**. The flow diagram remains the default.
+- Home Assistant and news widgets use stronger contrast for readings and metadata, with more room for long labels.
+
 ## [0.582.0], 2026-12-28
 
 ### Dashboards and schedules

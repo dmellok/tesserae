@@ -672,11 +672,13 @@ def _parallel_fetch_plugin_data(
         # Sample mode (dev gallery): short-circuit fetch with a hand-
         # written fixture so widgets that need backends (HA, Spotify)
         # still render in /_test/widgets. Widgets without a sample
-        # fall through to their real fetch.
-        if sample:
+        # fall through to their real fetch. The gallery's standalone status
+        # block cannot stand in for a managed bar: its fetch must receive
+        # the orientation derived from the cell and the saved bar options.
+        if sample and not meta.get("managed_status_bar"):
             from app.widget_samples import get_sample
 
-            sample_data = get_sample(plugin_id)
+            sample_data = get_sample(plugin_id, gallery=True)
             if sample_data is not None:
                 sample_results[idx] = sample_data
                 continue
@@ -1145,6 +1147,11 @@ def _hydrate_page(
                 "cell": cell,
                 "plugin_id": plugin_id,
                 "resolved_options": resolved_options,
+                "managed_status_bar": (
+                    plugin_id == "tesserae_status"
+                    and status_bar_id is not None
+                    and cell.get("id") == status_bar_id
+                ),
                 "layout": layout,
                 "font_family": cell_font_family,
                 "full_bleed": full_bleed,
@@ -2577,9 +2584,9 @@ def test_render() -> str:
     # three movement themes bauhaus / destijl / brutalist).
     theme_id = request.args.get("theme") or "light"
     # ?style=<id> picks one of the orthogonal Spectra style blocks
-    # (standard / display / editorial / mono / elegant / condensed, plus
+    # (standard / bento / display / editorial / mono / elegant / condensed, plus
     # the three movement styles bauhaus / destijl / brutalist).
-    style_id = request.args.get("style") or "standard"
+    style_id = request.args.get("style") or "bento"
 
     # ?fragment=<id> renders a single declared fragment of the widget
     # (``ctx.cell.fragment``); defaults to "full". Validated against the
@@ -2630,6 +2637,16 @@ def test_render() -> str:
         except (json.JSONDecodeError, ValueError):
             cell_options = {}
 
+    if sample_mode and plugin_id == "countdown_date" and not cell_options.get("target_date"):
+        from datetime import date, timedelta
+
+        cell_options["target_date"] = (date.today() + timedelta(days=28)).isoformat()
+        cell_options.setdefault("label", "Spring festival")
+    if sample_mode and plugin_id == "webpage" and not cell_options:
+        from app.widget_samples import webpage_sample_options
+
+        cell_options = webpage_sample_options()
+
     if dim_w is not None or dim_h is not None:
         try:
             cell_w = clamp_screenshot_dim(int(dim_w))  # type: ignore[arg-type]
@@ -2677,6 +2694,7 @@ def test_render() -> str:
 _MATRIX_THEMES: Final[list[dict[str, str]]] = [
     {"id": "light", "label": "Light", "group": "Spectra"},
     {"id": "dark", "label": "Dark", "group": "Spectra"},
+    {"id": "paper", "label": "Paper", "group": "Spectra"},
     {"id": "high-contrast", "label": "High contrast", "group": "Spectra"},
     {"id": "sepia", "label": "Sepia", "group": "Spectra"},
     {"id": "nord", "label": "Nord", "group": "Spectra"},
@@ -2686,6 +2704,7 @@ _MATRIX_THEMES: Final[list[dict[str, str]]] = [
     {"id": "brutalist", "label": "Brutalist", "group": "Movement"},
 ]
 _MATRIX_STYLES: Final[list[dict[str, str]]] = [
+    {"id": "bento", "label": "Bento"},
     {"id": "standard", "label": "Standard"},
     {"id": "display", "label": "Display"},
     {"id": "editorial", "label": "Editorial"},
@@ -2702,8 +2721,8 @@ _MATRIX_STYLES: Final[list[dict[str, str]]] = [
 def test_theme_style_matrix() -> str:
     """Theme × style coverage matrix for one widget at a time.
 
-    19 themes × 9 styles = 171 iframes, lazy-loaded, so opening this page
-    doesn't fire 171 fetches up front. Each iframe drives ``/_test/render``
+    The matrix lazy-loads one iframe per combination, so opening this page
+    doesn't fetch every cell up front. Each iframe drives ``/_test/render``
     with one ``(theme, style)`` pair so the combinations get eyeballed
     instead of trusted on faith. Dev-only, guarded behind debug/testing
     the same way ``/_test/widgets`` is.
@@ -2886,7 +2905,7 @@ def _parse_preview_args() -> dict[str, Any]:
     agree on defaults + validation."""
     widget_id = request.args.get("widget") or ""
     theme_id = request.args.get("theme") or "light"
-    style_id = request.args.get("style") or "standard"
+    style_id = request.args.get("style") or "bento"
     locale_id = request.args.get("locale") or ""
     if locale_id not in _preview_locale_ids():
         locale_id = ""

@@ -105,7 +105,7 @@ export default function render(shadow, ctx) {
   shadow.innerHTML = `
     ${css}
     <style>${layout}</style>
-    <div class="w" data-widget="todo">
+    <div class="w${ctx?.cell?.style === "bento" ? " bento tasks" : ""}" data-widget="todo">
       <div class="w-title">
         <i class="ph-bold ph-list-checks" style="color:${active > 0 ? "var(--accent-4)" : "var(--accent-3)"}"></i>
         <h3>${escapeHtml(listName)}</h3>

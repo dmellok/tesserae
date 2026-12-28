@@ -216,7 +216,7 @@ export default function render(shadow, ctx) {
   const meta = `<span class="w-title-meta">${stale}<span class="win">${esc(data.window_days || 7)} ${esc(t("day_abbr", "d"))}</span></span>`;
 
   shadow.innerHTML = `${css}<style>${layout}</style>
-    <div class="w" data-widget="ha_automation_history">
+    <div class="w${ctx?.cell?.style === "bento" ? " bento" : ""}" data-widget="ha_automation_history">
       <div class="w-title">
         <i class="ph-bold ph-lightning" style="color:var(--accent-3)"></i>
         <h3>${esc(title)}</h3>

@@ -335,11 +335,13 @@ def save(canvas_id: str) -> Response:
     (name, panel dims, appearance, elements); validated as a CanvasPage before
     it's folded into the page so a malformed element can't corrupt the store."""
     _guard()
-    if _get_canvas(canvas_id) is None:
+    current = _get_canvas(canvas_id)
+    if current is None:
         abort(404)
     body = request.get_json(silent=True)
     if not isinstance(body, dict):
         return _error(400, "body must be a JSON object")
+    body.setdefault("style", current.canvas.style if current.canvas else current.style)
     body["id"] = canvas_id  # the path owns the id; ignore any body override
     try:
         doc = CanvasPage.model_validate(body)

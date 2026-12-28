@@ -269,12 +269,12 @@ class Page(BaseModel):
     # the :root defaults (light).
     theme: str = "light"
     # Spectra style id, the orthogonal typography/density/shape axis defined
-    # in static/style/spectra-styles.css (standard, display, editorial, mono,
+    # in static/style/spectra-styles.css (bento, standard, display, editorial, mono,
     # elegant, condensed, bauhaus, destijl, brutalist). Renders as
     # ``data-style=<id>`` on the composer body; unknown ids fall back to
     # ``standard``. The style controls font + scale + edges; the theme controls
     # colour, any pair composes.
-    style: str = "standard"
+    style: str = "bento"
     gap: int = 0
     corner_radius: int = 0
     # Free-form CSS for this dashboard (#366). Emitted once on the compose
@@ -321,6 +321,19 @@ class Page(BaseModel):
     # passes. Only a dashboard that no lineup references can be archived,
     # so a lineup never has to resolve a member that is out of service.
     archived: bool = False
+
+    @classmethod
+    def from_saved(cls, data: dict[str, Any]) -> Page:
+        """Pin pre-style dashboards on read. The next ordinary save persists it.
+
+        The canvas renderer reads its own style independently of the grid.
+        Never infer either saved value from the other or rewrite on startup.
+        """
+        saved = {**data, "style": data.get("style") or "standard"}
+        canvas = saved.get("canvas")
+        if isinstance(canvas, dict):
+            saved["canvas"] = {**canvas, "style": canvas.get("style") or "standard"}
+        return cls.model_validate(saved)
 
     @model_validator(mode="before")
     @classmethod
@@ -448,7 +461,7 @@ class PageStore:
         raw = json.loads(self._path.read_text(encoding="utf-8"))
         if not isinstance(raw, dict):
             raise ValueError(f"{self._path} must contain a JSON object keyed by page id")
-        self._pages = {pid: Page.model_validate(p) for pid, p in raw.items()}
+        self._pages = {pid: Page.from_saved(p) for pid, p in raw.items()}
 
     def _flush(self) -> None:
         self._path.parent.mkdir(parents=True, exist_ok=True)

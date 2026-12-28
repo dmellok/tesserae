@@ -1581,6 +1581,7 @@ def set_canvas(page_id: str) -> Response:
         return _err(400, "body must be a JSON object")
     # Force server-owned fields; the agent supplies the layout only.
     doc_in = {**body, "id": page_id, "name": str(body.get("name") or page.name)}
+    doc_in.setdefault("style", page.canvas.style if page.canvas else page.style)
     doc_in.setdefault("device_ids", list(page.device_ids))
     els = doc_in.get("els")
     if isinstance(els, list):

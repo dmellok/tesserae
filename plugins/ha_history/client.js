@@ -71,7 +71,7 @@ function renderSingle(item, hours, title, valueStyle, t) {
       <div class="chart-legend">
         <span class="chart-key u-spread" style="gap:var(--space-3)">
           <span style="font-weight:var(--fw-black);font-size:var(--fs-lead);color:var(--text-primary)">
-            ${escapeHtml(item.current)}${item.unit ? `<small style="font-size:.6em;color:var(--text-muted);font-weight:var(--fw-bold)"> ${escapeHtml(item.unit)}</small>` : ""}
+            ${escapeHtml(item.current)}${item.unit ? `<small style="font-size:var(--fs-label);color:var(--text-secondary);font-weight:var(--fw-bold)"> ${escapeHtml(item.unit)}</small>` : ""}
           </span>
           <i class="ph-bold ${trendPh}" style="color:${trendAccent};font-size:1em"></i>
         </span>
@@ -79,9 +79,10 @@ function renderSingle(item, hours, title, valueStyle, t) {
       </div>`;
   return `
     <style>
+      .chart-key .u-label { font-size: inherit; color: var(--text-secondary); }
       .hist-headline { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); flex: 0 0 auto; }
       .hist-headline-v { font-size: var(--fs-display); font-weight: var(--fw-black); line-height: var(--lh-tight); color: var(--text-primary); font-variant-numeric: tabular-nums; white-space: nowrap; }
-      .hist-headline-v small { font-size: .45em; color: var(--text-muted); font-weight: var(--fw-bold); }
+      .hist-headline-v small { font-size: .45em; color: var(--text-secondary); font-weight: var(--fw-bold); }
       .hist-headline-v i { font-size: .5em; vertical-align: .3em; }
       .hist-headline-lohi { display: flex; flex-direction: column; align-items: flex-end; gap: var(--space-1); }
     </style>
@@ -100,7 +101,7 @@ function renderMulti(items, title, hours, t) {
       const accent = TREND_ACCENT[it.trend] || TREND_ACCENT.flat;
       const ph = TREND_ICON[it.trend] || TREND_ICON.flat;
       const unit = it.unit
-        ? `<small style="font-size:.65em;color:var(--text-muted);font-weight:var(--fw-semi)"> ${escapeHtml(it.unit)}</small>`
+        ? `<small style="font-size:var(--fs-label);color:var(--text-secondary);font-weight:var(--fw-semi)"> ${escapeHtml(it.unit)}</small>`
         : "";
       return `
       <div class="list-row ${i % 2 ? "is-zebra" : ""}">
@@ -168,8 +169,8 @@ export default function render(shadow, ctx) {
       <style>
         .hist-frag-value { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%; gap: var(--space-1); }
         .hist-frag-value .v { font-size: clamp(1.8em, 26cqmin, 6em); font-weight: var(--fw-black); line-height: 1; color: ${accent}; font-variant-numeric: tabular-nums; }
-        .hist-frag-value .v small { font-size: .38em; color: var(--text-muted); font-weight: var(--fw-bold); }
-        .hist-frag-value .lo-hi { display: flex; gap: var(--space-3); font-size: var(--fs-caption); font-weight: var(--fw-bold); color: var(--text-muted); text-transform: uppercase; letter-spacing: var(--ls-label); }
+        .hist-frag-value .v small { font-size: .38em; color: var(--text-secondary); font-weight: var(--fw-bold); }
+        .hist-frag-value .lo-hi { display: flex; gap: var(--space-3); font-size: var(--fs-caption); font-weight: var(--fw-bold); color: var(--text-secondary); text-transform: var(--label-transform, uppercase); letter-spacing: var(--ls-label); }
       </style>
       <div class="w" data-widget="ha_history"><div class="w-body hist-frag-value">
         <span class="v">${escapeHtml(it.current)}${it.unit ? `<small> ${escapeHtml(it.unit)}</small>` : ""} <i class="ph-bold ${ph}" style="color:${accent};font-size:.42em;vertical-align:.35em"></i></span>
@@ -191,7 +192,7 @@ export default function render(shadow, ctx) {
   }
   shadow.innerHTML = `
     ${css}
-    <div class="w" data-widget="ha_history">${body}</div>`;
+    <div class="w${ctx?.cell?.style === "bento" ? " bento readings" : ""}" data-widget="ha_history">${body}</div>`;
 
   if (items.length === 1) {
     const item = items[0];

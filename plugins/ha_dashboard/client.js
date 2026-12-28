@@ -21,7 +21,7 @@ export default function render(shadow, ctx) {
       ${css}
       <div class="w" data-widget="ha_dashboard">
         <div class="w-title"><i class="ph-bold ph-warning-circle"></i><h3>${escapeHtml(title)}</h3></div>
-        <div class="w-body"><p class="u-muted">${escapeHtml(data.error)}</p></div>
+        <div class="w-body"><p class="u-secondary" style="overflow-wrap:anywhere">${escapeHtml(data.error)}</p></div>
       </div>`;
     return;
   }
@@ -34,9 +34,10 @@ export default function render(shadow, ctx) {
       <style>
         .pending { width:100%; height:100%; display:flex; flex-direction:column;
                    align-items:center; justify-content:center; gap:var(--space-2);
-                   color:var(--text-muted); text-align:center; padding:var(--space-3); box-sizing:border-box; }
-        .pending i { font-size:2.4em; }
-        .pending .path { font-family:var(--font-mono, monospace); font-size:.85em; }
+                   color:var(--text-primary); font-size:var(--w-font-base); text-align:center; padding:var(--space-3); box-sizing:border-box; }
+        .pending i { font-size:var(--icon-lg); }
+        .pending .path { font-family:var(--font-mono, monospace); font-size:var(--fs-label);
+                         color:var(--text-secondary); max-width:100%; overflow-wrap:anywhere; }
       </style>
       <div class="pending" data-widget="ha_dashboard">
         <i class="ph-bold ph-layout"></i>

@@ -308,5 +308,5 @@ export default function render(shadow, ctx) {
   shadow.innerHTML = `
     ${css}
     <style>${layout}</style>
-    <div class="w" data-widget="ha_sensor">${body}</div>`;
+    <div class="w${ctx?.cell?.style === "bento" ? " bento readings" : ""}" data-widget="ha_sensor">${body}</div>`;
 }

@@ -46,6 +46,13 @@
       "choices_from": "entity"
     },
     {
+      "name": "solar_first",
+      "type": "boolean",
+      "label": "Lead with solar production",
+      "default": false,
+      "help": "Show solar power in large type with labelled readings for the house, battery and grid. Leave off for the flow diagram."
+    },
+    {
       "name": "solar_today_entity",
       "type": "select",
       "label": "Solar energy today",

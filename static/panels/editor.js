@@ -783,6 +783,7 @@
         w: e.w,
         h: e.h,
         size: resolveSize(e.w, e.h),
+        style: S.doc.style || "bento",
         plugin: e.widget,
         plugin_id: e.widget,
         options: e.options || {},
@@ -2037,7 +2038,7 @@
   function applyAppearance() {
     if (!artboard || !S.doc) return;
     artboard.setAttribute("data-theme", S.doc.theme || "light");
-    artboard.setAttribute("data-style", S.doc.style || "standard");
+    artboard.setAttribute("data-style", S.doc.style || "bento");
     var fam = fontFamily(S.doc.font);
     artboard.style.setProperty("--font-family", fam);
     artboard.style.fontFamily = fam;

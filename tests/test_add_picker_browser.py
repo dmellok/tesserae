@@ -320,6 +320,9 @@ def test_one_already_in_the_lineup_is_listed_but_cannot_be_added(
         taken = dlg.locator('[data-add="clock"]')
         assert taken.get_attribute("aria-disabled") == "true"
         assert "Already in this lineup" in taken.inner_text()
+        # Below the fold of the list: a forced click does not scroll to it, and
+        # a click outside the dialog would close the picker.
+        taken.scroll_into_view_if_needed()
         taken.click(force=True)  # aria-disabled: Playwright would wait for it
         assert dlg.locator("[data-add-confirm]").is_disabled()
         # On another display: listed apart, with a note; Add asks to bind first.

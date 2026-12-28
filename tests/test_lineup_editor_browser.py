@@ -1988,6 +1988,8 @@ def test_the_item_control_says_rotate_items_and_show_chosen(real: tuple[str, Fla
             "Applies to this dashboard in every lineup."
             in page.locator("#dashboard-sidebar").inner_text()
         )
+        # The items arrive after the panel opens: wait for the chosen one.
+        page.locator(".ds-pin[aria-pressed=true] .ds-item-check").first.wait_for()
         assert page.locator(".ds-pin[aria-pressed=true] .ds-item-check").count() == 1
         # The panel's wording matches the two choices, and its gear opens the dashboard editor.
         text = page.locator("#dashboard-sidebar").inner_text()

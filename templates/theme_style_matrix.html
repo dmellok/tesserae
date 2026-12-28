@@ -1,6 +1,6 @@
 {# Dev-only theme × style coverage matrix.
 
-   One widget rendered into 171 cells (19 themes × 9 styles). Iframes are
+   One widget rendered into one cell per theme and style pair. Iframes are
    lazy-loaded so the page stays light until you scroll a row into view -
    browsers won't issue the request for an off-screen iframe with
    loading="lazy". Sticky header row + sticky left column let you scroll
@@ -228,7 +228,7 @@
   </form>
 
   <div class="spacer"></div>
-  <p class="lede">19 themes × 9 styles = <strong>171 combos</strong> · {{ cell_w }} × {{ cell_h }} per cell · lazy-loaded</p>
+  <p class="lede">{{ themes|length }} themes × {{ styles|length }} styles = <strong>{{ themes|length * styles|length }} combos</strong> · {{ cell_w }} × {{ cell_h }} per cell · lazy-loaded</p>
   <a class="open-link" href="{{ url_for('composer.test_widget_gallery') }}">↗ Widget gallery</a>
 </header>
 

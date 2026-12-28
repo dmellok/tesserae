@@ -33,10 +33,18 @@ An archetype is a ready-made body layout. Choose one to match your data:
 | `list-body` | Six rows of "thing → value" |
 | `chart-body` | A trend over time |
 
-Don't build your own body layout. Archetypes handle font sizes, gaps, and zoom
+Use the shared body layouts for data widgets. They handle font sizes, gaps, and zoom
 so widgets stay consistent side by side.
 
 Full class reference + markup in [`spectra-widgets.css`](https://github.com/dmellok/tesserae/blob/main/static/style/spectra-widgets.css).
+
+### Full-panel artwork
+
+When the artwork is the whole widget, keep the `.w` shell and compose the
+scene freely inside it. You can draw edge to edge and skip the title bar
+and body layout. Size the scene to the cell and check it at every supported
+size and zoom. Captions and labels still use the type and spacing tokens.
+Keep them legible against the artwork on both mono and colour panels.
 
 ---
 
@@ -47,7 +55,7 @@ Set theme and style on `<body>`. Either can be overridden per cell:
 | Axis | Attribute | Controls | Shipped |
 |---|---|---|---|
 | **Theme** | `data-theme` | colour only (surfaces, text, accents) | 9 Light + 2 Dark + 3 Movement = 14 bundled (more in the catalog) |
-| **Style** | `data-style` | typography / scale / density / shape (never colour) | 6 neutral + 3 movement = 9 |
+| **Style** | `data-style` | typography / scale / density / shape (never colour) | 7 neutral + 3 movement = 10 |
 
 Any theme works with any style. Users choose a `(theme, style)` pair for the page.
 
@@ -55,7 +63,20 @@ Don't hardcode fonts, edge weight, text-transform, or pill shape.
 Use CSS custom properties so a switch from Mono to Display repaints the widget automatically.
 
 Start the dev server and open `/_test/matrix`.
-It shows one widget across 9 themes × 9 styles (81 combinations).
+It shows one widget across the bundled themes and styles.
+
+### Bento
+
+New dashboards start in Bento. Cells inherit the page style unless you
+override it. Saved dashboards without a style keep Standard.
+
+Read `ctx.cell.style` when the markup changes. Add `bento` to `.w` and
+use `readings` for name/value pairs, `stories` for headlines or `tasks`
+for a checklist. Keep the user's order unless they pick a featured item.
+Use flat fills, skip gradients and check the labels on six inks and mono.
+
+These ink-first rules also guide the design of Phoenix, a planned rendering
+engine that would draw components directly in the panel's palette.
 
 ---
 
@@ -80,7 +101,7 @@ Use `.w-title` for every widget title. Follow these rules:
 1. The title scales with the panel base. Changing `--c-zoom` grows the body
    while the title keeps its physical size.
 
-2. Follow `--label-transform`: Editorial uses sentence case; other styles use uppercase.
+2. Follow `--label-transform`: Bento and Editorial use sentence case. Other styles use uppercase.
    `.w-title h3` handles this. For custom labels beside the title,
    use `text-transform: var(--label-transform, uppercase)`.
 

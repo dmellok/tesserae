@@ -11,16 +11,14 @@ function escapeHtml(s) {
   }[c]));
 }
 
-// State-vocab → accent. Same palette as before:
+// State vocabulary → accent:
 //   on / open / playing / home → live teal (accent-4)
-//   off / closed / idle        → muted
 //   missing / unavailable      → terracotta (accent-1)
 //   anything else (numeric / named) → text-secondary
 function statusAccent(status) {
   if (!status) return "var(--text-secondary)";
   const s = String(status).toLowerCase();
   if (["on", "open", "playing", "home"].includes(s)) return "var(--accent-4)";
-  if (["off", "closed", "idle"].includes(s)) return "var(--text-muted)";
   if (["missing", "unavailable", "unknown"].includes(s)) return "var(--accent-1)";
   return "var(--text-secondary)";
 }
@@ -106,7 +104,12 @@ export default function render(shadow, ctx) {
     return;
   }
 
-  const items = data.items;
+  const bento = ctx?.cell?.style === "bento";
+  const items = data.items.slice();
+  const hero = data.hero_index;
+  if (bento && Number.isInteger(hero) && hero > 0 && hero < items.length) {
+    items.unshift(items.splice(hero, 1)[0]);
+  }
   const labels = stateLabelKeys(t);
   // Visibility toggles from the server payload; default on so cells
   // saved before the options existed keep their title / names.
@@ -125,6 +128,12 @@ export default function render(shadow, ctx) {
 
   const rows = items.map((it, i) => {
     const accent = statusAccent(it.status);
+    const row = bento ? "list-row" : `entity-row ${i % 2 ? "is-zebra" : ""}`;
+    const value = stateLabel(it, labels);
+    const tileStyle = bento
+      ? ` style="--state-ink:${accent};--reading-length:${String(value).length || 1}"`
+      : "";
+    const ink = bento ? "var(--item-ink)" : accent;
     const ago = showLastUpdated ? changeAgo(it.last_changed, t) : null;
     const changedClass = ago ? " is-changed" : "";
     const changeBadge = ago
@@ -133,13 +142,13 @@ export default function render(shadow, ctx) {
         </span>`
       : "";
     return `
-      <div class="entity-row ${i % 2 ? "is-zebra" : ""}${changedClass}">
+      <div class="${row}${changedClass}"${tileStyle}>
         <div class="list-lead entity-row-lead">
-          <i class="ph-bold ph-${escapeHtml(it.icon || "circle")}" style="color:${accent}"></i>
+          <i class="ph-bold ph-${escapeHtml(it.icon || "circle")}" style="color:${ink}"></i>
           ${showNames ? `<span class="list-title">${escapeHtml(it.name)}</span>` : ""}
           ${changeBadge}
         </div>
-        <span class="list-meta" style="color:${accent}">${escapeHtml(stateLabel(it, labels))}</span>
+        <span class="list-meta" style="color:${ink}">${escapeHtml(value)}</span>
       </div>`;
   }).join("");
 
@@ -175,22 +184,33 @@ export default function render(shadow, ctx) {
       text-overflow: ellipsis;
       white-space: nowrap;
     }
+    .entity-row .list-meta {
+      flex: 0 0 auto;
+      max-width: ${showNames ? "55%" : "85%"};
+      overflow: hidden;
+      text-overflow: ellipsis;
+      font-variant-numeric: tabular-nums;
+    }
     .entity-change-badge {
       display: inline-flex;
       align-items: center;
       gap: 3px;
       padding: 1px var(--space-1);
       border-radius: 999px;
-      background: color-mix(in oklab, var(--accent-4) 14%, var(--surface));
-      color: var(--accent-4);
+      background: var(--accent-4-soft);
+      color: var(--text-primary);
       font-size: var(--fs-caption);
       font-weight: var(--fw-bold);
       letter-spacing: var(--ls-label);
-      text-transform: uppercase;
+      text-transform: var(--label-transform, uppercase);
       flex: 0 0 auto;
     }
+    .bento .entity-change-badge { font-size: max(10px, 0.7em); }
     @container (max-width: 320px) {
-      .entity-change-badge { display: none; }
+      .w:not(.bento) .entity-change-badge { display: none; }
+    }
+    @container bento (max-width: 279px) {
+      .bento .entity-change-badge { display: none; }
     }
   `;
 
@@ -209,8 +229,8 @@ export default function render(shadow, ctx) {
   shadow.innerHTML = `
     ${css}
     <style>${layout}</style>
-    <div class="w" data-widget="ha_entities">
+    <div class="w${bento ? " bento" : ""}" data-widget="ha_entities">
       ${titleRow}
-      <div class="w-body list-body">${rows}</div>
+      <div class="w-body list-body entity-tiles">${rows}</div>
     </div>`;
 }

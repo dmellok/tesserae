@@ -1,11 +1,5 @@
-// ha_media, Spectra image archetype. Album art lives in two
-// layers: a blurred-bleed backdrop that fills the body, and the
-// crisp hero on top. The meta lockup sits below with title +
-// artist, the progress bar carries elapsed / remaining stamps, and
-// a static SVG audio-waveform deterministically derived from the
-// track title sits underneath the bar (e-ink can't show a live
-// waveform anyway, but a stable per-track waveform-glyph reads as
-// "this is the song" + decorative texture in one element).
+// Album art with an optional blurred backdrop. Show progress only
+// when the player reports both a position and a duration.
 
 function escapeHtml(s) {
   return String(s ?? "").replace(/[&<>"']/g, (c) => ({
@@ -57,75 +51,12 @@ function fmtMmSs(seconds) {
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
 }
 
-// Stable seeded PRNG so the same string always produces the same
-// waveform glyph. Implements xmur3 + sfc32, small, fast, good enough
-// for visual jitter.
-function seededRand(seedStr) {
-  let h = 1779033703 ^ String(seedStr || "").length;
-  for (let i = 0; i < String(seedStr || "").length; i++) {
-    h = Math.imul(h ^ String(seedStr).charCodeAt(i), 3432918353);
-    h = (h << 13) | (h >>> 19);
-  }
-  let a = h >>> 0;
-  let b = (h ^ 0x9e3779b9) >>> 0;
-  let c = (h ^ 0x243f6a88) >>> 0;
-  let d = (h ^ 0xb7e15162) >>> 0;
-  return function () {
-    a |= 0; b |= 0; c |= 0; d |= 0;
-    const t = (((a + b) | 0) + d) | 0;
-    d = (d + 1) | 0;
-    a = b ^ (b >>> 9);
-    b = (c + (c << 3)) | 0;
-    c = (c << 21) | (c >>> 11);
-    c = (c + t) | 0;
-    return (t >>> 0) / 4294967296;
-  };
-}
-
-// Audio waveform glyph. Deterministic per track title: 56 vertical
-// bars whose heights are seeded from the seed string. The portion
-// to the left of the play cursor (positionPct) renders in the
-// state accent at full opacity; the portion to the right renders
-// at 28% so the elapsed-vs-remaining boundary reads visually.
-function waveformSvg({ seed, positionPct, accent }) {
-  const W = 280;
-  const H = 36;
-  const bars = 56;
-  const gap = 1.5;
-  const barW = (W - gap * (bars - 1)) / bars;
-  const rng = seededRand(seed || "ha_media");
-  const filledTo = Math.max(0, Math.min(bars, Math.round((positionPct / 100) * bars)));
-  const cells = [];
-  for (let i = 0; i < bars; i++) {
-    // Each bar gets two stacked random values + a mid-band bias so
-    // the silhouette reads as "audio waveform" rather than "barcode".
-    const a = rng();
-    const b = rng();
-    const mag = 0.3 + Math.abs(a - 0.5) * 1.4 + Math.abs(b - 0.5) * 0.6;
-    const norm = Math.max(0.15, Math.min(1, mag));
-    const barH = norm * H;
-    const x = i * (barW + gap);
-    const y = (H - barH) / 2;
-    const elapsed = i < filledTo;
-    cells.push(`
-      <rect x="${x.toFixed(2)}" y="${y.toFixed(2)}"
-            width="${barW.toFixed(2)}" height="${barH.toFixed(2)}"
-            rx="${(barW / 2).toFixed(2)}"
-            fill="${accent}" opacity="${elapsed ? 1 : 0.3}"/>`);
-  }
-  return `
-    <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"
-         width="100%" height="100%" aria-hidden="true">
-      ${cells.join("")}
-    </svg>`;
-}
-
 export default function render(shadow, ctx) {
   const data = ctx?.data ?? {};
   const opts = ctx?.cell?.options || {};
   const showProgress = opts.show_progress !== false;
   const showBleed = opts.show_art_bleed !== false;
-  const showWaveform = opts.show_waveform !== false;
+  const bento = ctx?.cell?.style === "bento";
   const t = ctx?.t || ((key, fallback) => fallback ?? key);
   const css = `<link rel="stylesheet" href="/static/style/spectra-widgets.css">`;
 
@@ -166,25 +97,17 @@ export default function render(shadow, ctx) {
   // tile so the album palette informs the whole cell, not just the
   // small hero square. Skipped when there's no art or the user has
   // turned it off.
-  const bleedLayer = (showBleed && art)
+  const bleedLayer = (!bento && showBleed && art)
     ? `<div class="media-bleed" aria-hidden="true">
         <img src="${escapeHtml(art)}" alt="">
       </div>`
     : "";
 
-  // Build the progress bar. We need this BEFORE building the waveform
-  // because the waveform's fill cursor uses position_pct.
   const hasProgress = Number.isFinite(data.position_pct)
     && Number.isFinite(data.media_position)
     && Number.isFinite(data.media_duration)
     && data.media_duration > 0;
   const positionPct = hasProgress ? Math.max(0, Math.min(100, data.position_pct)) : 0;
-
-  let waveform = "";
-  if (showWaveform && isPlaying) {
-    const seed = `${artist}|${album}|${title}` || name;
-    waveform = `<div class="media-waveform">${waveformSvg({ seed, positionPct, accent })}</div>`;
-  }
 
   let progressBar = "";
   if (showProgress && hasProgress) {
@@ -241,22 +164,12 @@ export default function render(shadow, ctx) {
       position: relative;
       z-index: 1;
     }
-    .media-waveform {
-      width: 100%;
-      height: 2.2em;
-      margin-bottom: var(--space-1);
-    }
-    .media-waveform svg {
-      width: 100%;
-      height: 100%;
-      display: block;
-    }
   `;
 
   shadow.innerHTML = `
     ${css}
     <style>${layout}</style>
-    <div class="w" data-widget="ha_media">
+    <div class="w${bento ? " bento" : ""}${bento && showBleed && art ? " art-edge" : ""}" data-widget="ha_media">
       ${bleedLayer}
       <div class="w-title">
         <i class="ph-bold ${ph}" style="color:${accent}"></i>
@@ -268,7 +181,6 @@ export default function render(shadow, ctx) {
         <div class="img-meta">
           <span class="title">${escapeHtml(metaTitle)}</span>
           <span class="sub">${escapeHtml(metaSub)}</span>
-          ${waveform}
           ${progressBar}
         </div>
       </div>
