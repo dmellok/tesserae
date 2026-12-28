@@ -1558,3 +1558,82 @@
     clockTime,
   };
 })();
+
+// The canvas drawer and dashboard editor both replace form fragments live.
+// A connected element picks up new fields without rebinding the whole page.
+if (window.customElements && !customElements.get("tesserae-map")) {
+  customElements.define(
+    "tesserae-map",
+    class extends HTMLElement {
+      connectedCallback() {
+        if (this.bound) return;
+        const storage = this.querySelector("input[type=hidden]");
+        if (!storage) return;
+        this.bound = true;
+        const pairs = this.querySelector("[data-pairs]");
+        const add = this.querySelector("[data-add-pair]");
+        const warning = this.querySelector('[role="alert"]');
+        const choices = JSON.parse(this.dataset.choices).filter((c) => c.value);
+        const sync = () => {
+          const map = Object.create(null);
+          let problem = "";
+          for (const row of pairs.children) {
+            const [key, value] = row.children;
+            const k = key.value.trim();
+            const error = !k ? "Enter a key." : k in map ? "Each key must be unique." : "";
+            key.setCustomValidity(error);
+            key.setAttribute("aria-invalid", String(!!error));
+            problem = problem || error;
+            map[k] = value.value;
+          }
+          warning.textContent = problem;
+          if (problem) return;
+          const encoded = JSON.stringify(map);
+          if (encoded === storage.value) return;
+          storage.value = encoded;
+          storage.dispatchEvent(new Event("change", { bubbles: true }));
+        };
+
+        const insert = (k, v) => {
+          const row = document.createElement("div");
+          const key = document.createElement(choices.length ? "select" : "input");
+          key.setAttribute("aria-label", "Key");
+          if (choices.length) {
+            key.add(new Option("Choose a key", ""));
+            for (const choice of choices) {
+              const option = new Option(choice.label, choice.value);
+              option.disabled = !!choice.disabled;
+              key.add(option);
+            }
+            if (k && !choices.some((c) => c.value === k)) key.add(new Option(k, k));
+          } else {
+            key.type = "text";
+            key.placeholder = "Key";
+          }
+          key.value = k;
+          const value = document.createElement("input");
+          value.type = "text";
+          value.placeholder = "Value";
+          value.setAttribute("aria-label", "Value");
+          value.value = v;
+          const remove = document.createElement("button");
+          remove.type = "button";
+          remove.className = "btn-ghost";
+          remove.textContent = "Remove";
+          remove.addEventListener("click", () => {
+            row.remove();
+            sync();
+            add.focus();
+          });
+          row.append(key, value, remove);
+          pairs.appendChild(row);
+          return key;
+        };
+        pairs.replaceChildren();
+        for (const [key, value] of Object.entries(JSON.parse(storage.value))) insert(key, value);
+        pairs.addEventListener("change", sync);
+        add.addEventListener("click", () => insert("", "").focus());
+      }
+    }
+  );
+}

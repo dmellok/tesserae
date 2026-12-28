@@ -794,6 +794,17 @@ macro here instead.
                                 placeholder=placeholder,
                                 variables=spec.get('variables', []),
                                 help=help_text) }}
+  {% elif ftype == 'map' %}
+    <tesserae-map class="field" role="group" aria-label="{{ label }}"
+                  data-choices="{{ spec.get('choices', [])|tojson|forceescape }}">
+      <span>{{ label }}</span>
+      <input type="hidden" id="{{ field_id }}" name="{{ name }}" {% if form %}form="{{ form }}"{% endif %}
+             value="{{ (value if value is mapping else {})|tojson|forceescape }}">
+      <div data-pairs></div>
+      <button type="button" class="btn-ghost" data-add-pair>Add entry</button>
+      <span role="alert" class="hint"></span>
+      {% if help_text %}<span class="hint">{{ help_text }}</span>{% endif %}
+    </tesserae-map>
   {% elif ftype == 'entity_overrides' %}
     {{ entity_overrides_field(field_id, name, label, value=value, help=help_text, formats=spec.get('formats', False)) }}
   {% elif ftype == 'location_search' %}

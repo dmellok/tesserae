@@ -173,3 +173,36 @@ def test_opens_for_an_invalid_field_and_for_a_link(tmp_path: Path, browser: Any)
     assert pg2.locator(_MORE).evaluate("(d) => d.open") is True
     assert pg2.locator('[name="opt_typeface"]').is_visible()
     ctx.close()
+
+
+def test_map_editor_preserves_values_until_keys_are_unique(tmp_path: Path, browser: Any) -> None:
+    import json
+
+    opts = [
+        {"name": "symbols", "type": "map", "label": "Symbols", "default": {"blue": "★"}},
+        {
+            "name": "feeds",
+            "type": "map",
+            "label": "Feeds",
+            "choices": [{"value": "work", "label": "Work"}],
+            "default": {"old": "○"},
+        },
+    ]
+    page = browser.new_page()
+    page.goto(_page(tmp_path, opts, "map").as_uri())
+    first, second = page.locator("tesserae-map").all()
+    first.get_by_text("Add entry").click()
+    key = first.get_by_label("Key", exact=True).last
+    key.fill("blue")
+    first.get_by_label("Value", exact=True).last.fill("💼")
+    key.focus()
+    assert "unique" in first.get_by_role("alert").inner_text()
+    assert json.loads(page.evaluate(_FORM_JS)["opt_symbols"]) == {"blue": "★"}
+    key.fill(" green ")
+    key.blur()
+    assert json.loads(page.evaluate(_FORM_JS)["opt_symbols"]) == {"blue": "★", "green": "💼"}
+    second.locator("select").select_option("work")
+    assert json.loads(page.evaluate(_FORM_JS)["opt_feeds"]) == {"work": "○"}
+    second.get_by_text("Remove").click()
+    assert json.loads(page.evaluate(_FORM_JS)["opt_feeds"]) == {}
+    page.close()

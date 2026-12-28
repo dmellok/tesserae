@@ -117,7 +117,7 @@ Lowercase `[a-z0-9_]` is a convention, not a requirement. Name it
     Types: `string`, `textarea`, `number`, `slider`,
     `select` (needs `choices` OR `choices_from`), `multiselect` (same),
     `boolean`, `color`, `location_search`, plus the special-purpose
-    `variables_textarea` and `entity_overrides`.
+    `variables_textarea`, `map` and `entity_overrides`.
 
     Don't ship a `variant` option for visual direction. Page-level `data-style` controls shapes across widgets.
     For layout choices such as `stack` vs `side`, use an option named `layout` with values that describe the shape.
@@ -273,6 +273,25 @@ Lowercase `[a-z0-9_]` is a convention, not a requirement. Name it
   ```
 
 Full schema: [`schema/plugin.schema.json`](https://github.com/dmellok/tesserae/blob/main/schema/plugin.schema.json).
+
+### Key/value options
+
+Use `map` to let people add and remove text pairs in the dashboard or canvas editor.
+
+```json
+{
+  "name": "colour_symbols",
+  "type": "map",
+  "label": "Colour symbols",
+  "default": {},
+  "choices": [{"value": "#0000ff", "label": "Blue"}]
+}
+```
+
+Without `choices` the key is a text input. Static choices or `choices_from` supply a dropdown.
+Previously saved keys remain editable when the choices change. The editor trims keys,
+rejects empty or duplicate keys and passes a JSON object of strings to the widget.
+An empty object clears overrides. Validate any widget-specific rules when reading options.
 
 ### Dynamic cell-option choices, `choices_from`
 
