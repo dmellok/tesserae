@@ -50,18 +50,100 @@ export default function render(shadow, ctx) {
     return;
   }
 
-  const src = escapeHtml(data.url);
-  const alt = escapeHtml(data.filename || "");
-  const backdrop = scale === "blurred"
-    ? `<img src="${src}" alt="" aria-hidden="true" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;filter:blur(18px);transform:scale(1.1);">`
-    : "";
+  const paired = ["row", "column"].includes(data.pair_layout)
+    && data.pair_primary_url && data.pair_mate_url;
+  const row = data.pair_layout === "row";
+  const gap = Math.min(100, Math.max(0, Number(data.pair_gap ?? opts.pair_gap ?? 2) || 0));
+  const divider = opts.pair_divider === "black" ? "#000"
+    : opts.pair_divider === "white" ? "#fff" : "var(--surface-sunken)";
+  const photo = (url, filename) => {
+    const src = escapeHtml(url);
+    const alt = escapeHtml(filename);
+    return `<div class="pg-photo">
+      ${scale === "blurred" ? `<img src="${src}" alt="" aria-hidden="true" class="pg-blur">` : ""}
+      <img class="pg-image" src="${src}" alt="${alt}" style="object-fit:${objectFit};">
+      ${showFilename && filename ? `<div class="img-overlay"><span class="sub">${alt}</span></div>` : ""}
+    </div>`;
+  };
   shadow.innerHTML = `
     ${css}
+    <style>
+      .pg-photos {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        flex-direction: ${row ? "row" : "column"};
+      }
+      .pg-photos.paired {
+        --pair-gap: min(calc(${gap}px / var(--c-zoom, 1)), 50%);
+        gap: var(--pair-gap);
+      }
+      .pg-photos.paired::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        margin: auto;
+        width: ${row ? "var(--pair-gap)" : "100%"};
+        height: ${row ? "100%" : "var(--pair-gap)"};
+        background: ${divider};
+        pointer-events: none;
+      }
+      .pg-photo { position: relative; overflow: hidden; flex: 1; min-width: 0; min-height: 0; }
+      .pg-photo img { position: relative; width: 100%; height: 100%; display: block; }
+      .pg-photo .pg-blur {
+        position: absolute;
+        inset: 0;
+        object-fit: cover;
+        filter: blur(18px);
+        transform: scale(1.1);
+      }
+    </style>
     <div class="w is-bleed" data-widget="picture_gallery" data-scale="${scale}" style="overflow:hidden;">
-      ${backdrop}
-      <img src="${src}" alt="${alt}" style="position:relative;object-fit:${objectFit};">
-      ${showFilename && data.filename
-        ? `<div class="img-overlay"><span class="sub">${escapeHtml(data.filename)}</span></div>`
-        : ""}
+      <div class="pg-photos${paired ? " paired" : ""}">
+        ${photo(paired ? data.pair_primary_url : data.url, data.filename)}
+        ${paired ? photo(data.pair_mate_url, data.pair_filename) : ""}
+      </div>
     </div>`;
+
+  if (paired) {
+    const panes = shadow.querySelector(".pg-photos");
+    const primary = panes.firstElementChild;
+    // The composer waits for render, then checks only images in the DOM.
+    // Include a survivor's off-screen upgrade in that wait, with a limit.
+    const showPair = async () => {
+      // Changing a pane's source during decode rejects that decode, so let
+      // both settle before upgrading either photo to the full cell.
+      await Promise.all([...panes.children].map(async (tile) => {
+        try {
+          await tile.querySelector(".pg-image").decode();
+        } catch {
+          tile.remove();
+        }
+      }));
+      if (!shadow.contains(panes) || panes.childElementCount === 2) return;
+      panes.classList.remove("paired");
+      const survivor = panes.firstElementChild;
+      if (!survivor) {
+        panes.className = "bleed-empty";
+        panes.textContent = t("no_images", "No images.");
+        return;
+      }
+      // Keep the pane rendition if the full-size request fails.
+      const url = survivor === primary ? data.url : data.pair_mate_full_url;
+      if (!url) return;
+      const full = new Image();
+      full.src = url;
+      try {
+        await full.decode();
+      } catch {
+        return;
+      }
+      if (!shadow.contains(survivor)) return;
+      for (const img of survivor.querySelectorAll("img")) img.src = url;
+    };
+    return Promise.race([
+      showPair(),
+      new Promise((resolve) => setTimeout(resolve, 5000)),
+    ]);
+  }
 }
