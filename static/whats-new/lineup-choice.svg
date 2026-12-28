@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300" width="480" height="300" role="img" aria-label="Two lineups scheduled for 8 am">
+  <title>Two lineups scheduled for 8 am</title>
+  <rect width="480" height="300" fill="#f1ece1"/>
+  <g font-family="Helvetica, Arial, sans-serif" font-weight="700" stroke-linecap="round" stroke-linejoin="round">
+    <text x="26" y="47" font-size="24" fill="#101216">8:00 am</text>
+    <text x="451" y="47" font-size="16" text-anchor="end" fill="#55585c">Priority</text>
+    <rect x="24" y="66" width="432" height="94" rx="15" fill="#101216"/>
+    <circle cx="73" cy="113" r="24" fill="#00de9d"/>
+    <path d="M62 114l7 7 15-17" fill="none" stroke="#101216" stroke-width="5"/>
+    <text x="116" y="121" font-size="24" fill="#fffdf8">Commute</text>
+    <text x="409" y="125" font-size="34" text-anchor="middle" fill="#00de9d">5</text>
+    <rect x="24" y="177" width="432" height="94" rx="15" fill="#fffdf8"/>
+    <circle cx="73" cy="224" r="22" fill="none" stroke="#acaaa4" stroke-width="3"/>
+    <text x="116" y="232" font-size="24" fill="#34373c">Weather</text>
+    <text x="409" y="236" font-size="34" text-anchor="middle" fill="#34373c">1</text>
+  </g>
+</svg>

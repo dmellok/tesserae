@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300" width="480" height="300" role="img" aria-label="Two portrait photos in a wide frame">
+  <title>Two portrait photos in a wide frame</title>
+  <rect width="480" height="300" fill="#f1ece1"/>
+  <g font-family="Helvetica, Arial, sans-serif" font-weight="700" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="20" y="18" width="440" height="264" rx="16" fill="#101216"/>
+    <path fill="#b4dae3" d="M34 32h200v236H34z"/>
+    <circle cx="88" cy="87" r="32" fill="#fffdf8"/>
+    <path fill="#497086" d="M34 177l54-51 23 30 59-86 64 100v98H34z"/>
+    <path fill="#fffdf8" d="M135 121l35-51 31 49-22-14-9 14-12-13z"/>
+    <path fill="#174956" d="M34 178l97 39 103-69v120H34z"/>
+    <path fill="#227765" d="M34 244l80-25 120 37v12H34z"/>
+    <path fill="#ffaf80" d="M246 32h200v236H246z"/>
+    <circle cx="365" cy="117" r="42" fill="#ffe76b"/>
+    <path fill="#23797c" d="M246 149h200v119H246z"/>
+    <path d="M337 159h56m-41 11h29m-36 12h19" stroke="#ffdf91" stroke-width="5"/>
+    <path d="M246 164q53 61 124 62t76 17v25H246z" fill="#f5d0a1"/>
+    <path d="M246 159q52 59 127 61 49 0 73 16" stroke="#fffdf8" stroke-width="5" fill="none"/>
+  </g>
+</svg>

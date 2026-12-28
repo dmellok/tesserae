@@ -110,6 +110,18 @@ def test_upgrade_from_0580_shows_the_studio_cards(app: Flask) -> None:
     ]
 
 
+def test_upgrade_from_0581_shows_only_the_new_cards(app: Flask) -> None:
+    store = _store(app)
+    store.patch_section("app", {whats_new.SEEN_KEY: "0.581.0"})
+    entries = whats_new.pending(store, "0.582.0")
+    assert [entry.key for entry in entries] == [
+        "widget-copy",
+        "lineup-choice",
+        "gtfs-saved",
+        "gallery-pair",
+    ]
+
+
 def test_switched_off_and_odd_versions_show_nothing(app: Flask) -> None:
     store = _store(app)
 

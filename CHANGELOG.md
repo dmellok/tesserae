@@ -6,6 +6,22 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+## [0.582.0], 2026-12-28
+
+### Dashboards and schedules
+
+- **Copy a widget** into an empty cell with **Copy from this dashboard**. The copy keeps the destination size and has its own settings (#816).
+- **Lineups** can overlap when their priorities differ. The higher number wins when sends coincide. Home Assistant’s **Lineup override** can select a single lineup for one display. Choose **(automatic)** to resume its regular schedule.
+- **Control panels** have their own library with interactive previews and schedules. Expand the dashboard and display lists in the sidebar to jump straight to an item.
+- Set **Label px** on a button to keep the text size steady when resizing it. Set it to zero to restore automatic sizing (#791).
+- Widgets can offer editable key and value pairs. Calendar Schedule 0.15.0 uses these to map colours to symbols (#223).
+- A new community guide index collects how-to articles (#602).
+
+### Displays
+
+- The Samsung EM32DX has an optional **Vivid photo** preset in **Calibration → Tone & dither**. It increases saturation and contrast across the display. Choose **Neutral** to reset them (#822).
+- With firmware **1.77.0**, the reTerminal Sticky can wake only on a button press, skip the empty SD slot check and play a short Home Assistant alert. You can also turn off the status LED on reTerminal E1001–E1004 and PaperMono.
+
 ### PicPak
 
 - Compatible PicPak displays can now use experimental **Chroma 16 · Photo (~30 s)** in Calibration. Choose Profile A (default), B or C and adjust exposure, contrast and saturation per device. Save settings without refreshing the screen, or use **Send to panel** to try palette swatches or the last sent image. Firmware 0.9.21 also syncs Native, 5 s, 10 s and Chroma 16 with the setup portal.
@@ -21,6 +37,8 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ### Fixed
 
+- Explicit **Send** and **History → Resend** requests can repeat the same picture on Fraimic and Samsung Frame. Automatic sends still skip duplicates and TV in-use checks still apply (#809).
+- Creating a lineup now saves its priority. The schedule editor also accepts overlaps at different priorities.
 - A touch slider with a structured Home Assistant action now sends the reported number, including zero, in place of `{value}` in service data (#778).
 
 ## [0.581.0], 2026-12-27

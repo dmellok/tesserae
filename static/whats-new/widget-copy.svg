@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300" width="480" height="300" role="img" aria-label="Copy a widget into a smaller cell">
+  <title>Copy a widget into a smaller cell</title>
+  <rect width="480" height="300" fill="#f1ece1"/>
+  <g font-family="Helvetica, Arial, sans-serif" font-weight="700" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="23" y="36" width="434" height="228" rx="22" fill="#101216"/>
+    <rect x="39" y="52" width="231" height="196" rx="13" fill="#24282e"/>
+    <text x="60" y="85" font-size="18" fill="#fffdf8">Living room</text>
+    <text x="56" y="161" font-size="64" fill="#fffdf8">21°</text>
+    <path d="M61 219L89 203 111 208 137 181 168 194 197 181 217 185 245 165" stroke="#00de9d" stroke-width="5" fill="none"/>
+    <rect x="286" y="52" width="154" height="84" rx="13" fill="#24282e" stroke="#00de9d" stroke-width="3"/>
+    <text x="300" y="79" font-size="15" fill="#fffdf8">Living room</text>
+    <text x="300" y="120" font-size="37" fill="#fffdf8">21°</text>
+    <path d="M369 117L384 109 395 112 407 99 424 102" stroke="#00de9d" stroke-width="3" fill="none"/>
+    <rect x="286" y="151" width="154" height="97" rx="13" fill="#24282e"/>
+    <path d="M350 199h26m-13-13v26" stroke="#80858e" stroke-width="4"/>
+    <path d="M188 130q34-38 78-37m-15-13 16 13-16 13" stroke="#f5d400" fill="none" stroke-width="5"/>
+  </g>
+</svg>

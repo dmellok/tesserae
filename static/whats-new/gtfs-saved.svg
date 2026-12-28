@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300" width="480" height="300" role="img" aria-label="Saved stops along a route">
+  <title>Saved stops along a route</title>
+  <rect width="480" height="300" fill="#f1ece1"/>
+  <g font-family="Helvetica, Arial, sans-serif" font-weight="700" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="26" y="24" width="428" height="252" rx="20" fill="#101216"/>
+    <path d="M85 24v106q0 20 20 20h80q20 0 20 20v106" stroke="#00de9d" fill="none" stroke-width="10"/>
+    <g fill="#fffdf8" stroke="#101216" stroke-width="6">
+      <circle cx="85" cy="82" r="17"/>
+      <circle cx="205" cy="219" r="17"/>
+    </g>
+    <g fill="#fffdf8" font-size="27">
+      <text x="125" y="80">Home</text>
+      <text x="245" y="217">Office</text>
+    </g>
+    <g font-size="16" fill="#c5c9d1">
+      <text x="125" y="106">4 min walk</text>
+      <text x="245" y="243">7 min walk</text>
+    </g>
+    <path d="M381 24v64l19-13 19 13V24Z" fill="#f5d400"/>
+  </g>
+</svg>

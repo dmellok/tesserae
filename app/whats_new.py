@@ -77,6 +77,63 @@ class Entry:
 # Newest release first; within a release, in the order they are shown.
 ENTRIES: tuple[Entry, ...] = (
     Entry(
+        version="0.582.0",
+        key="widget-copy",
+        tag="Dashboards",
+        title="Copy a widget into an empty cell",
+        body=(
+            "Choose a widget you’ve already set up. The copy fits the new cell. "
+            "Change its settings or point it at a different room without affecting the original."
+        ),
+        where="Dashboard editor → Empty cell → Copy from this dashboard",
+        image="widget-copy.svg",
+        alt="A temperature widget copied from a wide dashboard cell into a smaller one.",
+        endpoint="pages.library",
+        link="Open Dashboards",
+    ),
+    Entry(
+        version="0.582.0",
+        key="lineup-choice",
+        tag="Lineups",
+        title="Choose which lineup takes a turn",
+        body=(
+            "Give overlapping lineups different priorities. The higher number wins when "
+            "both sends are due together. In Home Assistant, use Lineup override to pick "
+            "one lineup for a display until you switch back to automatic."
+        ),
+        where="Lineups → Priority, or Home Assistant → Your display → Lineup override",
+        image="lineup-choice.svg",
+        alt="Two lineups are due at 8 am. The commute lineup wins with priority 5 over priority 1.",
+        endpoint="decks.index",
+        link="Open Lineups",
+    ),
+    Entry(
+        version="0.582.0",
+        key="gtfs-saved",
+        tag="Transit",
+        title="Save a stop once and reuse it",
+        body=(
+            "Give each stop a nickname, choose a direction and add your walking time. "
+            "Pick the stops you need on each dashboard or use every saved stop on that feed."
+        ),
+        where="Widgets → GTFS / GTFS-RT → GTFS Stop Finder",
+        image="gtfs-saved.svg",
+        alt="Saved transit stops called Home and Office along the same route.",
+    ),
+    Entry(
+        version="0.582.0",
+        key="gallery-pair",
+        tag="Photos",
+        title="Show two portraits side by side",
+        body=(
+            "Split view pairs portraits in a wide cell or stacks two landscapes in a tall one. "
+            "A photo that already fits the cell stays on its own."
+        ),
+        where="Picture, Gallery → Orientation → Split view",
+        image="gallery-pair.svg",
+        alt="Two portrait photos of mountains and a sunny beach sharing one wide display.",
+    ),
+    Entry(
         version="0.581.0",
         key="studio-room",
         tag="Home Assistant",
