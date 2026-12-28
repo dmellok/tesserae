@@ -6,6 +6,8 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+- Documentation: Add 'Mastering Scheduling' HOWTO
+
 ## [0.582.0], 2026-12-28
 
 ### Dashboards and schedules

@@ -6,6 +6,12 @@
 Bernhard Bablok shows how to put Munich departure times on a dashboard
 using the HTML snippet provided by the transit authority.
 
+## Mastering Scheduling
+
+[Mastering Scheduling](mastering-scheduling.md) from Bernhard Bablok
+walks through the various options Tesserae offers for planned and user
+driven updates.
+
 ## Share a guide
 
 Start with what the reader will build and include a screenshot of the

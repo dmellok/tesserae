@@ -169,5 +169,6 @@ nav:
   - How-tos:
       - Community guides: howtos/index.md
       - Embedded Transit Board: howtos/transit-board-embed.md
+      - Mastering Scheduling: howtos/mastering-scheduling.md
   - Privacy: privacy.md
   - Credits: credits.md
