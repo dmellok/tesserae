@@ -20,6 +20,12 @@
   "image_format": "bin",
   "notes_md": "Confirmed on real hardware running tesserae-device-firmware. If you flashed the reTerminal with TRMNL firmware instead of the tesserae-device-firmware build, use the (planned) `seeed_reterminal_e1004_trmnl` variant which routes through the TRMNL BYOS protocol + colour PNG renderer.",
   "config_schema_extends": {
+    "status_led_enabled": {
+      "type": "boolean",
+      "label": "Status LED",
+      "default": true,
+      "help": "Show boot and connection activity. Changes apply on the next wake after check-in with compatible firmware. Power and charging lights are independent."
+    },
     "beep_enabled": {
       "type": "boolean",
       "label": "Beep on interaction",

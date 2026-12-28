@@ -656,6 +656,9 @@ A device that sleeps gets it on its next timer wake.
 
 The status `config` block includes settings declared by the hardware kind:
 
+- `config.status_led_enabled` defaults to true on reTerminal E1001–E1004 and
+  PaperMono. Persist explicit boolean values for the next boot. A missing
+  field preserves the device setting. Power and charge indicators are independent.
 - On an opted-in Sticky (`config.ha_alert_enabled` is true), a top-level
   `buzzer_alert: true` in the status response requests one double beep at
   `config.beep_volume`. Never store or replay the command. Older clients

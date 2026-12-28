@@ -54,6 +54,12 @@
       "max": 60,
       "help": "Seconds to stay awake after a touch interaction so follow-up taps skip the deep-sleep wake latency (~2.7 s boot + WiFi on this board). 0 sleeps immediately. Only applies while touch input is enabled."
     },
+    "status_led_enabled": {
+      "type": "boolean",
+      "label": "Status LED",
+      "default": true,
+      "help": "Show boot and connection activity. Changes apply on the next wake after check-in with compatible firmware. Power and charging lights are independent."
+    },
     "beep_enabled": {
       "type": "boolean",
       "label": "Beep on interaction",
