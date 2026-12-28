@@ -97,7 +97,14 @@
         ic.style.fontSize = "22px";
         wrap.appendChild(ic);
       }
-      if (e.label) wrap.appendChild(span(e.label));
+      if (e.label) {
+        var label = span(e.label);
+        if (e.size > 0) {
+          label.style.cssText = "min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.1";
+          label.style.fontSize = Math.min(e.size, 200) + "px";
+        }
+        wrap.appendChild(label);
+      }
       return wrap;
     }
 

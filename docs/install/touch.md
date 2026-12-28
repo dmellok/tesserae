@@ -8,6 +8,16 @@ The screen reports your touch; Tesserae runs the action on the server.
 
 For a page the screen draws itself, so a tap answers at once, see [Control panels](control-panels.md).
 
+## Button label size
+
+Select a button on a freeform canvas and set **Label px** to a size up to
+200 pixels. Resizing the button keeps the text size fixed. Long labels
+end in an ellipsis, and a short box can clip a tall label.
+
+At zero the usual device or page font applies. With a custom size, Tesserae
+paints the button into the image. The tap action still works, but a bound
+button shows its state on the next render and loses immediate device feedback.
+
 ## Requirements
 
 1. A touchscreen. The Seeed reTerminal E1003 is the reference device.
