@@ -1,434 +1,189 @@
-<h1>
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/brand/wordmark-on-dark.svg">
-    <img src="docs/assets/brand/wordmark.svg" alt="Tesserae Server" height="56">
-  </picture>
-</h1>
-
-[![License](https://img.shields.io/badge/license-AGPL--3.0-blue?style=for-the-badge&logo=data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNTYgMjU2Ij48cmVjdCB3aWR0aD0iMjU2IiBoZWlnaHQ9IjI1NiIgZmlsbD0ibm9uZSIvPjxsaW5lIHgxPSIxMjgiIHkxPSI0MCIgeDI9IjEyOCIgeTI9IjIxNiIgZmlsbD0ibm9uZSIgc3Ryb2tlPSJjdXJyZW50Q29sb3IiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLXdpZHRoPSIxNiIvPjxsaW5lIHgxPSIxMDQiIHkxPSIyMTYiIHgyPSIxNTIiIHkyPSIyMTYiIGZpbGw9Im5vbmUiIHN0cm9rZT0iY3VycmVudENvbG9yIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHN0cm9rZS13aWR0aD0iMTYiLz48bGluZSB4MT0iNTYiIHkxPSI4OCIgeDI9IjIwMCIgeTI9IjU2IiBmaWxsPSJub25lIiBzdHJva2U9ImN1cnJlbnRDb2xvciIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBzdHJva2Utd2lkdGg9IjE2Ii8+PHBhdGggZD0iTTI0LDE2OGMwLDE3LjY3LDIwLDI0LDMyLDI0czMyLTYuMzMsMzItMjRMNTYsODhaIiBmaWxsPSJub25lIiBzdHJva2U9ImN1cnJlbnRDb2xvciIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBzdHJva2Utd2lkdGg9IjE2Ii8+PHBhdGggZD0iTTE2OCwxMzZjMCwxNy42NywyMCwyNCwzMiwyNHMzMi02LjMzLDMyLTI0TDIwMCw1NloiIGZpbGw9Im5vbmUiIHN0cm9rZT0iY3VycmVudENvbG9yIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHN0cm9rZS13aWR0aD0iMTYiLz48L3N2Zz4=&logoColor=white)](LICENSE)
-[![Latest release](https://img.shields.io/github/v/release/dmellok/tesserae?style=for-the-badge&logo=data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNTYgMjU2Ij48cmVjdCB3aWR0aD0iMjU2IiBoZWlnaHQ9IjI1NiIgZmlsbD0ibm9uZSIvPjxwYXRoIGQ9Ik00Mi4zNCwxMzguMzRBOCw4LDAsMCwxLDQwLDEzMi42OVY0MGg5Mi42OWE4LDgsMCwwLDEsNS42NSwyLjM0bDk5LjMyLDk5LjMyYTgsOCwwLDAsMSwwLDExLjMxTDE1MywyMzcuNjZhOCw4LDAsMCwxLTExLjMxLDBaIiBmaWxsPSJub25lIiBzdHJva2U9ImN1cnJlbnRDb2xvciIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBzdHJva2Utd2lkdGg9IjE2Ii8+PGNpcmNsZSBjeD0iODQiIGN5PSI4NCIgcj0iMTIiLz48L3N2Zz4=&logoColor=white&color=8B5CF6)](https://github.com/dmellok/tesserae/releases/latest)
-[![CI](https://img.shields.io/github/actions/workflow/status/dmellok/tesserae/ci.yml?branch=main&style=for-the-badge&label=ci&logo=data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNTYgMjU2Ij48cmVjdCB3aWR0aD0iMjU2IiBoZWlnaHQ9IjI1NiIgZmlsbD0ibm9uZSIvPjxwb2x5bGluZSBwb2ludHM9Ijg4IDEzNiAxMTIgMTYwIDE2OCAxMDQiIGZpbGw9Im5vbmUiIHN0cm9rZT0iY3VycmVudENvbG9yIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHN0cm9rZS13aWR0aD0iMTYiLz48Y2lyY2xlIGN4PSIxMjgiIGN5PSIxMjgiIHI9Ijk2IiBmaWxsPSJub25lIiBzdHJva2U9ImN1cnJlbnRDb2xvciIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBzdHJva2Utd2lkdGg9IjE2Ii8+PC9zdmc+&logoColor=white)](https://github.com/dmellok/tesserae/actions/workflows/ci.yml)
-[![GitHub Discussions](https://img.shields.io/github/discussions/dmellok/tesserae?style=for-the-badge&logo=data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNTYgMjU2Ij48cmVjdCB3aWR0aD0iMjU2IiBoZWlnaHQ9IjI1NiIgZmlsbD0ibm9uZSIvPjxwYXRoIGQ9Ik0zMi41LDEzOEE3Miw3MiwwLDEsMSw2MiwxNjcuNWwtMjcuNzYsOC4xNmE4LDgsMCwwLDEtOS45My05LjkzWiIgZmlsbD0ibm9uZSIgc3Ryb2tlPSJjdXJyZW50Q29sb3IiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLXdpZHRoPSIxNiIvPjxwYXRoIGQ9Ik0xNjMuOTQsODAuMTFBNzIsNzIsMCwwLDEsMjIzLjUsMTg2bDguMTYsMjcuNzZhOCw4LDAsMCwxLTkuOTMsOS45M0wxOTQsMjE1LjVBNzIuMDUsNzIuMDUsMCwwLDEsOTIuMDYsMTc1Ljg5IiBmaWxsPSJub25lIiBzdHJva2U9ImN1cnJlbnRDb2xvciIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBzdHJva2Utd2lkdGg9IjE2Ii8+PC9zdmc+&logoColor=white&label=discussions)](https://github.com/dmellok/tesserae/discussions)
-[![Codespaces](https://img.shields.io/badge/codespaces-launch-24292e?style=for-the-badge&logo=data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNTYgMjU2Ij48cmVjdCB3aWR0aD0iMjU2IiBoZWlnaHQ9IjI1NiIgZmlsbD0ibm9uZSIvPjxwYXRoIGQ9Ik0xMTIsMjA4SDcyQTU2LDU2LDAsMSwxLDg1LjkyLDk3Ljc0IiBmaWxsPSJub25lIiBzdHJva2U9ImN1cnJlbnRDb2xvciIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBzdHJva2Utd2lkdGg9IjE2Ii8+PHBvbHlsaW5lIHBvaW50cz0iMTIwIDE2MCAxNTIgMTI4IDE4NCAxNjAiIGZpbGw9Im5vbmUiIHN0cm9rZT0iY3VycmVudENvbG9yIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHN0cm9rZS13aWR0aD0iMTYiLz48bGluZSB4MT0iMTUyIiB5MT0iMjA4IiB4Mj0iMTUyIiB5Mj0iMTI4IiBmaWxsPSJub25lIiBzdHJva2U9ImN1cnJlbnRDb2xvciIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBzdHJva2Utd2lkdGg9IjE2Ii8+PHBhdGggZD0iTTgwLDEyOGE4MCw4MCwwLDEsMSwxMTIsNzMuMzQiIGZpbGw9Im5vbmUiIHN0cm9rZT0iY3VycmVudENvbG9yIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHN0cm9rZS13aWR0aD0iMTYiLz48L3N2Zz4=&logoColor=white)](https://codespaces.new/dmellok/tesserae?quickstart=1)
-[![Sponsor](https://img.shields.io/badge/sponsor-%E2%9D%A4-pink?style=for-the-badge&logo=data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNTYgMjU2Ij48cmVjdCB3aWR0aD0iMjU2IiBoZWlnaHQ9IjI1NiIgZmlsbD0ibm9uZSIvPjxwYXRoIGQ9Ik0xMjgsMjI0UzI0LDE2OCwyNCwxMDJBNTQsNTQsMCwwLDEsNzgsNDhjMjIuNTksMCw0MS45NCwxMi4zMSw1MCwzMiw4LjA2LTE5LjY5LDI3LjQxLTMyLDUwLTMyYTU0LDU0LDAsMCwxLDU0LDU0QzIzMiwxNjgsMTI4LDIyNCwxMjgsMjI0WiIgZmlsbD0ibm9uZSIgc3Ryb2tlPSJjdXJyZW50Q29sb3IiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLXdpZHRoPSIxNiIvPjwvc3ZnPg==&logoColor=white)](https://github.com/sponsors/dmellok)
-
 <p align="center">
-  <a href="docs/screenshots/hero-rack.jpg">
-    <img src="docs/screenshots/hero-rack.jpg" alt="Nine e-ink panels arranged on a wooden dresser, each running a different Tesserae dashboard: a framed GitHub contribution graph, a Home Assistant sensor dashboard with cat litter tracking, a Hacker News feed with a word clock, a monthly calendar with a Spotify top artists panel, a Melbourne weather + music dashboard, a GitHub stats colour dashboard, a Kindle Paperwhite with local weather, a Belgian Grand Prix F1 countdown, and a large framed Melbourne weather + climate + batteries dashboard. A black cat sits on the shelf above, next to a pothos plant." width="900">
-  </a>
-  <br>
-  <em>Nine panels, one Tesserae server.</em>
+  <a name="tesserae"></a>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/brand/wordmark-on-dark.svg">
+    <img src="docs/assets/brand/wordmark.svg" alt="Tesserae Server" width="232"></picture>
 </p>
 
-**Open-source software for e-ink photo frames, art displays and smart-home
-dashboards.** Tesserae is a self-hosted server: point a frame at a photo
-library or compose a dashboard in a browser, and one server puts it on
-every screen in the house. For e-ink, Tesserae renders the frame, dithers
-it to the panel's measured colours, and the panel shows the picture. For
-LCD and touch screens, the device draws the dashboard itself, with live
-values and controls that answer a tap.
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/licence-AGPL--3.0-201f1c?style=flat-square&labelColor=464540" alt="AGPL-3.0 licence"></a>
+  <a href="https://github.com/dmellok/tesserae/releases/latest"><img src="https://img.shields.io/github/v/release/dmellok/tesserae?style=flat-square&color=201f1c&labelColor=464540" alt="Latest release"></a>
+  <a href="https://github.com/sponsors/dmellok"><img src="https://img.shields.io/badge/Sponsor-bb392d?style=flat-square" alt="Sponsor"></a>
+</p>
 
-- **Photo frames, galleries and Spectra 6 dithering.** Full-bleed pictures
-  from a folder or a Home Assistant camera out of the box, and from Immich,
-  Unsplash, Google Photos and iCloud shared albums through
-  [catalog widgets](https://tesserae.ink/catalog/). Each frame is dithered
-  against the panel's measured palette (Spectra 6, 7-colour ACeP, greyscale
-  or mono). Lineups rotate pictures and dashboards through the day.
-- **One server, every screen.** Headless Chromium renders each frame at the
-  panel's exact size, so the clients stay thin. Battery panels wake, skip
-  the download and the refresh when the frame has not changed, and sleep
-  through quiet hours.
-- **30+ panels and e-readers confirmed on real hardware.** Seeed reTerminal
-  and XIAO (flashed from the browser), Pimoroni Inky, Waveshare, M5Stack,
-  TRMNL, Xteink and reMarkable, with Kindle and Kobo through KOReader. See
-  [Supported hardware](#supported-hardware) for each panel's status.
+<p align="center">
+  <a href="docs/screenshots/hero-family.jpg"><img src="docs/screenshots/hero-family.jpg" width="900" alt="Five e-ink displays on a dresser showing the forecast, appointments and home sensors, with a black cat peeking round the frames"></a>
+</p>
 
-**In development since 25 May 2026.** Tesserae started that day as a
-rebuild of [inky-dash](https://github.com/dmellok/inky-dash) (May 2026),
-and v0.1.0 was tagged the day after. Every commit since is in this
-repository's history. The name is the plural of
-[*tessera*](https://en.wikipedia.org/wiki/Tessera), one tile in a mosaic,
-because a dashboard is built from tiles.
+<p align="center"><strong>Tesserae runs e-ink frames, dashboards and LCD touch controls from one open-source server you host.</strong></p>
+<p align="center">Fund test panels and hosting through <a href="https://github.com/sponsors/dmellok">GitHub Sponsors</a> or <a href="https://ko-fi.com/dmellok">Ko-fi</a>.</p>
 
-> [!NOTE]
-> **Available for contract work.** I'm Kayden. I created Tesserae and maintain
-> it, with help from a growing group of contributors. I take on contracts
-> building with AI: custom agents, MCP
-> servers that connect AI models to your tools and data, and AI-assisted
-> development workflows for teams. I also take on full-stack, embedded and Home
-> Assistant projects, the same work Tesserae is built from.
->
-> If Tesserae is useful to you, sponsoring helps keep it independent and
-> actively maintained.
->
-> **[Email me about a contract](mailto:dmellok@icloud.com?subject=Contract%20work%20enquiry)** · **[Sponsor on GitHub](https://github.com/sponsors/dmellok)** · **[Support on Ko-fi](https://ko-fi.com/dmellok)**
+<p align="center"><a href="#quick-start">Start here</a> · <a href="#dashboard-gallery">See examples</a> · <a href="#supported-hardware">Hardware</a> · <a href="https://docs.tesserae.ink/">Docs</a></p>
+<br>
+<h3 align="center">Photos and art on colour e-ink</h3>
 
-Open source under AGPL-3.0-or-later. The self-hosted server needs no
-account and never has to talk to us: the only outbound contact is
-`api.tesserae.ink` for update checks, an anonymous install count, and a
-daily aggregate heartbeat, off by default and opt-in (you're asked once at
-first-run setup; toggle in Settings → System → Online features).
+<p align="center">
+  <a href="docs/screenshots/tour/coast.jpg"><img src="docs/screenshots/tour/coast.jpg" width="49%" alt="Full-colour gallery view of a surfer walking along a beach with a red board"></a>
+  <a href="docs/screenshots/tour/cranes.jpg"><img src="docs/screenshots/tour/cranes.jpg" width="49%" alt="Full-colour gallery view of two cranes flying over waves at sunset"></a>
+</p>
 
-[Tesserae Cloud](https://cloud.tesserae.ink/) is a separate hosted Tesserae
-for people who would rather not run a server: sign in, create a dashboard, and
-connect your display. This self-hosted server stays the full product and stays
-free, and a supported panel is not tied to the cloud: it can be pointed at a
-server of your own at any time, though dashboards made in the cloud are
-specific to it and would need recreating here.
+<p align="center">Rotate a folder of photos or connect an album from the <a href="https://tesserae.ink/catalog/">community catalog</a>.<br>For Spectra 6, Tesserae dithers each image using the panel’s <a href="https://github.com/paperlesspaper/epdoptimize">measured colours</a>.</p>
+<br>
+<a name="dashboard-gallery"></a>
+<h3 align="center">Dashboard gallery</h3>
 
-**📖 [Full documentation](https://docs.tesserae.ink/):**
-install guides, [hardware quickstarts](https://docs.tesserae.ink/quickstart/),
-[widget gallery](https://docs.tesserae.ink/widgets/gallery/),
-[community catalog](https://tesserae.ink/catalog/),
-[community guides](https://docs.tesserae.ink/howtos/transit-board-embed/),
-[architecture deep dive](https://docs.tesserae.ink/dev/architecture/),
-[how to build a widget](https://docs.tesserae.ink/dev/writing-a-widget/),
-[how to add hardware support](https://docs.tesserae.ink/dev/adding-hardware/).
+<p align="center">
+  <a href="docs/screenshots/tour/ink-demo-week.jpg"><img src="docs/screenshots/tour/ink-demo-week.jpg" width="32%" alt="Family week with a seven-day diary and a geometric sunrise"></a>
+  <a href="docs/screenshots/tour/ink-demo-morning.jpg"><img src="docs/screenshots/tour/ink-demo-morning.jpg" width="32%" alt="Alpine morning with the time, forecast and appointments above a mountain print"></a>
+  <a href="docs/screenshots/tour/ink-demo-coast.jpg"><img src="docs/screenshots/tour/ink-demo-coast.jpg" width="32%" alt="Weekend away with a beach scene and a day’s itinerary"></a>
+  <br>
+  <a href="docs/screenshots/tour/ink-demo-commute.jpg"><img src="docs/screenshots/tour/ink-demo-commute.jpg" width="32%" alt="Morning commute with a train route, departures and calendar"></a>
+  <a href="docs/screenshots/tour/ink-demo-tides.jpg"><img src="docs/screenshots/tour/ink-demo-tides.jpg" width="32%" alt="Point Lonsdale tide chart with wind and swell readings"></a>
+  <a href="docs/screenshots/tour/ink-demo-server-room.jpg"><img src="docs/screenshots/tour/ink-demo-server-room.jpg" width="32%" alt="Server room with resource use, network graph and backup status"></a>
+</p>
+
+<p align="center">Build a dashboard in your browser and send it to every screen in the house.<br>Open <strong>Dashboards → Import</strong> to try the <a href="docs/examples/tesserae-samples.json">calendars</a> or <a href="docs/examples/mcp-dashboards.json">commute, tides and server room</a> with sample data.</p>
+<br>
+<h3 align="center">Touch controls</h3>
+
+<p align="center">
+  <a href="docs/screenshots/tour/vinyl.png"><img src="docs/screenshots/tour/vinyl.png" width="49%" alt="Listening room with a record, waveform and playback controls"></a>
+  <a href="docs/screenshots/tour/studio.png"><img src="docs/screenshots/tour/studio.png" width="49%" alt="Studio lights with daylight, dusk and moonlight scenes"></a>
+</p>
+
+<p align="center">Tap to pause a track or change the lighting.<br>Compatible LCDs draw these <a href="https://docs.tesserae.ink/install/control-panels/">experimental controls</a> on the device (sample data shown).</p>
+<br>
+<h3 align="center">Build with MCP</h3>
+
+<p align="center"><em>“Show me the weather. Put the sun above the hills.”</em></p>
+
+<p align="center">
+  <a href="docs/screenshots/tour/daylight.png"><img src="docs/screenshots/tour/daylight.png" width="900" alt="Daylight dashboard showing Melbourne at 19 degrees, partly cloudy, with the sun between sunrise at 07:12 and sunset at 17:38"></a>
+</p>
+
+<p align="center">With <a href="https://docs.tesserae.ink/dev/mcp/">Tesserae’s MCP server</a>, an AI agent can design, preview and save dashboards and control panels.<br><a href="docs/examples/daylight.json">Daylight</a> uses the same sample data as the weather widget below.</p>
+
+<h3 align="center">Widget gallery</h3>
+
+<p align="center">
+  <img src="docs/screenshots/widgets/clock_analog.png" width="32%" alt="Analogue clock with a date window and moon phase">
+  <img src="docs/screenshots/tour/weather.png" width="32%" alt="Weather, Now showing Melbourne at 19 degrees with sunrise at 07:12 and sunset at 17:38">
+  <img src="docs/screenshots/widgets/ha_energy.png" width="32%" alt="Solar energy flowing to the house, battery and grid">
+</p>
+
+<p align="center">Browse the <a href="https://docs.tesserae.ink/widgets/gallery/">widget gallery</a> to find data sources for MCP dashboards.<br>An agent can place a whole widget or design around fields like temperature, sunrise and sunset.</p>
+<br>
+<h3 align="center">Inside the server</h3>
+
+<p align="center">
+  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/tour/canvas-dark.jpg">
+    <img src="docs/screenshots/tour/canvas-light.jpg" width="49%" alt="Canvas editor showing the Family week layout, its layer and page settings"></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/tour/library-dark.jpg">
+    <img src="docs/screenshots/tour/library-light.jpg" width="49%" alt="Dashboard library with all six imported examples and controls to edit or send them"></picture>
+</p>
+
+<p align="center">Arrange widgets on a grid or a freeform canvas.<br>Send a dashboard now or schedule a rotation with Lineups.</p>
+
+<br>
 
 ## Quick start
 
+### Home Assistant add-on
+
+In **Settings → Apps → App store → ⋮ → Repositories**, add `https://github.com/dmellok/homeassistant-tesserae-addon`.
+Install **Tesserae**, choose **Start**, then **Open Web UI**. [Home Assistant guide](https://docs.tesserae.ink/install/home-assistant/)
+
+### Docker
+
 ```sh
-mkdir tesserae && cd tesserae
+mkdir ~/tesserae && cd ~/tesserae
 curl -fsSLO https://raw.githubusercontent.com/dmellok/tesserae/main/docker-compose.yml
 docker compose up -d
 ```
 
-Open <http://localhost:8765>. First request walks through password setup
-and the onboarding wizard.
+Open <http://localhost:8765> on the server or use its address on your network. Set your password and follow the wizard. [Docker guide](https://docs.tesserae.ink/install/docker/)
 
-Other install paths:
-[Home Assistant App](https://docs.tesserae.ink/install/home-assistant/),
-[Proxmox VE helper script](https://docs.tesserae.ink/install/lxc/#proxmox-ve-helper-script),
-[LXC / MicroCloud](https://docs.tesserae.ink/install/lxc/),
-[macOS / Linux / Pi shell installer](https://docs.tesserae.ink/install/server/),
-[Windows PowerShell](https://docs.tesserae.ink/install/server/),
-[manual venv](https://docs.tesserae.ink/install/server/#manual-install).
+**Send your first frame.** Follow the [quickstart for your display](https://docs.tesserae.ink/quickstart/) to connect it. In the wizard, choose **Create a starter dashboard**, then **Push to panel** to show a clock.
 
-Server is running? Pick a [hardware quickstart](https://docs.tesserae.ink/quickstart/) to get a panel on the wall.
+<details>
+<summary>Other ways to run Tesserae</summary>
 
-## How it works
+[Proxmox VE](https://docs.tesserae.ink/install/lxc/#proxmox-ve-helper-script) · [LXC / MicroCloud](https://docs.tesserae.ink/install/lxc/) · [macOS, Linux, Pi or Windows](https://docs.tesserae.ink/install/server/) · [Manual install](https://docs.tesserae.ink/install/server/#manual-install) · [Tesserae Cloud](https://cloud.tesserae.ink/) (separate hosted service)
 
-Dashboards are plain HTML. The editor preview and the production render
-load the **same URL**: a headless Chromium (Playwright) screenshots the
-composition at panel resolution, so "looked fine in the editor, broke on
-the panel" is impossible by construction.
-
-The frame then goes through a per-device renderer: Floyd-Steinberg
-dithering against the panel's **measured** color palette (Spectra 6 and
-ACeP panels don't actually produce sRGB primaries; calibrated
-measurements come from [epdoptimize](https://github.com/paperlesspaper/epdoptimize)),
-then packing into the exact byte format the panel wants: packed 4-bit
-Spectra 6, 1-bit mono, or 4-bit grayscale.
-
-E-ink devices are deliberately **thin clients** with no on-device image
-decoding, and everything travels over plain HTTP. Battery clients (ESP32)
-wake, `GET` their frame with `If-None-Match` (a 304 skips both the
-download and the slow e-ink refresh), `POST` battery + RSSI telemetry,
-and deep-sleep on a server-driven interval. Mains-powered clients stay
-awake and check in every few seconds. Frames and art displays with an
-API of their own (Samsung The Frame, Meural, Fraimic) are sent the
-picture directly. Wall-clock time comes from the HTTP `Date` header, so
-there's no SNTP on-device.
-
-**LCD and touch screens draw their own dashboard.** A lit screen can
-animate and answer a finger, so a picture every few minutes wastes it.
-A native screen takes a *scene* from the server, a small JSON document
-saying what is on each page, plus a live stream of the values it shows,
-and reports back what a tap asks for. It draws with
-[tesserae-native](https://github.com/dmellok/tesserae-native), an LVGL
-renderer that is compiled three ways from one source: for the device,
-for the browser (the editor preview is the same code as the screen), and
-for the server. The same scene draws on e-paper too, without the
-animation. Native screens are experimental and off by default: turn them
-on in Settings → System → Features.
-
-```
-browser editor          Tesserae server                      screens
-┌──────────┐   HTTP   ┌──────────────────────┐  frames   ┌────────────────┐
-│ editor   │─────────▶│ headless render      │◀─────────▶│ e-ink: ESP32,  │
-└──────────┘          │ dither (measured     │   HTTP    │ Pi, Kindle,    │
-                      │   palettes)          │           │ TRMNL, frames  │
-                      │ pack panel-native    │           ├────────────────┤
-                      │ schedule / rotate    │  scene +  │ LCD and touch: │
-                      │ scenes, live values  │◀─────────▶│ native screens │
-                      └──────────────────────┘  values   └────────────────┘
-```
-
-Every layer is a drop-a-folder plugin: widgets, themes, renderers,
-transports, and device kinds. The seams are real directories:
-[`plugins/`](plugins/) · [`renderers/`](renderers/) ·
-[`transports/`](transports/) · [`devices/`](devices/).
-
-**Build dashboards with AI (MCP).** Tesserae exposes an
-[MCP](https://modelcontextprotocol.io) API so an agent can lay out a freeform
-dashboard, render a preview to check its work, and push it to a panel. It's on
-by default; run the
-[`tesserae-mcp`](https://github.com/dmellok/tesserae-mcp) bridge on your agent's
-machine (a remote agent needs a token from the Agent page). See [the docs](https://docs.tesserae.ink/dev/mcp/).
-
-## Design decisions
-
-**Server-side rendering, dumb firmware.** For e-ink, the server pre-renders each
-frame into the exact bytes the panel controller wants; the
-[device firmware](https://github.com/dmellok/tesserae-device-firmware)
-streams them straight to the panel. Adding a new panel is a board header
-plus one driver. The network, power, and provisioning stack never
-changes.
-
-**Widget network egress is allowlisted.** Third-party widgets declare the
-network hosts they need in a `requires:` block in `plugin.json`, and the
-host enforces the allowlist at the socket layer. An undeclared connection
-raises `CapabilityDenied` instead of phoning home. That is the extent of
-the containment: widgets otherwise run in-process, and the trust model is
-PR review of the community catalog, not a sandbox. The
-[threat model](https://docs.tesserae.ink/dev/publishing-a-widget/) is
-documented honestly, including what it doesn't catch.
-
-**One server, a fleet of panels.** Tesserae splits rendering from
-transport from hardware, so a single instance drives every panel in the
-house, each with its own dashboards, schedules, and rotations.
-
-**Community widgets install from an audited catalog.** Pinned release
-tarballs, sha256-verified, schema-validated, PR-reviewed:
-[tesserae-widgets](https://github.com/dmellok/tesserae-widgets).
+</details>
 
 ## Supported hardware
 
-Tesserae drives e-ink panels, LCD frames and touch screens through
-drop-a-folder device plugins. In the tables below, ✅ means the panel has been
-confirmed on real hardware (on my bench or via a community report);
-TBD means a client and hardware profile ship but nobody has confirmed a
-frame on the physical panel yet. The per-renderer bench matrix lives at
-[Screens & compatibility](https://docs.tesserae.ink/compatibility/).
+[Find your model](docs/compatibility.md#supported-hardware) · [Tested on real hardware](https://docs.tesserae.ink/compatibility/#whats-been-tested-on-real-hardware) · [See the display rack](docs/screenshots/hero-rack.jpg)
 
-> **Some links below are affiliate links.** Seeed product links and the
-> Pimoroni Inky Frame and Inky Impression links carry a Tesserae affiliate tag:
-> buying through one pays a small commission that goes back into the project,
-> and a Seeed link also gets you a discount at checkout. The code **TESSERAE** gives a
-> discount at seeedstudio.com on the reTerminal E-Series, the reTerminal Sticky and the
-> OpenDisplay kits. Nothing is listed here because of it,
-> and a panel's ✅ / TBD status means exactly what it says above. Links without
-> the tag are plain product links.
+<details>
+<summary>Browse by maker</summary>
 
-### Seeed Studio
+| Maker | Displays |
+|---|---|
+| <a name="seeed-studio"></a>[Seeed Studio](docs/compatibility.md#seeed-studio-models) | reTerminal E-Series, Sticky, XIAO ePaper, OpenDisplay kits and D1001 touch LCD |
+| <a name="pimoroni-inky"></a>[Pimoroni](docs/compatibility.md#pimoroni-inky) | Inky Impression, Frame, pHAT, wHAT and Badger |
+| <a name="waveshare"></a>[Waveshare](docs/compatibility.md#waveshare-models) | Spectra 6, PhotoPainter, mono e-paper, reflective LCD and [touch LCD](docs/install/control-panels.md) |
+| <a name="m5stack"></a>[M5Stack](docs/compatibility.md#m5stack-models) | M5Paper, PaperS3 and PaperMono |
+| <a name="trmnl-compatible-http-pull"></a>[TRMNL](docs/compatibility.md#trmnl-compatible-http-pull) | OG and X via BYOS |
+| <a name="xteink-e-readers"></a>[Xteink](docs/compatibility.md#xteink-e-readers) | X3 and X4 family with CrossInk |
+| <a name="kindle-and-kobo-koreader"></a>[Amazon](docs/compatibility.md#kindle-and-kobo-koreader) | Jailbroken Kindle with KOReader |
+| [Kobo](docs/compatibility.md#kindle-and-kobo-koreader) | KOReader without a jailbreak |
+| [reMarkable](docs/compatibility.md#community-clients) | 1, 2 and Paper Pro |
+| [Soldered](docs/compatibility.md#community-clients) | Inkplate 10, 6COLOR and 13SPECTRA |
+| [PicPak](docs/compatibility.md#community-clients) | 4.2-inch four-colour frame |
+| [ZecTrix](docs/compatibility.md#community-clients) | NOTE4C Devkit |
+| [Fraimic](docs/quickstart/fraimic.md) | Standard and Large Canvas |
+| <a name="lcd-and-touch-screens"></a>[Samsung](docs/compatibility.md#lcd-and-touch-screens) | The Frame in Art Mode |
+| [Netgear](docs/compatibility.md#lcd-and-touch-screens) | Meural |
 
-The reTerminal E-Series and XIAO ePaper family run [Tesserae's own firmware](https://github.com/dmellok/tesserae-device-firmware); flash from the browser in one click at [tesserae.ink/flash](https://tesserae.ink/flash) (Chrome / Edge, Web Serial, no toolchain). Battery-powered, no assembly required.
+</details>
 
-![A family of Tesserae-driven e-ink displays on a shelf: reTerminal E1004 with a weather dashboard, reTerminal E1002 with a metrics view, XIAO ePaper panels, and a small colour Inky. Cat photobomb optional.](docs/screenshots/hero-family.jpg)
+<a name="custom-panels"></a>[More models](https://docs.tesserae.ink/compatibility/) · [Browser flasher](https://tesserae.ink/flash) · [Install a client](https://docs.tesserae.ink/install/clients/) · [Report a panel](https://github.com/dmellok/tesserae/issues/new?template=hardware_compat.yml)
 
-| Model | Panel | Client | Status |
-|---|---|---|---|
-| [reTerminal E1001](https://www.seeedstudio.com/reTerminal-E1001-p-6534.html?sensecap_affiliate=YcT0R1h&referring_service=link) | 7.5" mono, 800×480 | [tesserae-device-firmware](https://github.com/dmellok/tesserae-device-firmware) | ✅ |
-| [reTerminal E1002](https://www.seeedstudio.com/reTerminal-E1002-p-6533.html?sensecap_affiliate=YcT0R1h&referring_service=link) | 7.3" Spectra 6, 800×480 | [tesserae-device-firmware](https://github.com/dmellok/tesserae-device-firmware) | ✅ |
-| [reTerminal E1003](https://www.seeedstudio.com/reTerminal-E1003-p-6731.html?sensecap_affiliate=YcT0R1h&referring_service=link) | 10.3" mono, 16-level grey, 1872×1404 | [tesserae-device-firmware](https://github.com/dmellok/tesserae-device-firmware) | ✅ |
-| [reTerminal E1004](https://www.seeedstudio.com/reTerminal-E1004-p-6692.html?sensecap_affiliate=YcT0R1h&referring_service=link) | 13.3" Spectra 6, 1200×1600 | [tesserae-device-firmware](https://github.com/dmellok/tesserae-device-firmware) | ✅ |
-| [reTerminal Sticky](https://www.seeedstudio.com/reTerminal-Sticky-p-6861.html?sensecap_affiliate=YcT0R1h&referring_service=link) | 3.97" mono, 4-level grey, 480×800 portrait | [tesserae-device-firmware](https://github.com/dmellok/tesserae-device-firmware) | ✅ |
-| [XIAO ePaper EE02](https://www.seeedstudio.com/XIAO-ePaper-DIY-Kit-EE02-for-13-3-Spectratm-6-E-Ink.html?sensecap_affiliate=YcT0R1h&referring_service=link) | 13.3" Spectra 6, 1200×1600 | [tesserae-device-firmware](https://github.com/dmellok/tesserae-device-firmware) | ✅ |
-| [XIAO ePaper DIY Kit (EE02)](https://www.seeedstudio.com/XIAO-ePaper-DIY-Kit-7-09inch-Color-ePaper-Display-p-7074.html) | 7.09" Spectra 6, 1200×1600 | [tesserae-device-firmware](https://github.com/dmellok/tesserae-device-firmware) | TBD |
-| [XIAO ePaper EE03](https://www.seeedstudio.com/XIAO-ePaper-DIY-Kit-EE03-for-10-3-Monochrome-ePaper-Display.html?sensecap_affiliate=YcT0R1h&referring_service=link) | 10.3" mono, 16-level grey, 1872×1404 | [tesserae-device-firmware](https://github.com/dmellok/tesserae-device-firmware) | TBD |
-| [XIAO 7.5" ePaper Panel](https://www.seeedstudio.com/XIAO-7-5-ePaper-Panel-p-6416.html) | 7.5" mono, 800×480 | [tesserae-device-firmware](https://github.com/dmellok/tesserae-device-firmware) | TBD |
-| [TRMNL 7.5" OG DIY Kit](https://www.seeedstudio.com/TRMNL-7-5-Inch-OG-DIY-Kit-p-6481.html?sensecap_affiliate=YcT0R1h&referring_service=link) | 7.5" mono, 800×480 | TRMNL firmware | ✅ via BYOS |
-| [OpenDisplay 4.26" Mono Kit](https://www.seeedstudio.com/OpenDisplay-4-26-Mono-Kit-p-7032.html?sensecap_affiliate=YcT0R1h&referring_service=link) | 4.26" mono, 800×480 | OpenDisplay firmware, over [Bluetooth LE](https://docs.tesserae.ink/install/opendisplay/) | ✅ |
-| [OpenDisplay 7.3" Color Kit](https://www.seeedstudio.com/OpenDisplay-7-3-Color-Kit-p-7031.html?sensecap_affiliate=YcT0R1h&referring_service=link) | 7.3" Spectra 6, 800×480 | OpenDisplay firmware, over [Bluetooth LE](https://docs.tesserae.ink/install/opendisplay/) | ✅ |
+## Support the project
 
-### M5Stack
+Sponsorship covers hosting, test hardware and my time as maintainer. It helps keep Tesserae independent of any one manufacturer.
 
-The PaperS3's screen has no controller chip: the ESP32-S3 drives the glass
-directly and the 16 grey levels come from a waveform table in the firmware
-rather than from the panel. Greyscale tuning is therefore a firmware change.
-Partial refresh is not implemented yet, so this panel has no tap echo or
-on-device touch controls, and its touch digitiser is not wired up.
+| Monthly | One-time | What it helps pay for |
+|---|---|---|
+| $5 Home | | Hosting |
+| $10 Panel tester | $25 Test kit | E-ink panels for compatibility tests |
+| $25 Workbench | $50 Bench time | Reproducing bugs, testing boards and documenting setup |
+| $50 Workplace | | Maintenance for people who use Tesserae at work |
+| $100 Hardware partner | | Test boards and time to add support |
 
-The link goes to M5's documentation rather than their store: M5 have marked
-the PaperS3 end of life and it is sold out, so this entry is for people who
-already own one.
+[Sponsor on GitHub](https://github.com/sponsors/dmellok) for monthly or one-time tiers. [Support on Ko-fi](https://ko-fi.com/dmellok) with a membership or a tip.
 
-The original **M5Paper** (pre-S3, classic ESP32-D0WDQ6-V3) drives the same
-4.7" glass through an IT8951 controller over SPI, so it reuses the reTerminal
-E1003's greyscale driver. Also discontinued; this entry is for existing owners.
+**Companies and hardware makers** can sponsor [support for a board](https://docs.tesserae.ink/dev/adding-hardware/) or arrange to send test hardware. [Email me about a contract](mailto:dmellok@icloud.com?subject=Contract%20work%20enquiry)
 
-The **PaperMono** (2026, Pro and Lite) is a 3.97" 480x800 4-level greyscale
-handheld on the reTerminal Sticky's controller family, so it reuses that
-driver and wire format; its panel rails sit behind an I2C IO expander and
-its battery is read from the on-board PMIC. Confirmed on hardware; touch,
-microSD and the frontlight are not wired yet.
+**Thanks to our sponsors** for helping me test changes on real screens and keep the server free to self-host.
 
-| Model | Panel | Client | Status |
-|---|---|---|---|
-| [M5Paper](https://docs.m5stack.com/en/core/m5paper) | 4.7" mono, 16-level grey, 960×540 (IT8951) | [tesserae-device-firmware](https://github.com/dmellok/tesserae-device-firmware) | ✅ |
-| [PaperS3](https://docs.m5stack.com/en/core/PaperS3) | 4.7" mono, 16-level grey, 960×540 | [tesserae-device-firmware](https://github.com/dmellok/tesserae-device-firmware) | TBD |
-| [PaperMono / PaperMono Lite](https://docs.m5stack.com/en/core/PaperMono) | 3.97" mono, 4-level grey, 480×800 portrait (SSD1677) | [tesserae-device-firmware](https://github.com/dmellok/tesserae-device-firmware) | ✅ |
-
-### Pimoroni Inky
-
-| Panel | Resolution | Client | Status |
-|---|---|---|---|
-| [Inky Impression 4"](https://collabs.shop/ko5ulg) (6-colour Spectra 6) | 600×400 | [tesserae-device-pi](https://github.com/dmellok/tesserae-device-pi) | ✅ |
-| Inky Impression 4" (legacy 7-colour ACeP) | 640×400 | [tesserae-device-pi](https://github.com/dmellok/tesserae-device-pi) | ✅ |
-| [Inky Impression 5.7"](https://shop.pimoroni.com/products/inky-impression-5-7) (7-colour ACeP) | 600×448 | [tesserae-device-pi](https://github.com/dmellok/tesserae-device-pi) | ✅ |
-| [Inky Impression 7.3"](https://collabs.shop/ko5ulg) (6-colour Spectra 6) | 800×480 | [tesserae-device-pi](https://github.com/dmellok/tesserae-device-pi) | ✅ |
-| [Inky Impression 13.3"](https://collabs.shop/ko5ulg) (6-colour Spectra 6) | 1600×1200 | [tesserae-device-pi](https://github.com/dmellok/tesserae-device-pi) | ✅ |
-| Inky [pHAT](https://shop.pimoroni.com/products/inky-phat) / [wHAT](https://shop.pimoroni.com/products/inky-what) | various | [tesserae-device-pi](https://github.com/dmellok/tesserae-device-pi) | works via `pi_png` |
-
-The Inky Frame and the Badgers carry their own microcontroller, so they need no
-Raspberry Pi. The Inky Frame runs
-[tesserae-device-inkyframe](https://github.com/dmellok/tesserae-device-inkyframe)
-(Pico SDK firmware, the Tesserae fork of Carl Partridge's client: setup from a
-phone, button letters, signed over-the-air updates); flash it from the browser
-at [tesserae.ink/flash/inky-frame](https://tesserae.ink/flash/inky-frame)
-(Chrome / Edge, WebUSB, no toolchain). The Badgers run
-[tesserae-device-badger](https://github.com/dmellok/tesserae-device-badger), an
-app inside the badge's own launcher, so the badge keeps its other apps.
-
-| Panel | Resolution | Client | Status |
-|---|---|---|---|
-| [Inky Frame 7.3"](https://collabs.shop/7ab9wa) (6-colour Spectra 6, Pico 2 W) | 800×480 | [tesserae-device-inkyframe](https://github.com/dmellok/tesserae-device-inkyframe) | ✅ |
-| Inky Frame 7.3" (legacy 7-colour ACeP) | 800×480 | [tesserae-device-inkyframe](https://github.com/dmellok/tesserae-device-inkyframe) | TBD |
-| [Badger 2350](https://shop.pimoroni.com/products/badger-2350) | 264×176, 4-level grey | [tesserae-device-badger](https://github.com/dmellok/tesserae-device-badger) | ✅ |
-| [Badger 2040 W](https://shop.pimoroni.com/products/badger-2040-w) | 296×128, mono | [tesserae-device-badger](https://github.com/dmellok/tesserae-device-badger) | TBD |
-
-### Waveshare
-
-| Panel | Resolution | Client | Status |
-|---|---|---|---|
-| [Waveshare 13.3" Spectra 6 (ESP32-S3)](https://www.waveshare.com/esp32-s3-epaper-13.3e6.htm) | 1200×1600 | [esp32-bin](https://github.com/dmellok/tesserae-device-esp32-bin) | ✅ |
-| [Waveshare 7.3" PhotoPainter (ESP32-S3)](https://www.waveshare.com/esp32-s3-photopainter.htm) | 800×480 | [photopainter-7.3-bin](https://github.com/dmellok/tesserae-device-photopainter-7.3-bin) | ✅ |
-| [Waveshare 4.2" B/W (ESP32)](https://www.waveshare.com/4.2inch-e-paper-module.htm) | 400×300 | [esp32-bw](https://github.com/dmellok/tesserae-device-esp32-bw) | TBD |
-
-### Xteink (e-readers)
-
-Xteink's X-series e-readers run [CrossInk](https://github.com/uxjulia/CrossInk)
-firmware with Tesserae client support: the dashboard becomes the reader's
-sleep screen, painted on the sleep transition rather than on a timer.
-
-| Model | Panel | Client | Status |
-|---|---|---|---|
-| Xteink X3 (4-level grayscale) | 792×528, gray | CrossInk | ✅ |
-| Xteink X3 (mono) | 792×528, mono | CrossInk | TBD |
-| Xteink X4 | 800×480, mono | CrossInk | ✅ |
-| Xteink X4 (4-level grayscale) | 800×480, gray | CrossInk | ✅ |
-| Xteink X4 Pro | 800×480, mono | CrossInk | TBD |
-
-### Community
-
-Community-authored clients, contributed and maintained by their authors (not in the Tesserae org). Thanks to everyone building these.
-
-| Panel | Resolution | Client | Status |
-|---|---|---|---|
-| [PicPak 4.2" BWRY](https://docs.tesserae.ink/hardware/picpak/) | 400×300 (4-colour BWRY) | [picpak-tesserae-client](https://github.com/varanu5/picpak-tesserae-client) by [@varanu5](https://github.com/varanu5) | ✅ |
-| [ZecTrix NOTE4C Devkit](https://docs.tesserae.ink/hardware/note4c/) | 400×300 (4-colour BWRY) | [note4c-tesserae-client](https://github.com/varanu5/zectrix-note4c-devkit-tesserae-client) by [@varanu5](https://github.com/varanu5) | ✅ |
-| [Soldered Inkplate 10](https://soldered.com/products/inkplate-10) | 1200×825 (9.7" 16-level grey) | [tesserae.inkplate](https://github.com/partridgeworks/tesserae.inkplate) by [@partridgeworks](https://github.com/partridgeworks) | ✅ |
-| [Soldered Inkplate 6COLOR](https://soldered.com/products/inkplate-6color-e-paper-display) | 600×448 (5.85" 7-colour ACeP) | [inkplate-tesserae-driver](https://github.com/ripking/inkplate-tesserae-driver) by [@ripking](https://github.com/ripking) | ✅ |
-| [Soldered Inkplate 13SPECTRA](https://soldered.com/products/inkplate-13spectra) | 1600×1200 (13.3" Spectra 6) | [inkplate-tesserae-driver](https://github.com/ripking/inkplate-tesserae-driver) by [@ripking](https://github.com/ripking) | ✅ |
-| [Pimoroni Inky Frame 7.3"](https://shop.pimoroni.com/products/inky-frame-7-3) (7-colour ACeP) | 800×480 | [tesserae.inkyframe](https://github.com/partridgeworks/tesserae.inkyframe) by [@partridgeworks](https://github.com/partridgeworks) | ✅ |
-| Pimoroni Inky Frame 7.3" (6-colour Spectra 6) | 800×480 | [tesserae.inkyframe](https://github.com/partridgeworks/tesserae.inkyframe) by [@partridgeworks](https://github.com/partridgeworks) | TBD |
-| [reMarkable 2](https://remarkable.com/products/remarkable-2) | 1404×1872 (10.3" 16-level grey) | [tesserae.remarkable](https://github.com/partridgeworks/tesserae.remarkable) by [@partridgeworks](https://github.com/partridgeworks) | ✅ |
-| [reMarkable 1](https://remarkable.com) | 1404×1872 (10.3" 16-level grey) | [tesserae.remarkable](https://github.com/partridgeworks/tesserae.remarkable) by [@partridgeworks](https://github.com/partridgeworks) | TBD |
-| [reMarkable Paper Pro](https://remarkable.com/products/remarkable-paper/pro) | 1620×2160 (11.8" colour) | [tesserae.remarkable](https://github.com/partridgeworks/tesserae.remarkable) by [@partridgeworks](https://github.com/partridgeworks) | TBD |
-
-### Kindle and Kobo (KOReader)
-
-E-readers running [KOReader](https://koreader.rocks) with the
-[Tesserae plugin](https://github.com/dmellok/tesserae-koreader). The plugin
-pairs with a claim code, decodes 16-level greyscale frames on the reader, and
-sleeps between refreshes where KOReader exposes the hardware alarm. Kindles need
-a jailbreak to run KOReader; Kobo does not.
-
-| Panel | Resolution | Client | Status |
-|---|---|---|---|
-| Kindle Paperwhite 2 (jailbroken) | 758×1024 | [tesserae-koreader](https://github.com/dmellok/tesserae-koreader) | TBD |
-| Kindle Paperwhite 3/4, Voyage, Basic 4 | 1072×1448 | [tesserae-koreader](https://github.com/dmellok/tesserae-koreader) | TBD |
-| Kindle Paperwhite 5, Oasis 3, Scribe | 1236×1648, 1264×1680, 1860×2480 | [tesserae-koreader](https://github.com/dmellok/tesserae-koreader) | TBD |
-| Kobo Clara HD, Libra 2, Sage, Aura | various | [tesserae-koreader](https://github.com/dmellok/tesserae-koreader) | TBD |
-
-### TRMNL-compatible (HTTP pull)
-
-Any client implementing the [TRMNL BYOS spec](https://help.trmnl.com/en/articles/12263392-connect-your-device-to-terminus-byos)
-works against the `trmnl_png` renderer.
-
-| Panel | Resolution | Client | Status |
-|---|---|---|---|
-| [TRMNL OG](https://shop.trmnl.com/products/trmnl) | 800×480 | TRMNL firmware | TBD via BYOS |
-| [TRMNL X](https://shop.trmnl.com/products/trmnl-x) | 1872×1404 (10.3"), 16-level grey | TRMNL firmware | ✅ via BYOS |
-| Amazon Kindle Paperwhite 2 (jailbroken) | 758×1024 | [KOReader trmnl-display plugin](https://github.com/koreader/koreader) (1-bit; see the KOReader section above for the Tesserae plugin) | ✅ |
-
-### LCD and touch screens
-
-Two kinds of lit screen work with Tesserae. Frames and TVs show a
-rendered dashboard as a picture, like an e-ink panel does. Native
-screens draw the dashboard on the device (see
-[How it works](#how-it-works)); they are experimental, their firmware is
-built from source for now, and the e-paper boards that can run a native
-screen (reTerminal E1003, reTerminal Sticky) are listed under Seeed above.
-
-| Screen | Resolution | How it is driven | Status |
-|---|---|---|---|
-| ESP32-32E 2.8" touch board ("Cheap Yellow Display") | 320×240 | Native screen, [tesserae-device-firmware](https://github.com/dmellok/tesserae-device-firmware) | ✅ experimental |
-| [Waveshare ESP32-S3-RLCD-4.2](https://www.waveshare.com/esp32-s3-rlcd-4.2.htm) (reflective LCD) | 400×300, mono | Rendered frames, [tesserae-device-firmware](https://github.com/dmellok/tesserae-device-firmware) | ✅ |
-| Samsung The Frame | 3840×2160 | Rendered frames, through the TV's Art Mode | ✅ |
-| Netgear Meural | 1080×1920 | Rendered frames, through Netgear's cloud or the local network | ✅ |
-
-### Custom panels
-
-Anything else: pick `custom` in **Settings → Panel** and set the
-dimensions. If a client drives your panel, Tesserae can push frames
-to it. A generic CircuitPython client (400+ boards) is in development;
-follow [discussion #24](https://github.com/dmellok/tesserae/discussions/24).
-
-Per-client setup walkthroughs (the firmware repos in the Client column):
-[Install a client](https://docs.tesserae.ink/install/clients/).
-Full renderer / device-kind compatibility matrix:
-[Screens & compatibility](https://docs.tesserae.ink/compatibility/).
-
-## Status
-
-Pre-1.0 and moving fast. Every release is documented in the
-[CHANGELOG](CHANGELOG.md). CI runs pytest (7,700+ tests), the Lineups
-browser tests in Chromium, ruff, and mypy (strict on the render/push
-pipeline modules) on every push; coverage (86% at last count) is measured
-weekly, report only.
-
-Built with AI assistance (Claude Code). Architecture decisions, code
-review, hardware testing, and what ships vs. what doesn't are mine.
-The changelogs document the debugging in the open.
-
-## Privacy
-
-Tesserae contacts one first-party endpoint, `api.tesserae.ink`, for
-update checks, an anonymous marketplace install count, and a daily
-aggregate heartbeat (version, platform, deployment kind, device kinds; no
-exact counts). No accounts, no personal data, no IP addresses stored, no
-third-party analytics. It is **off by default** and opt-in: a fresh install asks once
-at first-run setup, and it's a single switch at **Settings → System →
-Online features**. Per-device diagnostics (battery, RSSI, sleep cadence)
-stay on the box. [Privacy](https://docs.tesserae.ink/privacy/).
+<a name="status"></a>
 
 ## Community
 
-- **[Discussions](https://github.com/dmellok/tesserae/discussions)** for show-your-dashboard, widget pitches, and install help.
-- **[Contributing guide](.github/CONTRIBUTING.md)** for dev setup, the three checks (pytest / ruff / mypy), and commit conventions. [Good first issues](https://github.com/dmellok/tesserae/labels/good%20first%20issue).
-- **[Hardware reports](https://github.com/dmellok/tesserae/issues/new?template=hardware_compat.yml)**: running an unlisted panel? A compat report is a real contribution.
-- **[Security policy](.github/SECURITY.md)** · **[Code of conduct](.github/CODE_OF_CONDUCT.md)**
+[Discussions](https://github.com/dmellok/tesserae/discussions) · [Contributing](.github/CONTRIBUTING.md) · [Good first issues](https://github.com/dmellok/tesserae/labels/good%20first%20issue) · [Codespaces](https://codespaces.new/dmellok/tesserae?quickstart=1) · [CI](https://github.com/dmellok/tesserae/actions/workflows/ci.yml) · [Changelog](CHANGELOG.md) · [Security](.github/SECURITY.md) · [Code of conduct](.github/CODE_OF_CONDUCT.md)
 
-## Why AGPL
+<a name="how-it-works"></a><a name="design-decisions"></a>
+<details>
+<summary>How it works and developer links</summary>
 
-The server stays free even when someone runs it as a service:
-improvements have to stay public. And a dashboard for your home
-shouldn't report home. No analytics, no accounts, nothing phones out.
-Don't take the README's word for it; read the source.
+E-ink clients fetch a frame rendered in Chromium and converted to the panel’s colours. Battery clients can skip unchanged frames. Native screens use [tesserae-native](https://github.com/dmellok/tesserae-native) to draw the same scene on the device and in the browser.
 
-## Credits
+[Build a widget](https://docs.tesserae.ink/dev/writing-a-widget/) · [Community guide](https://docs.tesserae.ink/howtos/transit-board-embed/) · [Architecture](https://docs.tesserae.ink/dev/architecture/) · [Plugins](plugins/) · [Renderers](renderers/) · [Transports](transports/) · [Devices](devices/) · [Firmware](https://github.com/dmellok/tesserae-device-firmware)
 
-Tesserae stands on generously-licensed open source: Phosphor Icons,
-Chart.js, 20 typefaces under SIL OFL / Apache 2.0, the TRMNL BYOS
-protocol, the KOReader trmnl-display plugin, and
-[paperlesspaper/epdoptimize](https://github.com/paperlesspaper/epdoptimize)'s
-Spectra 6 + ACeP calibrated palette measurements (also shipped as
-selectable presets in the Calibration tab under Apache 2.0). Full
-attribution:
-[Credits](https://docs.tesserae.ink/credits/),
-[NOTICES.md](NOTICES.md).
+[Community widgets](https://github.com/dmellok/tesserae-widgets) run in the server process. Read the [threat model](https://docs.tesserae.ink/dev/publishing-a-widget/) before installing them.
 
-## License
+[Model Context Protocol](https://modelcontextprotocol.io) · [Current bridge](packages/tesserae-mcp/) · [Archived bridge](https://github.com/dmellok/tesserae-mcp)
 
-AGPL-3.0-or-later, see [LICENSE](LICENSE).
+</details>
+
+### Privacy
+
+The self-hosted app needs no account and has no third-party analytics. Update checks, anonymous install counts and the daily aggregate heartbeat to `api.tesserae.ink` are **off by default**. Opt in during setup or under **Settings → System → Online features**. No personal data or IP addresses are stored. Device diagnostics stay local. [Privacy details](https://docs.tesserae.ink/privacy/)
+
+<a name="license"></a><a name="credits"></a><a name="why-agpl"></a>
+
+### Licence and credits
+
+[AGPL-3.0-or-later](LICENSE) · [Credits](https://docs.tesserae.ink/credits/) · [Notices](NOTICES.md) · [Project origins](https://github.com/dmellok/inky-dash) · [The name](https://en.wikipedia.org/wiki/Tessera)

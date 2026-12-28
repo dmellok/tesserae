@@ -38,3 +38,5 @@ but untested. The full list is in
 
 If you get it working on a new screen,
 [open an issue or PR](https://github.com/dmellok/tesserae).
+
+[Sponsor Tesserae on GitHub](https://github.com/sponsors/dmellok)

@@ -202,6 +202,10 @@ The picture is sent in full colour unless **Colour conversion** is set to Tesser
 The add form's **Model** list fills in the size and palette for these.
 Sizes are as the tag reports them with its default rotation.
 
+Both OpenDisplay kits are made by Seeed and have been run with Tesserae through Home Assistant.
+Their links are affiliate links: buying through one pays a small commission to the project and gives a discount at checkout.
+The code **TESSERAE** gives a discount on them at seeedstudio.com.
+
 | Model | Size | Palette |
 | --- | --- | --- |
 | [OpenDisplay 4.26" Mono Kit](https://www.seeedstudio.com/OpenDisplay-4-26-Mono-Kit-p-7032.html?sensecap_affiliate=YcT0R1h&referring_service=link) (Seeed) | 800 × 480 | Black and white |
@@ -215,10 +219,6 @@ Sizes are as the tag reports them with its default rotation.
 | Waveshare PhotoPainter 7.3" | 800 × 480 | Six colours |
 
 Any other OpenDisplay tag works too: add it from Home Assistant, or type its size.
-
-Both OpenDisplay kits are made by Seeed and have been run with Tesserae through Home Assistant.
-Their links are affiliate links: buying through one pays a small commission to the project and gives a discount at checkout.
-The code **TESSERAE** gives a discount on them at seeedstudio.com.
 
 ## Which path?
 
