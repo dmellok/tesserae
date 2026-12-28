@@ -226,6 +226,8 @@ def validate_config(payload: dict[str, Any]) -> tuple[bool, str | None]:
     # Buzzer feedback (#258): only on kinds whose hardware entry extends the
     # schema with it (the reTerminal E series), optional here for the same
     # reason as the touch fields.
+    if "status_led_enabled" in payload and not isinstance(payload["status_led_enabled"], bool):
+        return False, "status_led_enabled must be a boolean"
     ok, err = _validate_beep(payload)
     if not ok:
         return False, err

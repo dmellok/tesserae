@@ -683,3 +683,69 @@ def test_touch_without_a_space_is_read_as_canvas_pixels(app: Flask) -> None:
 
     _fb_tap(client, token, 100, 100, fb=False, event_id=1)
     assert _last_touch(app).status == "webhook_dispatched"
+
+
+def test_sticky_button_only_wake_keeps_touch_input(app: Flask) -> None:
+    client = app.test_client()
+    _sign_in(client)
+    token = _register_kind(app, client, "sticky", "seeed_reterminal_sticky")
+    app.config["SETTINGS_STORE"].patch_section(
+        "devices",
+        {
+            "sticky": {
+                "touch_enabled": True,
+                "touch_wake": "button",
+                "button_wake_s": 30,
+                "skip_sd_card": True,
+            }
+        },
+    )
+    status = client.post(
+        "/api/v1/device/sticky/status",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"battery_pct": 80},
+    )
+    assert status.status_code == 200
+    config = status.get_json()["config"]
+    assert config["touch_enabled"] is True
+    assert config["touch_wake"] == "button"
+    assert config["button_wake_s"] == 30
+    assert config["skip_sd_card"] is True
+
+
+def test_sticky_alert_is_opt_in_once_and_expires(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app import ha_alerts
+
+    client = app.test_client()
+    _sign_in(client)
+    token = _register_kind(app, client, "sticky", "seeed_reterminal_sticky")
+    now = 100.0
+    monkeypatch.setattr(ha_alerts, "monotonic", lambda: now)
+
+    def beat():
+        return client.post(
+            "/api/v1/device/sticky/status", headers={"Authorization": f"Bearer {token}"}, json={}
+        ).get_json()
+
+    ha_alerts.request_alert(app, "sticky")
+    assert "buzzer_alert" not in beat()
+    app.config["SETTINGS_STORE"].patch_section(
+        "devices", {"sticky": {"ha_alert_enabled": True, "beep_volume": 50}}
+    )
+    ha_alerts.request_alert(app, "sticky")
+    assert client.post("/api/v1/device/sticky/status", json={}).status_code in (401, 403)
+    response = beat()
+    assert response["buzzer_alert"] is True
+    assert response["config"]["ha_alert_enabled"] is True
+    assert response["config"]["beep_volume"] == 50
+    ha_alerts.request_alert(app, "sticky")
+    assert "buzzer_alert" not in beat()
+    now += 6
+    ha_alerts.request_alert(app, "sticky")
+    now += 31
+    assert "buzzer_alert" not in beat()
+    ha_alerts.request_alert(app, "sticky")
+    monkeypatch.setattr(ha_alerts, "device_is_quiet", lambda *args: True)
+    assert "buzzer_alert" not in beat()

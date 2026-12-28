@@ -25,11 +25,17 @@
   "auto_select": false,
   "notes_md": "The only Sticky kind. Confirmed on real hardware running the tesserae-device-firmware build for this board; the panel path and GT911 touch are verified on glass (orientation by selftest corner taps, taps dispatched from a stay-awake panel with firmware 1.29.1); a tap waking the panel from deep sleep is the one path not yet exercised. Firmware 1.30.0 adds partial refresh (windowed two-tone patches in under a second against 1.2 s for a full 4-gray paint), so the panel advertises overlay: tap echo, device-drawn touch controls, live value slots and frame patches all apply, with quality repaints falling back to a full paint since the glass has no grayscale partial. Wire format is exactly 96000 bytes, 4 pixels per byte MSB first (bits 7-6 = leftmost pixel), 2-bit value 0b00 = black, 0b11 = white, linear 4-level gray; no header, no padding, no checksum.\n\n**`native_w`/`native_h` are 480x800, matching the composition, not the controller's 800x480 scan.** These fields mean the row stride the *firmware* reads, and this firmware transposes on the device: it wants 120-byte portrait rows and rotates them itself. Declaring the controller's landscape scan here instead made the renderer rotate to landscape and pack 200-byte rows, which is still exactly 96000 bytes, so nothing errors and every frame painted as the image repeated sideways with the orientation wrong. Byte count alone does not validate this kind; the stride does.\n\nOnly the stride distinguishes it from `seeed_reterminal_e1001_gray`, which packs the same 96000 bytes at 800 wide because that firmware does not transpose.\n\n`orientation` is `portrait`, pinned on hardware rather than inferred: a test frame of four grey bands with a white corner marker painted with the bands running top to bottom, black first, and the marker in the top-left, confirming both axes. Getting this wrong is a 180-degree error, so change it only against a real unit.\n\nSupersedes `seeed_sticky` and `seeed_sticky_gray`, retired in v0.344.0. Those described the same hardware running CrossInk, were derived from the V01 schematic and Seeed's vendor demo rather than a validated unit, and declared a provisional `portrait_flipped` this board does not use. A kind is also an OTA lineage (release descriptors are signed with a `device_kind` and rejected on mismatch), so a second firmware would need its own kind again rather than a variant of this one. `migrate_retired_sticky_kinds` moves any instance still on the old ids.\n\n`auto_select: false` because this SKU is indistinguishable on the wire from `xteink_x4_gray`: same protocol, same gamut, same 480x800 geometry, same 96000 bytes. A device running this firmware names its own kind at register and discover, so nothing is lost there, but relay pairing infers a SKU from the wire signature instead of reading a declared kind, and this id sorts ahead of `xteink_x4_gray` in that tie-break. Without this flag an Xteink X4 pairing over a relay would be relabelled a reTerminal Sticky.",
   "config_schema_extends": {
+    "skip_sd_card": {
+      "type": "boolean",
+      "label": "Skip SD card",
+      "default": false,
+      "help": "Skip the empty slot check on each wake. Leave off for offline albums, decks or other card storage. Takes effect after the next check-in and sleep on supported firmware."
+    },
     "touch_enabled": {
       "type": "boolean",
       "label": "Touch input",
       "default": false,
-      "help": "Wake on touch and dispatch taps/swipes against the dashboard's touch regions. Keeps the touch controller powered through deep sleep (a few mA continuous, or about 1 mA with Touch wake set to double tap or swipe), which reduces battery life; best on USB power."
+      "help": "Use taps and swipes while awake. Choose Button only under Touch wake to power down the touch controller during sleep."
     },
     "touch_wake": {
       "type": "select",
@@ -43,9 +49,13 @@
         {
           "value": "gesture",
           "label": "Double tap or swipe (low power)"
+        },
+        {
+          "value": "button",
+          "label": "Button only (touch while awake)"
         }
       ],
-      "help": "How the touch controller waits through deep sleep. Any tap keeps it scanning, so the first touch wakes the panel, at a few mA all the time. Double tap or swipe parks it in its gesture mode (about 1 mA): a single first tap does nothing, a double tap or a swipe wakes the panel, and taps then work as usual while it is awake. Only applies while touch input is enabled; needs firmware 1.44.0 or later."
+      "help": "Any tap keeps the controller scanning. Double tap or swipe uses gesture mode. Button only turns off touch during sleep. Set a Button wake window to use touch after a key press. Older firmware keeps its previous wake mode if it does not support Button only."
     },
     "touch_linger_s": {
       "type": "int",
@@ -54,6 +64,12 @@
       "min": 0,
       "max": 60,
       "help": "Seconds to stay awake after a touch interaction so follow-up taps skip the deep-sleep wake latency (boot + WiFi). 0 sleeps immediately. Only applies while touch input is enabled."
+    },
+    "ha_alert_enabled": {
+      "type": "boolean",
+      "label": "Home Assistant buzzer alerts",
+      "default": false,
+      "help": "Allow the Play alert button in MQTT discovery to play a short double beep at the configured volume. The panel must check in within 30 seconds. Quiet hours silence alerts. Requires compatible firmware."
     },
     "beep_enabled": {
       "type": "boolean",

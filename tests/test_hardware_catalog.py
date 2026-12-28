@@ -374,13 +374,17 @@ def test_papermono_is_its_own_kind_sharing_the_sticky_wire_contract(
     # Touch wake (#327) is a GT911 mode: the Sticky and the E1003 offer it,
     # the PaperMono's FocalTech controller has no such mode and never sees it.
     sticky_ext = sticky.manifest["config_schema"]
+    assert sticky_ext["skip_sd_card"]["default"] is False
+    assert sticky.validate_config({"sleep_interval_s": 300, "skip_sd_card": True}) == (True, None)
+    assert not sticky.validate_config({"sleep_interval_s": 300, "skip_sd_card": "yes"})[0]
     assert sticky_ext["touch_wake"]["type"] == "select"
     assert sticky_ext["touch_wake"]["default"] == "tap"
-    assert [c["value"] for c in sticky_ext["touch_wake"]["choices"]] == ["tap", "gesture"]
+    assert [c["value"] for c in sticky_ext["touch_wake"]["choices"]] == ["tap", "gesture", "button"]
+    assert sticky.validate_config({"sleep_interval_s": 300, "touch_wake": "button"}) == (True, None)
     assert "touch_wake" not in ext
     e1003 = registry.devices["seeed_reterminal_e1003"]
     assert e1003.manifest["config_schema"]["touch_wake"]["default"] == "tap"
-    # The shared validator accepts the two modes and nothing else.
+    # The shared validator rejects unknown wake modes.
     assert sticky.validate_config({"sleep_interval_s": 300, "touch_wake": "gesture"}) == (
         True,
         None,
@@ -842,3 +846,32 @@ def test_crowpanel_70_basic_is_a_manual_colour_glass_with_no_ota(
     assert "elecrow-crowpanel-advance-70" not in said
     assert "no firmware updates over the air" in said
     assert registry.devices["elecrow_crowpanel_advance_70"] is not board
+
+
+def test_status_led_switch_is_limited_to_supported_boards(
+    tmp_path: Path, device_schema_path: Path, hardware_schema_path: Path
+) -> None:
+    registry = device_loader.discover(
+        REPO_ROOT / "devices",
+        schema_path=device_schema_path,
+        data_root=tmp_path,
+        hardware_dir=REPO_ROOT / "hardware",
+        hardware_schema_path=hardware_schema_path,
+    )
+    assert registry.errors == []
+    for name in (
+        "seeed_reterminal_e1001",
+        "seeed_reterminal_e1001_gray",
+        "seeed_reterminal_e1002",
+        "seeed_reterminal_e1003",
+        "seeed_reterminal_e1004",
+        "m5stack_papermono",
+    ):
+        board = registry.devices[name]
+        assert board.config_schema["status_led_enabled"]["default"] is True
+        assert board.validate_config({"sleep_interval_s": 300, "status_led_enabled": False}) == (
+            True,
+            None,
+        )
+        assert not board.validate_config({"sleep_interval_s": 300, "status_led_enabled": "no"})[0]
+    assert "status_led_enabled" not in registry.devices["seeed_reterminal_sticky"].config_schema

@@ -25,6 +25,7 @@ from typing import Any
 
 from flask import Flask
 
+from app.ha_alerts import request_alert
 from app.ha_discovery import HA_PUSH_LOCK_TIMEOUT_S, HA_SETTLE_MAX_S, HaHooks
 from app.push import DELIVERED_STATUSES
 
@@ -534,6 +535,7 @@ def build_ha_hooks(app: Flask) -> HaHooks:
         set_device_quiet_override_fn=lambda device_id, enabled: _set_device_quiet_override(
             app, device_id, enabled
         ),
+        alert_fn=lambda device_id: request_alert(app, device_id),
         device_config_fn=lambda device_id: _device_config(app, device_id),
         set_device_config_fn=lambda device_id, values: _set_device_config(app, device_id, values),
         firmware_state_fn=(

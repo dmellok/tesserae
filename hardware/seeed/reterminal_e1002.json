@@ -20,6 +20,12 @@
   "image_format": "bin",
   "notes_md": "Confirmed on real hardware running tesserae-device-firmware. Palette nibbles align with the firmware's EPD_COL_* constants byte-for-byte (black=0x0, white=0x1, yellow=0x2, red=0x3, blue=0x5, green=0x6; 0x4 and 0x7 reserved), so the frame paints without any on-device translation. If you have an E1002 flashed with TRMNL BYOS firmware instead of the tesserae unified firmware, the trmnl_png_color renderer + trmnl_client protocol path still works; register the device against the trmnl_client kind directly and pick trmnl_png_color as the renderer.",
   "config_schema_extends": {
+    "status_led_enabled": {
+      "type": "boolean",
+      "label": "Status LED",
+      "default": true,
+      "help": "Show boot and connection activity. Changes apply on the next wake after check-in with compatible firmware. Power and charging lights are independent."
+    },
     "beep_enabled": {
       "type": "boolean",
       "label": "Beep on interaction",

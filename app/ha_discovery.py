@@ -273,6 +273,7 @@ class HaHooks:
     expected_interval_fn: Callable[[str], int | None] | None = None
     step_device_fn: Callable[[str, int], str | None] | None = None
     next_update_fn: Callable[[str], dict[str, Any] | None] | None = None
+    alert_fn: Callable[[str], None] | None = None
 
 
 def _override_choices(decks: list[Any], device_id: str) -> dict[str, str]:
@@ -1725,6 +1726,9 @@ class HomeAssistantDiscovery:
                     action = ""
                 if action == "refresh":
                     self._enqueue(label, lambda: self._refresh_device_by_id(device_id))
+                elif action == "alert" and self._hooks.alert_fn is not None:
+                    if getattr(device, "kind_of", None) == "seeed_reterminal_sticky":
+                        self._hooks.alert_fn(device_id)
                 elif action in ("next", "prev"):
                     self._step_device(device, 1 if action == "next" else -1)
             elif leaf == "wake_interval":
@@ -2547,6 +2551,25 @@ class HomeAssistantDiscovery:
                 sorted(_override_choices(decks, device_id)),
             )
             prefix = f"dev_{device_id}_"
+            if (
+                self._hooks.alert_fn
+                and getattr(device, "kind_of", None) == "seeed_reterminal_sticky"
+            ):
+                configs.append(
+                    (
+                        _discovery_topic("button", prefix + "alert"),
+                        _entity(
+                            prefix + "alert",
+                            "Play alert",
+                            _panel_device(
+                                device_id, device.display_name, self._device_model(device)
+                            ),
+                            command_topic=_dev_cmd(device_id, "action"),
+                            payload_press="alert",
+                            icon="mdi:bell-ring",
+                        ),
+                    )
+                )
             # A device with no buttons and no touch can never fire an input
             # event: no Input entity, and one a previous session published is
             # blanked whether or not this session saw it.

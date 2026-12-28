@@ -49,9 +49,9 @@ BUTTON_WAKE_MAX_S = 60
 # extends the schema with them (reTerminal Sticky, M5Stack PaperMono);
 # ``touch_wake`` is how a GT911 waits through deep sleep, "tap" scanning so
 # any touch wakes the panel, "gesture" parked in its gesture mode where a
-# double tap or a swipe wakes it. Same rules as ``esp32_client``.
+# double tap or a swipe wakes it, or "button" for awake-only touch on the Sticky.
 TOUCH_LINGER_MAX_S = 60
-TOUCH_WAKE_MODES = ("tap", "gesture")
+TOUCH_WAKE_MODES = ("tap", "gesture", "button")
 
 # Buzzer feedback (#258). A tone name is a server-side convenience: the
 # names resolve to actual notes (``app.device_service.BEEP_PATTERNS``)
@@ -236,6 +236,10 @@ def validate_config(payload: dict[str, Any]) -> tuple[bool, str | None]:
             return False, f"button_wake_s must be 0..{BUTTON_WAKE_MAX_S} (got {wake})"
     # Touch fields: optional here so the shared validator accepts every
     # board's form; a kind without a digitiser never sends them.
+    if "ha_alert_enabled" in payload and not isinstance(payload["ha_alert_enabled"], bool):
+        return False, "ha_alert_enabled must be a boolean"
+    if "skip_sd_card" in payload and not isinstance(payload["skip_sd_card"], bool):
+        return False, "skip_sd_card must be a boolean"
     if "touch_enabled" in payload and not isinstance(payload["touch_enabled"], bool):
         return False, "touch_enabled must be a boolean"
     if "touch_linger_s" in payload:
@@ -250,6 +254,8 @@ def validate_config(payload: dict[str, Any]) -> tuple[bool, str | None]:
     # Buzzer feedback (#258): only on kinds whose hardware entry extends
     # the schema with it (the reTerminal E series), optional for the same
     # reason as the button window above.
+    if "status_led_enabled" in payload and not isinstance(payload["status_led_enabled"], bool):
+        return False, "status_led_enabled must be a boolean"
     ok, err = _validate_beep(payload)
     if not ok:
         return False, err

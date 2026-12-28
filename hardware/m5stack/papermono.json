@@ -47,6 +47,12 @@
       "max": 100,
       "help": "Brightness of the panel's built-in frontlight, as a percentage. 0 is off. The power-management chip keeps the light running while the panel sleeps, so a lit panel is a steady draw on the battery (M5Stack measures roughly 30 mA at 50 percent); best on USB power."
     },
+    "status_led_enabled": {
+      "type": "boolean",
+      "label": "Status LED",
+      "default": true,
+      "help": "Show boot and connection activity. Changes apply on the next wake after check-in with compatible firmware. Power and charging lights are independent."
+    },
     "beep_enabled": {
       "type": "boolean",
       "label": "Beep on interaction",
