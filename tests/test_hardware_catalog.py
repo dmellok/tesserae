@@ -376,7 +376,8 @@ def test_papermono_is_its_own_kind_sharing_the_sticky_wire_contract(
     sticky_ext = sticky.manifest["config_schema"]
     assert sticky_ext["touch_wake"]["type"] == "select"
     assert sticky_ext["touch_wake"]["default"] == "tap"
-    assert [c["value"] for c in sticky_ext["touch_wake"]["choices"]] == ["tap", "gesture"]
+    assert [c["value"] for c in sticky_ext["touch_wake"]["choices"]] == ["tap", "gesture", "button"]
+    assert sticky.validate_config({"sleep_interval_s": 300, "touch_wake": "button"}) == (True, None)
     assert "touch_wake" not in ext
     e1003 = registry.devices["seeed_reterminal_e1003"]
     assert e1003.manifest["config_schema"]["touch_wake"]["default"] == "tap"

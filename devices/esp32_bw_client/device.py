@@ -49,9 +49,9 @@ BUTTON_WAKE_MAX_S = 60
 # extends the schema with them (reTerminal Sticky, M5Stack PaperMono);
 # ``touch_wake`` is how a GT911 waits through deep sleep, "tap" scanning so
 # any touch wakes the panel, "gesture" parked in its gesture mode where a
-# double tap or a swipe wakes it. Same rules as ``esp32_client``.
+# double tap or a swipe wakes it, or "button" for awake-only touch on the Sticky.
 TOUCH_LINGER_MAX_S = 60
-TOUCH_WAKE_MODES = ("tap", "gesture")
+TOUCH_WAKE_MODES = ("tap", "gesture", "button")
 
 # Buzzer feedback (#258). A tone name is a server-side convenience: the
 # names resolve to actual notes (``app.device_service.BEEP_PATTERNS``)

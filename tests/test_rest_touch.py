@@ -683,3 +683,23 @@ def test_touch_without_a_space_is_read_as_canvas_pixels(app: Flask) -> None:
 
     _fb_tap(client, token, 100, 100, fb=False, event_id=1)
     assert _last_touch(app).status == "webhook_dispatched"
+
+
+def test_sticky_button_only_wake_keeps_touch_input(app: Flask) -> None:
+    client = app.test_client()
+    _sign_in(client)
+    token = _register_kind(app, client, "sticky", "seeed_reterminal_sticky")
+    app.config["SETTINGS_STORE"].patch_section(
+        "devices",
+        {"sticky": {"touch_enabled": True, "touch_wake": "button", "button_wake_s": 30}},
+    )
+    status = client.post(
+        "/api/v1/device/sticky/status",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"battery_pct": 80},
+    )
+    assert status.status_code == 200
+    config = status.get_json()["config"]
+    assert config["touch_enabled"] is True
+    assert config["touch_wake"] == "button"
+    assert config["button_wake_s"] == 30

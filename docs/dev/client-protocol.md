@@ -658,9 +658,11 @@ The status `config` block includes settings declared by the hardware kind:
 
 - `touch_enabled`: boolean.
 - `touch_linger_s`: 0-60.
-- `touch_wake`: either `"tap"` (scan through deep sleep; any touch
-  wakes the device) or `"gesture"` (double tap or swipe wakes it,
-  using about a sixth of the current).
+- `touch_wake`: `"tap"` keeps scanning for a single tap. `"gesture"` waits for
+  a double tap or swipe. On a compatible reTerminal Sticky, `"button"`
+  powers down the digitiser in sleep. Timer and button wakes remain
+  available. Enable touch input and set a nonzero button wake window
+  to interact after a key press. Older firmware ignores unknown modes.
 
 A client that does not know `touch_wake` ignores it; a server that
 does not send it leaves the client's mode alone.
