@@ -213,7 +213,9 @@ TOUCH PRIMITIVES (button / switch / slider / stepper -- the DEFAULT for interact
   markup should carry data-touch-id="<stable-name>" so the id survives markup edits -- an
   unpinned markup region gets a content-hash id that can churn, silently downgrading its instant
   feedback to a plain invert. Harmless and ignored on v1 panels, so add it whenever you author
-  interactive code-element markup.
+  interactive code-element markup. On protocol v2, data-touch-feedback="none" on a tap or
+  swipe target skips its temporary colour inversion. The action still runs. Slider feedback
+  is unchanged. Omit the attribute for the usual feedback.
   VERIFY with render_report(): tap_regions lists every region that rendered (with its stable
   touch_id when pinned), tap_dangling lists unresolved @name refs, and tap_invalid lists regions
   whose action would NOT dispatch (with the box + gesture + reason). A region in tap_regions was

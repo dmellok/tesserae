@@ -15,7 +15,7 @@ from flask import Flask
 
 from app.main import REPO_ROOT, create_app
 from app.manifest import build_interaction_manifest, resolve_region_action
-from app.touch_regions import save_regions
+from app.touch_regions import normalize_regions, save_regions
 
 PANEL = {"w": 800, "h": 480, "orientation": "landscape", "native_w": 800, "native_h": 480}
 
@@ -55,6 +55,19 @@ def test_pinned_element_id_and_classification() -> None:
     assert entry["gestures"] == {"tap": True}
     assert entry["action"] == {"tier": 0, "type": "nav", "target": "page:lights"}
     assert entry["feedback"] == {"mode": "invert"}
+
+
+def test_feedback_is_per_region_and_does_not_change_ids_or_actions() -> None:
+    tap = _region(tid="power", tap="refresh", swipe=json.dumps({"left": "rotate_next"}))
+    other = _region(tid="other", x=400, order=1)
+    default = _build(normalize_regions([tap, other]))
+    quiet = _build(normalize_regions([{**tap, "feedback": "none"}, other]))
+    assert quiet["manifest_digest"] != default["manifest_digest"]
+    assert [r["feedback"]["mode"] for r in quiet["regions"]] == ["none", "none", "invert"]
+    for before, after in zip(default["regions"], quiet["regions"], strict=True):
+        assert after == {**before, "feedback": after["feedback"]}
+    for invalid in ("off", "NONE", True, {"mode": "none"}):
+        assert _build(normalize_regions([{**tap, "feedback": invalid}, other])) == default
 
 
 def test_hash_ids_are_stable_and_collision_suffixed() -> None:
@@ -97,6 +110,7 @@ def test_swipe_directions_explode_and_slide_absorbs() -> None:
             ),
             _region(
                 touch_id="dim",
+                feedback="none",
                 tap=None,
                 slide={
                     "axis": "y",
@@ -117,7 +131,7 @@ def test_swipe_directions_explode_and_slide_absorbs() -> None:
 def test_markup_origin_side_effects_never_enter_the_manifest() -> None:
     doc = _build(
         [
-            _region(tap={"action": "ha", "domain": "light", "service": "toggle"}),  # markup!
+            _region(tap={"action": "ha", "domain": "light", "service": "toggle"}, feedback="none"),
             _region(touch_id="ok", tap="page:x"),
         ]
     )
@@ -280,17 +294,24 @@ def test_frame_carries_manifest_pointer_only_for_proto_2(app: Flask) -> None:
     assert len(body["manifest"]["digest"]) == 16
 
 
-def test_region_report_dispatches_via_tap(app: Flask) -> None:
+@pytest.mark.parametrize("feedback", [None, "none"])
+def test_region_report_dispatches_via_tap(app: Flask, feedback: str | None) -> None:
     client = app.test_client()
     token = _register(app, client)
     _seed_frame(app)
-    regions = [
-        _region(
-            touch_id="tile",
-            tap={"action": "ha", "domain": "light", "service": "toggle", "data": {}},
-            origin="config",
-        )
-    ]
+    regions = normalize_regions(
+        [
+            _region(
+                tid="tile",
+                tap=json.dumps(
+                    {"action": "ha", "domain": "light", "service": "toggle", "data": {}}
+                ),
+                origin="config",
+                feedback=feedback,
+            )
+        ]
+    )
+    assert _build(regions)["regions"][0]["feedback"]["mode"] == (feedback or "invert")
     save_regions(app.config["RENDERS_DIR"], "c" * 16, regions)
     svc = app.config["BUTTON_SERVICE"]
     calls: list[Any] = []

@@ -167,6 +167,7 @@ EXTRACT_REGIONS_JS: Final[str] = """async () => {
                         dangling: [],
                         tid: el.getAttribute('data-touch-id')
                             || el.getAttribute('data-el-id') || null,
+                        feedback: el.getAttribute('data-touch-feedback'),
                     };
                     const t = resolveRef(tap, elActions, region);
                     const s = resolveRef(swipe, elActions, region);
@@ -273,6 +274,8 @@ def normalize_regions(raw: Any) -> list[dict[str, Any]]:
         tid = entry.get("tid")
         if isinstance(tid, str) and tid.strip():
             record["touch_id"] = tid.strip()[:64]
+        if entry.get("feedback") == "none":
+            record["feedback"] = "none"
         out.append(record)
     return out
 
