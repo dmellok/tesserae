@@ -291,6 +291,18 @@ def test_push_force_publish_bypasses_content_skip(tmp_path: Path, composition_pn
     assert len(mqtt_client.published) == 2
 
 
+def test_schedule_does_not_repeat_manual_send(tmp_path: Path, composition_png: bytes) -> None:
+    renderer = _make_renderer(tmp_path, "pi_png", "png", retain=False)
+    manager, _, png = _wired(tmp_path, composition_png, [renderer])
+    with patch("app.push.capture_composed", return_value=(png, [])):
+        manager.push("home", force_publish=True)
+        request_id = (manager.latest_render_for("pi_png") or {})["send_request"]
+        manager.push("home", source="schedule")
+        assert (manager.latest_render_for("pi_png") or {})["send_request"] == request_id
+        manager.push("home", force_publish=True)
+        assert (manager.latest_render_for("pi_png") or {})["send_request"] != request_id
+
+
 def test_push_still_publishes_when_composition_changes(
     tmp_path: Path, composition_png: bytes
 ) -> None:

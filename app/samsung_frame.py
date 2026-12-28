@@ -348,11 +348,23 @@ class SamsungFramePublisher:
 
     def pending_digest(self, device: Device) -> str | None:
         """The frame the TV should show but hasn't been sent, if any."""
-        latest = self._latest(device.id)
-        digest = str((latest or {}).get("composition_digest") or "")
-        if not digest or self.load_state(device).get("last_digest") == digest:
+        pending = self._pending_frame(device)
+        return pending[0] if pending else None
+
+    def _pending_frame(self, device: Device) -> tuple[str, str] | None:
+        # Snapshot the request with its composition. A second Send can
+        # arrive during upload and must still be pending afterwards.
+        latest = self._latest(device.id) or {}
+        digest = str(latest.get("composition_digest") or "")
+        if not digest:
             return None
-        return digest
+        request_id = str(latest.get("send_request") or "")
+        state = self.load_state(device)
+        if state.get("last_digest") == digest and (
+            not request_id or state.get("last_send_request") == request_id
+        ):
+            return None
+        return digest, request_id
 
     # -- sending ----------------------------------------------------------
 
@@ -490,10 +502,11 @@ class SamsungFramePublisher:
         return info is None or self._standby(info)
 
     def _maybe_send(self, device: Device) -> None:
-        digest = self.pending_digest(device)
-        if digest is None:
+        pending = self._pending_frame(device)
+        if pending is None:
             _note(self._app, device.id, "note", "Unchanged")
             return
+        digest, request_id = pending
         if self._backing_off(device.id):
             _note(self._app, device.id, "note", "Backoff: waiting to retry")
             return
@@ -524,6 +537,7 @@ class SamsungFramePublisher:
         state = self.load_state(device)
         try:
             show = self._send(device, cfg, host, digest, jpeg, state, woke=woke)
+            state["last_send_request"] = request_id
         except TvInUse:
             _note(self._app, device.id, "note", "TV in use; frame waits")
             logger.info("samsung_frame %s: the TV is in use; frame %s waits", device.id, digest)
@@ -542,7 +556,11 @@ class SamsungFramePublisher:
             # nothing written meanwhile (by the poller) is lost.
             self.update_state(
                 device,
-                {k: state[k] for k in ("uploads", "pending_delete", "last_digest") if k in state},
+                {
+                    k: state[k]
+                    for k in ("uploads", "pending_delete", "last_digest", "last_send_request")
+                    if k in state
+                },
             )
         self._backoff.pop(device.id, None)
         self._warned.pop(device.id, None)

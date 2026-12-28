@@ -347,7 +347,7 @@ class FraimicPublisher:
                 raise
             return state
 
-    def _artifact(self, device: Device) -> tuple[str, Path] | None:
+    def _artifact(self, device: Device) -> tuple[str, Path, str] | None:
         """The device's latest ``fraimic_bin`` artifact on disk, if any."""
         latest = self._latest(device.id) or {}
         digest = str(latest.get("digest") or "")
@@ -355,7 +355,7 @@ class FraimicPublisher:
             return None
         name = Path(str(latest.get("filename") or f"{digest}.bin")).name
         path = self._renders_dir / name
-        return (digest, path) if path.is_file() else None
+        return (digest, path, str(latest.get("send_request") or "")) if path.is_file() else None
 
     def _window(self, state: dict[str, Any], now: float) -> float | None:
         """The reported wake whose window ``now`` is in, if any."""
@@ -773,8 +773,11 @@ class FraimicPublisher:
         artifact = self._artifact(device)
         if artifact is None:
             return None
-        digest, path = artifact
-        if state.get("last_digest") == digest:
+        digest, path, request_id = artifact
+        if state.get("last_digest") == digest and (
+            not request_id or state.get("last_send_request") == request_id
+        ):
+            logger.debug("fraimic %s: unchanged frame %s", device.id, digest)
             return None
         data = path.read_bytes()
         try:
@@ -789,7 +792,14 @@ class FraimicPublisher:
             self._warn_once(device.id, f"upload to {client.host} failed: {exc}")
             return False
         self._warned.pop(device.id, None)
-        self.update_state(device, {"last_digest": digest, "last_upload": int(self._clock())})
+        self.update_state(
+            device,
+            {
+                "last_digest": digest,
+                "last_upload": int(self._clock()),
+                "last_send_request": request_id,
+            },
+        )
         logger.info("fraimic %s: sent frame %s (%d KB)", device.id, digest, len(data) // 1024)
         return True
 

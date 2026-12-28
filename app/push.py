@@ -45,6 +45,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+import uuid
 from collections import OrderedDict
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import asdict, dataclass, field, replace
@@ -3500,7 +3501,14 @@ class PushManager:
                     if page_id and per_deck is not None and page_id in per_deck:
                         per_deck[page_id] = dict(render_info)
                 else:
-                    self._replace_latest_render_locked(renderer.device, render_info)
+                    # History Resend and an explicit dashboard Send must reach
+                    # polling publishers even if the pixels match (#809). Keep
+                    # this id out of the deck cache. A background freshness
+                    # bump changes the timestamp but never creates a new id.
+                    live = render_info
+                    if force_client_refetch or (force_publish and source in ("page", "resend")):
+                        live = {**render_info, "send_request": uuid.uuid4().hex}
+                    self._replace_latest_render_locked(renderer.device, live)
                     # The live frame changed; a pending patch document
                     # anchored to the previous frame must not survive it.
                     self._drop_patches_locked(renderer.device, keep_digest=result.digest)
