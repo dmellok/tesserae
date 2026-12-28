@@ -249,6 +249,26 @@ def _coerce_cell_option(field: dict[str, Any], raw: str | None, all_form: Any) -
         # a value an earlier manifest used for one of the choices (its
         # ``aliases``) is written as that choice, so the cell heals on save
         return canonical_value(field, raw)
+    if ftype == "map":
+        if raw is None:
+            return dict(field.get("default") or {})
+
+        def unique_pairs(pairs: list[tuple[str, Any]]) -> dict[str, str]:
+            result: dict[str, str] = {}
+            for key, value in pairs:
+                key = key.strip()
+                if not key or key in result or not isinstance(value, str):
+                    raise ValueError
+                result[key] = value
+            return result
+
+        try:
+            parsed_map = json.loads(raw, object_pairs_hook=unique_pairs)
+        except (TypeError, ValueError, RecursionError):
+            abort(400, "Use unique, non-empty keys and text values.")
+        if not isinstance(parsed_map, dict):
+            abort(400, "Expected a key/value map.")
+        return parsed_map
     if ftype == "multiselect":
         # Persist path: ``all_form`` is a Werkzeug MultiDict (getlist gives
         # every checked box). Preview path: ``all_form`` is a plain dict

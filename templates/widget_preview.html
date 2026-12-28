@@ -361,7 +361,7 @@
               {{ label }}
             </label>
           </div>
-        {% elif type == 'textarea' or type == 'multiselect' or type == 'entity_overrides' %}
+        {% elif type == 'textarea' or type == 'multiselect' or type == 'entity_overrides' or type == 'map' %}
           <div class="field" data-opt-field data-opt-name="{{ name }}" data-opt-type="json">
             <label for="opt-{{ name }}">{{ label }}</label>
             <textarea id="opt-{{ name }}" data-opt-input>{% if val is mapping or val is iterable and val is not string %}{{ val|tojson }}{% elif val is not none %}{{ val }}{% endif %}</textarea>

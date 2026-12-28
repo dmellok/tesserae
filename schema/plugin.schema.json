@@ -82,9 +82,16 @@
       "items": {
         "type": "object",
         "required": ["name", "type", "label"],
+        "allOf": [{
+          "if": { "properties": { "type": { "const": "map" } } },
+          "then": { "properties": {
+            "default": { "type": "object", "additionalProperties": { "type": "string" } },
+            "choices": { "items": { "properties": { "value": { "type": "string" } } } }
+          } }
+        }],
         "properties": {
           "name": { "type": "string" },
-          "type": { "enum": ["string", "textarea", "variables_textarea", "entity_overrides", "location_search", "number", "slider", "select", "multiselect", "boolean", "color"] },
+          "type": { "enum": ["string", "textarea", "variables_textarea", "entity_overrides", "map", "location_search", "number", "slider", "select", "multiselect", "boolean", "color"] },
           "label": { "type": "string" },
           "placeholder": { "type": "string", "description": "An example value shown while the field is empty; never saved as its value." },
           "default": {},

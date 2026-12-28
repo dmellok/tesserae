@@ -3295,3 +3295,22 @@ input[type="range"].slider:focus::-moz-range-thumb {
   padding: 0;
   z-index: 1;
 }
+
+tesserae-map {
+  display: block;
+  min-width: 0;
+}
+tesserae-map [data-pairs] > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 0;
+}
+tesserae-map [data-pairs] :is(input, select) {
+  min-width: 0;
+  width: 100%;
+}
+tesserae-map [role="alert"]:empty {
+  display: none;
+}
