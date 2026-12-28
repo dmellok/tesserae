@@ -104,6 +104,7 @@ def publish_display(app: Flask, device: Device) -> None:
 
 def receive_display(app: Flask, device: Device, parsed: dict[str, Any]) -> bool:
     """Adopt a portal change once. Return whether the frame format changed."""
+    from app.chroma import check_encoder
     from app.device_service import CONFIG_SAVE_LOCK
 
     reported = display(parsed)
@@ -113,25 +114,29 @@ def receive_display(app: Flask, device: Device, parsed: dict[str, Any]) -> bool:
     with CONFIG_SAVE_LOCK:
         saved = saved_display(store, device.id)
         current = options(store, device.id)
-        changed = False
-        if saved is not None and reported[1] <= saved[1]:
-            # Repair choices saved on older firmware before display sync was available.
-            speed = speed_for_mode(current["mode"], saved[0])
-            if speed != saved[0]:
-                store.update_item(
-                    "devices",
-                    device.id,
-                    {"picpak_mode": speed, "picpak_rev": min(saved[1] + 1, MAX_REVISION)},
-                )
-            elif saved == reported:
-                return False
-        else:
-            mode, rev = reported
-            if saved is None and rev == 0 and current["mode"] == "photo":
-                # Upgrade from firmware with server-only Photo selection.
-                mode, rev = 3, 1
-            target = "photo" if mode == 3 else "standard"
-            changed = current["mode"] != target
+        mode, rev = reported
+        if saved is not None and rev <= saved[1]:
+            # The server wins ties, including choices made on pre-sync firmware.
+            mode, rev = saved
+            speed = speed_for_mode(current["mode"], mode)
+            if speed != mode:
+                mode, rev = speed, min(rev + 1, MAX_REVISION)
+        elif saved is None and rev == 0 and current["mode"] == "photo":
+            mode, rev = 3, 1
+
+        if mode == 3:
+            # A portal edit bypasses Calibration. A restored server can also
+            # have a saved Photo choice but no longer have a working encoder.
+            try:
+                check_encoder()
+            except RuntimeError as exc:
+                mode = saved[0] if saved and saved[0] != 3 else 2
+                rev = min(rev + 1, MAX_REVISION)
+                app.logger.warning("PicPak %s stays in four colours. %s", device.id, exc)
+
+        target = "photo" if mode == 3 else "standard"
+        changed: bool = current["mode"] != target
+        if changed or saved != (mode, rev):
             store.update_item(
                 "devices",
                 device.id,
@@ -141,6 +146,8 @@ def receive_display(app: Flask, device: Device, parsed: dict[str, Any]) -> bool:
                     "picpak_chroma": dict(current, mode=target),
                 },
             )
+        elif saved == reported:
+            return False
     publish_display(app, device)
     return changed
 

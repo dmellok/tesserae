@@ -663,9 +663,9 @@ class PushManager:
         # doesn't leave the Kindle staring at a placeholder until the
         # next scheduled push lands.
         self._latest_renders_path = self._renders_dir.parent / "latest_renders.json"
-        self._latest_renders: dict[str, dict[str, Any]] = self._load_latest_renders()
-        # Keep the source PNG and its fit together across a PicPak mode switch.
+        # Keep the source PNG and fit across mode switches and swatch sends.
         self._picpak_sources: dict[str, tuple[str, str]] = {}
+        self._latest_renders: dict[str, dict[str, Any]] = self._load_latest_renders()
         # Speculative composition cache (issue #49 linger). ``prewarm_page``
         # captures the compositions a touch session is likely to ask for
         # next (the rotation's prev/next pages) so the synchronous push a
@@ -888,7 +888,7 @@ class PushManager:
         """
         with self._lock:
             had = self._latest_renders.pop(device_id, None) is not None
-            self._picpak_sources.pop(device_id, None)
+            had = self._picpak_sources.pop(device_id, None) is not None or had
             self._previous_renders.pop(device_id, None)
             self._deck_renders.pop(device_id, None)
             self._album_renders.pop(device_id, None)
@@ -1003,8 +1003,12 @@ class PushManager:
             if previous is not None and key in previous:
                 replacement[key] = previous[key]
         self._retire_live_locked(device_id, str(replacement.get("digest") or ""))
+        if replacement.get("picpak_swatches"):
+            if source := self.picpak_source(device_id):
+                self._picpak_sources[device_id] = source
+        else:
+            self._picpak_sources.pop(device_id, None)
         self._latest_renders[device_id] = replacement
-        self._picpak_sources.pop(device_id, None)
         # Any parked diverted render is now behind the live frame;
         # promoting it later would revert the panel (#271). The promote
         # path pops its own entry before calling here.
@@ -1059,7 +1063,7 @@ class PushManager:
     def picpak_source(self, device_id: str) -> tuple[str, str] | None:
         """Return the original composition digest and fit for Chroma calibration."""
         latest = self.latest_render_for(device_id) or {}
-        if digest := latest.get("composition_digest"):
+        if not latest.get("picpak_swatches") and (digest := latest.get("composition_digest")):
             return digest, latest.get("picpak_fit", "fit")
         return self._picpak_sources.get(device_id)
 
@@ -1070,12 +1074,11 @@ class PushManager:
             self._album_renders.pop(device_id, None)
             self._held_renders.pop(device_id, None)
             self._previous_renders.pop(device_id, None)
-            if format_changed:
-                old = self._latest_renders.pop(device_id, None)
-                if old:
-                    if digest := old.get("composition_digest"):
-                        self._picpak_sources[device_id] = (digest, old.get("picpak_fit", "fit"))
-                    self._save_latest_renders()
+            if format_changed and device_id in self._latest_renders:
+                if source := self.picpak_source(device_id):
+                    self._picpak_sources[device_id] = source
+                del self._latest_renders[device_id]
+                self._save_latest_renders()
 
     def repaint_picpak(self, device_id: str) -> None:
         """Re-encode the live image after a device-side mode or capability change."""
@@ -1096,6 +1099,11 @@ class PushManager:
         passes ``reencode=False``. Returns True when a repaint was started."""
         with self._lock:
             entry = dict(self._latest_renders.get(device_id) or {})
+            if entry.get("picpak_swatches"):
+                # Never send a calibration chart as a normal photograph.
+                entry = {}
+                if source := self._picpak_sources.get(device_id):
+                    entry = {"composition_digest": source[0], "picpak_fit": source[1]}
         # Marked from before the latest render goes until the repaint is
         # done, so nothing reads "no render, nothing coming" in between.
         self._mark_rendering({device_id}, +1)
@@ -2039,6 +2047,18 @@ class PushManager:
         for device_id, entry in raw.items():
             if not isinstance(entry, dict):
                 continue
+            # A source can survive a mode switch without a deliverable frame.
+            source = entry.pop("picpak_source", None)
+            if (
+                isinstance(source, list)
+                and len(source) == 2
+                and isinstance(source[0], str)
+                and re.fullmatch(r"[0-9a-f]{16}", source[0])
+                and isinstance(source[1], str)
+                and source[1] in _IMAGE_FIT_MODES
+                and (self._renders_dir / f"{source[0]}.png").is_file()
+            ):
+                self._picpak_sources[str(device_id)] = (source[0], source[1])
             filename = entry.get("filename")
             if not isinstance(filename, str):
                 continue
@@ -2058,7 +2078,10 @@ class PushManager:
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
             tmp = path.with_suffix(path.suffix + ".tmp")
-            tmp.write_text(json.dumps(self._latest_renders, indent=2), encoding="utf-8")
+            records = dict(self._latest_renders)
+            for device_id, source in self._picpak_sources.items():
+                records[device_id] = dict(records.get(device_id, {}), picpak_source=source)
+            tmp.write_text(json.dumps(records, indent=2), encoding="utf-8")
             tmp.replace(path)
         except OSError:
             logger.exception("latest_renders: failed to persist to %s", path)
@@ -3434,6 +3457,8 @@ class PushManager:
                     # no rotation and no deck (a directly-pushed page).
                     "page_id": page_id,
                 }
+                if picpak_test and picpak_test.get("swatches"):
+                    render_info["picpak_swatches"] = True
                 if image_fit in _IMAGE_FIT_MODES and self._devices is not None:
                     device = self._devices.devices.get(renderer.device)
                     if device is not None and device.kind_of in PICPAK_CHROMA_KINDS:

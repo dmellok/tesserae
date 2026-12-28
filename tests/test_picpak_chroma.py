@@ -599,3 +599,92 @@ def test_swatch_preview_portrait_with_underscan(app):
     expected[3:-3, 3:-3] = 4 * (y * 4 // 394) + (x * 4 // 294)
     with Image.open(io.BytesIO(preview)) as img:
         assert np.array_equal(np.asarray(img), palette[expected])
+
+
+@pytest.mark.parametrize(("prior", "fallback"), [(None, 2), (0, 0), (1, 1), (3, 2)])
+def test_portal_photo_without_encoder_keeps_four_colour_delivery(
+    app, client, monkeypatch, prior, fallback
+):
+    client.post("/setup", data={"password": "abcdefgh", "password_confirm": "abcdefgh"})
+    code = app.config["PAIRING_STORE"].issue(note="test").code
+    reg = client.post(
+        "/api/v1/device/register",
+        headers={"X-Pairing-Code": code},
+        json={"device_id": "sync", "kind": "picpak_client", "panel_w": 400, "panel_h": 300},
+    )
+    headers = {"X-Tesserae-Token": reg.get_json()["device_token"]}
+    manager = app.config["PUSH_MANAGER"]
+    repaints = []
+    monkeypatch.setattr(manager, "repaint_picpak", repaints.append)
+    store = app.config["SETTINGS_STORE"]
+    if prior is not None:
+        mode = "photo" if prior == 3 else "standard"
+        store.update_item(
+            "devices",
+            "sync",
+            {
+                "picpak_mode": prior,
+                "picpak_rev": int(prior == 3),
+                "picpak_chroma": dict(chroma.DEFAULTS, panel="C", mode=mode),
+            },
+        )
+
+    def unavailable():
+        raise RuntimeError("cc not installed")
+
+    monkeypatch.setattr(dbs, "_library", unavailable)
+    for _ in range(2):
+        resp = client.post(
+            "/api/v1/device/sync/status",
+            headers=headers,
+            json={"fw_version": "0.9.21", "picpak_chroma": 1, "picpak_mode": 3, "picpak_rev": 1},
+        )
+        assert resp.status_code == 200
+        assert chroma.display(resp.get_json()["config"]) == (fallback, 2)
+    assert repaints == (["sync"] if prior == 3 else [])
+    assert chroma.options(store, "sync")["mode"] == "standard"
+    source = _png(Image.new("RGB", (400, 300), "orange"))
+    result = manager.push_image(source, source_label="file", device_id="sync")
+    assert result.status == "sent"
+    assert result.renderers[0].bytes_written == 30000
+
+
+def test_calibration_source_survives_swatches_and_restart(app, client, monkeypatch):
+    monkeypatch.setattr(engine, "check_encoder", lambda: None)
+    client.post("/setup", data={"password": "abcdefgh", "password_confirm": "abcdefgh"})
+    client.post("/settings/devices/add", data={"id": "desk", "kind": "picpak_client"})
+    app.config["DEVICE_STATUS"]["desk"] = {"parsed": {"picpak_chroma": 1}}
+    manager = app.config["PUSH_MANAGER"]
+    source = _png(Image.new("RGB", (400, 300), "orange"))
+    assert (
+        manager.push_image(source, source_label="file", device_id="desk", fit="fill").status
+        == "sent"
+    )
+    original = manager.picpak_source("desk")
+    assert original and original[1] == "fill"
+
+    def reload_renders():
+        manager._picpak_sources.clear()
+        manager._latest_renders = manager._load_latest_renders()
+        assert original == manager.picpak_source("desk")
+        assert original[0] in manager._live_digests()
+
+    url = "/settings/devices/desk/picpak-chroma"
+    form = {"mode": "photo", "panel": "A"}
+    assert client.post(url, data=form).status_code == 302
+    reload_renders()
+    assert manager.latest_render_for("desk") is None
+    for panel in ("A", "B"):
+        assert (
+            client.post(
+                url, data=form | {"panel": panel, "source": "swatches", "send": "1"}
+            ).status_code
+            == 200
+        )
+        reload_renders()
+        assert manager.latest_render_for("desk")["composition_digest"] != original[0]
+    assert client.post(url, data=dict(form, mode="standard")).status_code == 302
+    reload_renders()
+    assert manager.forget_device("desk")
+    manager._latest_renders = manager._load_latest_renders()
+    assert manager.picpak_source("desk") is None

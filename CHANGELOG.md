@@ -5,9 +5,10 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 [SemVer](https://semver.org/) (pre-1.0, so minors can carry breaking changes).
 
 ## [Unreleased]
+
 ### PicPak
 
-- Compatible PicPak displays can now use **Chroma 16 · Photo (~30 s)** in Calibration. Choose Profile A (default), B or C and adjust exposure, contrast and saturation per device. Save settings without refreshing the screen, or use **Send to panel** to try palette swatches or the last sent image. Firmware 0.9.21 also syncs Native, 5 s, 10 s and Chroma 16 with the setup portal.
+- Compatible PicPak displays can now use experimental **Chroma 16 · Photo (~30 s)** in Calibration. Choose Profile A (default), B or C and adjust exposure, contrast and saturation per device. Save settings without refreshing the screen, or use **Send to panel** to try palette swatches or the last sent image. Firmware 0.9.21 also syncs Native, 5 s, 10 s and Chroma 16 with the setup portal.
 
 ### Added
 
