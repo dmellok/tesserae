@@ -15,6 +15,7 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 - Each **GTFS / GTFS-RT** arrival now has an ISO 8601 `at` timestamp with a UTC offset. Bind `"until": "$.at"` to count down to a live prediction or its scheduled time, including after midnight and across daylight saving changes (#804). Sleeping displays redraw on their next wake or tap.
 - The **Seeed XIAO 7.09" ePaper DIY Kit** has its own experimental device profile, `seeed_ee02_709`, for 1200×1600 Spectra 6 frames and firmware updates.
 - **Avalue EPD-42S / EPD-42T** now has a dedicated profile in Settings → Devices. Android REST clients can pair as `avalue_epd_42s` to receive 2880×2160 PNGs with 16 grey levels.
+- **Picture, Gallery** gains **Split view** under Orientation (#755). When the first photo is a portrait in a wide cell, a second portrait from the same folder sits beside it. In a tall cell, two landscapes stack. The first photo stays single when it suits the cell, is square, is pinned, or has no partner. Under More options, set **Gap between pair** to 0 to remove the divider or choose its colour. Sequential order advances by one photo per render.
 
 ## [0.581.0], 2026-12-27
 

@@ -3,6 +3,7 @@ all running against a real (empty) data_dir seeded by the test fixture."""
 
 from __future__ import annotations
 
+import errno
 import importlib.util
 import io
 import os
@@ -654,3 +655,229 @@ def test_each_cell_size_and_each_version_of_a_photo_has_its_own_copy(
     os.utime(source, (source.stat().st_atime, source.stat().st_mtime + 10))
     replaced, _ = _get_image(client, "/plugins/picture_gallery/folders/x/big.jpg?w=400&h=300")
     assert Image.open(io.BytesIO(replaced)).size == (400, 600)
+
+
+@pytest.mark.parametrize(
+    ("size", "cell", "layout"),
+    [((40, 80), (800, 480), "row"), ((80, 40), (480, 800), "column")],
+)
+def test_split_pairs_opposite_photos_in_the_cell(app, size, cell, layout):
+    server = _load_server()
+    data = app.config["PLUGIN_REGISTRY"].get("picture_gallery").data_dir
+    for name, dims in (("a.jpg", size), ("b.jpg", size[::-1]), ("c #3.jpg", size)):
+        _seed_image(data / "mix", name, dims)
+    opts = {"folder": "mix", "mode": "sequential", "orientation": "splitview"}
+    ctx = {
+        "data_dir": data,
+        "cell_w": cell[0],
+        "cell_h": cell[1],
+        "panel_w": cell[1],
+        "panel_h": cell[0],
+    }
+    result = server.fetch(opts, {}, ctx=ctx)
+    assert result["filename"] == "a.jpg"
+    assert result["pair_layout"] == layout
+    assert result["pair_filename"] == "c #3.jpg"
+    assert result["pair_mate_full_url"].endswith(f"/mix/c%20%233.jpg?w={cell[0]}&h={cell[1]}")
+    w, h = (399, 480) if layout == "row" else (480, 399)
+    assert result["pair_primary_url"].endswith(f"/mix/a.jpg?w={w}&h={h}")
+    assert result["pair_mate_url"].endswith(f"/mix/c%20%233.jpg?w={w}&h={h}")
+    assert result["url"].endswith(f"/mix/a.jpg?w={cell[0]}&h={cell[1]}")
+    assert result["count"] == 3
+    assert "pair_mate_url" not in server.fetch(opts, {}, ctx=ctx)
+    wrapped = server.fetch(opts, {}, ctx=ctx)
+    assert wrapped["filename"] == "c #3.jpg" and wrapped["pair_filename"] == "a.jpg"
+
+
+@pytest.mark.parametrize(
+    ("width", "gap", "pane"),
+    [(801, 0, 401), (801, 20, 391), (120, 100, 30), (800, 200, 350), (800, "bad", 400)],
+)
+def test_split_sizes_the_image_to_each_pane(app, width, gap, pane):
+    server = _load_server()
+    data = app.config["PLUGIN_REGISTRY"].get("picture_gallery").data_dir
+    _seed_image(data, "a.jpg", (40, 80))
+    _seed_image(data, "b.jpg", (40, 80))
+    result = server.fetch(
+        {"mode": "sequential", "orientation": "splitview", "pair_gap": gap},
+        {},
+        ctx={"data_dir": data, "cell_w": width, "cell_h": 100, "preview": True},
+    )
+    for key in ("pair_primary_url", "pair_mate_url"):
+        assert result[key].endswith(f"?w={pane}&h=100")
+
+
+def test_split_center_preserves_native_pixels(app):
+    server = _load_server()
+    data = app.config["PLUGIN_REGISTRY"].get("picture_gallery").data_dir
+    for name in ("a.jpg", "b.jpg"):
+        _seed_image(data, name, (600, 900))
+    result = server.fetch(
+        {"mode": "sequential", "orientation": "splitview", "scale": "center"},
+        {},
+        ctx={"data_dir": data, "cell_w": 800, "cell_h": 480, "preview": True},
+    )
+    assert result["pair_primary_url"] == result["url"]
+    assert result["pair_mate_url"] == result["pair_mate_full_url"]
+    assert all("?" not in result[key] for key in ("pair_primary_url", "pair_mate_url"))
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "cell"),
+    [
+        ((40, 80), (80, 40), (800, 480)),
+        ((40, 80), (40, 80), (480, 480)),
+        ((40, 80), (40, 80), (480, 800)),
+        ((40, 40), (40, 40), (800, 480)),
+        ((40, 80), (40, 80), (0, 0)),
+        ((40, 80), (40, 80), ("bad", 480)),
+    ],
+)
+def test_split_single_fallback(app, first, second, cell):
+    server = _load_server()
+    data = app.config["PLUGIN_REGISTRY"].get("picture_gallery").data_dir
+    _seed_image(data, "a.jpg", first)
+    _seed_image(data, "b.jpg", second)
+    result = server.fetch(
+        {"mode": "sequential", "orientation": "splitview"},
+        {},
+        ctx={"data_dir": data, "cell_w": cell[0], "cell_h": cell[1]},
+    )
+    assert result["filename"] == "a.jpg" and "pair_mate_url" not in result
+
+
+def test_split_rotation_preview_pin_and_device_cursors(app):
+    folder_names = ("a.jpg", "b.jpg", "c.jpg", "d #4.jpg")
+    server = _load_server()
+    data = app.config["PLUGIN_REGISTRY"].get("picture_gallery").data_dir
+    for name in folder_names:
+        _seed_image(data, name, (40, 80))
+    opts = {"mode": "sequential", "orientation": "splitview"}
+    ctx = {"data_dir": data, "panel_w": 800, "panel_h": 480, "target_device_id": "frame1"}
+    preview = server.fetch(opts, {}, ctx={**ctx, "preview": True})
+    assert preview["pair_filename"] == "b.jpg"
+    assert not list(data.glob(".sequential_index*"))
+    assert server.fetch(opts, {}, ctx=ctx) == preview
+    pin = server.fetch({**opts, "file": "c.jpg"}, {}, ctx=ctx)
+    assert pin["filename"] == "c.jpg" and "pair_mate_url" not in pin
+    encoded = server.fetch({**opts, "file": "d #4.jpg"}, {}, ctx=ctx)
+    assert encoded["url"].endswith("d%20%234.jpg") and "pair_mate_url" not in encoded
+    missing = server.fetch({**opts, "file": "removed.jpg"}, {}, ctx=ctx)
+    assert missing["url"] is None and "pinned photo" in missing["error"]
+    assert "pair_mate_url" not in missing
+    assert server.fetch(opts, {}, ctx=ctx)["filename"] == "b.jpg"
+    assert server.fetch(opts, {}, ctx={**ctx, "target_device_id": "frame2"}) == preview
+    assert server.fetch({"mode": "sequential"}, {}, ctx=ctx)["filename"] == "a.jpg"
+
+
+def test_split_random_exif_and_missing_mate(app, monkeypatch):
+    server = _load_server()
+    data = app.config["PLUGIN_REGISTRY"].get("picture_gallery").data_dir
+    exif = Image.Exif()
+    exif[274] = 6
+    Image.new("RGB", (80, 40)).save(data / "a.jpg", exif=exif)
+    (data / "b.jpg").write_bytes(b"invalid")
+    _seed_image(data / "other", "away.jpg", (40, 80))
+    monkeypatch.setattr(server.random, "choice", lambda images: images[0])
+    ctx = {"data_dir": data, "cell_w": 800, "cell_h": 480}
+    opts = {"orientation": "splitview"}
+    assert "pair_mate_url" not in server.fetch(opts, {}, ctx=ctx)
+    _seed_image(data, "c.jpg", (40, 80))
+    result = server.fetch(opts, {}, ctx=ctx)
+    assert result["filename"] == "a.jpg" and result["pair_filename"] == "c.jpg"
+    assert "pair_mate_url" not in server.fetch({}, {}, ctx=ctx)
+
+
+def test_split_skips_an_oversized_partner(app, monkeypatch):
+    server = _load_server()
+    data = app.config["PLUGIN_REGISTRY"].get("picture_gallery").data_dir
+    _seed_image(data, "a.jpg", (40, 80))
+    _seed_image(data, "b.jpg", (120, 240))
+    monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 4000)
+    options = {"orientation": "splitview", "mode": "sequential"}
+    ctx = {"data_dir": data, "cell_w": 800, "cell_h": 480, "preview": True}
+    first = server.fetch(options, {}, ctx=ctx)
+    assert first["filename"] == "a.jpg" and "pair_mate_url" not in first
+    _seed_image(data, "c.jpg", (40, 80))
+    assert server.fetch(options, {}, ctx=ctx)["pair_filename"] == "c.jpg"
+
+
+def test_split_distinct_partner_cache_keys(app, client):
+    server = _load_server()
+    with client.session_transaction() as session:
+        session["authed"] = True
+    data = app.config["PLUGIN_REGISTRY"].get("picture_gallery").data_dir
+    for name, colour in (("a b.jpg", "red"), ("a_b.jpg", "blue")):
+        Image.new("RGB", (400, 800), colour).save(data / name)
+        os.utime(data / name, (12345678, 12345678))
+    # Seed the ambiguous old cache entry with the first pane's red pixels.
+    source = data / "a b.jpg"
+    old = server._thumb_path(data, server.ROOT_FOLDER_VALUE, source.name, source).stem
+    legacy = data / server.SIZED_DIR / (old + "__100x120")
+    assert server._ensure_sized(source, legacy, (100, 120)) is not None
+    opts = {"mode": "sequential", "orientation": "splitview", "pair_gap": 0}
+    ctx = {"data_dir": data, "cell_w": 200, "cell_h": 120}
+    pair = server.fetch(opts, {}, ctx=ctx)
+    for key, channel in (("pair_primary_url", 0), ("pair_mate_url", 2)):
+        content, _ = _get_image(client, pair[key])
+        with Image.open(io.BytesIO(content)) as photo:
+            assert photo.size == (100, 200)
+            assert photo.getpixel((5, 5))[channel] > 230
+
+    # An external album sync can preserve both file size and mtime.
+    for key, name in (("pair_primary_url", "a b.jpg"), ("pair_mate_url", "a_b.jpg")):
+        old_file = data / name
+        replacement = data / "replacement.jpg"
+        Image.new("RGB", (400, 800), "lime").save(replacement)
+        assert old_file.stat().st_size == replacement.stat().st_size
+        os.utime(replacement, (12345678, 12345678))
+        replacement.replace(old_file)
+        content, _ = _get_image(client, pair[key])
+        with Image.open(io.BytesIO(content)) as photo:
+            assert photo.getpixel((5, 5))[1] > 230
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX filenames can contain arbitrary bytes")
+def test_split_skips_unaddressable_filenames(app):
+    server = _load_server()
+    data = app.config["PLUGIN_REGISTRY"].get("picture_gallery").data_dir
+    bad = os.fsdecode(b"a-\xff.jpg")
+    # POSIX also includes macOS filesystems that reject non-UTF-8 names.
+    try:
+        (data / bad).touch()
+    except OSError as exc:
+        if exc.errno not in (errno.EILSEQ, errno.EINVAL, errno.EPERM):
+            raise
+        pytest.skip("This filesystem rejects the invalid byte in the fixture")
+    for name in (bad, "b.jpg", "c.jpg"):
+        _seed_image(data, name, (40, 80))
+    ctx = {"data_dir": data, "cell_w": 800, "cell_h": 480, "preview": True}
+    opts = {"orientation": "splitview", "mode": "sequential"}
+    pair = server.fetch(opts, {}, ctx=ctx)
+    assert (pair["filename"], pair["pair_filename"]) == ("b.jpg", "c.jpg")
+    for orientation in ("any", "splitview"):
+        with app.app_context():
+            shown = server.shown_files(
+                "", [bad, "b.jpg", "c.jpg"], {"orientation": orientation}, ctx
+            )
+        assert shown == ["b.jpg", "c.jpg"]
+        pin = {**opts, "orientation": orientation, "file": bad}
+        assert server.fetch(pin, {}, ctx={**ctx, "preview": False})["url"] is None
+    assert not list(data.glob(".sequential_index*"))
+
+
+def test_split_rechecks_an_album_update_with_preserved_mtime(app):
+    server = _load_server()
+    data = app.config["PLUGIN_REGISTRY"].get("picture_gallery").data_dir
+    _seed_image(data, "a.jpg", (40, 80))
+    second = _seed_image(data, "b.jpg", (40, 80))
+    opts = {"mode": "sequential", "orientation": "splitview"}
+    ctx = {"data_dir": data, "cell_w": 800, "cell_h": 480, "preview": True}
+    assert server.fetch(opts, {}, ctx=ctx)["pair_filename"] == "b.jpg"
+    timestamp = second.stat().st_mtime_ns
+    new = _seed_image(data, "replacement.jpg", (80, 40))
+    os.utime(new, ns=(timestamp, timestamp))
+    new.replace(second)
+    assert "pair_mate_url" not in server.fetch(opts, {}, ctx=ctx)
+    _seed_image(data, "c.jpg", (40, 80))
+    assert server.fetch(opts, {}, ctx=ctx)["pair_filename"] == "c.jpg"

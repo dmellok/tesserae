@@ -904,7 +904,8 @@
         "any",
         "portrait",
         "landscape",
-        "square"
+        "square",
+        "splitview"
       ]
     },
     "mode": {
@@ -922,6 +923,17 @@
         "stretch",
         "center",
         "blurred"
+      ]
+    },
+    "pair_gap": {
+      "default": 2
+    },
+    "pair_divider": {
+      "default": "background",
+      "choices": [
+        "background",
+        "white",
+        "black"
       ]
     },
     "show_filename": {
