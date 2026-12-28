@@ -49,11 +49,18 @@
     return i;
   }
 
+  function copySources() {
+    return S.current ? [] : EV2.widgets.rows().filter((r) => r.dataset.widget && !r.dataset.bar);
+  }
+
   function renderCats() {
     catsEl.replaceChildren();
     const searching = Boolean(S.query.trim());
-    [{ key: "all", label: "All widgets" }, ...CATS].forEach((c) => {
-      const n = count(c.key);
+    const sources = copySources();
+    const categories = [{ key: "all", label: "All widgets" }];
+    if (sources.length) categories.push({ key: "copy", label: "Copy from this dashboard" });
+    categories.concat(CATS).forEach((c) => {
+      const n = c.key === "copy" ? sources.length : count(c.key);
       if (!n && c.key !== "all") return;
       const b = el("button");
       b.type = "button";
@@ -72,6 +79,22 @@
         )
       : WIDGETS.filter((w) => S.cat === "all" || w.cat === S.cat);
     listEl.replaceChildren();
+    if (!query && S.cat === "copy") {
+      for (const row of copySources()) {
+        const li = el("li");
+        const b = el("button", "ev2-pk-row");
+        b.type = "button";
+        b.dataset.source = row.dataset.cellId;
+        const txt = el("span");
+        txt.append(el("b", "", row.dataset.item || row.dataset.widget));
+        const summary = row.querySelector(".ev2-cl-n small")?.textContent;
+        if (summary) txt.append(el("small", "", summary));
+        b.append(icon("ph-copy"), txt, el("span", "fit", "Cell " + row.dataset.n));
+        li.append(b);
+        listEl.append(li);
+      }
+      return;
+    }
     if (!shown.length) {
       const li = el("li", "ev2-pk-empty");
       li.textContent = `No widget matches “${S.query.trim()}”. Try a shorter word.`;
@@ -151,11 +174,11 @@
     if (back && document.contains(back)) back.focus({ preventScroll: true });
   }
 
-  function pick(key) {
+  function pick(key, source) {
     const cellId = S.cellId;
     const li = EV2.widgets && EV2.widgets.rowFor(cellId);
     if (!li) return;
-    if (key === S.current) {
+    if (!source && key === S.current) {
       close();
       EV2.widgets.openRow(cellId);
       return;
@@ -171,6 +194,7 @@
     EV2.root.inert = true;
     EV2.flush()
       .then(() => {
+        if (source) return EV2.post(li.dataset.copyUrl, { source }, { json: true });
         field.value = key;
         return EV2.saveForm(form);
       })
@@ -208,8 +232,8 @@
     listEl.scrollTop = 0;
   });
   listEl.addEventListener("click", (ev) => {
-    const b = ev.target.closest("[data-widget]");
-    if (b && !b.disabled) pick(b.dataset.widget);
+    const b = ev.target.closest("[data-widget], [data-source]");
+    if (b && !b.disabled) pick(b.dataset.widget, b.dataset.source);
   });
   q.addEventListener("input", () => {
     S.query = q.value;

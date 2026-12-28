@@ -581,6 +581,7 @@
               {% set plugin = (plugins | selectattr('id', 'equalto', cell.plugin) | list | first) if cell.plugin else None %}
               <li class="ev2-cl{{ ' empty' if not cell.plugin }}" data-cell-id="{{ cell.id }}" data-n="{{ loop.index }}"
                   data-ev2-look-rules="{{ (widget_look_rules | default({})).get(cell.plugin, {}) | tojson | forceescape }}"
+                  data-copy-url="{{ url_for('pages.copy_cell', page_id=page.id, cell_id=cell.id) }}"
                   data-swap-url="{{ url_for('pages.swap_cells', page_id=page.id, cell_id=cell.id) }}"
                   data-widget="{{ cell.plugin or '' }}" data-item="{{ e.item or (plugin.name if plugin else cell.plugin) or '' }}"
                   data-shape="{{ shape_word(cell) }}" data-cat="{{ e.category or '' }}">

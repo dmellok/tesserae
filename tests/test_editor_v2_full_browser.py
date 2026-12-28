@@ -500,6 +500,28 @@ def test_replace_with_a_pending_edit_keeps_the_new_widgets_defaults(
     browser.close()
 
 
+def test_copy_widget_with_pending_edit(server: tuple[str, Flask], pw: Any) -> None:
+    base, app = server
+    store = app.config["PAGE_STORE"]
+    original = store.get(PAGE_ID)
+    empty = Cell(id="c2", x=400, y=0, w=400, h=480)
+    store.save(original.model_copy(update={"cells": [original.cells[0], empty]}))
+    browser, page, errors = _open(pw, base)
+    try:
+        _type_zoom(page, "c1", "1.5")
+        page.locator('.ev2-cl[data-cell-id="c2"] [data-ev2-row]').click()
+        page.locator('[data-ev2-pk] [data-cat="copy"]').click()
+        page.locator('[data-ev2-pk] [data-source="c1"]').click()
+        page.wait_for_selector('.ev2-cl.open[data-cell-id="c2"][data-widget="weather_now"]')
+        copied = _cell(app, PAGE_ID, "c2")
+        assert copied.zoom == 1.5
+        assert copied.options == _cell(app, PAGE_ID, "c1").options
+        assert copied.x == 400
+        assert not errors
+    finally:
+        browser.close()
+
+
 def test_duplicate_copies_a_pending_edit(server: tuple[str, Flask], pw: Any) -> None:
     base, app = server
     browser, page, errors = _open(pw, base)
