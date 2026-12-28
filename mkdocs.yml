@@ -138,6 +138,7 @@ nav:
   - Screens & compatibility: compatibility.md
   - Widgets:
       - Bundled widgets: widgets/gallery.md
+      - Transit stops: widgets/gtfs.md
       - Community catalog: widgets/community.md
       - Stability tiers: widgets/tiers.md
   - Widget development:

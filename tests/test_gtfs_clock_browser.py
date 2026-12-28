@@ -151,3 +151,12 @@ def test_clock_time_with_a_walk_says_when_to_leave(served: str) -> None:
     late = [{"route": "A", "headsign": "Inwood", "minutes": 9, "time": "00:01", "delay": 0}]
     got = _draw(served, "sm", {"time_display": "clock", "walk_minutes": 5}, late)
     assert got["hero"] == ["23:56"]
+
+
+def test_saved_stop_walk_uses_the_first_uncancelled_arrival(served: str) -> None:
+    rows = [
+        {**_ARRIVALS[0], "canceled": True, "walk_minutes": 1},
+        {**_ARRIVALS[1], "walk_minutes": 6},
+    ]
+    got = _draw(served, "sm", {"time_display": "clock", "walk_minutes": 3}, rows)
+    assert got["hero"] == ["14:11"]

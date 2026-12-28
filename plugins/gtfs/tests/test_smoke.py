@@ -1200,3 +1200,176 @@ def test_fetch_emits_at_compatible_with_native_until(tmp_path: Path) -> None:
         ],
     }
     assert native_lint.scene_warnings(scene, frozenset()) == []
+
+
+def test_finder_matches_all_terms_and_displays_the_stop_description(client: FlaskClient) -> None:
+    src = io.BytesIO()
+    with zipfile.ZipFile(src, "w") as archive:
+        archive.writestr(
+            "stops.txt",
+            "stop_id,stop_name,stop_desc\n"
+            '1333,Fullerton & Western,"Eastbound, Southwest Corner"\n'
+            "18086,Fullerton & Western,Westbound\n"
+            "1246,Fullerton & Albany,Eastbound\n",
+        )
+    with patch(_OPEN, return_value=_FakeResp(src.getvalue())):
+        response = client.get(
+            "/plugins/gtfs/?feed_url=https://example.test/cta.zip&q=WESTERN++fullerton"
+        )
+    html = response.get_data(as_text=True)
+    assert "Eastbound, Southwest Corner" in html and "Westbound" in html
+    assert "Albany" not in html
+    assert [s["stop_id"] for s in gtfs_server._search_stops(src.getvalue(), "western east")[0]] == [
+        "1333"
+    ]
+    assert gtfs_server._search_stops(src.getvalue(), "18086")[0][0]["stop_desc"] == "Westbound"
+
+
+def test_saved_stops_round_trip_and_filter_each_departure(client: FlaskClient) -> None:
+    directory = client.application.config["PLUGIN_REGISTRY"].get("gtfs").data_dir
+    feed_url = "https://example.test/agency.zip?token=example-private"
+    path = "/plugins/gtfs/feeds"
+    created = client.post(path, data={"action": "feed", "name": "City", "gtfs_url": feed_url})
+    assert created.status_code == 302 and "example-private" not in created.location
+    fid = next(iter(gtfs_server._feeds(directory)))
+    with patch(_OPEN, return_value=_FakeResp(_feed(second_direction="1", second_stop=True))):
+        inspect = client.get(f"/plugins/gtfs/?feed={fid}&inspect=S1")
+        assert b"Save stop" in inspect.data and b"example-private" not in inspect.data
+    for sid, name, direction, walk in (("S1", "School", "0", 1), ("S2N", "Office", "1", 5)):
+        response = client.post(
+            path,
+            data={
+                "action": "stop",
+                "feed": fid,
+                "stop_id": sid,
+                "name": name,
+                "direction": direction,
+                "walk_minutes": str(walk),
+                "routes": "a" if sid == "S1" else "R1",
+            },
+        )
+        assert response.status_code == 302
+    with client.application.app_context():
+        choices = gtfs_server.choices("saved_stops")
+    assert "example-private" not in str(choices)
+    both, school, office = [row["value"] for row in choices]
+    assert both == f"{fid}/all"
+    ctx = {"data_dir": str(directory)}
+
+    def board(*keys: str) -> dict:
+        return gtfs_server.fetch(
+            {
+                "source": "saved",
+                "saved_stops": list(keys),
+                "preset": "bart",
+                "stop_id": "ignored",
+                "walk_minutes": 90,
+                "routes": "X",
+                "direction": "1",
+            },
+            {},
+            ctx=ctx,
+        )
+
+    with patch(_OPEN, side_effect=AssertionError("Expected the shared zip")):
+        rows = board(both)["arrivals"]
+        assert [(row["stop_name"], row["walk_minutes"]) for row in rows] == [
+            ("School", 1),
+            ("Office", 5),
+        ]
+        assert board(office)["label"] == "Office"
+        assert len(board(school, office)["arrivals"]) == 2
+        assert len(board(both, school)["arrivals"]) == 2
+        assert "error" in board(school, "missing/other")
+        assert "error" in board()
+        edit = {
+            "action": "stop",
+            "feed": fid,
+            "key": school.split("/")[1],
+            "stop_id": "S1",
+            "name": "Home",
+        }
+        for option in ({"walk_minutes": 30}, {"direction": "1"}, {"routes": "X"}):
+            client.post(path, data={**edit, **option})
+            assert [r["stop_name"] for r in board(both)["arrivals"]] == ["Office"]
+        client.post(path, data=edit)
+        assert board(school)["arrivals"][0]["stop_name"] == "Home"
+        client.post(path, data={"action": "feed", "feed": fid, "name": "Renamed"})
+        assert board(both)["label"] == "Renamed"
+        client.post(path, data={**edit, "action": "remove_stop"})
+        assert "error" in board(school)
+        assert board(both)["arrivals"][0]["stop_name"] == "Office"
+
+
+def test_one_trip_at_two_stops_keeps_both_platforms() -> None:
+    source = _feed(second_stop=True)
+    out = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(source)) as original, zipfile.ZipFile(out, "w") as changed:
+        for filename in original.namelist():
+            data = original.read(filename)
+            if filename == "stop_times.txt":
+                data = data.replace(b"T2,", b"T1,")
+            changed.writestr(filename, data)
+    table = gtfs_server._distil(out.getvalue(), "S1,S2")
+    rows = gtfs_server._scheduled(table, datetime.now(UTC), 90, 0)
+    assert [(r["trip_id"], r["stop_id"]) for r in rows] == [("T1", "S1N"), ("T1", "S2N")]
+
+
+def test_saved_feeds_require_admin_and_validate_urls(client: FlaskClient) -> None:
+    directory = client.application.config["PLUGIN_REGISTRY"].get("gtfs").data_dir
+    path = "/plugins/gtfs/feeds"
+    client.post(path, data={"action": "feed", "name": "City", "gtfs_url": "file:///private"})
+    assert not gtfs_server._feeds(directory)
+    client.post(path, data={"action": "feed", "name": "City", "preset": "bart"})
+    feeds = gtfs_server._feeds(directory)
+    fid = next(iter(feeds))
+    assert feeds[fid]["rt_url"] == gtfs_server.PRESETS["bart"]["rt_url"]
+    client.application.config["TESTING"] = False
+    try:
+        assert client.post(path, data={"action": "remove_feed", "feed": fid}).status_code == 403
+        assert client.get(f"/plugins/gtfs/?feed={fid}").status_code == 404
+        assert gtfs_server._feeds(directory) == feeds
+    finally:
+        client.application.config["TESTING"] = True
+    client.post(path, data={"action": "remove_feed", "feed": fid})
+    assert not gtfs_server._feeds(directory)
+
+
+def test_saved_stop_picker_passes_ids_to_canvas_without_feed_urls(client: FlaskClient) -> None:
+    plugin = client.application.config["PLUGIN_REGISTRY"].get("gtfs")
+    directory = plugin.data_dir
+    path = "/plugins/gtfs/feeds"
+    client.post(
+        path,
+        data={
+            "action": "feed",
+            "name": "City",
+            "gtfs_url": "https://example.test/schedule?key=private-example",
+        },
+    )
+    fid = next(iter(gtfs_server._feeds(directory)))
+    for sid in ("S1", "S2"):
+        client.post(
+            path, data={"action": "stop", "feed": fid, "name": "Stop " + sid, "stop_id": sid}
+        )
+    keys = [row["value"] for row in gtfs_server._saved_choices(directory)][1:]
+    # The hidden legacy preset dropdown must never use the network here.
+    for preset in gtfs_server.PRESETS.values():
+        digest = hashlib.sha1(preset["gtfs_url"].encode()).hexdigest()[:16]
+        (directory / f"stops3_{digest}.json").write_text(
+            json.dumps({"stops": [{"value": "a", "label": "A"}]})
+        )
+    options = {"source": "saved", "saved_stops": keys}
+    html = client.post(
+        "/pages/canvas/source-form", json={"key": "gtfs", "sid": "station", "options": options}
+    )
+    assert html.status_code == 200
+    assert b"private-example" not in html.data
+    assert len(keys) == 2 and all(key.encode() in html.data for key in keys)
+    saved = client.post(
+        "/pages/canvas/source-options",
+        data={"key": "gtfs", "opt_source": "saved", "opt_saved_stops": keys},
+    )
+    assert saved.status_code == 200
+    assert saved.get_json()["options"]["saved_stops"] == keys
+    assert saved.get_json()["options"]["source"] == "saved"
