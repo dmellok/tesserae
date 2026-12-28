@@ -1,0 +1,47 @@
+{
+  "tesserae_bundle": 1,
+  "requires": [
+    "weather_now"
+  ],
+  "dashboards": [
+    {
+      "page": {
+        "id": "example-daylight",
+        "name": "Daylight",
+        "layout_kind": "canvas",
+        "canvas": {
+          "w": 1200,
+          "h": 440,
+          "els": [
+            {
+              "kind": "code",
+              "id": "daylight",
+              "x": 0,
+              "y": 0,
+              "w": 1200,
+              "h": 440,
+              "sources": [
+                {
+                  "key": "weather_now",
+                  "options": {},
+                  "name": "weather"
+                }
+              ],
+              "html": "<main>\n  <header id=\"city\"></header>\n  <div id=\"temp\"></div>\n  <div id=\"condition\"></div>\n  <svg viewBox=\"0 0 1200 440\">\n    <path d=\"M470 315 Q800 -184 1130 315\" fill=\"none\" stroke=\"#ab8064\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-dasharray=\"1 12\"/>\n    <circle id=\"sun\" r=\"60\" fill=\"#e5532b\" visibility=\"hidden\"/>\n    <path fill=\"#f0bb76\" d=\"M340 440Q517 222 654 240T872 210T1200 124V440Z\"/>\n    <path fill=\"#d47748\" d=\"M270 440Q458 201 614 265T884 235T1200 185V440Z\"/>\n    <path fill=\"#47777a\" d=\"M251 440Q454 262 623 319T944 263T1200 223V440Z\"/>\n    <path fill=\"#15393d\" d=\"M194 440Q320 322 510 339T776 329T962 326T1200 256V440Z\"/>\n  </svg>\n  <footer><span>Sunrise <b id=\"rise\"></b></span><span>Sunset <b id=\"set\"></b></span></footer>\n</main>",
+              "css": "body { margin:0; }\nmain { position:relative; width:100%; height:100vh; overflow:hidden; background:#faf3e3; color:#15393d; font:2.6667vw Arial,sans-serif; }\nsvg { position:absolute; inset:0; width:100%; height:100%; }\nheader, #temp, #condition { position:absolute; left:5%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }\nheader { top:13%; font:bold 2.1667vw Arial,sans-serif; text-transform:uppercase; letter-spacing:0.4167vw; max-width:38%; }\n#temp { top:24%; left:4%; font:15.0vw/1 Georgia,serif; letter-spacing:-0.8333vw; }\n#condition { top:69%; max-width:30%; font:italic 2.8333vw Georgia,serif; }\nfooter { position:absolute; left:40%; right:5%; bottom:7%; color:#faf3e3; display:flex; justify-content:space-between; font-size:2.3333vw; }\nb { margin-left:0.6667vw; }",
+              "js": "const w = ctx.data.weather || {};\nconst s = w.sun || {};\nconst put = (id, text) => document.getElementById(id).textContent = text || '–';\nput('city', w.label || 'Weather');\nput('temp', Number.isFinite(w.temp) ? Math.round(w.temp) + '°' : null);\nput('condition', w.cond);\nput('rise', s.rise);\nput('set', s.set);\nif ([s.riseMin, s.setMin, s.nowMin].every(Number.isFinite) && s.setMin > s.riseMin) {\n  const t = (s.nowMin - s.riseMin) / (s.setMin - s.riseMin);\n  if (t >= 0 && t <= 1) {\n    const sun = document.getElementById('sun');\n    sun.setAttribute('cx', 470 + 660 * t);\n    sun.setAttribute('cy', 315 - 998 * t * (1 - t));\n    sun.setAttribute('visibility', 'visible');\n  }\n}"
+            }
+          ]
+        },
+        "panel": {
+          "w": 1200,
+          "h": 440
+        },
+        "test_display_w": 1200,
+        "test_display_h": 440
+      },
+      "assets": {}
+    }
+  ],
+  "lineups": []
+}

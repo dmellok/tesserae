@@ -9,7 +9,9 @@ copyright: AGPL-3.0-or-later. A self-hosted hobby project, built in the open.
 # docs/widget-build-prompt.md is an internal batch prompt, not a wiki page.
 # docs/marketplace-catalog-seed/ is a copy-into-new-repo scaffold for the
 # catalog repo, not user-facing wiki content.
+# The hardware tables are included in compatibility.md by gen_compatibility.py.
 exclude_docs: |
+  _data/hardware-tables.md
   widget-build-prompt.md
   marketplace-catalog-seed/
 
