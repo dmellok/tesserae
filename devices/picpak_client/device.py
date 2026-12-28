@@ -4,7 +4,8 @@ The PicPak firmware wakes on its sleep interval, fetches the current frame
 over REST (or MQTT), paints the 400x300 4-colour BWRY panel via SPI,
 publishes a heartbeat, and deep-sleeps. Panel bytes come from the stock
 ``esp32_bin`` renderer with ``gamut: "bwry_4"`` (native 2 bpp packer) and
-``vflip: true`` (bottom-to-top hardware scan).
+``vflip: true`` (bottom-to-top hardware scan). A device reporting
+``picpak_chroma: 1`` also accepts 4 bpp PPC1 frames in Photo mode.
 
 Expected status payload:
 
@@ -81,6 +82,11 @@ def parse_status(payload: bytes) -> dict[str, Any]:
     for key, value in decoded.items():
         if key not in out:
             out[key] = value
+    # A full heartbeat from older firmware must clear a previous capability.
+    if "fw_version" in decoded and "picpak_chroma" not in decoded:
+        out["picpak_chroma"] = 0
+    if "fw_version" in decoded and not {"picpak_mode", "picpak_rev"} <= decoded.keys():
+        out["picpak_mode"] = out["picpak_rev"] = -1
     return out
 
 

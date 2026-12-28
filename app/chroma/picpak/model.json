@@ -1,0 +1,10 @@
+{
+  "waveform": "picpak_chroma.bin",
+  "profiles": {"A": 1, "B": 2, "C": 3},
+  "black_lab": [8.60, 3.15, -1.44],
+  "white_lab": [63.94, -1.84, 2.60],
+  "shadow_end": 15.896257188386045,
+  "surface": 0.96,
+  "scatter": 0.7069563733690034,
+  "glass_blur": 4.468169500853004
+}

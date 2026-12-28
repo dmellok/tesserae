@@ -242,6 +242,18 @@ class InstanceResult:
         return self.error is None
 
 
+# Other panels share the PicPak protocol but use different physical shade mappings.
+PICPAK_CHROMA_KINDS = frozenset({"picpak_client", "picpak_4_2"})
+
+
+def mqtt_config_payload(settings: Any, device: Device, values: dict[str, Any]) -> bytes:
+    """A retained MQTT publish replaces the entire previous config message."""
+    if device.kind_of in PICPAK_CHROMA_KINDS:
+        doc = device_config_doc(settings, device)
+        values = {**values, **{k: doc[k] for k in ("picpak_mode", "picpak_rev") if k in doc}}
+    return json.dumps(values).encode("utf-8")
+
+
 def device_config_doc(settings: Any, device: Device) -> dict[str, Any]:
     """Per-device config as it stands right now, context-free.
 

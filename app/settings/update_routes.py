@@ -19,7 +19,6 @@ running transport picks up the new values without a restart.
 
 from __future__ import annotations
 
-import json
 from collections.abc import Callable
 from typing import Any
 
@@ -137,7 +136,7 @@ def settings_update(section_kind: str) -> Response:
         try:
             tr.publish(
                 device.config_topic,
-                json.dumps(values).encode("utf-8"),
+                device_service.mqtt_config_payload(store, device, values),
                 qos=1,
                 retain=True,
             )

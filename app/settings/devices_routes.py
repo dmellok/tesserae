@@ -1654,7 +1654,7 @@ def devices_update_combined(instance_id: str) -> Response:
             try:
                 tr.publish(
                     device.config_topic,
-                    json.dumps(values).encode("utf-8"),
+                    device_service.mqtt_config_payload(store, device, values),
                     qos=1,
                     retain=True,
                 )

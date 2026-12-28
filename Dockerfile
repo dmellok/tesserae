@@ -30,6 +30,11 @@ FROM --platform=$BUILDPLATFORM mcr.microsoft.com/playwright/python:v1.65.3-noble
 COPY pyproject.toml /tmp/pyproject.toml
 RUN python -c "import pathlib, tomllib; project = tomllib.loads(pathlib.Path('/tmp/pyproject.toml').read_text()); pathlib.Path('/tmp/requirements.txt').write_text('\n'.join(project['project']['dependencies']) + '\n')"
 
+FROM ubuntu:24.04 AS chroma-search
+RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev
+COPY app/chroma/search.c /tmp/search.c
+RUN cc -O3 -shared -fPIC -o /tmp/search.so /tmp/search.c -lm
+
 FROM mcr.microsoft.com/playwright/python:v1.65.3-noble
 
 # Where Playwright looks for installed browsers. The base image puts
@@ -100,6 +105,7 @@ RUN if [ -n "$NUMPY_SPEC" ]; then pip install "$NUMPY_SPEC"; fi
 # in place rather than just copying app/ into site-packages.
 COPY pyproject.toml /app/
 COPY app/        /app/app/
+COPY --from=chroma-search /tmp/search.so /app/app/chroma/search.so
 COPY plugins/    /app/plugins/
 COPY renderers/  /app/renderers/
 COPY devices/    /app/devices/
