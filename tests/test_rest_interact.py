@@ -62,6 +62,25 @@ def _seed(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
                     Element(
                         id="sw", kind="switch", x=10, y=10, w=160, h=80, value_key="ha:light.desk"
                     ),
+                    Element(
+                        id="dim",
+                        kind="slider",
+                        x=10,
+                        y=120,
+                        w=300,
+                        h=60,
+                        axis="x",
+                        value_key="ha:light.desk",
+                        on_slide={
+                            "axis": "x",
+                            "action": {
+                                "action": "ha",
+                                "domain": "light",
+                                "service": "turn_on",
+                                "data": {"entity_id": "light.desk", "brightness_pct": "{value}"},
+                            },
+                        },
+                    ),
                     Element(id="btn", kind="button", x=200, y=10, w=160, h=80, on_tap="refresh"),
                 ]
             ),
@@ -138,3 +157,25 @@ def test_interact_requires_auth(app: Flask) -> None:
     _register(app, client, "e1003")
     resp = client.post("/api/v1/device/e1003/interact", data=json.dumps({"primitive_id": "sw"}))
     assert resp.status_code in (401, 403)
+
+
+def test_slider_sends_numeric_brightness(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+    client = app.test_client()
+    token = _register(app, client, "e1003")
+    _seed(app, monkeypatch)
+    svc = app.config["BUTTON_SERVICE"]
+    calls: list[tuple[str, str, dict[str, Any]]] = []
+    monkeypatch.setattr(svc, "_call_ha", lambda d, s, data: calls.append((d, s, data)))
+
+    for index, value in enumerate((0, 50, 100), start=1):
+        body = {"primitive_id": "dim", "interaction": "slide", "value": value, "event_id": index}
+        resp = _post(client, token, body)
+        assert resp.status_code == 200
+        assert resp.get_json()["outcome"] == "ha_dispatched"
+        assert len(calls) == index
+        assert calls[-1] == (
+            "light",
+            "turn_on",
+            {"entity_id": "light.desk", "brightness_pct": value},
+        )
+        assert type(calls[-1][2]["brightness_pct"]) is int
