@@ -83,11 +83,19 @@ Under the Tesserae hub device:
 | Last render | Image | PNG from the latest push; also covers virtual panels with no bound devices |
 | Automation | Switch | Enables or stops automated sends; also in **Settings → Server → Automation** |
 | Quiet hours | Switch | Toggles server quiet hours; set the window in **Settings → Server → Quiet hours** |
-| Each lineup | Switch | Matches the lineup's enabled setting |
+| Each lineup | Switch | Named after the lineup. Enables or disables it on every assigned display. |
 | Notify all displays | Notify | `notify.send_message` draws a black-on-white text card on every display |
 
 Turning Automation off stops lineup rotations and schedules, timed page refreshes, deck pre-renders and returns home.
 Manual sends, physical buttons and HA commands still work.
+
+To find the switches, open **Settings → Devices & services → MQTT → Devices**
+in Home Assistant and select the **Tesserae** hub. For a lineup named *Morning*,
+look for the *Morning* switch. The E1003 or other display device has its own
+selectors. If the switches are missing, check **Settings → Server → Network &
+integrations → Publish lineup controls to Home Assistant** in Tesserae.
+The MQTT discovery topic for a lineup with ID `morning` is
+`homeassistant/switch/tesserae/lineup_morning/config`.
 
 Lineups also publish buttons:
 
@@ -116,7 +124,8 @@ Each registered display gets an HA device card, linked to the hub by `via_device
 | Next change | Sensor | Next planned visible update |
 | Next update | Sensor | When that update reaches the screen, as shown on Devices and Lineups |
 | Dashboard | Select | A dashboard bound to this display |
-| Lineup | Select | Picking one binds the display and starts it there; *(none)* unbinds all |
+| Lineup | Select | Assigns the display to a lineup and sends its entry page. Keeps other assignments. *(none)* unbinds all. |
+| Lineup override | Select | Runs only the selected lineup on this display until you choose *(automatic)*. |
 | Hold | Number, minutes | Holds the current page against rotation; 0 clears it; counts down |
 | Pause | Number, minutes | Stops automated delivery to this display; 0 ends it; counts down |
 | Quiet hours override | Switch | Overrides server quiet hours; enabling it copies server times if none are stored |
@@ -136,7 +145,24 @@ Next update accounts for the screen's availability:
 Timing attributes are `reason`, `detail`, `mode`, `held` and `next_check_in`.
 Reasons include `connected`, `check-in` and `held by quiet hours`.
 
-The Lineup select is hidden when lineup controls are disabled.
+### Switching one display between two lineups
+
+1. Assign both lineups to the same display, give them distinct names and enable them.
+   Overlapping schedules can be saved with different **Priority** values.
+   When two sends are due together, the higher number wins. A later send can still change the screen.
+2. On that display in Home Assistant, set **Lineup override** to the lineup you want.
+   It sends the entry page immediately. Once sent, the display follows that lineup's
+   schedule and skips other lineups, even when they have higher priority. A sleeping
+   panel picks up the image on its next check-in. A failed send keeps the prior choice.
+3. Choose the other lineup to switch, or **(automatic)** to resume normal scheduling
+   at the next scheduled update. Other displays keep their schedules throughout.
+
+The override survives a restart. It ends if you disable, delete or unassign the chosen
+lineup, or turn off discovery or lineup controls. Manual sends still work.
+The original **Lineup** selector can assign and start a lineup without changing
+the override. Both selectors are hidden when lineup controls are disabled.
+
+### Pause and resume
 
 Pause stops lineup steps and daily or interval lineups.
 It also stops rotations, schedules, page refreshes and returns to a lineup's home page.
@@ -201,7 +227,7 @@ to the discovery toggle, leave whole groups out. Both are on by default:
 - **Publish lineup controls to Home Assistant** adds:
     - Each lineup's switch
     - Push now, Next and Previous on the hub
-    - Each display's Lineup select
+    - Each display's Lineup and Lineup override selectors
 - **Publish a button per dashboard to Home Assistant**: the hub's
   dashboard buttons. The hub's *Active dashboard* select and each
   display's *Dashboard* select stay.

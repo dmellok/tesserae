@@ -188,10 +188,9 @@ APP_FIELDS: list[dict[str, Any]] = [
         "default": True,
         "group": "network",
         "help": (
-            "With Home Assistant discovery on, give HA a switch for each lineup "
-            "plus Push now, Next and Previous buttons, and a Lineup picker on each "
-            "display. Turn off to keep HA to the per-display controls; HA drops the "
-            "lineup entities when you save."
+            "On the Tesserae hub in Home Assistant, look for a switch named after each lineup. "
+            "It affects every assigned display. Use Lineup override on a display to keep only "
+            "one lineup running there. Turning these controls off clears the overrides."
         ),
     },
     {

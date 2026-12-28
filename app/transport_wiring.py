@@ -1064,6 +1064,9 @@ def _rebuild_transport(
             app.config["HA_DISCOVERY"] = None
     else:
         app.config["HA_DISCOVERY"] = None
+        states = app.config.get("DEVICE_ROTATION_STATE_STORE")
+        if states is not None:
+            states.clear_lineup_overrides()
 
     # OpenDisplay-via-HA publisher: re-attach to the freshly built
     # PUSH_MANAGER (same reason HA discovery is restarted above; the old

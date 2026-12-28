@@ -118,6 +118,7 @@ DEVICE_CMD_WILDCARD = "tesserae/ha/dev/+/cmd/+"
 _UNKNOWN = "None"
 # The per-display Lineup select's "follow nothing" option.
 LINEUP_NONE = "(none)"
+LINEUP_AUTO = "(automatic)"
 
 # Hold entity bounds (minutes). 0 clears the hold.
 HOLD_MAX_MINUTES = 720
@@ -272,6 +273,19 @@ class HaHooks:
     expected_interval_fn: Callable[[str], int | None] | None = None
     step_device_fn: Callable[[str, int], str | None] | None = None
     next_update_fn: Callable[[str], dict[str, Any] | None] | None = None
+
+
+def _override_choices(decks: list[Any], device_id: str) -> dict[str, str]:
+    """Name to id for enabled, explicitly assigned lineups. Never guess on a duplicate."""
+    choices: dict[str, str] = {}
+    ambiguous = {LINEUP_AUTO, ""}
+    for deck in decks:
+        if deck.enabled and deck.pages and device_id in deck.device_ids:
+            name = str(deck.name).strip()
+            if name in choices:
+                ambiguous.add(name)
+            choices[name] = str(deck.id)
+    return {k: v for k, v in choices.items() if k not in ambiguous}
 
 
 def _switch_on(section: dict[str, Any], key: str) -> bool:
@@ -577,6 +591,7 @@ def build_device_configs(
     model: str,
     bound_page_names: list[str],
     lineup_names: list[str] | None = None,
+    override_names: list[str] | None = None,
 ) -> list[tuple[str, dict[str, Any]]]:
     """The always-present entities for one physical display."""
     dev = _panel_device(device_id, device_name, model)
@@ -643,6 +658,18 @@ def build_device_configs(
                 state_topic=_dev_state(device_id, "lineup"),
                 options=lineups,
                 icon="mdi:playlist-play",
+            ),
+        ),
+        (
+            _discovery_topic("select", f"dev_{device_id}_lineup_override"),
+            _entity(
+                f"dev_{device_id}_lineup_override",
+                "Lineup override",
+                dev,
+                command_topic=_dev_cmd(device_id, "lineup_override"),
+                state_topic=_dev_state(device_id, "lineup_override"),
+                options=[LINEUP_AUTO, *(override_names or [])],
+                icon="mdi:playlist-check",
             ),
         ),
         (
@@ -1531,7 +1558,9 @@ class HomeAssistantDiscovery:
             logger.exception("HA discovery: invalidating lineup %r failed", deck.id)
             return "couldn't drop the lineup's warmed frames"
 
-    def _lineup_go_live(self, deck: Any, device_ids: set[str]) -> str | None:
+    def _lineup_go_live(
+        self, deck: Any, device_ids: set[str], *, override: bool = False
+    ) -> str | None:
         """Warm every page for the devices, push the entry page, and record
         the nav position: the same "make this lineup live" action the Lineups
         page offers. Returns why the entry page didn't land, if it didn't."""
@@ -1570,6 +1599,18 @@ class HomeAssistantDiscovery:
                     lock_timeout_s=HA_PUSH_LOCK_TIMEOUT_S,
                     settle_max_s=HA_SETTLE_MAX_S,
                 )
+                if (
+                    override
+                    and result.status in DELIVERED_STATUSES
+                    and self._started
+                    and self._lineup_controls_on()
+                ):
+                    # Commit only after sending. Keep the last good override if
+                    # the new entry page failed, and never overwrite a pause.
+                    for device_id in device_ids:
+                        self._hooks.rotation_state_store.patch(
+                            device_id, {"lineup_override_id": deck.id}
+                        )
                 if nav is not None and result.status in DELIVERED_STATUSES:
                     for device_id in device_ids:
                         with contextlib.suppress(Exception):
@@ -1663,6 +1704,10 @@ class HomeAssistantDiscovery:
             if leaf == "lineup":
                 # Binds and goes live (renders): on the worker.
                 self._enqueue(label, lambda: self._set_device_lineup_by_id(device_id, text))
+            elif leaf == "lineup_override":
+                if self._lineup_controls_on():
+                    choice = payload.decode("utf-8").strip()
+                    self._enqueue(label, lambda: self._set_lineup_override(device_id, choice))
             elif leaf == "hold":
                 self._set_device_hold(device, text)
             elif leaf == "pause":
@@ -1707,6 +1752,23 @@ class HomeAssistantDiscovery:
         device = self._device(device_id)
         label = str(device.display_name) if device is not None else device_id
         self._enqueue(label, lambda: self._push_and_report(page_id, device_ids={device_id}))
+
+    def _set_lineup_override(self, device_id: str, name: str) -> str | None:
+        """An explicit choice only affects scheduled deliveries to this display."""
+        device = self._device(device_id)
+        states = self._hooks.rotation_state_store
+        if device is None or states is None or not self._lineup_controls_on():
+            return None
+        if name == LINEUP_AUTO:
+            states.patch(device_id, {"lineup_override_id": None})
+            self._publish_device_runtime(device)
+            return None
+        decks = self._decks()
+        chosen = _override_choices(decks, device_id).get(name)
+        deck = next((d for d in decks if d.id == chosen), None)
+        if deck is None:
+            return "Choose an enabled lineup assigned to this display with a unique name."
+        return self._lineup_go_live(deck, {device_id}, override=True)
 
     def _set_device_lineup_by_id(self, device_id: str, name: str) -> str | None:
         device = self._device(device_id)
@@ -1764,9 +1826,12 @@ class HomeAssistantDiscovery:
             return
         from app.state.device_rotation_state_model import DeviceRotationState
 
-        state = store.get(device.id) or DeviceRotationState(device_id=device.id)
         until = datetime.now(UTC) + timedelta(minutes=minutes) if minutes > 0 else None
-        store.upsert(state.model_copy(update={"override_until": until}))
+        if hasattr(store, "patch"):
+            store.patch(device.id, {"override_until": until})
+        else:
+            state = store.get(device.id) or DeviceRotationState(device_id=device.id)
+            store.upsert(state.model_copy(update={"override_until": until}))
         logger.info("HA discovery: hold %r for %d min", device.id, minutes)
         self._publish_device_runtime(device)
 
@@ -2106,6 +2171,11 @@ class HomeAssistantDiscovery:
         device_id = str(device.id)
         name, model = device.display_name, self._device_model(device)
         now = datetime.now(UTC)
+        states = self._hooks.rotation_state_store
+        state = None
+        if states is not None:
+            with contextlib.suppress(Exception):
+                state = states.get(device_id)
 
         if self._hooks.deck_store is not None and self._lineup_controls_on():
             deck = self._lineup_for_device(device_id)
@@ -2114,11 +2184,24 @@ class HomeAssistantDiscovery:
                 str(deck.name) if deck is not None else LINEUP_NONE,
                 retain=True,
             )
+            if states is not None:
+                chosen = getattr(state, "lineup_override_id", None)
+                choice = LINEUP_AUTO
+                if chosen:
+                    # Only invalidate after a successful read of the assignments.
+                    choices = _override_choices(self._hooks.deck_store.all(), device_id)
+                    choice = next((k for k, v in choices.items() if v == chosen), LINEUP_AUTO)
+                    if choice == LINEUP_AUTO:
+                        states.patch(
+                            device_id,
+                            {"lineup_override_id": None},
+                            expect={"lineup_override_id": chosen},
+                        )
+                self._publish_str(_dev_state(device_id, "lineup_override"), choice, retain=True)
 
-        if self._hooks.rotation_state_store is not None:
+        if states is not None:
             remaining = 0
             with contextlib.suppress(Exception):
-                state = self._hooks.rotation_state_store.get(device_id)
                 until = getattr(state, "override_until", None) if state is not None else None
                 if isinstance(until, datetime):
                     if until.tzinfo is None:
@@ -2127,7 +2210,6 @@ class HomeAssistantDiscovery:
             self._publish_str(_dev_state(device_id, "hold"), str(remaining), retain=True)
             paused_for = 0
             with contextlib.suppress(Exception):
-                state = self._hooks.rotation_state_store.get(device_id)
                 until = getattr(state, "automation_pause_until", None) if state else None
                 if isinstance(until, datetime):
                     if until.tzinfo is None:
@@ -2312,7 +2394,12 @@ class HomeAssistantDiscovery:
             if lineups_on
             else set()
         )
-        skip_leaves = self._device_skip_leaves(lineups_on) & {"lineup", "next", "prev"}
+        skip_leaves = self._device_skip_leaves(lineups_on) & {
+            "lineup",
+            "lineup_override",
+            "next",
+            "prev",
+        }
         to_blank: set[str] = set()
 
         def on_config(topic: str, payload: bytes) -> None:
@@ -2388,6 +2475,8 @@ class HomeAssistantDiscovery:
         decks = self._decks()
         base = self._base_url()
         lineups_on = self._lineup_controls_on()
+        if not lineups_on and self._hooks.rotation_state_store is not None:
+            self._hooks.rotation_state_store.clear_lineup_overrides()
 
         # Hub: one button per saved dashboard, unless switched off. The
         # Active dashboard select below stays either way.
@@ -2450,7 +2539,12 @@ class HomeAssistantDiscovery:
             device_id = str(device.id)
             bound = sorted({p.name for p in self._pages_for_device(device_id)})
             configs = build_device_configs(
-                device_id, device.display_name, self._device_model(device), bound, lineup_names
+                device_id,
+                device.display_name,
+                self._device_model(device),
+                bound,
+                lineup_names,
+                sorted(_override_choices(decks, device_id)),
             )
             prefix = f"dev_{device_id}_"
             # A device with no buttons and no touch can never fire an input
@@ -2476,9 +2570,9 @@ class HomeAssistantDiscovery:
         is missing, or (the Lineup select) lineup controls are off."""
         skip: set[str] = set()
         if self._hooks.deck_store is None or not lineups_on:
-            skip.add("lineup")
+            skip.update(("lineup", "lineup_override"))
         if self._hooks.rotation_state_store is None:
-            skip.update(("hold", "pause"))
+            skip.update(("hold", "pause", "lineup_override"))
         if self._hooks.settings_store is None:
             skip.update(("quiet_override", "quiet_now"))
         if self._hooks.scheduler is None:
