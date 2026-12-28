@@ -56,7 +56,16 @@ Turn on JIT rendering in the lineup, 60 seconds ahead: a frame for this panel ta
 
 Press the power button once to wake the panel for an ad-hoc update. Send the page first, then press.
 
-Spectra 6 inks are dark next to a backlit screen. Choose strong colours for pages on this panel.
+## Adjust pale photos
+
+On the EM32DX device page, open **Calibration → Tone & dither**. Choose
+**Vivid photo** to start with 1.5× saturation and 1.1× contrast. Adjust
+the sliders, save and send the same photo again. The settings apply to
+all images sent to this display, including dashboards.
+
+**Neutral** returns both sliders to 1.0. Neither preset changes dithering.
+Keep Floyd-Steinberg for gradients. If fine dots are distracting, try
+**None** on the same image and check for bands in skies and skin tones.
 
 ## Field notes
 

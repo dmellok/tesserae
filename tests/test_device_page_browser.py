@@ -308,3 +308,32 @@ def test_links_sit_left_of_buttons_on_every_kind(
                 ]
             pg.context.close()
     assert not found, "\n".join(found)
+
+
+def test_em32dx_photo_tone_is_optional_and_survives_save(
+    live: tuple[str, Flask], browser: Any
+) -> None:
+    from tests.device_page_kinds import _register
+
+    base, app = live
+    _register(app, app.test_client(), "sign32", "samsung_em32dx")
+    page = _open(browser, f"{base}/settings/devices/sign32/calibration")
+    try:
+        saturation = page.locator('#tone input[name$=":saturation"]')
+        contrast = page.locator('#tone input[name$=":contrast"]')
+        dither = page.locator('#tone select[name$=":dither"]')
+        assert saturation.input_value(timeout=3000) == "1"
+        before = dither.input_value()
+        page.get_by_role("button", name="Vivid photo").click()
+        assert saturation.input_value() == "1.5"
+        assert contrast.input_value() == "1.1"
+        assert dither.input_value() == before
+        with page.expect_navigation():
+            page.get_by_role("button", name="Save", exact=True).click()
+        assert saturation.input_value() == "1.5"
+        assert contrast.input_value() == "1.1"
+        page.get_by_role("button", name="Neutral", exact=True).click()
+        assert saturation.input_value() == contrast.input_value() == "1"
+        assert dither.input_value() == before
+    finally:
+        page.context.close()
