@@ -1561,7 +1561,7 @@
 }
 :root[data-ui="paper"] .tg,
 :root[data-ui="paper"] .tg-count,
-:root[data-ui="paper"] [class*="pill"]:not([class*="switch"]):not(.cx-pill) {
+:root[data-ui="paper"] [class*="pill"]:not([class*="switch"]):not(.cx-pill, .lu-pill) {
   border-radius: var(--t-radius-sm);
 }
 

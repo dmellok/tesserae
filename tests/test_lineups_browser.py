@@ -5521,7 +5521,8 @@ def test_pills_are_never_covered_by_a_stack(live: str) -> None:
           pill.scrollIntoView({ block: "center", inline: "center" });
           const r = pill.getBoundingClientRect();
           for (const [x, y] of [[r.left + 1, r.top + 1], [r.right - 1, r.top + 1],
-                                [r.left + 1, r.bottom - 1], [r.right - 1, r.bottom - 1]]) {
+                                [r.left + 1, r.bottom - 1], [r.right - 1, r.bottom - 1],
+                                [r.left + r.width / 2, r.bottom - 1]]) {
             const hit = document.elementFromPoint(x, y);
             if (!hit || !(hit === pill || pill.contains(hit))) bad.push(String(hit && hit.className));
           }
@@ -5532,6 +5533,13 @@ def test_pills_are_never_covered_by_a_stack(live: str) -> None:
         browser, page, _api = _open(p, live, pics=True)
         assert page.locator(".lu-step .lu-pill").count() > 0
         assert page.locator(".lu-tile.stacked").count() > 0
+        assert page.evaluate(check) == []
+        # The sample can put the stack and the status on different steps.
+        # Exercise the overlap directly under each pill as well.
+        page.locator(".lu-step:has(.lu-pill) .lu-tile").evaluate_all(
+            "(tiles) => tiles.forEach(tile => tile.classList.add('stacked'))"
+        )
+        assert page.locator(".lu-step:has(.lu-pill) .lu-tile.stacked").count() > 0
         assert page.evaluate(check) == []
         browser.close()
 
