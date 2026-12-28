@@ -8,6 +8,7 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ### Added
 
+- Each **GTFS / GTFS-RT** arrival now has an ISO 8601 `at` timestamp with a UTC offset. Bind `"until": "$.at"` to count down to a live prediction or its scheduled time, including after midnight and across daylight saving changes (#804). Sleeping displays redraw on their next wake or tap.
 - The **Seeed XIAO 7.09" ePaper DIY Kit** has its own experimental device profile, `seeed_ee02_709`, for 1200×1600 Spectra 6 frames and firmware updates.
 - **Avalue EPD-42S / EPD-42T** now has a dedicated profile in Settings → Devices. Android REST clients can pair as `avalue_epd_42s` to receive 2880×2160 PNGs with 16 grey levels.
 

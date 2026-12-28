@@ -233,6 +233,7 @@ def test_the_guide_covers_what_an_agent_kept_getting_wrong() -> None:
         "frames=",
         "patch_native_scene",
         "it is for tools only",
+        "do not wake a sleeping paper screen",
     ):
         assert words in guide, words
 
