@@ -1362,11 +1362,17 @@ def test_companion_agent_expressions(server, pw):
           return [0, 1.3, 3.1].map(t => {
             svg.setCurrentTime(start + t);
             const outline = svg.querySelector(".agent-shell");
-            return [svg.viewBox.animVal.width, outline.getPointAtLength(0).y];
+            const view = svg.viewBox.animVal;
+            const box = outline.getBBox();
+            return [view.width, outline.getPointAtLength(0).y,
+                    box.x + box.width / 2 - (view.x + view.width / 2),
+                    box.y + box.height / 2 - (view.y + view.height / 2)];
           });
         }""")
         assert [frame[0] for frame in frames] == [256, 316, 316]
         assert frames[1][1] != frames[2][1]  # The outline keeps moving after the intro.
+        for _, _, dx, dy in frames:
+            assert (dx, dy) == pytest.approx((0, 0), abs=0.01)
         page.locator("#ada-launch").click()
         face = page.locator("#ada-window header .companion-agent")
         entry = page.locator("#ada-input")

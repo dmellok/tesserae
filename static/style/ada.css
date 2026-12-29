@@ -20,9 +20,7 @@
 [data-theme="dark"] .companion-agent {
   filter: drop-shadow(0 0 1px #fff9);
 }
-.agent-head {
-  transform-origin: 128px 128px;
-}
+.agent-head,
 .agent-shell {
   transform-origin: 128px 128px;
 }
@@ -34,10 +32,6 @@
 }
 #ada[data-mood="concerned"] .current-cat .agent-shell {
   transform: scale(0.95, 0.92);
-}
-.agent-antenna {
-  transform-origin: 162px 14px;
-  transform: rotate(20deg);
 }
 .agent-curious,
 .agent-thinking,
@@ -54,33 +48,19 @@
 #ada:not([data-mood]) #ada-launch:is(:hover, :focus-visible) .agent-curious {
   display: inline;
 }
-#ada[data-mood="curious"] .current-cat .agent-head,
-#ada-launch:is(:hover, :focus-visible) .agent-head {
-  transform: rotate(-9deg);
-}
-#ada[data-mood="concerned"] .current-cat .agent-head {
-  transform: rotate(9deg);
-}
-#ada[data-mood="concerned"] .current-cat .agent-antenna {
-  transform: rotate(55deg);
+#ada[data-mood="curious"] .current-cat .agent-shell,
+#ada:not([data-mood]) #ada-launch:is(:hover, :focus-visible) .agent-shell {
+  transform: scale(1.04);
 }
 @media (prefers-reduced-motion: no-preference) {
-  .agent-head,
-  .agent-shell,
-  .agent-antenna {
+  .agent-shell {
     transition: transform 240ms ease-out;
   }
   #ada[data-mood="thinking"] .agent-glance {
     animation: agent-look 1.8s ease-in-out infinite;
   }
-  #ada[data-mood="thinking"] .current-cat .agent-antenna {
-    animation: agent-sway 1.8s ease-in-out infinite;
-  }
   #ada[data-mood="happy"] .current-cat .agent-head {
     animation: agent-hop 470ms ease-out;
-  }
-  #ada[data-mood="happy"] .current-cat .agent-antenna {
-    animation: agent-sway 520ms ease-in-out;
   }
 }
 @keyframes agent-look {
@@ -97,18 +77,6 @@
     transform: translateX(22px);
   }
 }
-@keyframes agent-sway {
-  0%,
-  100% {
-    transform: rotate(20deg);
-  }
-  32% {
-    transform: rotate(-20deg);
-  }
-  72% {
-    transform: rotate(36deg);
-  }
-}
 @keyframes agent-hop {
   0%,
   100% {
@@ -118,7 +86,7 @@
     transform: translateY(8px) scale(1.04, 0.93);
   }
   52% {
-    transform: translateY(-24px) rotate(-6deg);
+    transform: translateY(-20px);
   }
   82% {
     transform: translateY(4px) scale(1.02, 0.96);

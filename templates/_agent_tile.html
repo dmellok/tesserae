@@ -2,9 +2,10 @@
    commands so each corner flows into the face across the whole movement. #}
 {% macro agent_tile(animate=false, expressive=false) -%}
 {% set square = 'M72 0 C110 0 146 0 184 0 C224 0 256 32 256 72 C256 109 256 147 256 184 C256 224 224 256 184 256 C146 256 110 256 72 256 C32 256 0 224 0 184 C0 146 0 110 0 72 C0 32 32 0 72 0Z' %}
-{% set shell = 'M72 26 C110 27 121 -3 173 0 C227 3 244 45 245 82 C246 118 273 141 256 185 C237 234 195 215 154 232 C113 249 55 257 19 216 C-17 175 11 150 3 99 C-4 55 28 25 72 26Z' %}
-{% set lean = 'M72 4 C112 -9 140 25 189 22 C236 19 268 61 255 106 C243 148 266 169 241 207 C216 245 160 253 119 236 C78 219 56 246 17 205 C-20 166 5 123 13 98 C21 73 20 21 72 4Z' %}
-{% set squash = 'M73 21 C113 5 152 4 195 22 C238 40 228 70 254 114 C280 158 253 203 220 213 C187 223 177 250 124 250 C71 250 86 220 45 219 C4 218 -21 177 0 132 C21 87 13 45 73 21Z' %}
+{# Each contour is mirrored about x=128 and y=128 so the face stays centred. #}
+{% set shell = 'M74 6 C110 14 146 14 182 6 C236 -6 268 26 256 80 C248 116 248 140 256 176 C268 230 236 262 182 250 C146 242 110 242 74 250 C20 262 -12 230 0 176 C8 140 8 116 0 80 C-12 26 20 -6 74 6Z' %}
+{% set stretch = 'M78 0 C111 -4 145 -4 178 0 C229 6 258 41 241 93 C233 117 233 139 241 163 C258 215 229 250 178 256 C145 260 111 260 78 256 C27 250 -2 215 15 163 C23 139 23 117 15 93 C-2 41 27 6 78 0Z' %}
+{% set squash = 'M93 17 C117 25 139 25 163 17 C215 0 250 29 256 80 C260 113 260 143 256 176 C250 227 215 256 163 239 C139 231 117 231 93 239 C41 256 6 227 0 176 C-4 143 -4 113 0 80 C6 29 41 0 93 17Z' %}
 {% set red = 'M128 55H164Q164 55 164 55V128Q164 128 164 128H128Q128 128 128 128V55Q128 55 128 55Z
               M164 55H174Q201 55 201 82V128Q201 128 201 128H164Q164 128 164 128V55Q164 55 164 55Z' %}
 {% set blink = 'M71 98H86Q97 98 97 105V106Q97 113 86 113H71Q60 113 60 106V105Q60 98 71 98Z
@@ -13,30 +14,19 @@
                M173 74H175Q196 74 196 95V110Q196 126 180 126H175Q159 126 159 110V88Q159 74 173 74Z' %}
 {% set paper = 'M55 128Q91 128 128 128Q128 128 128 128C128 201 128 201 128 201H82C67 201 55 189 55 174Q55 128 55 128Z' %}
 {% set smile = 'M93 149Q128 154 163 149Q172 148 170 158C167 178 150 191 129 191H127C106 191 89 178 86 158Q84 148 93 149Z' %}
-<svg class="companion-agent" viewBox="-30 -60 316 316" width="44" height="44" aria-hidden="true" focusable="false">
+<svg class="companion-agent" viewBox="-30 -30 316 316" width="44" height="44" aria-hidden="true" focusable="false">
   {% if animate %}
   <animate attributeName="viewBox" begin="indefinite" dur="1s" calcMode="spline"
            keyTimes="0;0.3;1" keySplines="0 0 1 1;0.55 0 0.2 1"
-           values="0 0 256 256;0 0 256 256;-30 -60 316 316"/>
+           values="0 0 256 256;0 0 256 256;-30 -30 316 316"/>
   {% endif %}
   <g class="agent-head">
-    <g class="agent-antenna">
-      <g>
-        {% if animate %}
-        <animateTransform attributeName="transform" type="translate" begin="indefinite" dur="1.2s"
-                          values="0 72;0 72;0 -9;0 4;0 0" keyTimes="0;0.47;0.7;0.84;1"
-                          calcMode="spline" keySplines="0 0 1 1;0.22 0.8 0.4 1;0.4 0 0.6 1;0.4 0 0.6 1"/>
-        {% endif %}
-        <rect x="154" y="-36" width="16" height="90" fill="var(--p-logo-tile)"/>
-        <circle cx="162" cy="-36" r="20" fill="#ff5948"/>
-      </g>
-    </g>
     <path class="agent-shell" d="{{ shell }}" fill="var(--p-logo-tile)">
       {% if expressive %}
       <animate attributeName="d" class="agent-breathe" begin="indefinite" dur="6s" repeatCount="indefinite"
                calcMode="spline" keyTimes="0;0.33;0.66;1"
                keySplines="0.42 0 0.58 1;0.42 0 0.58 1;0.42 0 0.58 1"
-               values="{{ shell }};{{ lean }};{{ squash }};{{ shell }}"/>
+               values="{{ shell }};{{ stretch }};{{ squash }};{{ shell }}"/>
       {% endif %}
       {% if animate %}
       <animate attributeName="d" begin="indefinite" dur="0.8s" calcMode="spline"
