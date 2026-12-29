@@ -514,7 +514,6 @@
   catLook(read("cat-look") === "1");
   animateAgent();
   updateSource();
-  let opener;
   function configure(open) {
     open = open || needsSetup();
     el("config-panel").hidden = !open;
@@ -529,6 +528,7 @@
       input.focus();
     }
   }
+  let opener;
   function show(button) {
     opener = button;
     launcher.hidden = true;
@@ -546,13 +546,14 @@
     napLater();
     launcher.setAttribute("aria-expanded", "false");
     panel.querySelector("[data-key-form]").reset();
-    opener?.focus();
+    (el("surface").open ? launcher : opener || launcher).focus({ preventScroll: true });
   }
   launcher.onclick = () => show(launcher);
   document.querySelectorAll("[data-ada-open]").forEach((b) => (b.onclick = () => show(b)));
   el("close").onclick = close;
   panel.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
+      e.preventDefault();
       e.stopPropagation();
       close();
     }
@@ -595,6 +596,7 @@
   function pending(value, status = "", mood = "thinking") {
     express(portrait, mood);
     busy = value;
+    root.toggleAttribute("data-working", busy);
     for (const item of [el("config"), el("new"), el("save"), el("compose").querySelector("button")])
       item.disabled = value;
     for (const box of settings) box.inert = value;
@@ -602,9 +604,9 @@
     thread.scrollTop = thread.scrollHeight;
   }
   function line(role, text) {
-    const p = document.createElement("p");
+    const p = role === "assistant" ? window.tessReply(text) : document.createElement("p");
     p.className = "ada-" + role;
-    p.textContent = text;
+    if (role !== "assistant") p.textContent = text;
     log.append(p);
     while (log.children.length > 32) log.firstChild.remove();
   }
@@ -665,19 +667,25 @@
               (step.failed ? " · reported an issue" : " · done")
           );
           if (step.editor) {
-            const link = document.createElement("a");
-            link.href = step.editor;
-            link.target = "_blank";
-            link.rel = "noopener";
-            link.textContent = "Open in Canvas";
-            log.append(link);
+            if (
+              !Array.from(log.querySelectorAll("[data-editor]")).some(
+                (a) => a.getAttribute("href") === step.editor
+              )
+            ) {
+              const link = document.createElement("a");
+              link.href = step.editor;
+              link.dataset.editor = "";
+              link.textContent = "Open in Canvas";
+              log.append(link);
+            }
+            root.dispatchEvent(new CustomEvent("tess:editor", { detail: step.editor }));
           }
           if (step.preview) {
             const preview = new Image();
             preview.alt = "Tesserae render preview";
             preview.src = step.preview;
             preview.onload = () => {
-              thread.scrollTop = thread.scrollHeight;
+              if (busy && preview === log.lastElementChild) thread.scrollTop = thread.scrollHeight;
             };
             log.append(preview);
           }
@@ -715,7 +723,14 @@
       configure(true);
       return;
     }
+    root.dispatchEvent(new Event("tess:request"));
     const params = { prompt, provider, history, draft: spec?.draft, tools: toolsOn() };
+    if (params.tools) {
+      const frame = el("canvas");
+      const editor = frame ? frame.contentDocument : document;
+      const id = editor?.querySelector(".ed[data-canvas-id]")?.dataset.canvasId;
+      if (id) params.canvas_id = id;
+    }
     if (direct()) params.model = provider === "openai" ? model : selectedClaude();
     input.value = "";
     el("intro").hidden = true;
@@ -769,6 +784,16 @@
       if (!params.tools && !input.value) input.value = prompt;
     } finally {
       pending(false, status, failed ? "sad" : "happy");
+      // Long answers should start at their heading, not the last line of a diagram.
+      const answer = log.lastElementChild;
+      if (
+        answer?.classList.contains("ada-assistant") &&
+        answer.offsetHeight > thread.clientHeight &&
+        draft.hidden
+      ) {
+        thread.scrollTop +=
+          answer.getBoundingClientRect().top - thread.getBoundingClientRect().top - 14;
+      }
     }
   }
   el("compose").onsubmit = (e) => {
@@ -793,6 +818,8 @@
       el("edit").href = saved.url;
       el("edit").hidden = false;
       pending(false, "Canvas saved. No displays changed.", "proud");
+      root.dispatchEvent(new Event("tess:request"));
+      root.dispatchEvent(new CustomEvent("tess:editor", { detail: saved.url }));
     } catch (e) {
       pending(false, e.message, "sad");
     }

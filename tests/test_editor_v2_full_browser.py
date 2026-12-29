@@ -1326,8 +1326,16 @@ def test_companion_draft_followup_and_save(server, pw, width, monkeypatch):
         expect(frame.locator('[data-plugin="clock_word"]')).to_be_visible()
         store = app.config["PAGE_STORE"]
         assert len(store.list()) == 1
+        if width == 1280:
+            page.evaluate("localStorage.setItem('tesserae-agent-follow', 'off')")
         page.locator("#ada-save").click()
-        expect(page.locator("#ada-edit")).to_be_visible()
+        if width == 1280:
+            expect(page.locator("#ada-edit")).to_be_visible()
+            expect(page.locator("#ada-canvas")).to_have_count(0)
+            page.locator("#ada-edit").click()
+        expect(page.locator("#ada-canvas")).to_have_class("is-ready")
+        expect(page.locator("#ada-draft")).to_be_hidden()
+        expect(page.locator("#ada-window")).to_be_visible()
         saved = store.get(page.locator("#ada-edit").get_attribute("href").split("/")[-1])
         assert saved.layout_kind == "canvas" and len(saved.canvas.els) == 3 and not saved.cells
         assert len(store.list()) == 2
@@ -1545,8 +1553,41 @@ def test_companion_openai_test_pair_and_mcp_confirmation(server, pw, monkeypatch
                     }
                 ]
             }
+        if payload["input"][-1].get("content", "").endswith("What is open?"):
+            return {
+                "output": [
+                    {
+                        "type": "message",
+                        "content": [
+                            {"type": "output_text", "text": payload["input"][-1]["content"]}
+                        ],
+                    }
+                ]
+            }
         if payload["input"][-1].get("type") == "function_call_output":
-            assert json.loads(payload["input"][-1]["output"])["name"] == "Kitchen"
+            result = json.loads(payload["input"][-1]["output"])
+            if payload["input"][-2]["name"] == "create_canvas_page":
+                assert result["name"] == "Kitchen"
+                element = {
+                    "id": "hello",
+                    "kind": "text",
+                    "text": "Breakfast",
+                    "x": 10,
+                    "y": 20,
+                    "w": 300,
+                    "h": 80,
+                }
+                return {
+                    "output": [
+                        {
+                            "type": "function_call",
+                            "name": "add_element",
+                            "arguments": json.dumps({"page_id": result["id"], "element": element}),
+                            "call_id": "def",
+                        }
+                    ]
+                }
+            assert result["element_id"] == "hello"
             return {
                 "output": [
                     {
@@ -1619,12 +1660,46 @@ def test_companion_openai_test_pair_and_mcp_confirmation(server, pw, monkeypatch
             expect(page.locator("#ada-args")).to_contain_text("Kitchen")
             assert len(app.config["PAGE_STORE"].list()) == 1
             page.locator("#ada-" + action).click()
+            if action == "approve":
+                expect(page.locator("#ada-operation")).to_have_text("Add element")
+                expect(page.locator("#ada-canvas")).to_have_class("is-ready")
+                editor = page.frame_locator("#ada-canvas")
+                expect(editor.locator("#panels-title")).to_have_text("Kitchen")
+                expect(editor.locator("#ada-launch")).to_have_count(0)
+                page.locator("#ada-approve").click()
+                expect(editor.locator("#panels-artboard")).to_contain_text("Breakfast")
+            else:
+                expect(page.locator("#ada-canvas")).to_have_count(0)
             expect(page.locator("#ada-review")).to_be_hidden()
             expect(page.locator("#ada-new")).to_be_enabled()
         expect(page.locator(".ada-assistant")).to_have_text("Created Kitchen.")
         link = page.locator("#ada-log a")
         expect(link).to_have_text("Open in Canvas")
         assert "/canvas/c/" in link.get_attribute("href")
+        expect(page).to_have_url(base + link.get_attribute("href"))
+        assert len(page.context.pages) == 1
+        expect(link).to_be_hidden()
+        editor.locator("#panels-back").click()
+        expect(page).to_have_url(base + "/onboarding/agent")
+        expect(link).to_be_visible()
+        page.go_forward()
+        expect(page.locator("#ada-canvas")).to_have_class("is-ready")
+        expect(page.locator(".ada-assistant")).to_have_text("Created Kitchen.")
+        entry.press("Escape")
+        expect(page.locator("#ada-window")).to_be_hidden()
+        expect(page.locator("#ada-canvas")).to_be_visible()
+        page.locator("#ada-launch").click()
+        expect(page.locator(".ada-assistant")).to_have_text("Created Kitchen.")
+        entry.fill("What is open?")
+        entry.press("Enter")
+        expect(page.locator(".ada-assistant").last).to_contain_text(page.url.split("/")[-1])
+        page.reload()
+        expect(page.locator("#ada-launch")).to_be_visible()
+        expect(page.locator("#ada-canvas")).to_have_count(0)
+        page.locator("#ada-launch").click()
+        entry.fill("What is open?")
+        entry.press("Enter")
+        expect(page.locator(".ada-assistant")).to_contain_text(page.url.split("/")[-1])
         assert len(app.config["PAGE_STORE"].list()) == 2
         assert all(r["model"] == "gpt-6.3-astra" for r in requests)
         assert "sk-fixture" not in page.evaluate("JSON.stringify(localStorage)")
@@ -1717,4 +1792,72 @@ def test_companion_auto_approve_is_scoped_to_one_open_chat(server, pw, monkeypat
             expect(switch).to_have_attribute("aria-checked", "false")
     finally:
         release.set()
+        browser.close()
+
+
+def test_companion_markdown_reply_previews_and_followup(server, pw, monkeypatch):
+    import json
+
+    from playwright.sync_api import expect
+
+    from app import ada
+
+    diagram = "┌──────┐\n│ Home│\n└──────┘"
+    aligned = diagram.replace("Home│", "Home │")
+    reply = (
+        "## HomeOS 95\n\nA **classic** PC with `<touch>`.\n\n"
+        "- Lights\n- *Climate*\n\n"
+        f"```text\n{diagram}\n```\n\n"
+        "| Room | Power |\n| --- | --- |\n| Kitchen | 20 W |\n\n"
+        "<img src=x onerror=alert(1)>\n\n[unsafe](javascript:alert(1))\n\n"
+        "![remote](https://example.invalid/tracker)\n\n[Docs](https://example.org)\n\n"
+        + "More detail. " * 130
+        + "**Finished.**"
+    )
+
+    def respond(instructions, context, model):
+        history = json.loads(context)["history"]
+        if history:
+            assert history[-1]["text"] == reply
+            return {"message": "Revised.", "widgets": ""}
+        return {"message": reply, "widgets": ""}
+
+    monkeypatch.setattr(ada.openai_images, "resolve_key", lambda: "fake")
+    monkeypatch.setattr(ada, "_openai", respond)
+    base, _ = server
+    browser = pw.chromium.launch(executable_path=_EXE) if _EXE else pw.chromium.launch()
+    try:
+        page = browser.new_page(viewport={"width": 390, "height": 844}, color_scheme="dark")
+        page.goto(base + "/onboarding/agent")
+        page.locator("[data-chat-toggle] button").click()
+        page.locator(".wizard [data-provider]").select_option("openai")
+        page.locator(".wizard [data-ada-open]").click()
+        entry = page.locator("#ada-input")
+        entry.fill("Show **this** concept")
+        entry.press("Enter")
+        answer = page.locator(".ada-assistant")
+        expect(page.locator(".ada-user")).to_have_text("Show **this** concept")
+        expect(answer.locator("h3")).to_have_text("HomeOS 95")
+        expect(answer.locator("strong")).to_have_text(["classic", "Finished."])
+        expect(answer.locator("li em")).to_have_text("Climate")
+        expect(answer.locator("td")).to_have_text(["Kitchen", "20 W"])
+        expect(answer.locator("code")).to_have_text("<touch>")
+        expect(answer.locator("img, script, iframe")).to_have_count(0)
+        expect(answer.locator("a")).to_have_attribute("href", "https://example.org")
+        expect(answer.locator("pre")).to_have_css("white-space", "pre")
+        assert answer.locator("pre").text_content() == aligned
+        page.evaluate("""Object.defineProperty(navigator, "clipboard", {
+            value: { writeText: async text => { window.copied = text; } }
+        })""")
+        page.get_by_role("button", name="Copy to clipboard").click()
+        assert page.evaluate("window.copied") == diagram
+        page.get_by_role("button", name="Expand preview").click()
+        expect(page.locator("dialog[open] pre")).to_have_text(aligned)
+        page.keyboard.press("Escape")
+        expect(page.locator("dialog[open]")).to_have_count(0)
+        expect(entry).to_be_visible()
+        entry.fill("Revise it")
+        entry.press("Enter")
+        expect(answer.last).to_have_text("Revised.")
+    finally:
         browser.close()

@@ -14,7 +14,7 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 - **Floating chat** is optional in setup and on the Agent page. Tess can draft and refine dashboards with OpenAI, Anthropic (Claude) or a Home Assistant AI Task. You can preview Tess’s expressions and turn on cat ears and a tail. OpenAI chat offers GPT-6.3 Astra alongside the two mini models. Choose from the Claude models your Anthropic key can access, including Fable. Tess can continue past 12 tool calls. Use **Stop after this step** to end a run. OpenAI and Anthropic can use Tesserae’s MCP tools when you select a token. Review changes individually or turn on **Auto-approve all** for the current chat, including deletes, sends and paid actions.
 
-- **Tess** creates Canvas dashboards with individually editable elements. Connect MCP tools for custom HTML, live Code elements and native LVGL control panels. The standalone Sketch dialog has been removed. Existing grid dashboards remain editable.
+- **Tess** creates Canvas dashboards with individually editable elements. The editor opens under the chat as Tess works. Replies support Markdown with expandable diagrams and code blocks. Connect MCP tools for custom HTML, live Code elements and native LVGL control panels. The standalone Sketch dialog has been removed. Existing grid dashboards remain editable.
 
 ### Widgets
 

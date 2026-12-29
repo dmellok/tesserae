@@ -1,5 +1,6 @@
 {% from "_agent_tile.html" import agent_tile %}
-<div id="ada" data-chat="{{ url_for('agent_page.ada_chat') }}"
+<dialog id="ada-surface" aria-label="Canvas editor with Tess"></dialog>
+<div id="ada" data-canvas-url="{{ url_for('panels.editor', canvas_id='__ID__') }}" data-chat="{{ url_for('agent_page.ada_chat') }}"
      data-access="{{ url_for('agent_page.ada_access') }}" data-step="{{ url_for('agent_page.ada_step') }}"
      data-options="{{ url_for('agent_page.ada_options') }}" data-tasks="{{ url_for('agent_page.ada_tasks') }}"
      data-preview="{{ url_for('agent_page.ada_canvas',save=false) }}"
@@ -62,4 +63,7 @@
     </div>
   </section>
 </div>
+<script defer src="{{ url_for('static', filename='vendor/marked/marked.min.js') }}"></script>
+<script defer src="{{ url_for('static', filename='ada-reply.js') }}"></script>
+<script defer src="{{ url_for('static', filename='ada-canvas.js') }}"></script>
 <script defer src="{{ url_for('static', filename='ada.js') }}"></script>
