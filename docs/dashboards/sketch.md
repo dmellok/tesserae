@@ -13,13 +13,25 @@ Choose **Enable chat** in the setup wizard’s **Assistant** step or on the **Ag
 **Tess** is the default companion. Use **Preview expression** to try Tess’s reactions. Turn on **Cat ears and tail** for this browser. Both options leave the chat provider and replies unchanged. Select **Open chat** and try “Weather and clock”, followed by “Add my calendar”. The preview uses sample data. **Save new dashboard** creates a separate dashboard without assigning any displays. Open it to configure widgets or send it.
 
 - **Local commands** match English widget names and layout instructions on your server.
-- **OpenAI** uses GPT-4.1 mini. Use the server’s existing OpenAI key or enter a separate chat key and select **Verify and save**. Other admins on the same server can use the saved key.
+- **OpenAI** starts with GPT-4.1 mini. You can also choose GPT-5.4 mini in this browser. Select **Test OpenAI chat** to check a saved or shared key. For a dedicated key, choose **Test chat and save**. Each test sends a short sample to the Responses API and may incur a charge. It excludes chat history and dashboard data. Other admins on the same server can use the saved key.
 - **Anthropic (Claude)** uses Claude Haiku 5.5. Enter your Anthropic API key and select **Verify and save**. Tesserae checks model access before saving the key for admins on this server. This works independently of Claude’s MCP connection.
 - **Home Assistant AI Task** lets you choose a text task from your connected Home Assistant instance.
+
+Tess answers “How do I pair a display?” locally with any provider.
 
 AI requests include your message, up to eight recent messages and replies, the draft, display dimensions and available widget names. Provider charges may apply. Keep credentials and private details out of chat. Switching providers, starting a new chat or leaving the page clears the conversation.
 
 To disable chat in this browser, select **Turn off chat** on the Agent page. To remove a dedicated chat key from the server, choose its provider and select **Remove chat key**. Other providers keep their keys.
+
+## Use MCP tools in chat
+
+1. Open Tess’s settings and connect **OpenAI** or **Anthropic (Claude)**. If **MCP tools** is disabled, enable MCP under **Settings → System**.
+2. Under **MCP tools**, select an existing token or **Create a token for Tess**. Tesserae stores the token on the server. Selecting it enables tools for this provider in this browser session. Changing tool access clears the conversation.
+3. Try “List my displays” or “Find my Kitchen canvas and show me a preview”. You can inspect and edit canvas dashboards, preview native screens, manage schedules and send dashboards to displays.
+
+With tools on, the provider can receive live data, device details, dashboard contents and preview images. Each step may require another API call. Tess runs reads automatically and asks you to review each write, including a send, deletion or paid background generation. **Approve once** applies only to the displayed arguments. Cancelling stops the request and leaves completed steps in place. Requests allow up to 12 tools. Pending steps expire after five minutes.
+
+Choose **Off · Drafts only** to return to the sample dashboard workflow. Revoke a dedicated token on the Agent page when you no longer need it. The external bridge’s local file shortcuts are unavailable in chat. Supply native scenes inline.
 
 ## Start with a few words
 

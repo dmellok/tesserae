@@ -105,6 +105,7 @@ RUN if [ -n "$NUMPY_SPEC" ]; then pip install "$NUMPY_SPEC"; fi
 # in place rather than just copying app/ into site-packages.
 COPY pyproject.toml /app/
 COPY app/        /app/app/
+COPY packages/tesserae-mcp/tesserae_mcp/ /app/packages/tesserae-mcp/tesserae_mcp/
 COPY --from=chroma-search /tmp/search.so /app/app/chroma/search.so
 COPY plugins/    /app/plugins/
 COPY renderers/  /app/renderers/
