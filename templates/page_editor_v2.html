@@ -379,7 +379,6 @@
 {%- endmacro %}
 
 {% block main %}
-{% include "_sketch.html" %}
 <h1 class="sr-only">Dashboard editor</h1>
 <div class="ev2" id="ev2"
      data-page-id="{{ page.id }}"
@@ -401,7 +400,6 @@
   <div class="ev2-crumbs">
     <a href="{{ url_for('pages.index') }}">Dashboards</a><span aria-hidden="true">/</span><span data-ev2-crumb>{{ page.name }}</span>
     <span class="sp"></span>
-    <button type="button" class="ev2-btn ev2-btn--sm" data-open-sketch title="Sketch a new dashboard"><i class="ph ph-pencil-line" aria-hidden="true"></i> Sketch</button>
     <span class="ev2-info">
       <button type="button" class="ev2-info-btn" aria-expanded="false" aria-controls="ev2-info-pop" aria-label="About this editor" title="About this editor" data-ev2-info>{{ ico('info') }}</button>
       <span class="ev2-info-pop" id="ev2-info-pop" role="group" aria-label="About this editor" hidden>

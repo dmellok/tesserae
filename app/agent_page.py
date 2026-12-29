@@ -50,8 +50,8 @@ from app import (
     experiments,
     mcp_bridge,
     mcp_tokens,
-    sketch,
     tess_agent,
+    tess_draft,
     tess_tools,
 )
 from app.state.settings_store import SettingsStore
@@ -469,6 +469,7 @@ def chat_gate() -> Response | None:
         request.endpoint
         in {
             "agent_page.ada_options",
+            "agent_page.ada_canvas",
             "agent_page.ada_tasks",
             "agent_page.ada_chat",
             "agent_page.ada_access",
@@ -502,7 +503,7 @@ def ada_options() -> Response:
                     session.pop(tess_tools.GRANT, None)
             else:
                 return current_app.make_response((jsonify(error="Check the key."), 400))
-        except sketch.SketchError as exc:
+        except tess_draft.DraftError as exc:
             return current_app.make_response((jsonify(error=str(exc)), 422))
     response = jsonify(**ada.options(), mcp=tess_tools.access())
     response.cache_control.no_store = True
@@ -516,7 +517,7 @@ def ada_access() -> Response:
         return current_app.make_response((jsonify(error="Choose an MCP token."), 400))
     try:
         tess_tools.grant(body.get("provider", ""), body["token_id"])
-    except sketch.SketchError as exc:
+    except tess_draft.DraftError as exc:
         return current_app.make_response((jsonify(error=str(exc)), 422))
     response = jsonify(tess_tools.access())
     response.cache_control.no_store = True
@@ -534,7 +535,7 @@ def ada_step() -> Response:
         return current_app.make_response((jsonify(error="Invalid tool confirmation."), 400))
     try:
         response = jsonify(tess_agent.resume(body["ticket"], body["action"]))
-    except sketch.SketchError as exc:
+    except tess_draft.DraftError as exc:
         return current_app.make_response((jsonify(error=str(exc)), 422))
     response.cache_control.no_store = True
     return response
@@ -543,8 +544,8 @@ def ada_step() -> Response:
 @bp.get("/ada/tasks")
 def ada_tasks() -> Response:
     try:
-        response = jsonify(tasks=sketch.home()[1])
-    except sketch.SketchError as exc:
+        response = jsonify(tasks=tess_draft.home()[1])
+    except tess_draft.DraftError as exc:
         return current_app.make_response((jsonify(error=str(exc)), 503))
     response.cache_control.no_store = True
     return response
@@ -554,10 +555,39 @@ def ada_tasks() -> Response:
 def ada_chat() -> Response:
     try:
         response = jsonify(ada.reply(request.get_json(silent=True)))
-    except sketch.SketchError as exc:
+    except tess_draft.DraftError as exc:
         return current_app.make_response((jsonify(error=str(exc)), 422))
     except ValidationError:
         return current_app.make_response((jsonify(error="Check the message and draft."), 400))
+    response.cache_control.no_store = True
+    return response
+
+
+@bp.post("/ada/canvas/preview", defaults={"save": False})
+@bp.post("/ada/canvas/create", defaults={"save": True})
+def ada_canvas(save: bool) -> Response:
+    from app.composer import _render_canvas
+
+    if not experiments.is_enabled("composer"):
+        return current_app.make_response(
+            (jsonify(error="Enable Canvas in Settings → System."), 422)
+        )
+    try:
+        spec = tess_draft.Request.model_validate(request.get_json(silent=True))
+        page = tess_draft.build(spec)
+    except tess_draft.DraftError as exc:
+        return current_app.make_response((jsonify(error=str(exc)), 422))
+    except ValidationError:
+        return current_app.make_response(
+            (jsonify(error="Check the display size and widgets."), 400)
+        )
+    if save:
+        current_app.config["PAGE_STORE"].save(page)
+        return jsonify(url=url_for("panels.editor", canvas_id=page.id))
+    html = _render_canvas(
+        page.canvas, target_w=spec.width, target_h=spec.height, sample_widgets=True
+    )
+    response = jsonify(html=html, name=page.name)
     response.cache_control.no_store = True
     return response
 

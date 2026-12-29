@@ -1240,46 +1240,6 @@ def test_done_drawing_reads_on_its_own_background(server: tuple[str, Flask], pw:
         browser.close()
 
 
-@pytest.mark.parametrize("route,width", [("/pages/library/", 1280), ("/pages/full", 390)])
-def test_sketch_preview_refine_undo_create(server, pw, route, width):
-    from playwright.sync_api import expect
-
-    base, app = server
-    browser = pw.chromium.launch(executable_path=_EXE) if _EXE else pw.chromium.launch()
-    try:
-        page = browser.new_page(viewport={"width": width, "height": 840})
-        page.set_default_timeout(8000)
-        page.goto(base + route)
-        page.locator("[data-open-sketch]").click()
-        dialog = page.locator("#sketch")
-        expect(dialog.locator("[data-save]")).to_be_enabled()
-        assert dialog.evaluate("el => el.scrollWidth <= el.clientWidth")
-        prompt = dialog.locator("#sk-input")
-        prompt.fill("Word clock and agenda")
-        prompt.press("Enter")
-        expect(dialog.locator("#sk-widgets span")).to_have_count(2)
-        expect(
-            page.frame_locator("#sketch iframe").locator('[data-plugin="clock_word"]')
-        ).to_be_visible()
-        dialog.locator("#sk-size").select_option("480x800")
-        expect(dialog.locator("iframe")).to_have_attribute("width", "480")
-        dialog.get_by_role("button", name="Remove Agenda").click()
-        expect(dialog.locator("#sk-widgets span")).to_have_count(1)
-        dialog.locator("[data-undo]").click()
-        expect(dialog.locator("#sk-widgets span")).to_have_count(2)
-        store = app.config["PAGE_STORE"]
-        assert len(store.list()) == 1
-        dialog.locator("#sk-name").fill("Portrait")
-        dialog.locator("[data-save]").click()
-        page.wait_for_url(lambda url: url.startswith(base + "/pages/") and url != base + route)
-        created = store.get(page.url.rsplit("/", 1)[-1])
-        assert created.name == "Portrait" and created.test_display_w == 480
-        assert [cell.plugin for cell in created.cells] == ["clock_word", "calendar_day"]
-        assert store.get(PAGE_ID).name == "Full editor"
-    finally:
-        browser.close()
-
-
 @pytest.mark.parametrize("width", [390, 1280])
 def test_companion_draft_followup_and_save(server, pw, width):
     from playwright.sync_api import expect
@@ -1335,6 +1295,8 @@ def test_companion_draft_followup_and_save(server, pw, width):
         assert len(store.list()) == 1
         page.locator("#ada-save").click()
         expect(page.locator("#ada-edit")).to_be_visible()
+        saved = store.get(page.locator("#ada-edit").get_attribute("href").split("/")[-1])
+        assert saved.layout_kind == "canvas" and len(saved.canvas.els) == 3 and not saved.cells
         assert len(store.list()) == 2
         assert store.get(PAGE_ID).name == "Full editor"
         page.locator("#ada-config").click()
@@ -1423,7 +1385,7 @@ def test_companion_agent_expressions(server, pw):
         button.click()
         expect(page.locator("#ada-title")).to_have_text("Tess")
         expect(page.locator("#ada-greeting")).to_contain_text("I’m Tess")
-        expect(page.locator("#ada-source")).to_have_text("Local commands")
+        expect(page.locator("#ada-source")).to_have_text("Local commands · Canvas drafts")
         face = page.locator("#ada-window header .companion-agent")
         entry = page.locator("#ada-input")
         entry.fill("Weather")
@@ -1492,7 +1454,7 @@ def test_companion_anthropic_setup_and_chat(server, pw, monkeypatch):
         page.reload()
         expect(wizard.locator("[data-remove-key]")).to_be_visible()
         wizard.locator("[data-ada-open]").click()
-        expect(page.locator("#ada-source")).to_have_text("Anthropic")
+        expect(page.locator("#ada-source")).to_have_text("Anthropic · Canvas drafts")
         page.locator("#ada-input").fill("Hello")
         page.locator("#ada-input").press("Enter")
         expect(page.locator(".ada-assistant")).to_have_text("Hello from Claude.")
@@ -1573,12 +1535,23 @@ def test_companion_openai_test_pair_and_mcp_confirmation(server, pw, monkeypatch
         page.get_by_role("button", name="How do I pair a display?").click()
         expect(page.locator(".ada-assistant")).to_contain_text("USB setup")
         assert len(requests) == 2
-        page.locator("#ada-config").click()
+        entry = page.locator("#ada-input")
+        prompt = "Build a dynamic horizon on the left, weather and agenda on the right"
+        entry.fill(prompt)
+        entry.press("Enter")
+        expect(page.locator("#ada-setup-tools")).to_be_visible()
+        expect(page.locator("#ada-draft")).to_be_hidden()
+        correction = "No, build this in the Canvas editor using an HTML element"
+        entry.fill(correction)
+        entry.press("Enter")
+        expect(page.locator(".ada-assistant").last).to_contain_text("Code element")
+        expect(page.locator(".ada-assistant")).to_have_count(3)
+        page.locator("#ada-setup-tools").click()
         page.locator("#ada [data-tool-token]").select_option("new")
         expect(page.locator("#ada-source")).to_have_text("OpenAI · MCP")
-        page.locator("#ada-return").click()
         expect(page.locator(".ada-assistant")).to_have_count(0)
-        entry = page.locator("#ada-input")
+        expect(entry).to_have_value(prompt + "\n" + correction)
+        assert len(requests) == 2
         for action in ("deny", "approve"):
             entry.fill("Create a canvas named Kitchen")
             entry.press("Enter")
@@ -1589,6 +1562,9 @@ def test_companion_openai_test_pair_and_mcp_confirmation(server, pw, monkeypatch
             expect(page.locator("#ada-review")).to_be_hidden()
             expect(page.locator("#ada-new")).to_be_enabled()
         expect(page.locator(".ada-assistant")).to_have_text("Created Kitchen.")
+        link = page.locator("#ada-log a")
+        expect(link).to_have_text("Open in Canvas")
+        assert "/canvas/c/" in link.get_attribute("href")
         assert len(app.config["PAGE_STORE"].list()) == 2
         assert all(r["model"] == "gpt-5.4-mini" for r in requests)
         assert "sk-fixture" not in page.evaluate("JSON.stringify(localStorage)")

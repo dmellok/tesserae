@@ -3018,56 +3018,5 @@ def refit_cells(page_id: str) -> Response:
     return _flash_save(True, f"Refitted {len(new_cells)} cell(s) to {panel.w}×{panel.h}.")
 
 
-@bp.get("/sketch/options")
-def sketch_options() -> Response:
-    from app import sketch
-
-    return jsonify(
-        widgets=sketch.catalog(), sizes=DESIGN_SIZES, themes=sketch.THEMES, styles=sketch.STYLES
-    )
-
-
-@bp.get("/sketch/home")
-def sketch_home() -> Response:
-    from app import sketch
-
-    try:
-        _, tasks, entities = sketch.home()
-    except sketch.SketchError as exc:
-        return make_response(jsonify(error=str(exc)), 503)
-    response = jsonify(tasks=tasks, entities=entities)
-    response.cache_control.no_store = True
-    return response
-
-
-@bp.post("/sketch/preview", defaults={"save": False})
-@bp.post("/sketch/create", defaults={"save": True})
-def sketch_dashboard(save: bool) -> Response:
-    from app import sketch
-
-    try:
-        spec = sketch.Request.model_validate(request.get_json(silent=True))
-        page, draft = sketch.build(spec, save=save)
-    except sketch.SketchError as exc:
-        return make_response(jsonify(error=str(exc)), 422)
-    except ValidationError:
-        return make_response(jsonify(error="Check the display size and widget choices."), 400)
-    if save:
-        _store().save(page)
-        return jsonify(url=url_for("pages.edit", page_id=page.id))
-    source = page.model_dump(mode="json", exclude_none=True)
-    source["panel"] = {"w": spec.width, "h": spec.height}
-    html = render_template(
-        "compose.html",
-        page=_hydrate_page(source, preview=True, sample=not spec.live),
-        for_push=False,
-        preview_mode=False,
-        live=None,
-    )
-    response = jsonify(draft=draft.model_dump(), html=html, name=page.name)
-    response.cache_control.no_store = True
-    return response
-
-
 def register(app: Flask) -> None:
     app.register_blueprint(bp)

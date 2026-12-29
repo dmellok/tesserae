@@ -21,7 +21,7 @@ from PIL import Image
 from pydantic import BaseModel, ConfigDict, ValidationError, create_model
 from werkzeug.wrappers import Request, Response
 
-from app import experiments, mcp_docs, mcp_tokens, sketch
+from app import experiments, mcp_docs, mcp_tokens, tess_draft
 
 GRANT = "tess_mcp"
 # New tools require review unless explicitly classified here.
@@ -78,20 +78,20 @@ def grant(provider: str, token_id: str) -> None:
         session.pop(GRANT, None)
         return
     if not experiments.is_enabled("mcp") or provider not in ("openai", "anthropic"):
-        raise sketch.SketchError("Enable MCP and select OpenAI or Anthropic first.")
+        raise tess_draft.DraftError("Enable MCP and select OpenAI or Anthropic first.")
     settings = current_app.config["SETTINGS_STORE"]
     token: mcp_tokens.Token | None
     if token_id == "new":
         try:
             token = mcp_tokens.add_token(settings, "Tess")
         except mcp_tokens.TooManyTokensError:
-            raise sketch.SketchError(
+            raise tess_draft.DraftError(
                 "Choose an existing MCP token or revoke one on the Agent page."
             ) from None
     else:
         token = mcp_tokens.get_token(settings, token_id)
     if not token:
-        raise sketch.SketchError("Choose an available MCP token.")
+        raise tess_draft.DraftError("Choose an available MCP token.")
     session[GRANT] = {
         "provider": provider,
         "id": token.id,
@@ -103,10 +103,10 @@ def grant(provider: str, token_id: str) -> None:
 def _token(provider: str) -> mcp_tokens.Token:
     grant = session.get(GRANT, {})
     if not experiments.is_enabled("mcp") or provider != grant.get("provider"):
-        raise sketch.SketchError("MCP access is off for this provider. Check Tess’s settings.")
+        raise tess_draft.DraftError("MCP access is off for this provider. Check Tess’s settings.")
     token = mcp_tokens.get_token(current_app.config["SETTINGS_STORE"], grant["id"])
     if not token or _version(token) != grant["version"]:
-        raise sketch.SketchError("MCP access changed. Choose a token again in Tess’s settings.")
+        raise tess_draft.DraftError("MCP access changed. Choose a token again in Tess’s settings.")
     return token
 
 
@@ -119,7 +119,7 @@ def _open(method: str, path: str, body: dict[str, Any] | None = None) -> tuple[i
     """Dispatch only bridge-built paths through Flask's normal MCP gate and hooks."""
     token = _token(session[GRANT]["provider"])
     if not path.startswith("/") or ".." in path.split("?")[0].split("/"):
-        raise sketch.SketchError("Invalid MCP path.")
+        raise tess_draft.DraftError("Invalid MCP path.")
     inner = Request.from_values(
         path="/api/mcp" + path,
         method=method,
@@ -131,7 +131,7 @@ def _open(method: str, path: str, body: dict[str, Any] | None = None) -> tuple[i
     )
     with Response.from_app(current_app, inner.environ) as response:
         if response.status_code in (401, 403):
-            raise sketch.SketchError(
+            raise tess_draft.DraftError(
                 "MCP denied this action. Check your token and server settings."
             )
         return response.status_code, response.get_data(), response.headers
@@ -190,7 +190,7 @@ class Tool:
         try:
             args = self.args.model_validate(values).model_dump(exclude_unset=True)
         except ValidationError:
-            raise sketch.SketchError(
+            raise tess_draft.DraftError(
                 "Tess supplied invalid tool arguments. No action was taken."
             ) from None
         # Some bridge functions interpolate IDs into paths. An ID must stay
@@ -201,7 +201,7 @@ class Tool:
                 and value
                 and (value in (".", "..") or re.search(r"[/\\%?#\x00-\x1f]", value))
             ):
-                raise sketch.SketchError("Invalid MCP identifier.")
+                raise tess_draft.DraftError("Invalid MCP identifier.")
         return args
 
 
@@ -212,7 +212,7 @@ def registry() -> dict[str, Tool]:
     package = Path(__file__).resolve().parents[1] / "packages/tesserae-mcp/tesserae_mcp/__init__.py"
     spec = importlib.util.spec_from_file_location("_tesserae_chat_bridge", package)
     if not package.is_file() or not spec or not spec.loader:
-        raise sketch.SketchError("This server is missing the bundled MCP bridge.")
+        raise tess_draft.DraftError("This server is missing the bundled MCP bridge.")
     bridge = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(bridge)
     tools = {}
@@ -247,7 +247,7 @@ def run(name: str, args: dict[str, Any]) -> tuple[str, str]:
             image = result[0].png()
             result = {"preview": "attached", "notes": result[1:]}
     except (RuntimeError, ValueError, OSError):
-        raise sketch.SketchError(
+        raise tess_draft.DraftError(
             f"{name} could not finish. Check the Agent log before retrying."
         ) from None
     text = json.dumps(result, ensure_ascii=False, separators=(",", ":"))

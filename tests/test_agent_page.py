@@ -591,7 +591,7 @@ def test_companion_wizard_preserves_mcp_flow_and_requires_admin(app: Flask) -> N
     admin = _admin(app)
     guest = app.test_client()
     assert b"ada-launch" not in guest.get("/login").data
-    for endpoint in ("chat", "options"):
+    for endpoint in ("chat", "options", "canvas/preview", "canvas/create"):
         url = "/agent/ada/" + endpoint
         assert guest.post(url, json={}).status_code in (302, 401, 403)
         assert (

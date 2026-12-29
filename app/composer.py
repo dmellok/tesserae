@@ -1325,6 +1325,7 @@ def _build_canvas_els(
     target_device_id: str = "",
     page_id: str = "",
     fresh: bool = False,
+    sample_widgets: bool = False,
     preview: bool = True,
 ) -> list[dict[str, Any]]:
     """Shape a canvas's elements for ``panels_compose.html``: decorations pass
@@ -1403,6 +1404,9 @@ def _build_canvas_els(
         fetch), ``sample`` (demo fallback because nothing was configured), or
         ``error``. The classification is carried into the DOM so the render
         report can tell the agent which it got."""
+        if sample_widgets:
+            # Unconfigured widget elements in Tess's preview must never read live data.
+            return raw_options, get_sample(plugin_id, gallery=True), "sample"
         opts = _resolved_options(plugin_id, raw_options)
         data = _shared_fetch(plugin_id, opts, cell_w, cell_h, element_id)
         if isinstance(data, dict) and not data.get("error"):
@@ -1665,6 +1669,7 @@ def _render_canvas(
     target_device_id: str = "",
     page_id: str = "",
     fresh: bool = False,
+    sample_widgets: bool = False,
     preview: bool = True,
     live: dict[str, Any] | None = None,
 ) -> str:
@@ -1696,6 +1701,7 @@ def _render_canvas(
         target_device_id=target_device_id,
         page_id=page_id,
         fresh=fresh,
+        sample_widgets=sample_widgets,
         preview=preview,
     )
     return render_template(

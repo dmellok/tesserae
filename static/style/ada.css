@@ -393,6 +393,9 @@ body:has(#job-tray:not([hidden]), #agent-follow.is-up) #ada #ada-launch {
   font-size: 18px;
   color: var(--t-accent);
 }
+#ada #ada-setup-tools {
+  margin-top: 12px;
+}
 #ada-log {
   display: flex;
   flex-direction: column;

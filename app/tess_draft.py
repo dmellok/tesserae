@@ -1,22 +1,20 @@
-"""Sketch builds an unsaved grid from a small, closed vocabulary.
-
-Only layout choices cross the model boundary. Provider output and browser
-round trips go through the same checks before building fresh Page objects.
+"""Tess's sample-only Canvas drafts. The browser and the model can choose
+widgets and appearance. Only the server builds elements for the editor.
 """
 
 from __future__ import annotations
 
-import json
 import re
 import uuid
 from typing import Any, Literal
 
 from flask import current_app
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field
 
-from app.state.page_store import Cell, Page
+from app.state.page_store import Page
+from app.state.panel_store import CanvasLayout, Element
 
-# Entries have gallery samples and can be configured in the grid editor.
+# Entries have gallery samples and can be configured in the Canvas editor.
 # Longer phrases win, e.g. "word clock" ahead of "clock".
 WIDGETS = {
     "weather_now": "Weather|temperature|conditions",
@@ -49,7 +47,7 @@ THEMES = ("light", "dark", "paper", "high-contrast", "bauhaus")
 STYLES = ("bento", "editorial", "mono", "display")
 
 
-class SketchError(ValueError):
+class DraftError(ValueError):
     """Only these messages are intended for the editor."""
 
 
@@ -63,14 +61,10 @@ class Draft(BaseModel):
 
 class Request(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
-    draft: Draft | None = None
-    prompt: str = Field(default="", max_length=600)
-    task: str = Field(default="", max_length=160)
+    draft: Draft
     width: int = Field(default=800, ge=100, le=4000)
     height: int = Field(default=480, ge=100, le=4000)
     name: str = Field(default="", max_length=80)
-    live: bool = False
-    entities: list[str] = Field(default_factory=list, max_length=8)
 
 
 def catalog() -> dict[str, str]:
@@ -80,11 +74,11 @@ def catalog() -> dict[str, str]:
 
 def checked(draft: Draft, choices: dict[str, str]) -> Draft:
     if draft.style not in STYLES or draft.theme not in THEMES:
-        raise SketchError("Choose a supported style and colour scheme.")
+        raise DraftError("Choose a supported style and colour scheme.")
     if len(set(draft.widgets)) != len(draft.widgets) or not all(
         k in choices for k in draft.widgets
     ):
-        raise SketchError("Choose different widgets from the available list.")
+        raise DraftError("Choose different widgets from the available list.")
     return draft
 
 
@@ -112,92 +106,34 @@ def local(prompt: str, previous: Draft | None) -> Draft:
             draft["layout"] = "focus"
         draft["widgets"] = items
     if not draft.get("widgets"):
-        raise SketchError("Name at least one widget, such as weather, clock or agenda.")
+        raise DraftError("Name at least one widget, such as weather, clock or agenda.")
     if len(draft["widgets"]) > 6:
-        raise SketchError("Keep up to six widgets. Try removing one first.")
+        raise DraftError("Keep up to six widgets. Try removing one first.")
     result = Draft.model_validate(draft)
     if result == previous and not MATCH.search(text):
-        raise SketchError("No change. Try “add sunrise”, “make clock larger” or “dark grid”.")
+        raise DraftError("No change. Try “add sunrise”, “make clock larger” or “dark theme”.")
     return result
 
 
-def home() -> tuple[Any, dict[str, str], dict[str, str]]:
+def home() -> tuple[Any, dict[str, str]]:
     core = current_app.config["PLUGIN_REGISTRY"].get("ha_core")
     ha = getattr(core, "server_module", None)
     tasks: dict[str, str] = {}
-    entities: dict[str, str] = {}
     if ha and ha.is_configured():
         try:
             for state in ha.get_states():
                 key = state["entity_id"]
-                if key.startswith("ai_task."):
-                    if (
-                        state.get("state") != "unavailable"
-                        and state["attributes"].get("supported_features", 0) & 1
-                    ):
-                        tasks[key] = ha.friendly_name(state)
-                elif key.partition(".")[0] in {
-                    "sensor",
-                    "binary_sensor",
-                    "light",
-                    "switch",
-                    "climate",
-                    "cover",
-                    "lock",
-                    "fan",
-                }:
-                    entities[key] = ha.friendly_name(state)
+                if (
+                    key.startswith("ai_task.")
+                    and state.get("state") != "unavailable"
+                    and state["attributes"].get("supported_features", 0) & 1
+                ):
+                    tasks[key] = ha.friendly_name(state)
         except Exception:
-            raise SketchError(
+            raise DraftError(
                 "Home Assistant is unavailable. Try local mode or reconnect in Settings."
             ) from None
-    return ha, tasks, entities
-
-
-def suggest(req: Request, choices: dict[str, str]) -> Draft:
-    ha, tasks, _ = home()
-    if req.task not in tasks:
-        raise SketchError("That AI Task is unavailable. Choose local mode or another task.")
-    context = {
-        "available": choices,
-        "size": [req.width, req.height],
-        "draft": req.draft.model_dump() if req.draft else None,
-        "request": req.prompt,
-    }
-    instruction = (
-        "Design an e-paper dashboard. Return the complete revised draft. "
-        "For a new subject replace the example. For edits retain unrelated widgets. "
-        "Pick 1 to 6 distinct available keys, most important first. Prefer 2 or 3 on small screens. "
-        "Focus enlarges the first, grid distributes space. Keep the style and theme unless asked. "
-        "Use bento and light by default. Input JSON follows. " + json.dumps(context)
-    )
-    descriptions = {
-        "widgets": "Comma-separated widget keys from available, without labels",
-        "layout": "focus or grid",
-        "theme": "One of " + ", ".join(THEMES),
-        "style": "One of " + ", ".join(STYLES),
-    }
-    data = {
-        "entity_id": req.task,
-        "task_name": "Sketch a Tesserae dashboard",
-        "instructions": instruction,
-        "structure": {
-            k: {"description": v, "required": True, "selector": {"text": {}}}
-            for k, v in descriptions.items()
-        },
-    }
-    try:
-        reply = ha.call_service_with_response("ai_task", "generate_data", data=data, timeout=60)
-        result = reply["service_response"]["data"]
-        return Draft.model_validate(
-            {**result, "widgets": [k.strip() for k in result["widgets"].split(",")]}
-        )
-    except (KeyError, TypeError, AttributeError, ValidationError):
-        raise SketchError(
-            "The AI returned an unusable layout. Try a simpler request or local mode."
-        ) from None
-    except Exception:
-        raise SketchError("The AI Task didn’t respond. Retry or switch to local mode.") from None
+    return ha, tasks
 
 
 def boxes(w: int, h: int, count: int, focus: bool) -> list[tuple[int, int, int, int]]:
@@ -228,34 +164,23 @@ def boxes(w: int, h: int, count: int, focus: bool) -> list[tuple[int, int, int, 
     return result
 
 
-def build(req: Request, *, save: bool) -> tuple[Page, Draft]:
+def build(req: Request) -> Page:
     choices = catalog()
-    draft = checked(req.draft, choices) if req.draft else None
-    if req.prompt.strip() and not save:
-        draft = checked(suggest(req, choices) if req.task else local(req.prompt, draft), choices)
-    if draft is None:
-        raise SketchError("Preview a dashboard first.")
-    if (
-        req.entities
-        and "ha_entities" in draft.widgets
-        and not set(req.entities).issubset(home()[2])
-    ):
-        raise SketchError("A selected entity is no longer available.")
-    cells = []
-    for key, (x, y, w, h) in zip(
-        draft.widgets,
-        boxes(req.width, req.height, len(draft.widgets), draft.layout == "focus"),
-        strict=True,
-    ):
-        options = {"entities": req.entities} if key == "ha_entities" and req.entities else {}
-        cells.append(Cell(id=uuid.uuid4().hex[:8], plugin=key, x=x, y=y, w=w, h=h, options=options))
-    page = Page(
+    draft = checked(req.draft, choices)
+    positions = boxes(req.width, req.height, len(draft.widgets), draft.layout == "focus")
+    elements = [
+        Element(id=uuid.uuid4().hex[:8], widget=key, x=x, y=y, w=w, h=h)
+        for key, (x, y, w, h) in zip(draft.widgets, positions, strict=True)
+    ]
+    return Page(
         id=uuid.uuid4().hex[:12],
         name=req.name.strip() or " + ".join(choices[k] for k in draft.widgets[:3]),
         test_display_w=req.width,
         test_display_h=req.height,
         style=draft.style,
         theme=draft.theme,
-        cells=cells,
+        layout_kind="canvas",
+        canvas=CanvasLayout(
+            w=req.width, h=req.height, style=draft.style, theme=draft.theme, els=elements
+        ),
     )
-    return page, draft
