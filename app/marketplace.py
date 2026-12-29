@@ -141,15 +141,28 @@ class CatalogEntry:
     # service, the project's own mark reads faster than any glyph the
     # Phosphor set can offer. ``icon`` stays the fallback, so an
     # unreachable catalog (or an install that never fetches it) still
-    # renders something. Declared last because dataclass defaults have
-    # to follow non-default fields; it belongs next to ``icon``.
+    # renders something.
     icon_asset: str | None = None
+    # A catalog summary only. The installed plugin supplies the scenes.
+    native: dict[str, Any] | None = None
 
     @classmethod
-    def from_dict(cls, raw: dict[str, Any]) -> CatalogEntry:
+    def from_dict(
+        cls, raw: dict[str, Any], *, native_schema: dict[str, Any] | None = None
+    ) -> CatalogEntry:
         author = raw.get("author") or {}
         release = raw.get("release") or {}
         folders_raw = raw.get("folders")
+        native = raw.get("native") if raw.get("kind") == "widget" else None
+        if native is not None:
+            if native_schema is None:
+                path = Path(__file__).resolve().parents[1] / "schema" / "marketplace.schema.json"
+                schema = json.loads(path.read_text(encoding="utf-8"))
+                native_schema = schema["$defs"]["widget"]["properties"]["native"]
+            try:
+                schema_validation.validate(native, native_schema)
+            except jsonschema.ValidationError:
+                native = None
         return cls(
             id=str(raw["id"]),
             name=str(raw["name"]),
@@ -170,6 +183,7 @@ class CatalogEntry:
             tesserae_min=(str(raw["tesserae_min"]) if raw.get("tesserae_min") else None),
             source=(str(raw["source"]) if raw.get("source") else None),
             icon_asset=_clean_icon_asset(raw.get("icon_asset")),
+            native=native,
         )
 
 
@@ -392,7 +406,21 @@ class Marketplace:
             )
         try:
             schema = self._load_json(self._index_schema_path)
-            schema_validation.validate(raw, schema)
+            # The catalog checks the entire entry. At runtime, validate
+            # optional decorations separately so a bad one only loses its badge or icon.
+            native_schema = schema["$defs"]["widget"]["properties"]["native"]
+            index = raw
+            if isinstance(raw.get("widgets"), list):
+                index = {
+                    **raw,
+                    "widgets": [
+                        {k: v for k, v in item.items() if k not in ("native", "icon_asset")}
+                        if isinstance(item, dict)
+                        else item
+                        for item in raw["widgets"]
+                    ],
+                }
+            schema_validation.validate(index, schema)
         except jsonschema.ValidationError as err:
             raise IndexUnavailable(
                 f"Catalog index failed schema validation: {err.message}"
@@ -403,7 +431,7 @@ class Marketplace:
         entries: list[CatalogEntry] = []
         for raw_entry in widgets_raw:
             try:
-                entries.append(CatalogEntry.from_dict(raw_entry))
+                entries.append(CatalogEntry.from_dict(raw_entry, native_schema=native_schema))
             except (KeyError, TypeError, ValueError) as err:
                 logger.warning("marketplace: dropping malformed entry: %s", err)
                 continue

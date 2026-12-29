@@ -722,3 +722,60 @@ def test_browse_offers_a_row_density_control(app: Flask) -> None:
     # Cozy is the default, and it is the one marked active before any JS runs.
     cozy = body.index('data-density="cozy"')
     assert 'class="cat-seg-btn is-active"' in body[cozy - 60 : cozy]
+
+
+@pytest.mark.parametrize(
+    "host, warned", [("0.584.9", True), ("0.585.0", False), ("0.586.0", False)]
+)
+def test_browse_native_face_badge_filter_and_version(app: Flask, host: str, warned: bool) -> None:
+    app.config["APP_VERSION"] = host
+    native = {"faces": ["card"], "glass": ["lcd"], "tesserae_min": "0.585.0"}
+    body = _browse_with(app, dataclasses.replace(_fake_entry(), native=native))
+    payload = json.loads(body.split('id="catalog-data">')[1].split("</script>")[0])
+    item = payload["items"][0]
+    assert item["has_native"] and item["native"] == native
+    assert not item["too_new"]
+    assert 'data-cat-native aria-pressed="false">Native face</button>' in body
+    assert '<span class="cat-verified">Native face</span>' in body
+    notice = "Its native face needs Tesserae 0.585.0 or later."
+    assert item["native_notice"] == (notice if warned else None)
+    assert (notice in body) == warned
+    assert ">Install</button>" in body
+
+
+def test_native_folder_is_badged_without_catalog_metadata(app: Flask, tmp_path: Path) -> None:
+    folder = _copy_widget(tmp_path, "authored", "local_bird")
+    path = folder / "plugin.json"
+    manifest = json.loads(path.read_text())
+    manifest["native"] = {
+        "fields": {"name": {"field": "bird", "bytes": 32}},
+        "faces": [{"kind": "card", "file": "card.json", "glass": ["lcd"], "min": [190, 120]}],
+    }
+    path.write_text(json.dumps(manifest))
+    (folder / "card.json").write_text(
+        json.dumps({"type": "box", "children": [{"type": "text", "bind": "name", "font_size": 22}]})
+    )
+    _reload(app)
+    assert app.config["PLUGIN_REGISTRY"].plugins["local_bird"].native_faces
+    mkt, _ = _inject_mocks(app)
+    mkt.index_url.return_value = "https://catalog.invalid/widgets.json"
+    mkt.installed.return_value = {}
+    mkt.screenshots_base.return_value = ""
+    mkt.plugins_dir.return_value = None
+    mkt.fetch_index.return_value = [
+        dataclasses.replace(
+            _fake_entry("bundle"), folders=["core", "local_bird"], name="Bird bundle"
+        ),
+        dataclasses.replace(_fake_entry("plain"), name="Other widget"),
+    ]
+    client = app.test_client()
+    _sign_in(client)
+    installed = client.get("/plugins/").get_data(as_text=True)
+    assert "local_bird · v0.0.1</code>" in installed
+    assert '<span class="dx-pill">Native face</span>' in installed
+    body = client.get("/plugins/browse?native=1").get_data(as_text=True)
+    payload = json.loads(body.split('id="catalog-data">')[1].split("</script>")[0])
+    assert payload["initial"]["native"]
+    assert [e["has_native"] for e in payload["items"]] == [True, False]
+    fallback = body.split('<ul class="cat-noscript">')[1].split("</ul>")[0]
+    assert "Bird bundle" in fallback and "Other widget" not in fallback

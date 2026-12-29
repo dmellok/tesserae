@@ -169,6 +169,7 @@ def _entries_payload(
     screenshots_base: str,
     plugins_dir: Any,
     install_counts: dict[str, int] | None = None,
+    native_plugins: frozenset[str] = frozenset(),
 ) -> list[dict[str, Any]]:
     """Shape catalog entries for the template: include install state,
     screenshot URL, and the "Update available" decision so the
@@ -239,6 +240,11 @@ def _entries_payload(
         else:
             folders = [entry.id]
         is_bundle = len(folders) > 1 or folders != [entry.id]
+        # A bundle can carry the face on a display plugin, not its main folder.
+        has_native = entry.kind == "widget" and (
+            bool(entry.native) or not native_plugins.isdisjoint(folders)
+        )
+        native_min = entry.native["tesserae_min"] if entry.native else None
 
         # All declared folders present on disk + no marketplace record =
         # pre-bundled (or hand-installed) instance. Some-but-not-all is
@@ -266,6 +272,13 @@ def _entries_payload(
                 "tags": entry.tags,
                 "kind": entry.kind,
                 "official": entry.official,
+                "native": entry.native,
+                "has_native": has_native,
+                "native_notice": (
+                    f"Its native face needs Tesserae {native_min} or later."
+                    if native_min and plugin_loader.too_new_for_host(native_min)
+                    else None
+                ),
                 "source": entry.source,
                 "stars": entry.stars,
                 "installs": counts.get(entry.id),
@@ -355,12 +368,13 @@ def browse() -> str:
     cached snapshot when possible and surface a muted "Couldn't refresh"
     line."""
     mkt = _marketplace()
-    initial = {
+    initial: dict[str, Any] = {
         "type": request.args.get("type") or "All",
         "tag": request.args.get("tag") or None,
         "kind": request.args.get("kind") or None,
         "q": (request.args.get("q") or "").strip(),
         "status": request.args.get("status") or "All",
+        "native": request.args.get("native") == "1",
     }
     if not mkt.index_url():
         return render_template(
@@ -394,19 +408,32 @@ def browse() -> str:
     active_query = initial["q"] or None
     installed = mkt.installed()
     install_counts = _install_counts()
-    payload_items = _entries_payload(
-        entries, installed, mkt.screenshots_base(), mkt.plugins_dir(), install_counts
+    registry = current_app.config["PLUGIN_REGISTRY"]
+    native_plugins = frozenset(
+        p.id
+        for group in (registry.plugins, registry.disabled)
+        for p in group.values()
+        if p.native_faces
     )
-    # The client gets the whole index and narrows it live; the noscript
-    # list gets the server-filtered slice so deep links still land
-    # somewhere sensible without JS.
-    fallback = _entries_payload(
-        _filter_entries(entries, tag=active_tag, kind=active_kind, query=active_query),
+    payload_items = _entries_payload(
+        entries,
         installed,
         mkt.screenshots_base(),
         mkt.plugins_dir(),
         install_counts,
+        native_plugins,
     )
+    # The client gets the whole index and narrows it live; the noscript
+    # list gets the server-filtered slice so deep links still land
+    # somewhere sensible without JS.
+    matching_ids = {
+        e.id for e in _filter_entries(entries, tag=active_tag, kind=active_kind, query=active_query)
+    }
+    fallback = [
+        item
+        for item in payload_items
+        if item["id"] in matching_ids and (not initial["native"] or item["has_native"])
+    ]
     catalog_payload: dict[str, Any] = {
         "items": payload_items,
         "categories": _collect_tags(entries),
