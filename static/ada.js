@@ -58,19 +58,58 @@
     return data;
   }
   const motion = matchMedia("(prefers-reduced-motion: no-preference)");
-  function animateAgent() {
-    const intro = !launcher.hidden && !root.dataset.mood;
-    root.querySelectorAll(".companion-agent [begin]").forEach((part) => {
-      if (cat !== "agent" || !motion.matches) {
-        part.endElement?.();
-      } else if (part.classList.contains("agent-breathe")) {
-        // The launcher's shape finishes leaving the square after 800 ms.
-        part.beginElementAt?.(intro && launcher.contains(part) ? 0.8 : 0);
-      } else if (intro) {
-        part.beginElement?.();
-      }
-    });
+  let gazeFrame, restTimer, introTimer;
+  let pointer;
+  function rest() {
+    cancelAnimationFrame(gazeFrame);
+    clearTimeout(restTimer);
+    gazeFrame = pointer = null;
+    delete launcher.dataset.tracking;
   }
+  function look() {
+    gazeFrame = null;
+    if (!pointer || launcher.hidden) return;
+    const box = launcher.getBoundingClientRect();
+    const dx = pointer.x - box.left - box.width / 2;
+    const dy = pointer.y - box.top - box.height / 2;
+    // Limit the turn near the rim while retaining fine movement up close.
+    const distance = Math.hypot(dx, dy, 100);
+    const x = dx / distance,
+      y = dy / distance;
+    launcher.style.setProperty("--yaw", x * 37 + "deg");
+    launcher.style.setProperty("--pitch", -y * 33 + "deg");
+    launcher.style.setProperty("--roll", x * y * 16 + "deg");
+    launcher.style.setProperty("--foreshorten", x * 0.34);
+    launcher.dataset.tracking = "";
+    clearTimeout(restTimer);
+    restTimer = setTimeout(rest, 2600);
+  }
+  function follow(event) {
+    if (event.pointerType !== "mouse" || launcher.hidden) return;
+    pointer = { x: event.clientX, y: event.clientY };
+    if (!introTimer && !gazeFrame) gazeFrame = requestAnimationFrame(look);
+  }
+  function animateAgent() {
+    rest();
+    clearTimeout(introTimer);
+    introTimer = null;
+    const enabled = cat === "agent" && motion.matches;
+    window.removeEventListener("pointermove", follow);
+    if (enabled) window.addEventListener("pointermove", follow, { passive: true });
+    launcher.querySelectorAll(".companion-agent [begin]").forEach((part) => {
+      if (!enabled) part.endElement?.();
+      else if (!launcher.hidden) part.beginElement?.();
+    });
+    if (enabled && !launcher.hidden) {
+      // Keep the two tiles aligned until they finish becoming eyes.
+      introTimer = setTimeout(() => {
+        introTimer = null;
+        look();
+      }, 1000);
+    }
+  }
+  window.addEventListener("blur", rest);
+  document.documentElement.addEventListener("pointerleave", rest);
   motion.addEventListener("change", animateAgent);
   function updateCat() {
     document.documentElement.dataset.companion = cat;
@@ -222,6 +261,7 @@
   }
   function show(button) {
     opener = button;
+    rest();
     launcher.hidden = true;
     launcher.setAttribute("aria-expanded", "true");
     panel.hidden = false;

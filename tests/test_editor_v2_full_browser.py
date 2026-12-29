@@ -1296,7 +1296,12 @@ def test_companion_draft_followup_and_save(server, pw, width):
         tile = page.locator("#ada-launch .companion-agent")
         expect(tile).to_be_visible()
         # Reduced motion should open on the face without starting the logo morph.
-        assert tile.evaluate("svg => svg.querySelector('.agent-eyes path').getBBox().x") < 100
+        expect(tile.locator(".agent-eyes path")).to_have_count(2)
+        assert (
+            tile.evaluate("svg => svg.querySelector('.agent-eyes path:last-child').getBBox().x")
+            == 157
+        )
+        expect(tile.locator(".agent-gaze")).to_have_css("animation-name", "none")
         assert tile.evaluate("svg => getComputedStyle(svg).padding") == "0px"
         assert page.locator(".ada-cats svg [stroke], .ada-cats svg[stroke]").count() == 0
         page.locator(".wizard [data-cat=tux]").click()
@@ -1364,16 +1369,32 @@ def test_companion_agent_expressions(server, pw):
             const outline = svg.querySelector(".agent-shell");
             const view = svg.viewBox.animVal;
             const box = outline.getBBox();
-            return [view.width, outline.getPointAtLength(0).y,
+            return [view.width, outline.rx.animVal.value,
                     box.x + box.width / 2 - (view.x + view.width / 2),
                     box.y + box.height / 2 - (view.y + view.height / 2)];
           });
         }""")
         assert [frame[0] for frame in frames] == [256, 316, 316]
-        assert frames[1][1] != frames[2][1]  # The outline keeps moving after the intro.
+        assert [frame[1] for frame in frames] == [72, 128, 128]
         for _, _, dx, dy in frames:
             assert (dx, dy) == pytest.approx((0, 0), abs=0.01)
-        page.locator("#ada-launch").click()
+        # The two tiles retain their colours, and the face turns toward the pointer.
+        eyes = tile.locator(".agent-eyes path")
+        expect(eyes.first).to_have_css("fill", "rgb(255, 253, 248)")
+        expect(eyes.last).to_have_css("fill", "rgb(255, 85, 69)")
+        button = page.locator("#ada-launch")
+        page.mouse.move(40, 40)
+        expect(button).to_have_attribute("data-tracking", "")
+        page.wait_for_function("""() => {
+          const gaze = document.querySelector('#ada-launch .agent-gaze');
+          const turn = new DOMMatrix(getComputedStyle(gaze).transform);
+          return turn.m41 < -10 && turn.m42 < -5;
+        }""")
+        page.emulate_media(reduced_motion="reduce")
+        expect(button).not_to_have_attribute("data-tracking", "")
+        expect(tile.locator(".agent-gaze")).to_have_css("transform", "none")
+        expect(tile.locator(".agent-eyes")).to_have_css("animation-name", "none")
+        button.click()
         face = page.locator("#ada-window header .companion-agent")
         entry = page.locator("#ada-input")
         entry.fill("Weather")
@@ -1387,13 +1408,13 @@ def test_companion_agent_expressions(server, pw):
         }""")
         entry.press("Enter")
         expect(face.locator(".agent-thinking")).to_be_visible()
-        expect(face.locator(".agent-smile")).to_be_hidden()
+        expect(face.locator(".agent-eyes")).to_be_hidden()
         page.evaluate("reply(Response.json({error: 'Try again'}, {status: 503}))")
         expect(face.locator(".agent-concerned")).to_be_visible()
         expect(entry).to_have_value("Weather")
         entry.press("Enter")
         expect(face.locator(".agent-happy")).to_be_visible()
         page.locator("#ada-new").click()
-        expect(face.locator(".agent-smile")).to_be_visible()
+        expect(face.locator(".agent-eyes")).to_be_visible()
     finally:
         browser.close()

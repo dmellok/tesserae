@@ -1,19 +1,7 @@
-{# The two halves of the red logo tile meet at x=164. Keep matching path
-   commands so each corner flows into the face across the whole movement. #}
+{# The two logo tiles become the eyes. Matching commands keep the morph continuous. #}
 {% macro agent_tile(animate=false, expressive=false) -%}
-{% set square = 'M72 0 C110 0 146 0 184 0 C224 0 256 32 256 72 C256 109 256 147 256 184 C256 224 224 256 184 256 C146 256 110 256 72 256 C32 256 0 224 0 184 C0 146 0 110 0 72 C0 32 32 0 72 0Z' %}
-{# Each contour is mirrored about x=128 and y=128 so the face stays centred. #}
-{% set shell = 'M74 6 C110 14 146 14 182 6 C236 -6 268 26 256 80 C248 116 248 140 256 176 C268 230 236 262 182 250 C146 242 110 242 74 250 C20 262 -12 230 0 176 C8 140 8 116 0 80 C-12 26 20 -6 74 6Z' %}
-{% set stretch = 'M78 0 C111 -4 145 -4 178 0 C229 6 258 41 241 93 C233 117 233 139 241 163 C258 215 229 250 178 256 C145 260 111 260 78 256 C27 250 -2 215 15 163 C23 139 23 117 15 93 C-2 41 27 6 78 0Z' %}
-{% set squash = 'M93 17 C117 25 139 25 163 17 C215 0 250 29 256 80 C260 113 260 143 256 176 C250 227 215 256 163 239 C139 231 117 231 93 239 C41 256 6 227 0 176 C-4 143 -4 113 0 80 C6 29 41 0 93 17Z' %}
-{% set red = 'M128 55H164Q164 55 164 55V128Q164 128 164 128H128Q128 128 128 128V55Q128 55 128 55Z
-              M164 55H174Q201 55 201 82V128Q201 128 201 128H164Q164 128 164 128V55Q164 55 164 55Z' %}
-{% set blink = 'M59 116H83Q94 116 94 123V124Q94 131 83 131H59Q48 131 48 124V123Q48 116 59 116Z
-                M173 116H197Q208 116 208 123V124Q208 131 197 131H173Q162 131 162 124V123Q162 116 173 116Z' %}
-{% set eyes = 'M71 88H71Q94 88 94 118V118Q94 148 71 148H71Q48 148 48 118V118Q48 88 71 88Z
-               M185 88H185Q208 88 208 118V118Q208 148 185 148H185Q162 148 162 118V118Q162 88 185 88Z' %}
-{% set paper = 'M55 128Q91 128 128 128Q128 128 128 128C128 201 128 201 128 201H82C67 201 55 189 55 174Q55 128 55 128Z' %}
-{% set smile = 'M116 143Q128 157 140 143Q151 140 150 149C146 157 137 164 129 164H127C119 164 110 157 106 149Q105 140 116 143Z' %}
+{% set paper = 'M55 128h73q0 0 0 0v73q0 0 0 0h-46q-27 0 -27 -27v-46q0 0 0 0Z' %}
+{% set red = 'M128 55h46q27 0 27 27v46q0 0 0 0h-73q0 0 0 0v-73q0 0 0 0Z' %}
 <svg class="companion-agent" viewBox="-30 -30 316 316" width="44" height="44" aria-hidden="true" focusable="false">
   {% if animate %}
   <animate attributeName="viewBox" begin="indefinite" dur="1s" calcMode="spline"
@@ -21,70 +9,48 @@
            values="0 0 256 256;0 0 256 256;-30 -30 316 316"/>
   {% endif %}
   <g class="agent-head">
-    <path class="agent-shell" d="{{ shell }}" fill="var(--p-logo-tile)">
-      {% if expressive %}
-      <animate attributeName="d" class="agent-breathe" begin="indefinite" dur="6s" repeatCount="indefinite"
-               calcMode="spline" keyTimes="0;0.33;0.66;1"
-               keySplines="0.42 0 0.58 1;0.42 0 0.58 1;0.42 0 0.58 1"
-               values="{{ shell }};{{ stretch }};{{ squash }};{{ shell }}"/>
-      {% endif %}
+    <rect class="agent-shell" width="256" height="256" rx="128" fill="var(--p-logo-tile)">
       {% if animate %}
-      <animate attributeName="d" begin="indefinite" dur="0.8s" calcMode="spline"
-               keyTimes="0;0.375;1" keySplines="0 0 1 1;0.55 0 0.2 1" values="{{ square }};{{ square }};{{ shell }}"/>
+      <animate attributeName="rx" begin="indefinite" dur="0.85s" calcMode="spline"
+               keyTimes="0;0.35;1" keySplines="0 0 1 1;0.5 0 0.2 1" values="72;72;128"/>
       {% endif %}
-    </path>
-    <g class="agent-smile">
+    </rect>
+    <g class="agent-gaze">
       <g class="agent-eyes">
-        <path fill="#ff6253" d="{{ eyes }}">
+        {% for x, tile, colour in [(82, paper, 'var(--p-logo-b)'), (174, red, '#ff5545')] %}
+        {% set eye = 'M%d 94h0q17 0 17 17v34q0 17 -17 17h0q-17 0 -17 -17v-34q0 -17 17 -17Z'|format(x) %}
+        {% set blink = 'M%d 121h20q7 0 7 7v0q0 7 -7 7h-20q-7 0 -7 -7v0q0 -7 7 -7Z'|format(x-10) %}
+        <path fill="{{ colour }}" d="{{ eye }}">
           {% if animate %}
           <animate attributeName="d" begin="indefinite" dur="1s" calcMode="spline"
-                   keyTimes="0;0.3;0.76;1" keySplines="0 0 1 1;0.55 0 0.24 1;0.28 0 0.15 1"
-                   values="{{ red }};{{ red }};{{ blink }};{{ eyes }}"/>
-          <animate attributeName="fill" begin="indefinite" dur="1s" values="#d0493c;#d0493c;#ff6253"/>
+                   keyTimes="0;0.3;0.74;1" keySplines="0 0 1 1;0.55 0 0.24 1;0.28 0 0.15 1"
+                   values="{{ tile }};{{ tile }};{{ blink }};{{ eye }}"/>
+          {% if loop.last %}
+          <animate attributeName="fill" begin="indefinite" dur="1s" values="#d0493c;#d0493c;#ff5545"/>
+          {% endif %}
           {% endif %}
         </path>
-        <g fill="var(--p-logo-b)">
-          {% if animate %}
-          <animate attributeName="opacity" begin="indefinite" dur="1s" keyTimes="0;0.86;1" values="0;0;1"/>
-          {% endif %}
-          <ellipse cx="65" cy="106" rx="7" ry="8"/>
-          <ellipse cx="179" cy="106" rx="7" ry="8"/>
-        </g>
-      </g>
-      <path fill="var(--p-logo-b)" d="{{ smile }}">
-        {% if animate %}
-        <animate attributeName="d" begin="indefinite" dur="1s" calcMode="spline"
-                 keyTimes="0;0.32;1" keySplines="0 0 1 1;0.52 0 0.15 1" values="{{ paper }};{{ paper }};{{ smile }}"/>
-        {% endif %}
-      </path>
-    </g>
-    {% if expressive %}
-    <g fill="#ff6253" class="agent-curious">
-      <ellipse cx="71" cy="118" rx="23" ry="30"/>
-      <ellipse cx="65" cy="106" rx="7" ry="8" fill="var(--p-logo-b)"/>
-      <path d="M159 119Q185 88 211 117Q214 132 201 131Q185 115 169 132Q156 133 159 119Z"/>
-      <path d="M101 148Q128 152 155 144C154 183 102 189 101 148Z" fill="var(--p-logo-b)"/>
-    </g>
-    <g fill="#ff6253" class="agent-thinking">
-      <g class="agent-glance">
-        {% for x in [79, 177] %}
-        <ellipse cx="{{ x }}" cy="101" rx="21" ry="28"/>
-        <ellipse cx="{{ x-6 }}" cy="90" rx="7" ry="8" fill="var(--p-logo-b)"/>
         {% endfor %}
       </g>
-      <circle cx="128" cy="157" r="13" fill="var(--p-logo-b)"/>
+      {% if expressive %}
+      <g class="agent-curious">
+        <rect x="62" y="87" width="40" height="78" rx="20" fill="var(--p-logo-b)"/>
+        <rect x="158" y="101" width="32" height="54" rx="16" fill="#ff5545"/>
+      </g>
+      <g class="agent-thinking">
+        <rect x="66" y="99" width="32" height="48" rx="16" fill="var(--p-logo-b)"/>
+        <rect x="158" y="99" width="32" height="48" rx="16" fill="#ff5545"/>
+      </g>
+      <g class="agent-happy">
+        <path d="M54 134Q82 88 110 134Q113 148 100 146Q82 123 64 146Q51 148 54 134Z" fill="var(--p-logo-b)"/>
+        <path d="M146 134Q174 88 202 134Q205 148 192 146Q174 123 156 146Q143 148 146 134Z" fill="#ff5545"/>
+      </g>
+      <g class="agent-concerned">
+        <rect x="66" y="112" width="32" height="49" rx="16" transform="rotate(26 82 136)" fill="var(--p-logo-b)"/>
+        <rect x="158" y="112" width="32" height="49" rx="16" transform="rotate(-26 174 136)" fill="#ff5545"/>
+      </g>
+      {% endif %}
     </g>
-    <g fill="#ff6253" class="agent-happy">
-      <path d="M46 124Q71 84 96 124Q100 136 87 135Q71 114 55 135Q42 136 46 124Z
-               M160 124Q185 84 210 124Q214 136 201 135Q185 114 169 135Q156 136 160 124Z"/>
-      <path d="M99 155Q128 159 157 155C154 202 102 202 99 155Z" fill="var(--p-logo-b)"/>
-    </g>
-    <g fill="#ff6253" class="agent-concerned">
-      <path d="M53 95Q75 88 88 76Q102 73 99 88Q89 112 58 111Q46 108 53 95Z
-               M203 95Q181 88 168 76Q154 73 157 88Q167 112 198 111Q210 108 203 95Z"/>
-      <path d="M105 165Q128 138 151 165Q154 176 144 176Q128 162 112 176Q102 176 105 165Z" fill="var(--p-logo-b)"/>
-    </g>
-    {% endif %}
   </g>
 </svg>
 {%- endmacro %}

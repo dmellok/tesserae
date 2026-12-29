@@ -20,61 +20,110 @@
 [data-theme="dark"] .companion-agent {
   filter: drop-shadow(0 0 1px #fff9);
 }
-.agent-head,
-.agent-shell {
-  transform-origin: 128px 128px;
-}
-#ada[data-mood="thinking"] .current-cat .agent-shell {
-  transform: scale(0.93, 1.05);
-}
-#ada[data-mood="happy"] .current-cat .agent-shell {
-  transform: scale(1.06, 0.96);
-}
-#ada[data-mood="concerned"] .current-cat .agent-shell {
-  transform: scale(0.95, 0.92);
-}
 .agent-curious,
 .agent-thinking,
 .agent-happy,
 .agent-concerned,
-#ada[data-mood] .current-cat .agent-smile,
-#ada:not([data-mood]) #ada-launch:is(:hover, :focus-visible) .agent-smile {
+#ada[data-mood] header .agent-eyes {
   display: none;
 }
 #ada[data-mood="curious"] .agent-curious,
 #ada[data-mood="thinking"] .agent-thinking,
 #ada[data-mood="happy"] .agent-happy,
-#ada[data-mood="concerned"] .agent-concerned,
-#ada:not([data-mood]) #ada-launch:is(:hover, :focus-visible) .agent-curious {
+#ada[data-mood="concerned"] .agent-concerned {
   display: inline;
 }
-#ada[data-mood="curious"] .current-cat .agent-shell,
-#ada:not([data-mood]) #ada-launch:is(:hover, :focus-visible) .agent-shell {
-  transform: scale(1.04);
+/* Rotate just the eyes around the centre of the sphere. */
+.agent-gaze {
+  transform-origin: 128px 128px;
+  --turn: perspective(500px) translateZ(-80px);
 }
 @media (prefers-reduced-motion: no-preference) {
-  .agent-shell {
-    transition: transform 240ms ease-out;
+  .agent-gaze {
+    transition: transform 180ms ease-out;
   }
-  #ada[data-mood="thinking"] .agent-glance {
-    animation: agent-look 1.8s ease-in-out infinite;
+  #ada-launch:not([data-tracking]) .agent-gaze {
+    animation: agent-idle 8s ease-in-out 0.4s infinite;
   }
-  #ada[data-mood="happy"] .current-cat .agent-head {
+  #ada-launch[data-tracking] .agent-gaze {
+    transform: var(--turn) rotateZ(var(--roll)) rotateY(var(--yaw)) rotateX(var(--pitch))
+      translateZ(80px);
+  }
+  #ada-launch .agent-eyes path {
+    transform-origin: center;
+    transform-box: fill-box;
+    transition: transform 180ms ease-out;
+  }
+  #ada-launch[data-tracking] .agent-eyes path:first-child {
+    transform: scaleX(min(1, calc(1 + var(--foreshorten))));
+  }
+  #ada-launch[data-tracking] .agent-eyes path:last-child {
+    transform: scaleX(min(1, calc(1 - var(--foreshorten))));
+  }
+  #ada-launch .agent-eyes,
+  #ada header .agent-eyes {
+    animation: agent-blink 9s infinite;
+  }
+  #ada[data-mood="curious"] header .agent-gaze {
+    transform: var(--turn) rotateZ(-9deg) rotateY(16deg) rotateX(-14deg) translateZ(80px);
+  }
+  #ada[data-mood="thinking"] header .agent-gaze {
+    animation: agent-look 2.4s ease-in-out infinite;
+  }
+  #ada[data-mood="concerned"] header .agent-gaze {
+    transform: var(--turn) rotateX(-12deg) translateZ(80px);
+  }
+  #ada[data-mood="happy"] header .agent-head {
     animation: agent-hop 470ms ease-out;
+  }
+}
+@keyframes agent-blink {
+  0%,
+  20%,
+  22%,
+  55%,
+  57%,
+  58.5%,
+  60.5%,
+  87%,
+  89%,
+  100% {
+    transform: scaleY(1);
+  }
+  21%,
+  56%,
+  59.5%,
+  88% {
+    transform: scaleY(0.11);
+  }
+}
+@keyframes agent-idle {
+  0%,
+  19%,
+  48%,
+  71%,
+  100% {
+    transform: var(--turn) rotateZ(0deg) rotateY(0deg) rotateX(0deg) translateZ(80px);
+  }
+  27%,
+  39% {
+    transform: var(--turn) rotateZ(14deg) rotateY(-33deg) rotateX(18deg) translateZ(80px);
+  }
+  79%,
+  87% {
+    transform: var(--turn) rotateZ(-10deg) rotateY(26deg) rotateX(9deg) translateZ(80px);
   }
 }
 @keyframes agent-look {
   0%,
+  12%,
+  88%,
   100% {
-    transform: translateX(0);
+    transform: var(--turn) rotateZ(13deg) rotateY(-29deg) rotateX(22deg) translateZ(80px);
   }
-  22%,
-  38% {
-    transform: translateX(-22px);
-  }
-  62%,
-  78% {
-    transform: translateX(22px);
+  38%,
+  62% {
+    transform: var(--turn) rotateZ(-13deg) rotateY(29deg) rotateX(22deg) translateZ(80px);
   }
 }
 @keyframes agent-hop {
@@ -83,13 +132,13 @@
     transform: none;
   }
   18% {
-    transform: translateY(8px) scale(1.04, 0.93);
+    transform: translateY(8px);
   }
   52% {
     transform: translateY(-20px);
   }
   82% {
-    transform: translateY(4px) scale(1.02, 0.96);
+    transform: translateY(4px);
   }
 }
 .chat-choice {
@@ -150,7 +199,6 @@ main:not(.first-run) .chat-choice {
   transform-origin: center;
 }
 @media (prefers-reduced-motion: no-preference) {
-  #ada-launch .agent-eyes,
   #ada-launch .cat-eyes {
     animation: cat-blink 8s infinite;
   }
