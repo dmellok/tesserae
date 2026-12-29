@@ -159,7 +159,8 @@
     {% elif step == 'device' %}
     {% if default_transport == 'rest' %}
     <h1>Pair a device</h1>
-    <p class="lede">If needed, install firmware with the <a href="https://tesserae.ink/flash" target="_blank" rel="noopener">web flasher</a> and point your display at this server. Look for it below and choose <strong>Register</strong>. If it asks for a code, open <strong>Pair with a code</strong>.</p>
+    <p class="lede"><a href="{{ url_for('auth.usb_setup') }}?from=onboarding">Set up over USB</a> to install firmware and pair a supported ESP32 display automatically.</p>
+    <p class="lede">For manual setup, use the <a href="https://tesserae.ink/flash" target="_blank" rel="noopener">web flasher</a> if needed and point your display at this server. Look for it below and choose <strong>Register</strong>. If it asks for a code, open <strong>Pair with a code</strong>.</p>
     {# Live discovery, same as the MQTT branch: a panel on the Tesserae
        firmware announces over /api/v1/device/discover, so most devices never
        need the pairing code below. Refresh when one turns up. #}
@@ -391,8 +392,8 @@
     <p class="lede">Choose how to make your first dashboard. You can do the other later.</p>
     <div class="wizard-ways">
       <form method="post" action="{{ url_for('onboarding.create_starter') }}" class="wizard-way">
-        <h2 class="wizard-subhead"><i class="ph ph-sparkle" aria-hidden="true"></i> Start with a clock</h2>
-        <p>A ready-made dashboard, a clean clock sized to your panel and bound to the device you just registered. You can edit it later.</p>
+        <h2 class="wizard-subhead"><i class="ph ph-sparkle" aria-hidden="true"></i> Start with today</h2>
+        <p>A Mount Fuji print with today’s date and the current week. Edit the layout whenever you like.</p>
         {{ button('Create a starter dashboard', icon='sparkle') }}
       </form>
       <div class="wizard-way">

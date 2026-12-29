@@ -16,7 +16,6 @@ mypy --strict applies to this module, see pyproject.toml.
 from __future__ import annotations
 
 import time
-import uuid
 from typing import Any
 
 from flask import (
@@ -35,20 +34,18 @@ from werkzeug.wrappers import Response
 from app import agent_page, device_service, ha_options, online, whats_new
 from app.device_loader import DeviceRegistry
 from app.discovery import DiscoveryCache
-from app.layouts import LAYOUTS_BY_SLUG, to_panel_pixels
 from app.network import detect_local_ip, docker_bridge_ip_warning, url_host
 from app.panel import (
     PANEL_PRESET_CHOICES,
     PANEL_PRESETS,
     panel_overrides_from_form,
-    resolve_panel_for_page,
-    resolve_settings_panel,
 )
 from app.push import PushManager
 from app.settings.field_defs import _TZ_CHOICES
-from app.state.page_store import Cell, Page, PageStore
+from app.state.page_store import Page, PageStore
 from app.state.settings_store import SettingsStore
 from app.tz_resolve import _resolve_iana_timezone
+from app.welcome import welcome_page
 
 bp = Blueprint("onboarding", __name__, url_prefix="/onboarding")
 
@@ -71,11 +68,6 @@ STEP_LABELS: dict[str, str] = {
     "device": "Device",
     "dashboard": "Dashboard",
 }
-# Widget the starter dashboard drops into its single cell, a clock needs
-# no API keys or config, so it paints on the very first push.
-STARTER_PLUGIN = "clock_analog"
-
-
 # -- app.config accessors ----------------------------------------------
 
 
@@ -446,7 +438,7 @@ def register_discovered(discovered_id: str) -> Response:
 
 @bp.post("/dashboard")
 def create_starter() -> Response:
-    """Build a ready-to-paint starter dashboard (a single clock cell),
+    """Build a ready-to-paint starter dashboard,
     bound to the first registered device so it sizes to that panel."""
     page = _build_starter_page(_pages(), _settings(), _devices())
     _pages().save(page)
@@ -535,12 +527,8 @@ def _int(raw: str | None, default: int) -> int:
 
 
 def _build_starter_page(pages: PageStore, settings: SettingsStore, devices: DeviceRegistry) -> Page:
-    """A one-cell clock dashboard bound to the first registered instance
-    (so it inherits that device's panel size + routing). Falls back to the
-    virtual panel when no device is registered yet."""
+    """Use the first registered display, or the virtual panel if there is none."""
     instance = next((d for d in devices.all() if d.kind_of is not None), None)
-    device_id = instance.id if instance is not None else None
-
     taken = {p.id for p in pages.list()}
     page_id = "welcome"
     n = 2
@@ -548,23 +536,7 @@ def _build_starter_page(pages: PageStore, settings: SettingsStore, devices: Devi
         page_id = f"welcome-{n}"
         n += 1
 
-    page = Page(
-        id=page_id,
-        name="Welcome",
-        device_ids=[device_id] if device_id else [],
-        cells=[],
-    )
-    panel = (
-        resolve_panel_for_page(page, devices, settings)
-        if device_id
-        else resolve_settings_panel(settings)
-    )
-    layout = LAYOUTS_BY_SLUG["1_cell"]
-    cells = [
-        Cell(id=uuid.uuid4().hex[:8], plugin=STARTER_PLUGIN, x=x, y=y, w=w, h=h)
-        for x, y, w, h in to_panel_pixels(layout, panel.w, panel.h)
-    ]
-    return page.model_copy(update={"cells": cells})
+    return welcome_page(page_id, instance, devices, settings, current_app.config["PLUGIN_REGISTRY"])
 
 
 def register(app: Flask) -> None:

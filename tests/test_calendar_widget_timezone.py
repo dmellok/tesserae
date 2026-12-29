@@ -385,3 +385,17 @@ def test_calendar_month_timed_event_ending_at_midnight_does_not_spill(
     by_date = {day["date"]: [e["summary"] for e in day["events"]] for day in out["days"]}
     assert by_date["2026-07-03"] == ["Night shift"]
     assert by_date["2026-07-04"] == []
+
+
+@pytest.mark.parametrize("hour, light", [(17, "dusk"), (19, "dawn"), (7, "dusk")])
+def test_fuji_print_uses_server_timezone(
+    app: Flask, monkeypatch: pytest.MonkeyPatch, hour: int, light: str
+) -> None:
+    date = _plugin(app, "date_scenic")
+    app.config["SETTINGS_STORE"].patch_section("app", {"timezone": "Australia/Melbourne"})
+    frozen = _freeze_datetime(datetime(2026, 12, 31, hour, 0, tzinfo=UTC))
+    monkeypatch.setattr(date, "datetime", frozen)
+    with app.app_context():
+        data = date.fetch({}, {}, ctx={})
+    assert data["date"] == ("2027-01-01" if hour >= 13 else "2026-12-31")
+    assert data["light"] == light

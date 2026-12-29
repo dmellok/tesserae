@@ -1,0 +1,31 @@
+{
+  "tesserae_compat": "1.x",
+  "name": "Fuji Light",
+  "version": "0.1.0",
+  "kind": "widget",
+  "description": "Mount Fuji over Lake Kawaguchi in six inks. Use the print or the local date and week separately.",
+  "icon": "ph-mountains",
+  "category": "art",
+  "supports": {"sizes": ["xs", "sm", "md", "lg"]},
+  "cell_options": [
+    {
+      "name": "view", "type": "select", "label": "Show", "default": "both",
+      "choices": [
+        {"value": "both", "label": "Print and date"},
+        {"value": "print", "label": "Print"},
+        {"value": "date", "label": "Date and week"}
+      ]
+    },
+    {
+      "name": "light", "type": "select", "label": "Light", "default": "auto",
+      "choices": [
+        {"value": "auto", "label": "Dawn from 06:00, dusk from 18:00"},
+        {"value": "dawn", "label": "Dawn"},
+        {"value": "dusk", "label": "Dusk"}
+      ]
+    },
+    {"name": "label", "type": "string", "label": "Caption", "default": "", "placeholder": "Kitchen"}
+  ],
+  "render": {"dither": "none", "full_bleed": true, "needs_network": false},
+  "requires": []
+}

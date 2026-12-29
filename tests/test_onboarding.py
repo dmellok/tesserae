@@ -313,7 +313,7 @@ def test_starter_dashboard_created_and_bound(app: Flask) -> None:
     assert len(pages) == 1
     page = pages[0]
     assert page.device_ids == ["esp32_hallway"]  # bound to the registered device
-    assert page.cells and page.cells[0].plugin == "clock_analog"
+    assert page.cells and any(cell.plugin == "date_scenic" for cell in page.cells)
 
 
 def test_starter_dashboard_without_device_uses_virtual_panel(app: Flask) -> None:
@@ -362,3 +362,25 @@ def test_welcome_leads_to_share_and_device_leads_to_dashboard(app: Flask) -> Non
     assert "share" in _step_links(welcome)
     device = client.get("/onboarding/device").get_data(as_text=True)
     assert _step_links(device) == ["dashboard"]
+
+
+@pytest.mark.parametrize("w,h", [(800, 480), (480, 800), (296, 128), (400, 300)])
+def test_welcome_layout_fits_panel(app, monkeypatch, w, h):
+    from app import welcome
+    from app.state.page_store import Panel
+
+    monkeypatch.setattr(welcome, "resolve_settings_panel", lambda _: Panel(w=w, h=h, gamut="mono"))
+    page = welcome.welcome_page(
+        "new",
+        None,
+        app.config["DEVICE_REGISTRY"],
+        app.config["SETTINGS_STORE"],
+        app.config["PLUGIN_REGISTRY"],
+    )
+    assert page.refresh_minutes == 360
+    art, date = page.cells
+    assert art.options["view"] == "print" and date.options["view"] == "date"
+    assert art.w == date.w == w and art.y == 0 and date.y == art.h
+    assert art.h + date.h == h
+    if (w, h) == (800, 480):
+        assert (art.h, date.h) == (310, 170)

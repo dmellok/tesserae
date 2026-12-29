@@ -6,7 +6,13 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+### Displays
+
+- **USB setup** installs firmware, sets up Wi-Fi and pairs a supported ESP32 display from the browser. Skip installation on a board already running Tesserae 1.43 or later. Choose whether to send a welcome dashboard when the display first checks in.
+
 ### Widgets
+
+- **Fuji Light** pairs the Mount Fuji prints from the website with the current week. The welcome dashboard switches between dawn and dusk at 06:00 and 18:00 in your server’s time zone.
 
 - **Bento** is the default style for new dashboards. Existing dashboards keep their current look. Choose **Bento** in the style picker to switch a dashboard or a single cell. Bento uses flat fills and readable type in six inks and mono, principles shared with the planned Phoenix engine, which is still in design.
 - **Home Assistant, Media** keeps the cover art and playback progress. The decorative waveform and its switch are gone. Saved dashboards can keep the old setting.

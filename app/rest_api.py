@@ -1276,6 +1276,9 @@ def get_frame(device_id: str) -> Response:
     if err is not None or device is None:
         return err  # type: ignore[return-value]
 
+    from app.usb_setup import welcome_on_first_frame
+
+    welcome_on_first_frame(device)
     # Deck cache: ingest the displayed-page report BEFORE any touch or
     # button dispatch on this same wake, so a stroke against a locally-
     # painted deck frame is validated against what's actually on glass.
@@ -3817,10 +3820,18 @@ def _register() -> Response:
     # Now consume the code. Doing this before instance creation means
     # a transient failure further down doesn't strand the user with a
     # used code AND no device; we re-issue on failure.
-    pairing = _pairings().consume(code)
+    from app.usb_setup import board_mac
+
+    pairing = _pairings().consume(code, board=(kind_id, board_mac(body.get("mac"))))
     if pairing is None:
         pairing_guard.record_wrong_code()
         return _error(403, "invalid or expired pairing code")
+
+    if pairing.usb and _claim_device_by_mac(pairing.usb.mac):
+        pairing.usb.frame = "conflict"
+        return _error(
+            409, "This display is already registered. Use its display settings to reconnect."
+        )
 
     # Build panel overrides from the body if the firmware reported
     # dims (used for kinds whose default panel doesn't match the
@@ -3859,6 +3870,9 @@ def _register() -> Response:
     # for the firmware retry case). Return the existing token so the
     # device can keep working.
     existing = devices_registry.get(device_id)
+    if pairing.usb and existing is not None:
+        pairing.usb.frame = "conflict"
+        return _error(409, "This display ID is already registered.")
     if existing is not None and existing.kind_of is not None:
         token = existing.manifest.get("access_token")
         if not isinstance(token, str) or not token:
@@ -3957,8 +3971,14 @@ def _register() -> Response:
         # fresh code. Note: this slightly weakens the single-use
         # guarantee on a failed-then-retried registration, but a
         # failed create_instance is rare and the better UX wins.
-        _pairings()._codes[pairing.code] = pairing
+        if pairing.usb:
+            pairing.usb.frame = "failed"
+        else:
+            _pairings()._codes[pairing.code] = pairing
         return _error(400, result.error or "create_instance failed")
+
+    if pairing.usb:
+        pairing.usb.device_id = result.device.id
 
     _maybe_record_gamuts(result.device.id, body)
     result_device = devices_registry.get(result.device.id) or result.device
