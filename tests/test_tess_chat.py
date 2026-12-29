@@ -70,18 +70,22 @@ def test_tiling(size, count, focus):
         assert x + a <= p or p + c <= x or y + b <= q or q + d <= y
 
 
-def test_local_revision_and_save(app, monkeypatch):
+def test_canvas_revision_and_save(app, monkeypatch, ha):
     c = app.test_client()
     store = app.config["PAGE_STORE"]
     assert c.post(PREVIEW, json={}).status_code == 403
     c.post("/agent/ada/toggle", data={"enabled": "1"})
-    draft = c.post(CHAT, json={"prompt": "word clock, weather forecast and agenda"}).json["spec"][
-        "draft"
-    ]
+    result = ha.return_value["service_response"]["data"]
+    result.update(message="First draft.", widgets="clock_word,weather_forecast,calendar_day")
+    draft = c.post(
+        CHAT, json={"provider": "ai_task.test", "prompt": "word clock, weather forecast and agenda"}
+    ).json["spec"]["draft"]
     assert draft["widgets"] == ["clock_word", "weather_forecast", "calendar_day"]
+    result.update(message="Updated.", widgets="clock_sunrise_sunset,clock_word,weather_forecast")
     spec = c.post(
         CHAT,
         json={
+            "provider": "ai_task.test",
             "draft": draft,
             "prompt": "remove agenda and add sunrise then make sunrise larger, dark mono",
         },
@@ -134,7 +138,7 @@ def test_custom_layout_needs_tools_without_provider_or_grid_fallback(
     c.post("/agent/ada/toggle", data={"enabled": "1"})
     provider = Mock(side_effect=AssertionError("unexpected request"))
     monkeypatch.setattr(ada, "_openai", provider)
-    for source in ("local", "openai", "anthropic", "ai_task.test"):
+    for source in ("openai", "anthropic", "ai_task.test"):
         result = c.post(CHAT, json={"prompt": prompt, "provider": source}).json
         assert result["setup_tools"] and result["spec"] is None
         assert reason in result["message"] and "MCP tools" in result["message"]
@@ -165,22 +169,14 @@ CHAT = "/agent/ada/chat"
 OPTIONS = "/agent/ada/options"
 
 
-def test_companions_share_a_validated_draft_but_have_distinct_voices(app, ha):
+def test_chat_requires_explicit_provider_and_rejects_retired_local(app, ha):
     c = app.test_client()
     c.post("/agent/ada/toggle", data={"enabled": "1"})
-    assert "I’m Tess" in c.post(CHAT, json={"prompt": "Hi Tess"}).json["message"]
-    mcp = c.post(CHAT, json={"prompt": "Can I use MCP?"})
-    assert "external app" in mcp.json["message"] and mcp.json["spec"] is None
-    one = c.post(CHAT, json={"prompt": "Clock and weather", "cat": "ada"})
-    assert one.cache_control.no_store and "preview" in one.json["message"]
-    assert one.json["spec"]["draft"]["widgets"] == ["clock_analog", "weather_now"]
-    two = c.post(
-        CHAT, json={"cat": "tux", "draft": one.json["spec"]["draft"], "prompt": "add news"}
-    )
-    assert "Draft ready" in two.json["message"]
-    assert two.json["spec"]["draft"]["widgets"] == ["clock_analog", "weather_now", "news_rss"]
-    assert c.post(CHAT, json={"prompt": "pair a display"}).json["spec"] is None
-    assert len(app.config["PAGE_STORE"].list()) == 1
+    assert c.post(CHAT, json={"prompt": "weather"}).status_code == 400
+    for prompt in ("weather", "How do I pair a display?", "make a control panel"):
+        response = c.post(CHAT, json={"prompt": prompt, "provider": "local"})
+        assert response.status_code == 422
+        assert "Choose OpenAI" in response.json["error"]
     ha.assert_not_called()
 
 
@@ -336,7 +332,7 @@ def test_anthropic_chat_uses_its_own_verified_secret_and_checks_drafts(app, monk
     assert c.post(CHAT, json=args).status_code == 422
 
 
-@pytest.mark.parametrize("provider", ["openai", "anthropic", "ai_task.test", "local"])
+@pytest.mark.parametrize("provider", ["openai", "anthropic", "ai_task.test"])
 def test_pairing_prompt_works_locally_even_with_an_unavailable_provider(
     app, ha, monkeypatch, provider
 ):
@@ -347,7 +343,7 @@ def test_pairing_prompt_works_locally_even_with_an_unavailable_provider(
     external = Mock(side_effect=AssertionError("Pairing should not leave the server"))
     monkeypatch.setattr(ada.urllib.request, "urlopen", external)
     response = c.post(CHAT, json={"provider": provider, "prompt": "How do I pair a display?"})
-    assert response.status_code == 200 and response.json["local"]
+    assert response.status_code == 200 and response.json["pairing_help"]
     assert "USB setup" in response.json["message"] and "Safari" in response.json["message"]
     assert response.json["spec"] is None
     external.assert_not_called()

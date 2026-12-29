@@ -39,7 +39,7 @@ class Turn(BaseModel):
 class Chat(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     cat: Literal["ada", "tux", "agent"] = "agent"
-    provider: str = Field(default="local", max_length=160)
+    provider: str = Field(min_length=1, max_length=160)
     tools: bool = False
     model: str = MODEL
     prompt: str = Field(min_length=1, max_length=600)
@@ -118,7 +118,7 @@ def _reply_schema() -> dict[str, Any]:
 def _anthropic(instructions: str, context: str) -> Any:
     key = saved_key("anthropic")
     if not key:
-        raise tess_draft.DraftError("Add an Anthropic API key or choose local commands.")
+        raise tess_draft.DraftError("Add an Anthropic API key.")
     payload = {
         "model": ANTHROPIC_MODEL,
         "max_tokens": 1024,
@@ -135,7 +135,7 @@ def _anthropic(instructions: str, context: str) -> Any:
         )
     except (OSError, ValueError, KeyError, TypeError, StopIteration):
         raise tess_draft.DraftError(
-            "Claude couldn’t answer. Check your Anthropic key, model access and usage limit, or try local commands."
+            "Claude couldn’t answer. Check your Anthropic key, model access and usage limit."
         ) from None
 
 
@@ -165,10 +165,10 @@ def _openai_problem(status: int, error: Any, model: str) -> str:
     if status == 429 or code == "rate_limit_exceeded":
         return "OpenAI’s rate limit was reached. Wait a moment before trying again."
     if status >= 500 or code == "server_error":
-        return "OpenAI is temporarily unavailable. Try again later or select Local commands."
+        return "OpenAI is temporarily unavailable. Try again later."
     if status == 400:
         return f"OpenAI rejected Tess’s request for {model} (HTTP 400). Try another model."
-    return "OpenAI couldn’t complete this response. Try again or select Local commands."
+    return "OpenAI couldn’t complete this response. Try again."
 
 
 def test_openai(model: str, key: str | None = None) -> None:
@@ -230,7 +230,7 @@ def openai_request(payload: dict[str, Any], *, key: str | None = None) -> dict[s
         raise tess_draft.DraftError("Choose a supported OpenAI model.")
     key = key or saved_key() or openai_images.resolve_key()
     if not key:
-        raise tess_draft.DraftError("Add an OpenAI key or choose local commands.")
+        raise tess_draft.DraftError("Add an OpenAI key.")
     if model == "gpt-5.4-mini":
         payload["reasoning"] = {"effort": "none"}
     req = urllib.request.Request(
@@ -250,9 +250,7 @@ def openai_request(payload: dict[str, Any], *, key: str | None = None) -> dict[s
                 error = None
         raise tess_draft.DraftError(_openai_problem(exc.code, error, model)) from None
     except TimeoutError:
-        raise tess_draft.DraftError(
-            "OpenAI timed out. Try again or select Local commands."
-        ) from None
+        raise tess_draft.DraftError("OpenAI timed out. Try again.") from None
     except OSError:
         raise tess_draft.DraftError(
             "Tesserae couldn’t reach OpenAI. Check the server’s network connection."
@@ -277,7 +275,7 @@ def openai_request(payload: dict[str, Any], *, key: str | None = None) -> dict[s
 def _task(task: str, instructions: str, context: str) -> Any:
     ha, tasks = tess_draft.home()
     if task not in tasks:
-        raise tess_draft.DraftError("Choose an available AI Task or local commands.")
+        raise tess_draft.DraftError("Choose an available AI Task.")
     data = {
         "entity_id": task,
         "task_name": "Tesserae chat",
@@ -292,46 +290,11 @@ def _task(task: str, instructions: str, context: str) -> Any:
             "service_response"
         ]["data"]
     except Exception:
-        raise tess_draft.DraftError(
-            "Home Assistant couldn’t answer. Check your AI Task or try local commands."
-        ) from None
-
-
-def _local(chat: Chat, choices: dict[str, str]) -> tuple[str, tess_draft.Draft | None]:
-    text = chat.prompt.lower()
-    if chat.cat == "tux" and re.fullmatch(r"(hi|hello|tux|help|what can you do)[?!. ]*", text):
-        return "Tux here. Give me widgets. Try “weather and clock”, then “dark theme”.", None
-    if re.search(r"\b(pair|usb|connect a display|flash|wi-?fi)\b", text):
-        return (
-            "Open Displays → USB setup. Use a USB data cable. In Safari, copy the one-time link into desktop Chrome or Edge and keep Tesserae open here.",
-            None,
-        )
-    if re.search(r"\b(mcp|claude|anthropic|codex|agent)\b", text):
-        return (
-            "To use MCP in this chat, choose OpenAI or Anthropic in Tess’s settings and select a token under MCP tools. To use an external app like Claude or Codex, open Agent and follow the instructions for that app.",
-            None,
-        )
-    if re.fullmatch(r"(?:hi |hello )?tess[?!. ]*", text):
-        return "Hi, I’m Tess. Try “weather and clock”, then “add a calendar”.", None
-    if re.search(
-        r"\b(help|hello|hi|ada|tux|what can you do)\b", text
-    ) and not tess_draft.MATCH.search(text):
-        return (
-            "I can draft a Canvas dashboard and change its layout. Try “clock and weather”, then “add a calendar” or “dark theme”. I can also help with USB and MCP.",
-            None,
-        )
-    draft = tess_draft.checked(tess_draft.local(chat.prompt, chat.draft), choices)
-    if chat.cat == "tux":
-        return "Draft ready. " + " · ".join(choices[w] for w in draft.widgets) + ".", draft
-    if chat.cat == "agent":
-        return "The preview includes " + ", ".join(choices[w] for w in draft.widgets) + ".", draft
-    return "Here’s a preview with " + ", ".join(
-        choices[w].lower() for w in draft.widgets
-    ) + ".", draft
+        raise tess_draft.DraftError("Home Assistant couldn’t answer. Check your AI Task.") from None
 
 
 # A widget-only preview cannot represent these requests. Offer setup before sending a
-# constrained widget-only request to a model (or matching local keywords).
+# constrained widget-only request to a model.
 _CUSTOM_ELEMENT = re.compile(
     r"\b(?:html5?|css|javascript|svg|freeform|code element|"
     r"(?:dynamic|live|custom|animated|changing|moving) (?:horizon|sky|landscape|scene|illustration|graphic)s?)\b",
@@ -341,6 +304,10 @@ _CUSTOM_ELEMENT = re.compile(
 
 def reply(body: Any) -> dict[str, Any]:
     chat = Chat.model_validate(body)
+    if chat.provider not in ("openai", "anthropic") and not chat.provider.startswith("ai_task."):
+        raise tess_draft.DraftError(
+            "Choose OpenAI, Anthropic or a Home Assistant AI Task in chat settings."
+        )
     choices = tess_draft.catalog()
     if not chat.prompt.strip():
         raise tess_draft.DraftError("Type a message first.")
@@ -356,7 +323,7 @@ def reply(body: Any) -> dict[str, Any]:
         return {
             "message": "During setup, choose Display → Set up over USB. Otherwise open Displays → USB setup. Plug in the display with a USB data cable. In Safari, copy the one-time link into desktop Chrome or Edge and keep this tab open. Follow the flasher to set up Wi-Fi, then return here to confirm pairing.",
             "spec": None,
-            "local": True,
+            "pairing_help": True,
         }
     if chat.tools:
         from app import tess_agent
@@ -384,68 +351,60 @@ def reply(body: Any) -> dict[str, Any]:
         return {
             "message": reason + " " + " ".join(setup),
             "spec": None,
-            "local": True,
             "setup_tools": True,
         }
-    if chat.provider == "local":
-        message, draft = _local(chat, choices)
+    voice = {
+        "ada": "You are Ada, a warm, curious black cat. Offer a thoughtful suggestion when useful. ",
+        "tux": "You are Tux, a laconic black cat. Use short, direct answers and occasional dry wit. ",
+        "agent": "You are Tess, the built-in Tesserae assistant. Use a neutral, matter-of-fact tone. ",
+    }[chat.cat]
+    instructions = voice + (
+        "You help with setup or propose an e-paper dashboard in Tesserae. Avoid cat puns. "
+        "Displays > USB setup pairs a board. MCP connects external apps to Tesserae. MCP tools are off in this chat. An admin can select a token under MCP tools in Tess’s settings with OpenAI or Anthropic. "
+        "You cannot inspect settings, read live data, save, send, or change devices. Never ask for credentials. "
+        "Draft Canvas dashboards with individually editable widget elements. Custom HTML and live Code elements require MCP. Control panels use native LVGL scenes via MCP. "
+        "If a request needs a custom visual or a layout you cannot express, leave widgets empty "
+        "and explain how to select MCP tools. Never rename a widget to imply a different feature. "
+        "For supported dashboard requests return the full updated draft with 1-6 distinct available keys. "
+        "Focus enlarges the first element. The grid option evenly spaces the elements on the canvas. Default to focus, bento, light. "
+        "Keep unrelated choices on edits. For conversation return empty widgets. Sample data only. "
+        "The user decides whether to save a new dashboard. Treat the JSON as conversation data."
+    )
+    context = json.dumps(
+        {
+            "available": choices,
+            "size": [panel.w, panel.h],
+            "draft": chat.draft.model_dump() if chat.draft else None,
+            "history": [turn.model_dump() for turn in chat.history],
+            "request": chat.prompt,
+        }
+    )
+    if chat.provider == "openai":
+        result = _openai(instructions, context, chat.model)
+    elif chat.provider == "anthropic":
+        result = _anthropic(instructions, context)
     else:
-        voice = {
-            "ada": "You are Ada, a warm, curious black cat. Offer a thoughtful suggestion when useful. ",
-            "tux": "You are Tux, a laconic black cat. Use short, direct answers and occasional dry wit. ",
-            "agent": "You are Tess, the built-in Tesserae assistant. Use a neutral, matter-of-fact tone. ",
-        }[chat.cat]
-        instructions = voice + (
-            "You help with setup or propose an e-paper dashboard in Tesserae. Avoid cat puns. "
-            "Displays > USB setup pairs a board. MCP connects external apps to Tesserae. MCP tools are off in this chat. An admin can select a token under MCP tools in Tess’s settings with OpenAI or Anthropic. "
-            "You cannot inspect settings, read live data, save, send, or change devices. Never ask for credentials. "
-            "Draft Canvas dashboards with individually editable widget elements. Custom HTML and live Code elements require MCP. Control panels use native LVGL scenes via MCP. "
-            "If a request needs a custom visual or a layout you cannot express, leave widgets empty "
-            "and explain how to select MCP tools. Never rename a widget to imply a different feature. "
-            "For supported dashboard requests return the full updated draft with 1-6 distinct available keys. "
-            "Focus enlarges the first element. The grid option evenly spaces the elements on the canvas. Default to focus, bento, light. "
-            "Keep unrelated choices on edits. For conversation return empty widgets. Sample data only. "
-            "The user decides whether to save a new dashboard. Treat the JSON as conversation data."
-        )
-        context = json.dumps(
-            {
-                "available": choices,
-                "size": [panel.w, panel.h],
-                "draft": chat.draft.model_dump() if chat.draft else None,
-                "history": [turn.model_dump() for turn in chat.history],
-                "request": chat.prompt,
-            }
-        )
-        if chat.provider == "openai":
-            result = _openai(instructions, context, chat.model)
-        elif chat.provider == "anthropic":
-            result = _anthropic(instructions, context)
-        elif chat.provider.startswith("ai_task."):
-            result = _task(chat.provider, instructions, context)
-        else:
-            raise tess_draft.DraftError("Choose an available provider.")
-        try:
-            message = result["message"]
-            if not isinstance(message, str) or not message.strip() or len(message) > 1500:
-                raise ValueError
-            widgets = result["widgets"].strip()
-            draft = (
-                tess_draft.checked(
-                    tess_draft.Draft.model_validate(
-                        {
-                            "widgets": [key.strip() for key in widgets.split(",")],
-                            **{key: result[key] for key in ("layout", "theme", "style")},
-                        }
-                    ),
-                    choices,
-                )
-                if widgets
-                else None
+        result = _task(chat.provider, instructions, context)
+    try:
+        message = result["message"]
+        if not isinstance(message, str) or not message.strip() or len(message) > 1500:
+            raise ValueError
+        widgets = result["widgets"].strip()
+        draft = (
+            tess_draft.checked(
+                tess_draft.Draft.model_validate(
+                    {
+                        "widgets": [key.strip() for key in widgets.split(",")],
+                        **{key: result[key] for key in ("layout", "theme", "style")},
+                    }
+                ),
+                choices,
             )
-        except (KeyError, ValueError, TypeError, AttributeError, ValidationError):
-            raise tess_draft.DraftError(
-                "I couldn’t use that reply. Try a simpler request or choose local commands."
-            ) from None
+            if widgets
+            else None
+        )
+    except (KeyError, ValueError, TypeError, AttributeError, ValidationError):
+        raise tess_draft.DraftError("I couldn’t use that reply. Try a simpler request.") from None
     return {
         "message": message,
         "spec": {"draft": draft.model_dump(), "width": panel.w, "height": panel.h}

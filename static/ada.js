@@ -27,12 +27,9 @@
       /* This tab only. */
     }
   };
-  let provider = read("provider") || "local";
-  if (
-    !["local", "openai", "anthropic", "ha"].includes(provider) &&
-    !provider.startsWith("ai_task.")
-  )
-    provider = "local";
+  let provider = read("provider") || "";
+  if (!["openai", "anthropic", "ha"].includes(provider) && !provider.startsWith("ai_task."))
+    provider = "";
   let history = [],
     spec = null,
     busy = false,
@@ -43,11 +40,11 @@
   const toolsOn = () => direct() && options?.mcp?.provider === provider && !!options.mcp.active;
   const keyState = () => (provider === "anthropic" ? options?.anthropic : options);
   const needsSetup = () =>
-    provider === "ha" || (direct() && !keyState()?.saved && !keyState()?.shared);
+    !provider || provider === "ha" || (direct() && !keyState()?.saved && !keyState()?.shared);
   const source = () => {
     if (provider === "anthropic") return "Anthropic";
     if (provider === "openai") return "OpenAI";
-    return provider === "local" ? "Local commands" : "Home Assistant";
+    return provider ? "Home Assistant" : "Choose a provider";
   };
   async function request(key, body) {
     const response = await fetch(root.dataset[key], {
@@ -238,7 +235,10 @@
   window.addEventListener("pagehide", () => setAuto(false));
   function updateSource() {
     el("approval").hidden = !toolsOn();
-    el("source").textContent = source() + (toolsOn() ? " · MCP" : " · Canvas drafts");
+    el("source").textContent = needsSetup()
+      ? "Provider setup"
+      : source() + (toolsOn() ? " · MCP" : " · Canvas drafts");
+    el("return").hidden = needsSetup();
     if (toolsOn()) {
       input.placeholder = "Ask Tess to build something…";
       el("disclosure").textContent =
@@ -251,9 +251,7 @@
     input.placeholder = "Describe a dashboard…";
     el("greeting").textContent = "Hi, I’m Tess. What would you like on your dashboard?";
     el("disclosure").textContent =
-      provider === "local"
-        ? "Local commands · Chat clears when you leave this page."
-        : source() + " receives recent chat and layout details. Charges may apply.";
+      source() + " receives recent chat and layout details. Charges may apply.";
   }
   let toolPrompt = "";
   function clear() {
@@ -293,11 +291,10 @@
     for (const box of settings) {
       const get = (k) => box.querySelector("[data-" + k + "]");
       get("provider").value = mode();
-      get("privacy").textContent =
-        provider === "local"
-          ? "Try “Weather and clock”, then “Add a calendar”. Local commands run on this server without an AI account."
-          : source() +
-            " receives your messages, recent replies, widget names, display size and draft. Charges may apply. Switching providers clears this chat.";
+      get("privacy").textContent = !provider
+        ? "Connect OpenAI or Anthropic for MCP tools, or choose a Home Assistant AI Task for Canvas drafts."
+        : source() +
+          " receives your messages, recent replies, widget names, display size and draft. Charges may apply. Switching providers clears this chat.";
       get("api").hidden = !direct();
       get("ha").hidden = mode() !== "ha";
       const openai = provider === "openai";
@@ -476,7 +473,7 @@
   }
   document
     .querySelector("[data-chat-toggle]")
-    ?.addEventListener("submit", () => write("provider", "local"));
+    ?.addEventListener("submit", () => write("provider", ""));
   if (direct() && settings.every((box) => panel.contains(box)))
     load(panel.querySelector("[data-ada-settings]"));
   catLook(read("cat-look") === "1");
@@ -484,13 +481,14 @@
   updateSource();
   let opener;
   function configure(open) {
+    open = open || needsSetup();
     el("config-panel").hidden = !open;
     el("conversation").hidden = open;
     el("config").setAttribute("aria-expanded", String(open));
     if (open) {
       const box = panel.querySelector("[data-ada-settings]");
       load(box);
-      box.querySelector("[data-expression-picker]").focus();
+      box.querySelector(needsSetup() ? "[data-provider]" : "[data-expression-picker]").focus();
     } else {
       panel.querySelector("[data-key-form]").reset();
       input.focus();
@@ -720,8 +718,8 @@
             : prompt;
         el("setup-tools").hidden = false;
         draft.hidden = true;
-      } else if (data.local && provider !== "local") {
-        status = "Answered locally by Tess.";
+      } else if (data.pairing_help) {
+        status = "USB setup guide";
       } else
         history = [
           ...history,
