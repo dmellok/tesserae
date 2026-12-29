@@ -205,11 +205,46 @@
     for (const box of settings)
       box.querySelector("[data-tess-cat-toggle]").setAttribute("aria-checked", String(on));
   }
+  // This permission belongs to the open conversation, never to the token,
+  // provider, account or browser storage. Every write still uses its own ticket.
+  let autoApprove = false;
+  let decidePending;
+  function setAuto(enabled) {
+    autoApprove = enabled && toolsOn() && !panel.hidden;
+    el("auto").setAttribute("aria-checked", String(autoApprove));
+    el("auto").setAttribute("aria-expanded", "false");
+    el("consent").hidden = true;
+    updateSource();
+  }
+  el("auto").onclick = () => {
+    if (autoApprove || !el("consent").hidden) {
+      setAuto(false);
+      return;
+    }
+    el("consent").hidden = false;
+    el("auto").setAttribute("aria-expanded", "true");
+    if (decidePending) thread.scrollTop = thread.scrollHeight;
+    el("manual").focus();
+  };
+  el("manual").onclick = () => {
+    setAuto(false);
+    el("auto").focus();
+  };
+  el("allow").onclick = () => {
+    setAuto(true);
+    if (autoApprove) decidePending?.("approve");
+    el("auto").focus();
+  };
+  window.addEventListener("pagehide", () => setAuto(false));
   function updateSource() {
+    el("approval").hidden = !toolsOn();
     el("source").textContent = source() + (toolsOn() ? " · MCP" : "");
     if (toolsOn()) {
       input.placeholder = "Ask Tess about your displays…";
-      el("disclosure").textContent = "Tool results go to " + source() + ". Changes need approval.";
+      el("disclosure").textContent =
+        "Tool results go to " +
+        source() +
+        (autoApprove ? ". All actions auto-approved for this chat." : ". Changes need approval.");
       el("greeting").textContent = "Hi, I’m Tess. What should we work on?";
       return;
     }
@@ -221,6 +256,7 @@
         : source() + " receives recent chat and layout details. Charges may apply.";
   }
   function clear() {
+    setAuto(false);
     express(portrait, "neutral");
     history = [];
     spec = null;
@@ -242,7 +278,8 @@
   }
   const mode = () => (provider.startsWith("ai_task.") ? "ha" : provider);
   function reflect() {
-    updateSource();
+    if (!toolsOn() && autoApprove) setAuto(false);
+    else updateSource();
     const suggestions = root.querySelectorAll("[data-suggest]");
     const prompts = toolsOn()
       ? ["List my displays", "Show my canvas dashboards"]
@@ -306,7 +343,7 @@
           get("tool-help").textContent = mcp.enabled
             ? "Use a token to let " +
               source() +
-              " read your dashboards, displays, live data and previews. You review changes before they run. Tool calls may increase API costs. Switching access clears this chat."
+              " read dashboards, displays, live data and previews. Changes need review unless you enable auto-approve in chat. Tool calls may increase API costs. Switching access clears this chat."
             : "Enable MCP in Settings → System to use tools.";
         }
       }
@@ -370,6 +407,7 @@
     get("tool-token").onchange = async (event) => {
       const status = get("settings-status");
       const token_id = event.target.value;
+      setAuto(false);
       for (const item of settings) item.inert = true;
       try {
         settingsRevision++;
@@ -385,6 +423,7 @@
       }
     };
     get("openai-model").onchange = (event) => {
+      setAuto(false);
       model = event.target.value;
       write("openai-model", model);
       for (const item of settings) item.querySelector("[data-settings-status]").textContent = "";
@@ -402,6 +441,7 @@
       try {
         settingsRevision++;
         options = await request("options", { key, provider, ...(test ? { test, model } : {}) });
+        if (key !== undefined) setAuto(false);
         status.textContent = test
           ? "Tess received a reply from " + options.models[model] + "." + (key ? " Key saved." : "")
           : key
@@ -457,6 +497,7 @@
     fit();
   }
   function close() {
+    setAuto(false);
     panel.hidden = true;
     launcher.hidden = false;
     napLater();
@@ -541,10 +582,13 @@
     el("deny").focus({ preventScroll: true });
     return new Promise((resolve) => {
       const decide = (action) => {
+        decidePending = null;
+        if (!el("consent").hidden) setAuto(false);
         el("review").hidden = true;
         el("approve").onclick = el("deny").onclick = null;
         resolve(action);
       };
+      decidePending = decide;
       el("approve").onclick = () => decide("approve");
       el("deny").onclick = () => decide("cancel");
     });
@@ -552,8 +596,10 @@
 
   async function runTools(step) {
     let stopped = false;
+    let automatic = false;
     el("stop").onclick = () => {
       stopped = true;
+      setAuto(false);
       el("stop").hidden = true;
     };
     try {
@@ -562,7 +608,9 @@
         if (step.completed) {
           line(
             "step",
-            readable(step.completed) + (step.failed ? " · reported an issue" : " · done")
+            readable(step.completed) +
+              (automatic ? " · auto-approved" : "") +
+              (step.failed ? " · reported an issue" : " · done")
           );
           if (step.preview) {
             const preview = new Image();
@@ -574,7 +622,13 @@
             log.append(preview);
           }
         } else if (step.tool && !stopped) {
-          action = step.review ? await review(step) : "read";
+          if (step.review) {
+            action = autoApprove ? "approve" : await review(step);
+            automatic = autoApprove && action === "approve";
+          } else {
+            automatic = false;
+            action = "read";
+          }
         }
         if (stopped) action = "cancel";
         el("stop").hidden = action === "cancel";
@@ -596,6 +650,7 @@
   }
   async function send(prompt) {
     if (!prompt || busy) return;
+    if (!el("consent").hidden) setAuto(false);
     if (needsSetup()) {
       configure(true);
       return;
@@ -635,6 +690,7 @@
     } catch (error) {
       failed = true;
       status = error.message;
+      if (params.tools) setAuto(false);
       if (!params.tools && !input.value) input.value = prompt;
     } finally {
       pending(false, status, failed ? "sad" : "happy");

@@ -670,3 +670,43 @@ body:has(#job-tray:not([hidden]), #agent-follow.is-up) #ada #ada-launch {
   font-size: 13px;
   margin-top: 6px;
 }
+#ada-approval {
+  background: var(--t-surface-soft);
+  border-bottom: 1px solid var(--t-border);
+  padding: 0 18px;
+  font-size: 13px;
+}
+#ada #ada-auto {
+  justify-content: space-between;
+  min-height: 44px;
+  width: 100%;
+  font-weight: 600;
+}
+#ada-auto > span:first-child {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+#ada-auto i {
+  font-size: 16px;
+}
+#ada-approval:has([aria-checked="true"]) {
+  background: var(--t-accent-soft);
+}
+#ada-consent {
+  padding-bottom: 12px;
+}
+#ada-consent p {
+  margin-bottom: 10px;
+}
+#ada #ada-manual {
+  padding: 10px;
+  margin-left: 4px;
+  border-radius: 8px;
+}
+#ada-conversation:has(#ada-review:not([hidden])) #ada-compose {
+  display: none;
+}
+#ada-conversation:has(#ada-consent:not([hidden])) #ada-args {
+  max-height: 92px;
+}
