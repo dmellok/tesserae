@@ -1113,7 +1113,10 @@ class VisionectService:
         cache = ctx.app.config.get("DISCOVERY_CACHE") if ctx is not None else None
         if cache is None:
             return
-        width, height = canvas_size(sign_panel(status)) or (1440, 2560)
+        canvas = canvas_size(sign_panel(status))
+        if canvas is None:
+            return
+        width, height = canvas
         beat = status_heartbeat(
             status.fields(), uuid=uuid, connect_reason=str(status.connect_reason_name)
         )
@@ -1356,9 +1359,12 @@ class VisionectService:
         # 0. The sign's own DisplayType is the truth about its buffer (a
         #    Joan 6 is 1024x758, the 32" is 4 x 1440x640): conform the
         #    device's native size to it and re-render before sending.
-        if status is not None and not sign.conformed:
+        if status is not None:
             canvas = canvas_size(panel)
-            if canvas is not None and native_size(device) != canvas:
+            if canvas is None:
+                sign.last_error = "Unsupported display dimensions"
+                return
+            if not sign.conformed and native_size(device) != canvas:
                 sign.conformed = True  # once per run: never a repaint loop
                 changed = await loop.run_in_executor(
                     None,
@@ -2868,13 +2874,31 @@ def bind_sign(settings: Any, devices: DeviceRegistry, device: Device, uuid: str)
     return True
 
 
+# Bound the combined image, including panels with stacked display channels.
+# All supported models fit within the composer limit (largest is 1440 x 2560).
+_MAX_SIGN_DISPLAYS = 8
+_MAX_SIGN_PIXELS = 8 * 1024 * 1024
+
+
+def _supported_canvas(canvas: tuple[int, int]) -> bool:
+    from app.composer import SCREENSHOT_MAX_DIM
+
+    return (
+        all(0 < edge <= SCREENSHOT_MAX_DIM for edge in canvas)
+        and math.prod(canvas) <= _MAX_SIGN_PIXELS
+    )
+
+
 def canvas_size(panel: Any) -> tuple[int, int] | None:
     """The sign's full canvas (w, h) from its pyvisionect panel geometry."""
     from pyvisionect.imaging.panel import Panel as ImagingPanel
 
     try:
         imaging_panel = ImagingPanel.adapt(panel)
-        return int(imaging_panel.canvas_width), int(imaging_panel.canvas_height)
+        if not 1 <= imaging_panel.displays <= _MAX_SIGN_DISPLAYS:
+            return None
+        canvas = int(imaging_panel.canvas_width), int(imaging_panel.canvas_height)
+        return canvas if _supported_canvas(canvas) else None
     except (TypeError, ValueError):
         return None
 
@@ -2921,6 +2945,8 @@ def conform_panel(
     rather than written back to life."""
     from app.device_service import INSTANCE_FILE_LOCK
 
+    if not _supported_canvas(canvas):
+        return False
     with INSTANCE_FILE_LOCK:
         live = current() if current is not None else device
         if live is None or live.path != device.path or not device.path.exists():

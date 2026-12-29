@@ -8,6 +8,7 @@ server involved.
 
 from __future__ import annotations
 
+import asyncio
 import io
 import json
 import os
@@ -512,6 +513,62 @@ def test_a_sign_of_an_unlisted_type_is_sized_from_its_report() -> None:
     # No report: the 32 inch default, as before.
     bare = StatusPacket(records=[*tags, (8, unlisted)], sentinel=0)
     assert visionect.sign_panel(bare).is_default
+
+
+@pytest.mark.parametrize(
+    ("width", "height", "count", "expected"),
+    [
+        (2880, 640, 2, (1440, 2560)),
+        (1024, 512, 8, (1024, 4096)),
+        (4097, 640, 1, None),
+        (3072, 1024, 3, None),
+        (1024, 2049, 2, None),
+        (1024, 256, 9, None),
+    ],
+)
+def test_reported_canvas_limits(width, height, count, expected) -> None:
+    status = SimpleNamespace(
+        display_type=0x12345678,
+        display_width=width,
+        display_height=height,
+        number_of_supported_displays=count,
+    )
+    assert visionect.canvas_size(visionect.sign_panel(status)) == expected
+
+
+@pytest.mark.parametrize("size", [(0, 1), (-1, 1), (4097, 1), (1, 4097), (3072, 3072)])
+def test_invalid_canvas_preserves_saved_panel(tmp_path: Path, size) -> None:
+    path = tmp_path / "joan.json"
+    device: Any = FakeDevice("joan", "visionect", dict(SIGN_PANEL), path)
+    before = path.read_bytes()
+    assert not visionect.conform_panel(device, size, (1440, 2560))
+    assert path.read_bytes() == before
+    assert device.panel == SIGN_PANEL
+
+
+@pytest.mark.parametrize("conformed", [False, True])
+def test_invalid_status_skips_repaint(tmp_path: Path, monkeypatch, conformed: bool) -> None:
+    h = Harness(tmp_path, uuid=UUID)
+    monkeypatch.setattr(h.svc, "_server", object())
+    sign = visionect._Sign(uuid=UUID, conformed=conformed)
+    sign.status = SimpleNamespace(
+        display_type=0x12345678,
+        display_width=3072,
+        display_height=1024,
+        number_of_supported_displays=3,
+    )
+    before = h.device.path.read_bytes()
+    asyncio.run(h.svc._reconcile_once(sign))
+    assert sign.last_error == "Unsupported display dimensions"
+    assert h.repaints == []
+    assert h.device.path.read_bytes() == before
+
+
+def test_valid_report_replaces_oversized_saved_native_size(tmp_path: Path) -> None:
+    panel = dict(SIGN_PANEL, w=1440, h=4097, native_w=1440, native_h=4097)
+    device: Any = FakeDevice("lobby", "visionect", panel, tmp_path / "lobby.json")
+    assert visionect.conform_panel(device, (1440, 2560), (1440, 2560))
+    assert json.loads(device.path.read_text())["panel"] == SIGN_PANEL
 
 
 def test_conform_panel_adopts_the_signs_buffer(tmp_path: Path) -> None:
