@@ -170,6 +170,7 @@ class Plugin:
     # opted into the locales contract, so strings_for() always degrades
     # to the widget's own hardcoded text.
     strings: dict[str, dict[str, str]] = field(default_factory=dict)
+    native_faces: list[dict[str, Any]] = field(default_factory=list)
 
     @property
     def kind(self) -> str:
@@ -625,6 +626,22 @@ def _scan_plugin_dir(
             server_module=server_module,
             capabilities=_parse_capabilities(plugin_id, manifest.get("requires")),
         )
+        if plugin.kind == "widget" and "native" in manifest:
+            from app import native_widgets
+
+            try:
+                plugin.native_faces = native_widgets.load(
+                    child, plugin_id, manifest["native"], manifest.get("cell_options")
+                )
+            except (
+                OSError,
+                ValueError,
+                TypeError,
+                KeyError,
+                AttributeError,
+                RecursionError,
+            ) as err:
+                registry.errors.append(LoaderError(plugin_id, child, f"native face: {err}"))
         registry.plugins[plugin_id] = plugin
 
         for raw_locale in manifest.get("locales", []):

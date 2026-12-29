@@ -912,7 +912,7 @@ async function makeGlass() {
 // every change to the document builds the page again and asks again.
 const pictures = new Map();
 // Six-colour paper (kind 3) is drawn in colour like a lit glass, so its pictures come the same way.
-const INKS = [0, 4, 2, 0];
+const INKS = [0, 4, 2, 6];
 // How long a picture is kept: every change to the document builds the page
 // again and asks again, and a camera being arranged is a still (see `stills`).
 const PICTURE_KEPT_MS = 60000;
@@ -1055,6 +1055,7 @@ function forget(id, parts = ["data", "sources", "actions"]) {
       // contain independent siblings like lamp and lamp_other.
       const suffix = k.slice(id.length);
       if (
+        suffix.startsWith("_nw_") ||
         owns(id + "_more", k) ||
         (part === "actions"
           ? /^\.(tap|set|level|next|previous|pick|tick|k\d+)$/.test(suffix)
@@ -1830,6 +1831,20 @@ function copyPart(original, source = doc) {
       const from = n.id,
         id = newId();
       n.id = id;
+      const prefix = from + "_nw_";
+      const fields = Object.keys(source.sources).filter((k) => k.startsWith(prefix));
+      if (fields.length) {
+        for (const key of fields)
+          doc.sources[id + key.slice(from.length)] = structuredClone(source.sources[key]);
+        const rebind = (part) => {
+          for (const [k, v] of Object.entries(part)) {
+            if (typeof v === "string" && (v.startsWith(prefix) || v.startsWith("@" + prefix)))
+              part[k] = v.replace(prefix, id + "_nw_");
+            else if (v && typeof v === "object") rebind(v);
+          }
+        };
+        rebind(n);
+      }
       const renamed = (key) =>
         typeof key === "string" && owns(from, key) && tileSuffixes.has(key.slice(from.length))
           ? id + key.slice(from.length)
@@ -4103,6 +4118,7 @@ const gridPage = (id, title, cols, rows) => ({
 });
 
 const TEMPLATES = [
+  ["native", "Native widget", "A whole page drawn by the screen", "squares-four"],
   ["blank", "Blank page", "An empty grid to fill", "squares-four"],
   [
     "cameras",
@@ -4129,6 +4145,7 @@ async function newPage() {
   );
   if (!which) return;
   const wide = W >= H;
+  if (which === "native") return addNative(true);
   if (which === "blank") return change(() => openNewPage(blankPage()));
   if (which === "free")
     return change(() => openNewPage({ id: "page" + newId(), root: { type: "box", children: [] } }));
@@ -4906,6 +4923,79 @@ async function pickTesserae(title = "A dashboard or widget") {
   ];
   return pick(title, items);
 }
+// A face is a normal box once placed. Pick the largest page that fits,
+// or the smallest vacant rectangle that can hold a card without clipping.
+async function addNative(pagesOnly = false) {
+  let faces;
+  try {
+    const response = await fetch(urls.tesserae, { credentials: "same-origin" });
+    faces = (await response.json()).native;
+  } catch {
+    return status("Could not list native widgets.");
+  }
+  const glass = ["lcd", "ink4", "ink2", "ink6"][kind];
+  const choices = new Map();
+  const g = grid(),
+    room = rect(-1);
+  for (const face of faces ?? []) {
+    if (!face.glass.includes(glass)) continue;
+    if (face.pixels && (W < face.pixels[0] || H < face.pixels[1])) continue;
+    const [w, h] = face.min;
+    const whole = face.kind === "page";
+    let at, span;
+    if (whole) {
+      if (w > designPx(W) || h > designPx(H) - (doc.dots === false ? 0 : 18)) continue;
+    } else {
+      if (pagesOnly || !room || !g) continue;
+      const gap = g.gap ?? 14;
+      span = [
+        Math.ceil(((w + gap) * g.cols) / (designPx(room.w) + gap)),
+        Math.ceil(((h + gap) * g.rows) / (designPx(room.h) + gap)),
+      ];
+      at = firstFree(...span);
+      if (!at) continue;
+    }
+    const key = [face.widget, face.kind, face.variant].join("/");
+    const area = face.pixels ? 1e8 + face.pixels[0] * face.pixels[1] : w * h;
+    if ((choices.get(key)?.area ?? 0) >= area) continue;
+    choices.set(key, {
+      area,
+      label: face.variant ? face.name + " · " + face.variant : face.name,
+      icon: whole ? "rectangle" : "squares-four",
+      sub: whole ? "New page" : "Card · " + span.join(" × ") + " cells",
+      search: [face.name, face.kind, face.variant].join(" ").toLowerCase(),
+      value: { face, at, span },
+    });
+  }
+  if (!choices.size) return status("No installed native widgets fit this glass and layout.");
+  const picked = await pick("Native widgets", [...choices.values()]);
+  if (!picked) return;
+  const { face, at, span } = picked;
+  for (const [key, label] of Object.entries(face.ask ?? {})) {
+    const value = window.prompt(
+      label + " (optional, saved in the panel). Leave out passwords and tokens.",
+      ""
+    );
+    if (value === null) return;
+    if (value.trim()) {
+      for (const source of Object.values(face.sources))
+        (source.picture ?? source).options[key] = value.trim();
+    }
+  }
+  change(() => {
+    const part = copyPart(face.root, { sources: face.sources, data: {}, actions: {} });
+    if (face.kind === "page") {
+      openNewPage({ id: freshPageId("page" + part.id), title: face.name, pad: 0, root: part });
+    } else {
+      g.children.push({ ...part, at, span });
+      sel = g.children.length - 1;
+      deep = null;
+    }
+  });
+  showLeftTab("layers");
+}
+$("native-add").onclick = () => addNative();
+
 // A widget's own data, as a value: choose the widget, then one of the paths
 // into what it fetches. Returns { widget, name, field, type, sub } or null.
 async function pickWidgetField() {
@@ -5282,6 +5372,7 @@ function drawInspector() {
           onclick: () =>
             change(() => {
               for (const p of doc.pages.splice(page, 1)) {
+                if (p.root?.id) forget(p.root.id);
                 for (const n of p.root?.children ?? []) if (n.id) forget(n.id);
                 delete doc.sources["bg_" + p.id];
                 for (const q of doc.pages)

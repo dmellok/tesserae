@@ -6,6 +6,20 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+- Backyard Birds defaults to Cream. The last bird heard has its own label and
+  native captions can fade out before their replacements appear. Six-ink paper
+  keeps neutral feathers free of coloured speckle.
+
+- Native widgets can offer named looks in the editor and arrange a short list
+  differently with `each.layouts`. A picture can move and resize as its caption fades.
+  Small cut-outs stay near source size and wide profiles can fill a large slot.
+
+- Control panels can add a widget's native card or page from **Add → Native widgets**.
+  The screen draws the scene from a small set of widget readings. A new renderer can
+  place each mark by coordinates or bearing and distance, and turn it to its heading.
+  Faces can include cut-out pictures, tabular figures, paper colours and layouts
+  for larger screens. Items can fade in and out and change places on lit screens.
+
 ## [0.584.0], 2026-12-29
 
 ### Tess
