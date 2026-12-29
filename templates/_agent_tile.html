@@ -42,14 +42,18 @@
             <animate attributeName="d" begin="indefinite" dur="1s" calcMode="spline"
                      keyTimes="0;0.3;0.74;1" keySplines="0 0 1 1;0.55 0 0.24 1;0.28 0 0.15 1"
                      values="{{ tile }};{{ tile }};{{ blink }};{{ eye }}"/>
-            {% if loop.last %}
-            {# Switch from logo red to eye red at the blink. #}
-            <set attributeName="fill" begin="indefinite" dur="0.74s" to="#d0493c"/>
-            {% endif %}
+            {# Keep the logo colours until the eyes open. #}
+            <set attributeName="fill" begin="indefinite" dur="0.74s" to="{{ '#d0493c' if loop.last else '#fffdf8' }}"/>
             {% endif %}
           </path>
           {% endfor %}
         </g>
+        <path class="tess-whiskers" fill="none" stroke="var(--p-logo-b)" stroke-width="10"
+              stroke-linecap="round" d="M66 174l-25 -4 M73 192l-21 8 M190 174l25 -4 M183 192l21 8">
+          {% if animate %}
+          <animate attributeName="opacity" begin="indefinite" dur="1s" keyTimes="0;0.74;1" values="0;0;1"/>
+          {% endif %}
+        </path>
       </g>
     </g>
   </g>

@@ -1286,6 +1286,7 @@ def test_companion_draft_followup_and_save(server, pw, width, monkeypatch):
         switch = page.locator(".wizard [data-tess-cat-toggle]")
         expect(switch).to_have_attribute("aria-checked", "false")
         expect(tile.locator(".tess-cat")).to_be_hidden()
+        expect(tile.locator(".tess-whiskers")).to_be_hidden()
         expect(tile.locator(".tess-mouth")).to_have_count(0)
         # Reduced motion should open on the face without starting the logo morph.
         expect(tile.locator(".agent-eyes path")).to_have_count(2)
@@ -1366,6 +1367,8 @@ def test_companion_draft_followup_and_save(server, pw, width, monkeypatch):
         page.locator("#ada-config").click()
         page.locator("#ada [data-tess-cat-toggle]").click()
         expect(page.locator("#ada header .tess-cat")).to_be_hidden()
+        expect(tile.locator(".tess-whiskers")).to_be_hidden()
+        expect(tile.locator(".agent-eyes path").first).to_have_css("fill", "rgb(255, 253, 248)")
     finally:
         browser.close()
 
@@ -1386,9 +1389,12 @@ def test_companion_agent_expressions(server, pw, monkeypatch):
         tile = page.locator("#ada-launch .companion-agent")
         expect(tile).to_be_visible()
         # Sample the real morph without relying on wall-clock frame timing.
-        frames = tile.evaluate("""svg => {
+        start = tile.evaluate("""svg => {
           svg.pauseAnimations();
-          const start = svg.querySelector("animate").getStartTime();
+          return svg.querySelector("animate").getStartTime();
+        }""")
+        frames = tile.evaluate(
+            """(svg, start) => {
           return [0, 1.3, 3.1].map(t => {
             svg.setCurrentTime(start + t);
             const outline = svg.querySelector(".agent-shell");
@@ -1398,7 +1404,9 @@ def test_companion_agent_expressions(server, pw, monkeypatch):
                     box.x + box.width / 2 - (view.x + view.width / 2),
                     box.y + box.height / 2 - (view.y + view.height / 2)];
           });
-        }""")
+        }""",
+            start,
+        )
         assert [frame[0] for frame in frames] == [256, 316, 316]
         assert [frame[1] for frame in frames] == [72, 128, 128]
         for _, _, dx, dy in frames:
@@ -1421,8 +1429,18 @@ def test_companion_agent_expressions(server, pw, monkeypatch):
         for cat in (preview, tile):
             expect(cat.locator(".tess-mouth, .tess-tail")).to_have_count(0)
             expect(cat.locator(".tess-ears path:visible")).to_have_count(2)
-            expect(cat.locator(".agent-eyes path").first).to_have_css("fill", "rgb(255, 253, 248)")
+            expect(cat.locator(".agent-gaze .tess-whiskers")).to_be_visible()
+            expect(cat.locator(".tess-whiskers")).to_have_css("stroke", "rgb(255, 253, 248)")
+            expect(cat.locator(".agent-eyes path").first).to_have_css("fill", "rgb(255, 85, 69)")
             expect(cat.locator(".agent-eyes path").last).to_have_css("fill", "rgb(255, 85, 69)")
+        # Cat mode still starts with the two original logo tiles before the blink.
+        tile.evaluate("(svg, t) => svg.setCurrentTime(t)", start + 0.2)
+        expect(eyes.first).to_have_css("fill", "rgb(255, 253, 248)")
+        expect(eyes.last).to_have_css("fill", "rgb(208, 73, 60)")
+        expect(tile.locator(".tess-whiskers")).to_have_css("opacity", "0")
+        tile.evaluate("(svg, t) => svg.setCurrentTime(t)", start + 1.3)
+        expect(eyes.first).to_have_css("fill", "rgb(255, 85, 69)")
+        expect(tile.locator(".tess-whiskers")).to_have_css("opacity", "1")
         # The ears follow behind the eyes.
         page.mouse.move(55, 80)
         page.wait_for_function("""() => {

@@ -18,13 +18,21 @@
 .tess-cat {
   transform-origin: center;
 }
-.tess-cat {
+.tess-cat,
+.tess-whiskers {
   visibility: hidden;
   transform: scale(0.52);
 }
-:root[data-tess-cat] .tess-cat {
+:root[data-tess-cat] :is(.tess-cat, .tess-whiskers) {
   visibility: visible;
   transform: scale(1);
+}
+:root[data-tess-cat] .agent-eyes path {
+  fill: #ff5545;
+}
+.tess-whiskers {
+  transform-origin: center;
+  transform-box: fill-box;
 }
 :root[data-tess-cat] .agent-head {
   transform: translateY(7px) scale(0.97);
@@ -44,12 +52,12 @@
   .tess-ear-right {
     transition: transform 280ms cubic-bezier(0.2, 0.85, 0.35, 1.25);
   }
-  .tess-cat {
+  :is(.tess-cat, .tess-whiskers) {
     transition:
       transform 260ms ease-in,
       visibility 0s 260ms;
   }
-  :root[data-tess-cat] .tess-cat {
+  :root[data-tess-cat] :is(.tess-cat, .tess-whiskers) {
     transition: transform 400ms cubic-bezier(0.22, 1.35, 0.36, 1);
   }
   :root[data-tess-cat] .companion-agent {
@@ -115,6 +123,7 @@
   --follow: 1;
 }
 :root[data-tess-cat] .agent-gaze {
+  --depth: 51px;
   --follow: 0.85;
 }
 .tess-ears {
@@ -124,6 +133,10 @@
 :is(.agent-gaze, .tess-ears) {
   transform-origin: center;
   --turn: perspective(500px) translateZ(calc(-1 * var(--depth)));
+}
+/* Orthographic turns keep the whisker tips inside the face at any angle. */
+:root[data-tess-cat] :is(.agent-gaze, .tess-ears) {
+  --turn: translateZ(calc(-1 * var(--depth)));
 }
 @media (prefers-reduced-motion: no-preference) {
   :is(.agent-gaze, .tess-ears) {
