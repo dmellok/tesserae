@@ -83,7 +83,7 @@ def _ip_blocked(addr: str, *, allow_local: bool) -> bool:
         return True
     # Loopback + RFC1918 private (+ other reserved bogons): strict by
     # default, permitted for operator flows (same-host / LAN capture).
-    return not allow_local and (ip.is_loopback or ip.is_private or ip.is_reserved)
+    return not allow_local and (not ip.is_global or ip.is_reserved or ip.is_loopback)
 
 
 _NAT64 = ipaddress.ip_network("64:ff9b::/96")
@@ -194,9 +194,8 @@ def assert_public_url(url: str) -> None:
     routes, which must never reach the operator's LAN. This is only the
     initial-URL check: fetch / render paths that follow redirects must ALSO
     run in strict mode (``fetch_bytes(allow_local=False)`` re-validates every
-    hop; the webpage renderer's request interceptor guards each Chromium
-    navigation), because this call alone can't see a redirect to a private
-    host."""
+    hop and the strict browser context checks each connection). The initial
+    check alone cannot see a redirect to a private host."""
     _validate_url(url, allow_local=False)
 
 

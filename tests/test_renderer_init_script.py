@@ -85,13 +85,13 @@ def test_composer_render_ignores_external_only_waits() -> None:
 def test_capture_path_installs_init_script_and_waits() -> None:
     browser = _browser()
     request = _external(init_script=SCRIPT, ignore_https_errors=True, ready_js=READY, settle_ms=100)
-    context, page = _new_composer_page(browser, request)
-    assert browser.new_context.call_args.kwargs["ignore_https_errors"] is True
-    context.add_init_script.assert_called_once_with(SCRIPT)
-    settle = _navigate_and_settle(page, request, 1)
-    page.wait_for_function.assert_called_once_with(READY, timeout=request.ready_timeout_ms)
-    page.wait_for_timeout.assert_called_once_with(100)
-    assert settle["ready"] == "fired"
+    with _new_composer_page(browser, request) as page:
+        assert browser.new_context.call_args.kwargs["ignore_https_errors"] is True
+        browser.new_context.return_value.add_init_script.assert_called_once_with(SCRIPT)
+        settle = _navigate_and_settle(page, request, 1)
+        page.wait_for_function.assert_called_once_with(READY, timeout=request.ready_timeout_ms)
+        page.wait_for_timeout.assert_called_once_with(100)
+        assert settle["ready"] == "fired"
 
 
 def test_ready_wait_timeout_is_best_effort() -> None:
@@ -99,8 +99,8 @@ def test_ready_wait_timeout_is_best_effort() -> None:
 
     browser = _browser()
     request = _external(ready_js=READY)
-    _context, page = _new_composer_page(browser, request)
-    page.wait_for_function.side_effect = PlaywrightTimeoutError("slow")
-    settle = _navigate_and_settle(page, request, 1)
-    assert settle["ready"] == "timeout"
-    page.screenshot.assert_not_called()  # navigate only; the caller screenshots
+    with _new_composer_page(browser, request) as page:
+        page.wait_for_function.side_effect = PlaywrightTimeoutError("slow")
+        settle = _navigate_and_settle(page, request, 1)
+        assert settle["ready"] == "timeout"
+        page.screenshot.assert_not_called()  # navigate only; the caller screenshots

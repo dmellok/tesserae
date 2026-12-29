@@ -34,14 +34,14 @@ import tempfile
 import threading
 import time
 import zlib
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Final, Literal, TypeVar, cast
 from urllib.parse import urljoin, urlsplit, urlunsplit
 from xml.sax.saxutils import escape as xml_escape
 
-from playwright.sync_api import Browser, Playwright, sync_playwright
+from playwright.sync_api import Browser, BrowserContext, Playwright, sync_playwright
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
@@ -862,15 +862,10 @@ def _install_request_policy(page: Any, request: RenderRequest) -> None:
     """Install the per-request interceptor: block non-public hosts when the
     request is strict, and attach per-origin headers when any are configured.
 
-    Blocking. Chromium follows redirects and loads subresources internally,
-    outside net_guard's urllib path, so this interceptor is the only place a
-    webpage render can enforce a public-only policy on every hop. Matches
-    net_guard's guarantee level (each distinct host is resolved and checked;
-    no IP pinning against DNS rebinding, same as the fetch path). The result is
-    cached for this page attempt so a site with many same-host assets does not
-    spend its navigation deadline repeating the same DNS lookup. A retry gets
-    a fresh page and cache. Resolution failures and handler errors are cached
-    as blocked rather than failing open.
+    Cache early rejections per page to avoid repeated DNS lookups for assets.
+    A separate connection check in the context proxy covers redirects and
+    other traffic this interceptor cannot see. A cached approval here never
+    authorizes a socket.
 
     Headers (#234). Attached only to requests whose origin matches, so a
     credential for one internal dashboard is never handed to a third-party
@@ -1005,9 +1000,34 @@ def _external_ready_wait(page: Any, request: RenderRequest) -> str:
     return outcome
 
 
-def _new_composer_page(browser: Browser, request: RenderRequest) -> tuple[Any, Any]:
-    """Open a fresh context + page sized to the request and return
-    ``(context, page)``. Caller owns closing the context."""
+@contextlib.contextmanager
+def _browser_context(
+    browser: Browser, request: RenderRequest | FetchRequest, options: dict[str, Any]
+) -> Iterator[BrowserContext]:
+    """Keep the connection policy alive until all pages and API requests close."""
+    with contextlib.ExitStack() as stack:
+        if not request.allow_local:
+            from app.render_network import public_proxy
+
+            # Remove Chromium's implicit direct routes to local addresses.
+            options["proxy"] = {
+                "server": stack.enter_context(public_proxy()),
+                "bypass": "<-loopback>",
+            }
+            options["service_workers"] = "block"
+        context = browser.new_context(**options)
+        try:
+            yield context
+        finally:
+            try:
+                context.close()
+            except Exception:
+                logger.debug("context close failed (continuing)", exc_info=True)
+
+
+@contextlib.contextmanager
+def _new_composer_page(browser: Browser, request: RenderRequest) -> Iterator[Any]:
+    """Open a fresh context and page sized to the request."""
     context_kwargs: dict[str, Any] = {
         "viewport": {"width": request.viewport_w, "height": request.viewport_h},
         "device_scale_factor": 1,
@@ -1018,13 +1038,13 @@ def _new_composer_page(browser: Browser, request: RenderRequest) -> tuple[Any, A
     if request.user_agent:
         context_kwargs["user_agent"] = request.user_agent
     context_kwargs.update(_context_extras(request))
-    context = browser.new_context(**context_kwargs)
-    _prime_context(context, request)
-    page = context.new_page()
-    _install_request_policy(page, request)
-    page.set_default_timeout(request.timeout_ms)
-    page.set_default_navigation_timeout(request.timeout_ms)
-    return context, page
+    with _browser_context(browser, request, context_kwargs) as context:
+        _prime_context(context, request)
+        page = context.new_page()
+        _install_request_policy(page, request)
+        page.set_default_timeout(request.timeout_ms)
+        page.set_default_navigation_timeout(request.timeout_ms)
+        yield page
 
 
 def _navigate_and_settle(
@@ -1147,8 +1167,7 @@ def _screenshot_attempt(browser: Browser, request: RenderRequest, attempt: int) 
         # self-renders keep the default UA; nothing gates localhost.
         context_kwargs["user_agent"] = external_user_agent(browser)
     context_kwargs.update(_context_extras(request))
-    context = browser.new_context(**context_kwargs)
-    try:
+    with _browser_context(browser, request, context_kwargs) as context:
         _prime_context(context, request)
         page = context.new_page()
         _install_request_policy(page, request)
@@ -1264,14 +1283,6 @@ def _screenshot_attempt(browser: Browser, request: RenderRequest, attempt: int) 
             request.url,
         )
         return RenderedPng(_stamp_step_items(png, page) if request.is_composer else png, failures)
-    finally:
-        # Closing the context tears down the page, cookies, localStorage,
-        # font cache, so the next render starts clean even though the
-        # browser itself stays alive on the warm path.
-        try:
-            context.close()
-        except Exception:
-            logger.debug("context close failed (continuing)", exc_info=True)
 
 
 # Redirect hops a public-only fetch follows before giving up; urllib's own
@@ -1286,8 +1297,7 @@ def _get_public_only(context: Any, request: FetchRequest) -> Any:
     interception does not see, so the redirect policy that guards a render
     (:func:`_install_request_policy`) can't cover it. Redirects are turned off
     and followed here instead, each target validated before it is requested.
-    Same guarantee level as the render interceptor: the host is resolved and
-    checked, with no IP pinning against DNS rebinding."""
+    The context proxy independently enforces the policy at connection time."""
     from app.net_guard import BlockedURLError, assert_public_url
 
     url = request.url
@@ -1323,8 +1333,7 @@ def _fetch_one(browser: Browser, request: FetchRequest) -> str:
         context_kwargs["user_agent"] = request.user_agent
     if extra_headers:
         context_kwargs["extra_http_headers"] = extra_headers
-    context = browser.new_context(**context_kwargs)
-    try:
+    with _browser_context(browser, request, context_kwargs) as context:
         if request.allow_local:
             response = context.request.get(request.url, timeout=request.timeout_ms)
         else:
@@ -1332,11 +1341,6 @@ def _fetch_one(browser: Browser, request: FetchRequest) -> str:
         if not response.ok:
             raise RuntimeError(f"HTTP {response.status} {response.status_text}")
         return response.text()
-    finally:
-        try:
-            context.close()
-        except Exception:
-            logger.debug("fetch context close failed (continuing)", exc_info=True)
 
 
 def _attach_diag_listeners(page: Any) -> dict[str, list[dict[str, Any]]]:
@@ -1418,19 +1422,13 @@ def _inspect_attempt(browser: Browser, request: InspectRequest, attempt: int) ->
     context per attempt, same hydration waits the screenshot path uses. With
     ``request.diagnostics`` the result is wrapped as
     ``{"result": ..., "diagnostics": ...}`` (see :class:`InspectRequest`)."""
-    context, page = _new_composer_page(browser, request.render)
-    try:
+    with _new_composer_page(browser, request.render) as page:
         events = _attach_diag_listeners(page) if request.diagnostics else None
         settle = _navigate_and_settle(page, request.render, attempt)
         result = page.evaluate(request.script)
         if events is None:
             return result
         return {"result": result, "diagnostics": {"settle": settle, **events}}
-    finally:
-        try:
-            context.close()
-        except Exception:
-            logger.debug("inspect context close failed (continuing)", exc_info=True)
 
 
 def _capture_attempt(browser: Browser, request: CaptureRequest, attempt: int) -> tuple[bytes, Any]:
@@ -1438,8 +1436,7 @@ def _capture_attempt(browser: Browser, request: CaptureRequest, attempt: int) ->
     page session. Navigation + settle mirror the screenshot path exactly;
     the script evaluation is best-effort (``None`` on failure) so touch
     extraction can never sink a push."""
-    context, page = _new_composer_page(browser, request.render)
-    try:
+    with _new_composer_page(browser, request.render) as page:
         image_net = _watch_image_requests(page)
         settle = _navigate_and_settle(page, request.render, attempt, image_net)
         images = settle.get("images")
@@ -1457,11 +1454,6 @@ def _capture_attempt(browser: Browser, request: CaptureRequest, attempt: int) ->
         except PlaywrightError as err:
             logger.warning("capture script skipped: %s", err)
         return RenderedPng(_stamp_step_items(png, page), failures), result
-    finally:
-        try:
-            context.close()
-        except Exception:
-            logger.debug("capture context close failed (continuing)", exc_info=True)
 
 
 def _capture_one(browser: Browser, request: CaptureRequest) -> tuple[bytes, Any]:

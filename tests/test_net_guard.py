@@ -20,6 +20,7 @@ from app.net_guard import BlockedURLError, assert_operator_url, host_is_blocked
         "::1",
         "localhost",
         "10.0.0.5",  # RFC1918
+        "100.64.0.1",  # shared address space
         "172.16.5.5",
         "192.168.1.5",
         "169.254.169.254",  # link-local / cloud metadata
