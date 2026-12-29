@@ -1241,7 +1241,32 @@ def test_done_drawing_reads_on_its_own_background(server: tuple[str, Flask], pw:
 
 
 @pytest.mark.parametrize("width", [390, 1280])
-def test_companion_draft_followup_and_save(server, pw, width):
+def test_companion_draft_followup_and_save(server, pw, width, monkeypatch):
+    from unittest.mock import Mock
+
+    from app import ada, tess_draft
+
+    ha = Mock()
+
+    def task(*args, **kwargs):
+        widgets = "clock_word,calendar_day"
+        if "add sunrise" in kwargs["data"]["instructions"]:
+            widgets += ",clock_sunrise_sunset"
+        return {
+            "service_response": {
+                "data": {
+                    "message": "The preview includes Word clock",
+                    "widgets": widgets,
+                    "theme": "light",
+                    "style": "bento",
+                    "layout": "focus",
+                }
+            }
+        }
+
+    ha.call_service_with_response = task
+    monkeypatch.setattr(tess_draft, "home", lambda: (ha, {"ai_task.test": "Test"}))
+    monkeypatch.setattr(ada.openai_images, "resolve_key", lambda: "")
     from playwright.sync_api import expect
 
     base, app = server
@@ -1252,7 +1277,7 @@ def test_companion_draft_followup_and_save(server, pw, width):
         page.goto(base + "/onboarding/agent")
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         expect(page.locator("#ada-launch")).to_have_count(0)
-        page.evaluate("localStorage.setItem('tesserae-chat:/agent/ada/chat:cat', 'tux')")
+        page.evaluate("localStorage.setItem('tesserae-chat:/agent/ada/chat:provider', 'local')")
         page.locator("[data-chat-toggle] button").click()
         tile = page.locator("#ada-launch .companion-agent")
         expect(tile).to_be_visible()
@@ -1275,6 +1300,14 @@ def test_companion_draft_followup_and_save(server, pw, width):
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         page.locator(".wizard [data-ada-open]").click()
         expect(page.locator("#ada-title")).to_have_text("Tess")
+        provider = page.locator("#ada [data-provider]")
+        expect(provider).to_be_visible()
+        expect(provider).to_have_value("")
+        expect(provider.locator("option[value=local]")).to_have_count(0)
+        expect(page.locator("#ada-input")).to_be_hidden()
+        provider.select_option("ha")
+        page.locator("#ada [data-task]").select_option("ai_task.test")
+        page.locator("#ada-return").click()
         entry = page.locator("#ada-input")
         entry.fill("Word clock and agenda")
         entry.press("Enter")
@@ -1313,7 +1346,8 @@ def test_companion_draft_followup_and_save(server, pw, width):
         page.locator("#ada [data-provider]").select_option("anthropic")
         expect(field).to_have_value("")
         expect(page.locator(".wizard [data-provider]")).to_have_value("anthropic")
-        page.locator("#ada [data-provider]").select_option("local")
+        page.locator("#ada [data-provider]").select_option("ha")
+        page.locator("#ada [data-task]").select_option("ai_task.test")
         page.keyboard.press("Escape")
         page.goto(base + "/displays")
         expect(page.locator("#ada-launch")).to_have_attribute("aria-label", "Chat with Tess")
@@ -1326,7 +1360,11 @@ def test_companion_draft_followup_and_save(server, pw, width):
         browser.close()
 
 
-def test_companion_agent_expressions(server, pw):
+def test_companion_agent_expressions(server, pw, monkeypatch):
+    from app import ada
+
+    monkeypatch.setattr(ada.openai_images, "resolve_key", lambda: "fake")
+    monkeypatch.setattr(ada, "_openai", lambda *args: {"message": "Ready.", "widgets": ""})
     from playwright.sync_api import expect
 
     base, _ = server
@@ -1385,7 +1423,10 @@ def test_companion_agent_expressions(server, pw):
         button.click()
         expect(page.locator("#ada-title")).to_have_text("Tess")
         expect(page.locator("#ada-greeting")).to_contain_text("I’m Tess")
-        expect(page.locator("#ada-source")).to_have_text("Local commands · Canvas drafts")
+        expect(page.locator("#ada-source")).to_have_text("Provider setup")
+        page.locator("#ada [data-provider]").select_option("openai")
+        page.locator("#ada-return").click()
+        expect(page.locator("#ada-source")).to_have_text("OpenAI · Canvas drafts")
         face = page.locator("#ada-window header .companion-agent")
         entry = page.locator("#ada-input")
         entry.fill("Weather")

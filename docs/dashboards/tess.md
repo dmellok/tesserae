@@ -4,16 +4,15 @@ Tess creates **Canvas dashboards** for displays and **native LVGL scenes** for c
 
 ## Enable chat
 
-Choose **Enable chat** in the setup wizard’s **Assistant** step or on the **Agent** page. Chat starts off in every browser. Connecting Claude, Codex or another app through MCP lets that app use Tesserae. It does not enable chat or provide a model for it.
+Choose **Enable chat** in the setup wizard’s **Assistant** step or on the **Agent** page. Chat starts off in every browser. Choose a provider before starting a conversation. If this browser previously used local commands, Tess opens provider setup. Connecting Claude, Codex or another app through MCP lets that app use Tesserae. It does not enable chat or provide a model for it.
 
 **Tess** is the default companion. Use **Preview expression** to try Tess’s reactions. Turn on **Cat ears and tail** for this browser. Both options leave the chat provider and replies unchanged. With tools off, select **Open chat** and try “Weather and clock”, followed by “Add my calendar”. The preview uses sample data. **Save to Canvas** creates a new dashboard with separately editable elements. Choose **Open in Canvas** to move or configure them. Saving leaves your displays unchanged.
 
-- **Local commands** match English widget names and layout instructions on your server.
 - **OpenAI** starts with GPT-4.1 mini. You can also choose GPT-5.4 mini in this browser. Select **Test OpenAI chat** to check a saved or shared key. For a dedicated key, choose **Test chat and save**. Each test sends a short sample to the Responses API and may incur a charge. It excludes chat history and dashboard data. Other admins on the same server can use the saved key.
 - **Anthropic (Claude)** uses Claude Haiku 5.5. Enter your Anthropic API key and select **Verify and save**. Tesserae checks model access before saving the key for admins on this server. This works independently of Claude’s MCP connection.
 - **Home Assistant AI Task** lets you choose a text task from your connected Home Assistant instance.
 
-Tess answers “How do I pair a display?” locally with any provider.
+The “How do I pair a display?” shortcut shows USB setup instructions without sending the question to a provider.
 
 AI requests include your message, up to eight recent messages and replies, the draft, display dimensions and available widget names. Provider charges may apply. Keep credentials and private details out of chat. Switching providers, starting a new chat or leaving the page clears the conversation.
 

@@ -9,13 +9,13 @@
   </div>
   <label>Chat provider
     <select data-provider>
-      <option value="local">Local commands</option>
+      <option value="" disabled>Choose a provider</option>
       <option value="openai">OpenAI</option>
       <option value="anthropic">Anthropic (Claude)</option>
       <option value="ha">Home Assistant AI Task</option>
     </select>
   </label>
-  <p data-privacy>Try “Weather and clock”, then “Add a calendar”. Local commands run on this server without an AI account.</p>
+  <p data-privacy>Connect OpenAI or Anthropic for MCP tools, or choose a Home Assistant AI Task for Canvas drafts.</p>
   <div data-ha hidden>
     <label>AI Task<select data-task aria-label="AI Task"></select></label>
     <small data-task-help></small>
