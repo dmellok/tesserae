@@ -83,6 +83,82 @@ def _anthropic_request(
         return json.loads(response.read(1000000))
 
 
+def _anthropic_problem(status: int, error: Any) -> str:
+    # Provider messages may echo credentials, user input or tool arguments.
+    error = error if isinstance(error, dict) else {}
+    kind = error.get("type")
+    details = error.get("details")
+    code = details.get("error_code") if isinstance(details, dict) else None
+    if code == "enforced_spend_limit_reached":
+        return "Anthropic’s API spending limit was reached. Check your account limits."
+    if status == 401 or kind == "authentication_error":
+        return "Anthropic rejected the API key. Replace it in Tess’s chat settings."
+    if status == 402 or kind == "billing_error":
+        return "Anthropic reported a billing problem. Check your API credits and payment details."
+    if status == 403 or kind == "permission_error":
+        return "Anthropic denied access. Check your workspace permissions and model access."
+    if status == 404 or kind == "not_found_error":
+        return "Anthropic couldn’t find the requested resource. Check your Claude model selection."
+    if status == 413 or kind == "request_too_large":
+        return "The request is too large for Claude. Shorten the chat or remove attachments."
+    if status == 429 or kind == "rate_limit_error":
+        return "Anthropic’s rate limit was reached. Wait before retrying or check your API limits."
+    if status in (408, 504) or kind == "timeout_error":
+        return "Anthropic timed out. Try a smaller request."
+    if status == 529 or kind == "overloaded_error":
+        return "Anthropic is overloaded. Try again later."
+    if status >= 500 or kind == "api_error":
+        return "Anthropic is temporarily unavailable. Try again later."
+    if status == 400 or kind == "invalid_request_error":
+        return "Anthropic rejected Tess’s request. Try a simpler prompt or another Claude model."
+    return "Anthropic couldn’t complete the request."
+
+
+def claude_request(
+    key: str, payload: dict[str, Any] | None = None, *, after_id: str = ""
+) -> dict[str, Any]:
+    """Translate failures consistently for discovery, Canvas drafts and MCP."""
+    try:
+        if after_id:
+            result = _anthropic_request(key, after_id=after_id)
+        elif payload is None:
+            result = _anthropic_request(key)
+        else:
+            result = _anthropic_request(key, payload)
+    except urllib.error.HTTPError as exc:
+        with exc:
+            try:
+                error = json.loads(exc.read(65536))["error"]
+            except (OSError, ValueError, KeyError, TypeError):
+                error = None
+        raise tess_draft.DraftError(
+            f"{_anthropic_problem(exc.code, error)} (HTTP {exc.code})"
+        ) from None
+    except OSError as exc:
+        if isinstance(getattr(exc, "reason", exc), TimeoutError):
+            raise tess_draft.DraftError("Anthropic timed out. Try a smaller request.") from None
+        raise tess_draft.DraftError(
+            "Tesserae couldn’t reach Anthropic. Check the server’s network connection."
+        ) from None
+    except ValueError:
+        raise tess_draft.DraftError("Anthropic returned an unreadable response.") from None
+
+    if not isinstance(result, dict):
+        raise tess_draft.DraftError("Anthropic returned an unreadable response.")
+    if result.get("type") == "error" or result.get("error"):
+        raise tess_draft.DraftError(_anthropic_problem(0, result.get("error")))
+    reason = result.get("stop_reason")
+    if reason == "max_tokens":
+        raise tess_draft.DraftError("Claude reached its reply limit. Ask for one change at a time.")
+    if reason == "model_context_window_exceeded":
+        raise tess_draft.DraftError("Claude’s context window is full. Start a new chat.")
+    if reason == "refusal":
+        raise tess_draft.DraftError("Claude declined this request. Try rephrasing it.")
+    if reason == "pause_turn":
+        raise tess_draft.DraftError("Claude paused before finishing. Try a smaller request.")
+    return result
+
+
 class ClaudeModel(BaseModel):
     label: str
     structured: bool
@@ -98,7 +174,7 @@ def claude_models(key: str, *, refresh: bool = False) -> dict[str, ClaudeModel]:
     models: dict[str, ClaudeModel] = {}
     seen: set[str] = set()
     try:
-        page = _anthropic_request(key)
+        page = claude_request(key)
         while True:
             for item in page["data"]:
                 name = item["id"]
@@ -116,9 +192,11 @@ def claude_models(key: str, *, refresh: bool = False) -> dict[str, ClaudeModel]:
             if not cursor or cursor in seen:
                 raise ValueError
             seen.add(cursor)
-            page = _anthropic_request(key, after_id=cursor)
+            page = claude_request(key, after_id=cursor)
         if not models:
             raise ValueError
+    except tess_draft.DraftError:
+        raise
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         raise tess_draft.DraftError(
             "Couldn’t load Claude models. Check the Anthropic key, model access and connection."
@@ -225,8 +303,8 @@ def _anthropic(
         payload["system"] += "\nReturn only a JSON object with these string fields: " + json.dumps(
             FIELDS
         )
+    result = claude_request(key, payload)
     try:
-        result = _anthropic_request(key, payload)
         if result["stop_reason"] != "end_turn":
             raise ValueError
         text = next(part["text"] for part in result["content"] if part["type"] == "text")
@@ -235,7 +313,7 @@ def _anthropic(
         return json.loads(text)
     except (OSError, ValueError, KeyError, TypeError, StopIteration):
         raise tess_draft.DraftError(
-            "Claude couldn’t answer. Check your Anthropic key, model access and usage limit."
+            "Claude returned an invalid draft. Try a simpler request."
         ) from None
 
 

@@ -6,6 +6,8 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+- Tess now explains Anthropic API errors, timeouts and incomplete replies when loading models, drafting dashboards or using MCP tools.
+
 ## [0.583.0], 2026-12-29
 
 Thank you for building dashboards, reporting bugs and helping new users get their displays up and running. Happy New Year!

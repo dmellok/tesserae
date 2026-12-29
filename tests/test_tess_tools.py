@@ -3,11 +3,12 @@
 import io
 import json
 from unittest.mock import Mock
+from urllib.error import HTTPError, URLError
 
 import pytest
 from PIL import Image
 
-from app import ada, mcp_api, mcp_docs, mcp_tokens, tess_tools
+from app import ada, mcp_api, mcp_docs, mcp_tokens, tess_draft, tess_tools
 from app.main import REPO_ROOT, create_app
 
 ACCESS = "/agent/ada/access"
@@ -173,6 +174,94 @@ def test_tool_input_is_validated_before_review(app, monkeypatch, name, args):
     client = connect(app)
     monkeypatch.setattr(ada, "openai_request", Mock(return_value=function(name, **args)))
     assert propose(client).status_code == 422
+
+
+@pytest.mark.parametrize(
+    ("status", "body", "expected"),
+    [
+        (400, {}, "rejected Tess"),
+        (401, {}, "API key"),
+        (402, {}, "billing"),
+        (403, {}, "permissions"),
+        (404, {}, "model selection"),
+        (413, {}, "too large"),
+        (429, {}, "rate limit"),
+        (429, {"details": {"error_code": "enforced_spend_limit_reached"}}, "spending limit"),
+        (500, {"type": "timeout_error"}, "timed out"),
+        (503, {}, "unavailable"),
+        (529, {}, "overloaded"),
+    ],
+)
+def test_claude_errors_never_echo_remote_details(monkeypatch, status, body, expected):
+    body["message"] = "private prompt and sk-ant-secret"
+    stream = io.BytesIO(json.dumps({"error": body}).encode())
+    error = HTTPError("fixture", status, "private reason", {}, stream)
+    monkeypatch.setattr(ada.urllib.request, "urlopen", Mock(side_effect=error))
+    with pytest.raises(tess_draft.DraftError, match=expected) as exc:
+        ada.claude_request("sk-ant-secret", {"messages": []})
+    assert f"HTTP {status}" in str(exc.value)
+    assert "private" not in str(exc.value) and "sk-ant" not in str(exc.value)
+    assert stream.closed
+
+
+def test_anthropic_failure_reaches_settings_drafts_and_tools(app, monkeypatch):
+    client = connect(app, "anthropic")
+    key = "sk-ant-secret"
+    error = HTTPError("fixture", 401, "private", {}, io.BytesIO(b"private non-JSON"))
+    ai = Mock(side_effect=[error, {"data": [{"id": ada.ANTHROPIC_MODEL}]}])
+    monkeypatch.setattr(ada, "_anthropic_request", ai)
+    failed = client.post(OPTIONS, json={"provider": "anthropic", "key": key})
+    assert failed.status_code == 422 and "HTTP 401" in failed.json["error"]
+    assert b"private" not in failed.data and key.encode() not in failed.data
+    monkeypatch.setattr(ada, "saved_key", lambda name="openai": key if name == "anthropic" else "")
+    args = {
+        "provider": "anthropic",
+        "model": ada.ANTHROPIC_MODEL,
+        "prompt": "Create a new E1004 weather dashboard",
+    }
+    assert (
+        ada.ANTHROPIC_MODEL
+        in client.get(OPTIONS + "?provider=anthropic").json["anthropic"]["models"]
+    )
+    for failure, expected in [
+        (TimeoutError("private"), "timed out"),
+        (URLError(TimeoutError("private")), "timed out"),
+        (URLError("private"), "network connection"),
+        ({"stop_reason": "max_tokens", "content": []}, "reply limit"),
+        ({"stop_reason": "refusal"}, "declined"),
+        ({"stop_reason": "model_context_window_exceeded"}, "context window"),
+        (
+            {"type": "error", "error": {"type": "rate_limit_error", "message": "private"}},
+            "rate limit",
+        ),
+    ]:
+        for tools in (False, True):
+            ai.side_effect = [failure]
+            response = client.post(CHAT, json={**args, "tools": tools})
+            assert response.status_code == 422 and expected in response.json["error"]
+            assert b"private" not in response.data and key.encode() not in response.data
+            assert "completed steps" not in response.json["error"]
+
+
+def test_anthropic_error_after_tool_preserves_completed_step_warning(app, monkeypatch):
+    client = connect(app, "anthropic")
+    monkeypatch.setattr(ada, "saved_key", lambda name: "fixture")
+    call = {"type": "tool_use", "id": "read1", "name": "list_devices", "input": {}}
+    ai = Mock(
+        side_effect=[
+            {"data": [{"id": ada.ANTHROPIC_MODEL}]},
+            {"stop_reason": "tool_use", "content": [call]},
+            TimeoutError("private"),
+        ]
+    )
+    monkeypatch.setattr(ada, "_anthropic_request", ai)
+    read = propose(client, "anthropic")
+    done = step(client, read, "read")
+    failed = step(client, done, "next")
+    assert failed.status_code == 422
+    assert "timed out" in failed.json["error"] and "completed steps" in failed.json["error"]
+    assert "private" not in failed.json["error"]
+    assert ai.call_count == 3
 
 
 def test_anthropic_sees_the_rendered_png(app, monkeypatch):

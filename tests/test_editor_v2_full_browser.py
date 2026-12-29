@@ -1519,7 +1519,13 @@ def test_companion_anthropic_setup_and_chat(server, pw, monkeypatch):
                 ]
             }
         assert payload["model"] == "claude-fable-5-2"
-        assert json.loads(payload["messages"][0]["content"])["request"] == "Hello"
+        prompt = json.loads(payload["messages"][0]["content"])["request"]
+        if prompt == "Try again":
+            return {
+                "type": "error",
+                "error": {"type": "rate_limit_error", "message": "private details"},
+            }
+        assert prompt == "Hello"
         return {
             "stop_reason": "end_turn",
             "content": [
@@ -1555,6 +1561,10 @@ def test_companion_anthropic_setup_and_chat(server, pw, monkeypatch):
         page.locator("#ada-input").fill("Hello")
         page.locator("#ada-input").press("Enter")
         expect(page.locator(".ada-assistant")).to_have_text("Hello from Claude.")
+        page.locator("#ada-input").fill("Try again")
+        page.locator("#ada-input").press("Enter")
+        expect(page.locator("#ada-status")).to_contain_text("rate limit")
+        expect(page.locator("#ada")).not_to_contain_text("private details")
         page.locator("#ada-config").click()
         page.locator("#ada [data-remove-key]").click()
         expect(page.locator("#ada").get_by_label("Anthropic API key")).to_have_value("")

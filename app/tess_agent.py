@@ -143,7 +143,7 @@ def _ask(run: Run) -> tuple[str, Call | None]:
         run.messages.extend(content)
         return "", call
     key, info = ada.claude_access(run.model)
-    data = ada._anthropic_request(
+    data = ada.claude_request(
         key,
         {
             "model": run.model,
@@ -159,7 +159,12 @@ def _ask(run: Run) -> tuple[str, Call | None]:
         return "\n".join(c["text"] for c in content if c["type"] == "text"), None
     if data["stop_reason"] != "tool_use":
         raise ValueError
-    (c,) = [c for c in content if c["type"] == "tool_use"]
+    calls = [c for c in content if c["type"] == "tool_use"]
+    if len(calls) != 1:
+        raise tess_draft.DraftError(
+            "Claude didn’t return a single tool call. Ask for one action at a time."
+        )
+    c = calls[0]
     run.messages.append({"role": "assistant", "content": content})
     return "", Call(c["name"], c["input"], c["id"])
 
@@ -205,6 +210,10 @@ def _next(run: Run) -> dict[str, Any]:
     except tess_draft.DraftError:
         raise
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        if run.provider == "anthropic":
+            raise tess_draft.DraftError(
+                "Claude returned an invalid tool response. Try a simpler request."
+            ) from None
         raise tess_draft.DraftError(
             "Tess couldn’t use the provider’s tool response. Check the completed steps before retrying."
         ) from None
@@ -248,7 +257,14 @@ def resume(ticket: str, action: str) -> dict[str, Any]:
     if not call:
         if action != "next":
             raise tess_draft.DraftError("No action is waiting for approval.")
-        return _next(run)
+        try:
+            return _next(run)
+        except tess_draft.DraftError as exc:
+            if run.provider != "anthropic":
+                raise
+            raise tess_draft.DraftError(
+                f"{exc} Check the completed steps before retrying."
+            ) from None
     if action != ("read" if call.name in tess_tools.READS else "approve"):
         raise tess_draft.DraftError("Tess needs confirmation for this action.")
     result, image = tess_tools.run(call.name, call.args)
