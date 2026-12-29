@@ -97,7 +97,7 @@
   <script src="{{ url_for('static', filename='vendor/chart.umd.min.js') }}"></script>
   {{ server_mark.head_style(_si) }}
 </head>
-<body class="ed-body">
+<body class="ed-body"{% if chat_enabled %} data-tess-launcher{% endif %}>
   <h1 class="sr-only">Canvas editor</h1>
   {{ server_mark.strip(_si) }}
   {# Canvas (freeform) dashboard editor (issue #60). editor.js drives the

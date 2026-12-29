@@ -642,7 +642,7 @@
   :root[data-ui="paper"] .topbar {
     background: var(--t-surface);
     border-bottom: 1px solid var(--t-border);
-    padding-block: 8px;
+    padding: 5px max(12px, env(safe-area-inset-right)) 5px max(12px, env(safe-area-inset-left));
     min-height: 56px;
     box-sizing: border-box;
   }
@@ -709,10 +709,13 @@
    leaves the top bar: the charge list lives in the sheet and a low one
    is a chip. Desktop keeps the sidebar; the classic design is untouched. */
 @media (max-width: 900px) {
-  :root[data-ui="paper"] body.admin {
-    padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px));
-    /* The device page's save bar measures from this (settings.css). */
-    --dx-save-bar-offset: calc(64px + env(safe-area-inset-bottom, 0px));
+  :root[data-ui="paper"] body.admin:has(> .tabbar):not(:has(main.first-run)) {
+    --phone-nav-height: calc(64px + env(safe-area-inset-bottom, 0px));
+    --dx-save-bar-offset: var(--phone-nav-height);
+    padding-bottom: var(--phone-nav-height);
+  }
+  :root[data-ui="paper"]:has(.tabbar) {
+    scroll-padding-bottom: calc(72px + env(safe-area-inset-bottom, 0px));
   }
   :root[data-ui="paper"] .nav-toggle,
   :root[data-ui="paper"] .topbar > .topbar-batteries--topbar,
@@ -729,51 +732,66 @@
     bottom: 0;
     z-index: 510;
     display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-    height: calc(64px + env(safe-area-inset-bottom, 0px));
-    padding-bottom: env(safe-area-inset-bottom, 0px);
+    grid-template-columns: 1fr minmax(78px, 1fr) 1fr 1fr 1fr;
+    height: var(--phone-nav-height);
+    padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
     box-sizing: border-box;
     background: var(--t-surface);
     border-top: 1px solid var(--t-border);
   }
-  :root[data-ui="paper"] .tabbar > a,
-  :root[data-ui="paper"] .tabbar > button {
+  :root[data-ui="paper"] .tabbar > :is(a, button) {
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 4px;
+    gap: 3px;
     min-height: 44px;
+    min-width: 0;
     margin: 0;
     padding: 0;
     border: 0;
-    border-radius: 0;
     background: transparent;
     box-shadow: none;
     color: var(--t-fg-soft);
-    font: inherit;
-    font-size: 11px;
-    font-weight: 500;
-    line-height: 1;
+    font: 500 11px/1.2 var(--t-font);
     text-decoration: none;
     cursor: pointer;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
   }
-  :root[data-ui="paper"] .tabbar > a .ph,
-  :root[data-ui="paper"] .tabbar > a .ph-fill,
-  :root[data-ui="paper"] .tabbar > button .ph,
-  :root[data-ui="paper"] .tabbar > button .ph-fill {
+  :root[data-ui="paper"] .tabbar i {
+    display: grid;
+    place-items: center;
+    width: min(52px, 88%);
+    height: 29px;
+    border-radius: 10px;
     font-size: 22px;
     line-height: 1;
   }
-  :root[data-ui="paper"] .tabbar > .is-active,
+  :root[data-ui="paper"] body:not(.nav-open) .tabbar > .is-active,
   :root[data-ui="paper"] .tabbar > [aria-expanded="true"] {
-    color: var(--t-fg);
-    font-weight: 600;
+    color: var(--p-red);
+    font-weight: 700;
   }
-  :root[data-ui="paper"] .tabbar > a:focus-visible,
-  :root[data-ui="paper"] .tabbar > button:focus-visible {
-    outline: 0;
-    box-shadow: inset var(--t-ring);
+  :root[data-ui="paper"] body:not(.nav-open) .tabbar > .is-active i,
+  :root[data-ui="paper"] .tabbar > [aria-expanded="true"] i,
+  :root[data-ui="paper"] .tabbar > :active i {
+    background: var(--t-accent-soft);
+  }
+  :root[data-ui="paper"] .tabbar > :focus-visible {
+    outline: 2px solid var(--t-accent);
+    outline-offset: -3px;
+    border-radius: 10px;
+  }
+  :root[data-ui="paper"] .tabbar [aria-expanded="false"] .ph-x,
+  :root[data-ui="paper"] .tabbar [aria-expanded="true"] .ph-dots-three-outline {
+    display: none;
+  }
+  :root[data-ui="paper"] body:has(#ada-window:not([hidden])) .tabbar {
+    display: none;
+  }
+  :root[data-ui="paper"] :is(#job-tray, #agent-follow) {
+    bottom: calc(var(--phone-nav-height, 0px) + 12px);
   }
 
   /* More: the drawer rises as a sheet, stopping above the tab bar. */
@@ -783,17 +801,23 @@
     right: 0;
     bottom: 0;
     width: auto;
-    max-height: calc(100vh - 72px);
-    padding: 8px 8px calc(72px + env(safe-area-inset-bottom, 0px));
+    max-height: calc(100dvh - 64px);
+    padding: 12px 8px calc(var(--phone-nav-height, 0px) + 8px);
+    overscroll-behavior: contain;
+    visibility: hidden;
     border: 0;
     border-top: 1px solid var(--t-border-strong);
-    border-radius: 2px 2px 0 0;
+    border-radius: 18px 18px 0 0;
     box-shadow: none;
     transform: translateY(100%);
-    transition: transform 240ms var(--p-ease);
+    transition:
+      transform 200ms var(--p-ease),
+      visibility 0s 200ms;
   }
   :root[data-ui="paper"] body.nav-open .topnav {
+    visibility: visible;
     transform: translateY(0);
+    transition-delay: 0s;
   }
   /* The four tabbed places are not repeated in the sheet. */
   :root[data-ui="paper"] .topnav > a[data-tab] {
@@ -841,7 +865,9 @@
   :root[data-ui="paper"] .topbar-page-chips {
     display: flex;
     gap: 6px;
-    flex: none;
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow-x: auto;
   }
   :root[data-ui="paper"] .topbar-chip {
     display: inline-flex;
@@ -922,10 +948,10 @@
   /* Bars that stick to the bottom clear the tab bar. */
   :root[data-ui="paper"] .dxe-actionbar,
   :root[data-ui="paper"] .lu .lu-pending {
-    bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+    bottom: var(--phone-nav-height, 0px);
   }
   :root[data-ui="paper"] .dx-save-bar--page {
-    bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+    bottom: calc(var(--phone-nav-height, 0px) + 12px);
   }
 }
 @media (max-width: 900px) and (prefers-reduced-motion: reduce) {
