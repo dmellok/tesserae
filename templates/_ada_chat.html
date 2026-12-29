@@ -3,11 +3,11 @@
      data-options="{{ url_for('agent_page.ada_options') }}" data-tasks="{{ url_for('agent_page.ada_tasks') }}"
      data-preview="{{ url_for('pages.sketch_dashboard',save=false) }}"
      data-create="{{ url_for('pages.sketch_dashboard',save=true) }}">
-  <button type="button" id="ada-launch" aria-label="Chat with Agent" aria-expanded="false" aria-controls="ada-window">{{ current_cat(animate=true) }}</button>
+  <button type="button" id="ada-launch" aria-label="Chat with Tess" aria-expanded="false" aria-controls="ada-window">{{ current_cat(animate=true) }}</button>
   <section id="ada-window" role="dialog" aria-labelledby="ada-title" hidden>
     <header>
       {{ current_cat() }}
-      <div><strong id="ada-title" data-cat-name>Agent</strong><small id="ada-source">Local commands</small></div>
+      <div><strong id="ada-title" data-cat-name>Tess</strong><small id="ada-source">Local commands</small></div>
       <button type="button" id="ada-new" title="New chat" aria-label="New chat"><i class="ph ph-note-pencil" aria-hidden="true"></i></button>
       <button type="button" id="ada-config" aria-expanded="false" aria-controls="ada-config-panel" aria-label="Change companion or provider" title="Change companion or provider"><i class="ph ph-sliders-horizontal" aria-hidden="true"></i></button>
       <button type="button" id="ada-close" aria-label="Close chat"><i class="ph ph-x" aria-hidden="true"></i></button>

@@ -8,13 +8,13 @@ the current display size and leaves the open dashboard alone.
 
 ## Floating chat
 
-Choose **Enable chat** in the setup wizard’s **Assistant** step or on the **Agent** page. Chat starts off in every browser. You can use it independently of external MCP agents.
+Choose **Enable chat** in the setup wizard’s **Assistant** step or on the **Agent** page. Chat starts off in every browser. Connecting Claude, Codex or another app through MCP lets that app use Tesserae. It does not enable chat or provide a model for it.
 
-Choose **Agent** for a neutral voice, **Ada** for a warmer tone or **Tux** for concise replies. Open the floating button and try “Weather and clock”, followed by “Add my calendar”. The preview uses sample data. **Save new dashboard** creates a separate dashboard without assigning any displays. Open it to configure widgets or send it.
+**Tess** is the default companion. You can switch to **Ada** for a warmer tone or **Tux** for concise replies. Select **Open chat** and try “Weather and clock”, followed by “Add my calendar”. The preview uses sample data. **Save new dashboard** creates a separate dashboard without assigning any displays. Open it to configure widgets or send it.
 
 - **Local commands** match English widget names and layout instructions on your server.
-- **OpenAI** uses GPT-4.1 mini with the server’s OpenAI key or a separate chat key you can verify and save here. Other admins on the same server can use the saved key.
-- **Home Assistant AI Task** lets you choose a connected text task.
+- **OpenAI** uses GPT-4.1 mini. Use the server’s existing OpenAI key or enter a separate chat key and select **Verify and save**. Other admins on the same server can use the saved key.
+- **Home Assistant AI Task** lets you choose a text task from your connected Home Assistant instance.
 
 AI requests include your message, up to eight recent messages and replies, the draft, display dimensions and available widget names. Provider charges may apply. Keep credentials and private details out of chat. Switching companions keeps the draft. Switching providers, starting a new chat or leaving the page clears the conversation.
 

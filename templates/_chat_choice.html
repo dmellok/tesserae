@@ -1,8 +1,8 @@
 <section class="chat-choice" aria-labelledby="chat-choice-title">
   <div class="chat-switch">
     <div>
-      <h2 id="chat-choice-title">Floating chat</h2>
-      <p>{{ 'Chat is on in this browser. Change your companion or provider here or in chat.' if has_chat else 'Draft and refine dashboards without leaving the page. Chat starts with local commands. AI is optional.' }}</p>
+      <h2 id="chat-choice-title">Chat with <span data-cat-name>Tess</span></h2>
+      <p>{{ 'Chat is on in this browser. Choose a companion and how it answers.' if has_chat else 'Start with local commands. No account or API key needed. For AI replies, choose OpenAI or a Home Assistant AI Task.' }}</p>
     </div>
     <form action="{{ url_for('agent_page.chat_toggle') }}" method="post" data-chat-toggle>
       {% if request.blueprint == 'onboarding' %}<input type="hidden" name="wizard" value="1">{% endif %}

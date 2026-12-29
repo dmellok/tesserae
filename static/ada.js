@@ -36,7 +36,7 @@
     busy = false,
     options,
     tasks;
-  const name = () => ({ ada: "Ada", tux: "Tux", agent: "Agent" })[cat];
+  const name = () => ({ ada: "Ada", tux: "Tux", agent: "Tess" })[cat];
   const source = () =>
     provider === "local" ? "Local commands" : provider === "openai" ? "OpenAI" : "Home Assistant";
   async function request(key, body) {
@@ -125,7 +125,7 @@
         ? "Hi, I’m Ada. What would you like to see on your display?"
         : cat === "tux"
           ? "Tux here. What goes on the screen?"
-          : "What would you like on your dashboard?";
+          : "Hi, I’m Tess. What would you like on your dashboard?";
   }
   function updateSource() {
     el("source").textContent = source();
@@ -161,7 +161,7 @@
       get("provider").value = mode();
       get("privacy").textContent =
         provider === "local"
-          ? "Match widget names and change layouts on this server. No AI account needed."
+          ? "Try “Weather and clock”, then “Add a calendar”. Local commands run on this server without an AI account."
           : source() +
             " receives your messages, recent replies, widget names, display size and draft. Charges may apply. Switching providers clears this chat.";
       get("api").hidden = provider !== "openai";

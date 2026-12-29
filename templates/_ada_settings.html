@@ -2,9 +2,9 @@
 {% from "_agent_tile.html" import agent_tile %}
 <div class="ada-settings" data-ada-settings>
   <div class="ada-cats" role="group" aria-label="Chat companion">
-    {% for name,desc in [('Ada','Warm and curious'), ('Tux','Brief and dry'), ('Agent','Neutral')] %}
-    <button type="button" data-cat="{{ name|lower }}" aria-pressed="{{ 'true' if loop.last else 'false' }}">
-      {% if name == 'Agent' %}{{ agent_tile() }}{% else %}{{ cat(name|lower) }}{% endif %}<span><strong>{{ name }}</strong><small>{{ desc }}</small></span>
+    {% for key,name,desc in [('agent','Tess','Neutral'), ('ada','Ada','Warm and curious'), ('tux','Tux','Brief and dry')] %}
+    <button type="button" data-cat="{{ key }}" aria-pressed="{{ 'true' if loop.first else 'false' }}">
+      {% if key == 'agent' %}{{ agent_tile() }}{% else %}{{ cat(key) }}{% endif %}<span><strong>{{ name }}</strong><small>{{ desc }}</small></span>
       <i class="ph-bold ph-check" aria-hidden="true"></i>
     </button>
     {% endfor %}
@@ -16,7 +16,7 @@
       <option value="ha">Home Assistant AI Task</option>
     </select>
   </label>
-  <p data-privacy>Match widget names and change layouts on this server. No AI account needed.</p>
+  <p data-privacy>Try “Weather and clock”, then “Add a calendar”. Local commands run on this server without an AI account.</p>
   <div data-ha hidden>
     <label>AI Task<select data-task aria-label="AI Task"></select></label>
     <small data-task-help></small>

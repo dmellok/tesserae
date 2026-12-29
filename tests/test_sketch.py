@@ -154,6 +154,9 @@ OPTIONS = "/agent/ada/options"
 def test_companions_share_a_validated_draft_but_have_distinct_voices(app, ha):
     c = app.test_client()
     c.post("/agent/ada/toggle", data={"enabled": "1"})
+    assert "I’m Tess" in c.post(CHAT, json={"prompt": "Hi Tess"}).json["message"]
+    mcp = c.post(CHAT, json={"prompt": "Can I use MCP?"})
+    assert "external app" in mcp.json["message"] and mcp.json["spec"] is None
     one = c.post(CHAT, json={"prompt": "Clock and weather", "cat": "ada"})
     assert one.cache_control.no_store and "preview" in one.json["message"]
     assert one.json["spec"]["draft"]["widgets"] == ["clock_analog", "weather_now"]

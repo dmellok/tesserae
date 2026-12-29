@@ -1295,6 +1295,10 @@ def test_companion_draft_followup_and_save(server, pw, width):
         page.locator("[data-chat-toggle] button").click()
         tile = page.locator("#ada-launch .companion-agent")
         expect(tile).to_be_visible()
+        expect(page.locator("#ada-launch")).to_have_attribute("aria-label", "Chat with Tess")
+        choice = page.locator(".wizard [data-cat]").first
+        expect(choice).to_have_attribute("aria-pressed", "true")
+        expect(choice).to_contain_text("Tess")
         # Reduced motion should open on the face without starting the logo morph.
         expect(tile.locator(".agent-eyes path")).to_have_count(2)
         assert (
@@ -1315,7 +1319,7 @@ def test_companion_draft_followup_and_save(server, pw, width):
         expect(page.locator(".ada-assistant")).to_contain_text("Draft ready")
         page.locator("#ada-config").click()
         page.locator("#ada [data-cat=agent]").click()
-        expect(page.locator("#ada-title")).to_have_text("Agent")
+        expect(page.locator("#ada-title")).to_have_text("Tess")
         page.locator("#ada [data-cat=ada]").click()
         page.locator("#ada-return").click()
         entry.fill("add sunrise")
@@ -1395,6 +1399,9 @@ def test_companion_agent_expressions(server, pw):
         expect(tile.locator(".agent-gaze")).to_have_css("transform", "none")
         expect(tile.locator(".agent-eyes")).to_have_css("animation-name", "none")
         button.click()
+        expect(page.locator("#ada-title")).to_have_text("Tess")
+        expect(page.locator("#ada-greeting")).to_contain_text("I’m Tess")
+        expect(page.locator("#ada-source")).to_have_text("Local commands")
         face = page.locator("#ada-window header .companion-agent")
         entry = page.locator("#ada-input")
         entry.fill("Weather")

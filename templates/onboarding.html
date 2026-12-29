@@ -326,11 +326,11 @@
 
     {% elif step == 'agent' %}
     <h1>How would you like to build?</h1>
-    <p class="lede">You can use the editor on its own, or add either option below. Change these choices anytime on the Agent page.</p>
+    <p class="lede">Use either option, both, or just the editor. You can change these settings later on the Agent page.</p>
     {% include "_chat_choice.html" %}
     <details class="first-agent" {% if request.args.get('connect') or agent_token_state == 'shown' %}open{% endif %}>
-      <summary>Connect an external AI agent{% if agent_bridge.seen %} · Connected{% endif %}</summary>
-      <p class="field-help">Use Claude, Codex or another MCP client in its own app. Only connect agents you trust with your dashboards and displays.</p>
+      <summary>Connect an external AI agent via MCP{% if agent_bridge.seen %} · Connected{% endif %}</summary>
+      <p class="field-help">Keep chatting in Claude, Codex or another MCP client. This connection gives that app access to Tesserae. It doesn’t power the built-in chat. Only connect apps you trust.</p>
       <div data-agent-poll data-status-url="{{ url_for('agent_page.status') }}" data-state="{{ agent_state }}" data-seen="{{ 1 if agent_bridge.seen else 0 }}">
         {% include "partials/_agent_connect.html" %}
       </div>
@@ -343,7 +343,7 @@
     {# ---------- Dashboard ---------- #}
     {% elif step == 'dashboard' %}
     <h1>{{ 'Your dashboards' if pages else 'Your first dashboard' }}</h1>
-    {% if has_chat %}<button type="button" class="dx-btn" data-ada-open><i class="ph ph-chat-circle" aria-hidden="true"></i>Draft with <span data-cat-name>Agent</span></button>{% endif %}
+    {% if has_chat %}<button type="button" class="dx-btn" data-ada-open><i class="ph ph-chat-circle" aria-hidden="true"></i>Draft with <span data-cat-name>Tess</span></button>{% endif %}
     {% if pages %}
     <p class="lede">Choose a dashboard to edit or send, or finish setup now.</p>
     <ul class="wizard-pages">

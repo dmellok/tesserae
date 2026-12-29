@@ -147,9 +147,11 @@ def _local(chat: Chat, choices: dict[str, str]) -> tuple[str, sketch.Draft | Non
         )
     if re.search(r"\b(mcp|claude|codex|agent)\b", text):
         return (
-            "Open Agent, choose your app and follow its connection steps. Run the test prompt there. Keep your access token private.",
+            "MCP lets you use Tesserae from an external app. Open Agent, choose your app and run the test prompt there. To use AI in this chat, choose OpenAI or a Home Assistant AI Task in chat settings.",
             None,
         )
+    if re.fullmatch(r"(?:hi |hello )?tess[?!. ]*", text):
+        return "Hi, I’m Tess. Try “weather and clock”, then “add a calendar”.", None
     if re.search(r"\b(help|hello|hi|ada|tux|what can you do)\b", text) and not sketch.MATCH.search(
         text
     ):
@@ -181,11 +183,11 @@ def reply(body: Any) -> dict[str, Any]:
         voice = {
             "ada": "You are Ada, a warm, curious black cat. Offer a thoughtful suggestion when useful. ",
             "tux": "You are Tux, a laconic black cat. Use short, direct answers and occasional dry wit. ",
-            "agent": "You are the Tesserae assistant. Use a neutral, matter-of-fact tone. ",
+            "agent": "You are Tess, the built-in Tesserae assistant. Use a neutral, matter-of-fact tone. ",
         }[chat.cat]
         instructions = voice + (
             "You help with setup or propose an e-paper dashboard in Tesserae. Avoid cat puns. "
-            "Displays > USB setup pairs a board. Agent connects external agents via MCP. "
+            "Displays > USB setup pairs a board. MCP connects external apps to Tesserae. Built-in chat uses local commands, OpenAI or a Home Assistant AI Task independently of MCP. "
             "You cannot inspect settings, read live data, save, send, or change devices. Never ask for credentials. "
             "For dashboard requests return the full updated draft with 1-6 distinct available keys. "
             "Focus enlarges the first widget. Grid gives equal weight. Default to focus, bento, light. "
