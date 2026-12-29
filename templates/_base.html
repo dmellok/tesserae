@@ -674,7 +674,7 @@
     {% endfor %}
     <button type="button"{% if _tab == 'more' %} class="is-active"{% endif %} data-more-toggle
             aria-controls="primary-nav" aria-expanded="false" aria-haspopup="true">
-      <i class="{{ 'ph-fill' if _tab == 'more' else 'ph' }} ph-dots-three-outline" aria-hidden="true"></i><span>More</span>
+      <i class="{{ 'ph-fill' if _tab == 'more' else 'ph' }} ph-dots-three-outline" aria-hidden="true"></i><i class="ph ph-x" aria-hidden="true"></i><span>More</span>
     </button>
   </nav>
   {% endif %}
@@ -774,6 +774,7 @@
         if (more) more.setAttribute('aria-expanded', open ? 'true' : 'false');
         scrim.hidden = !open;
       }
+      window.matchMedia('(max-width: 900px)').addEventListener('change', () => setOpen(false));
       function toggle(e) {
         e.stopPropagation();
         setOpen(!document.body.classList.contains('nav-open'));
@@ -784,7 +785,7 @@
       document.addEventListener('keydown', (e) => {
         if (e.key !== 'Escape' || !document.body.classList.contains('nav-open')) return;
         setOpen(false);
-        (more && more.offsetParent ? more : btn).focus();
+        (more && more.getClientRects().length ? more : btn).focus({preventScroll: true});
       });
       nav.addEventListener('click', (e) => {
         // Close after navigating, but theme toggle / dropdown summaries

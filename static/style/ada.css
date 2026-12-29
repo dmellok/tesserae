@@ -13,104 +13,144 @@
   transform-box: fill-box;
   transform-origin: center;
 }
+.agent-head,
+.tess-pose,
 .tess-cat {
-  display: none;
+  transform-origin: center;
 }
-:root[data-tess-cat] .tess-cat {
-  display: block;
+.tess-cat,
+.tess-whiskers {
+  visibility: hidden;
+  transform: scale(0.52);
+}
+:root[data-tess-cat] :is(.tess-cat, .tess-whiskers) {
+  visibility: visible;
+  transform: scale(1);
+}
+:root[data-tess-cat] .agent-eyes path {
+  fill: #ff5545;
+}
+.tess-whiskers {
+  transform-origin: center;
+  transform-box: fill-box;
 }
 :root[data-tess-cat] .agent-head {
-  transform-origin: 128px 128px;
-  transform: translate(-14px, 6px) scale(0.86);
+  transform: translateY(7px) scale(0.97);
 }
-.tess-tail {
-  transform-origin: 187px 215px;
+.tess-ear-left {
+  transform-box: fill-box;
+  transform-origin: 38% 72%;
+}
+.tess-ear-right {
+  transform-box: fill-box;
+  transform-origin: 62% 72%;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .tess-tail {
-    animation: tess-sway 3.6s ease-in-out infinite;
+  .agent-head,
+  .tess-pose,
+  .tess-ear-left,
+  .tess-ear-right {
+    transition: transform 280ms cubic-bezier(0.2, 0.85, 0.35, 1.25);
   }
-  :is(
+  :is(.tess-cat, .tess-whiskers) {
+    transition:
+      transform 260ms ease-in,
+      visibility 0s 260ms;
+  }
+  :root[data-tess-cat] :is(.tess-cat, .tess-whiskers) {
+    transition: transform 400ms cubic-bezier(0.22, 1.35, 0.36, 1);
+  }
+  :root[data-tess-cat] .companion-agent {
+    --ear-fold: 0deg;
+    --ear-height: 1;
+    --tilt: 0deg;
+    --nod: 0px;
+  }
+  :root[data-tess-cat] .tess-pose {
+    transform: translateY(var(--nod)) rotate(var(--tilt));
+  }
+  .tess-ear-left {
+    transform: rotate(calc(-1 * var(--ear-fold, 0deg))) scaleY(var(--ear-height, 1));
+  }
+  .tess-ear-right {
+    transform: rotate(var(--right-fold, var(--ear-fold, 0deg))) scaleY(var(--ear-height, 1));
+  }
+  :root[data-tess-cat]
+    :is(
       [data-expression="curious"],
-      [data-expression="attentive"],
-      [data-expression="thinking"],
-      [data-expression="suspicious"],
-      [data-expression="confused"]
-    )
-    .tess-tail {
-    animation: tess-flick 1.8s ease-in-out infinite;
-  }
-  :is(
-      [data-expression="excited"],
-      [data-expression="laughing"],
-      [data-expression="happy"],
-      [data-expression="surprised"],
-      [data-expression="proud"],
+      [data-expression="confused"],
       [data-expression="wink"],
-      [data-expression="angry"],
-      [data-expression="scared"]
-    )
-    .tess-tail {
-    animation: tess-flick 670ms ease-in-out infinite;
+      [data-expression="suspicious"]
+    ) {
+    --tilt: -7deg;
+    --ear-height: 1.08;
+    --right-fold: 25deg;
   }
-  :is(
+  :root[data-tess-cat]
+    :is(
+      [data-expression="attentive"],
+      [data-expression="surprised"],
+      [data-expression="excited"],
+      [data-expression="proud"]
+    ) {
+    --ear-height: 1.2;
+    --ear-fold: -7deg;
+    --nod: -5px;
+  }
+  :root[data-tess-cat]
+    :is(
       [data-expression="sleepy"],
       [data-expression="sad"],
       [data-expression="shy"],
       [data-expression="unimpressed"]
-    )
-    .tess-tail {
-    animation: tess-droop 5s ease-in-out infinite;
+    ) {
+    --ear-height: 0.8;
+    --ear-fold: 33deg;
+    --tilt: 6deg;
+    --nod: 10px;
+  }
+  :root[data-tess-cat] :is([data-expression="angry"], [data-expression="scared"]) {
+    --ear-height: 0.92;
+    --ear-fold: 47deg;
+  }
+  :root[data-tess-cat] :is([data-expression="happy"], [data-expression="laughing"]) .tess-pose {
+    animation: agent-hop 470ms ease-out;
   }
 }
-@keyframes tess-sway {
-  0%,
-  100% {
-    transform: rotate(-4deg) scale(1, 1.04);
-  }
-  46% {
-    transform: rotate(12deg) scale(0.95, 0.88);
-  }
-  69% {
-    transform: rotate(2deg);
-  }
-  78% {
-    transform: rotate(5deg);
-  }
-}
-@keyframes tess-flick {
-  0%,
-  100% {
-    transform: rotate(-5deg) scale(1.04, 1.08);
-  }
-  48% {
-    transform: rotate(14deg) scale(0.95, 0.85);
-  }
-}
-@keyframes tess-droop {
-  0%,
-  100% {
-    transform: rotate(24deg) scale(0.87, 0.68);
-  }
-  50% {
-    transform: rotate(17deg) scale(0.92, 0.78);
-  }
-}
-/* Rotate just the eyes around the centre of the sphere. */
+/* Rotate around the same centre. Eyes travel farther than the ears. */
 .agent-gaze {
-  transform-origin: 128px 128px;
-  --turn: perspective(500px) translateZ(-80px);
+  --depth: 80px;
+  --follow: 1;
+}
+:root[data-tess-cat] .agent-gaze {
+  --depth: 51px;
+  --follow: 0.85;
+}
+.tess-ears {
+  --depth: 36px;
+  --follow: 0.6;
+}
+:is(.agent-gaze, .tess-ears) {
+  transform-origin: center;
+  --turn: perspective(500px) translateZ(calc(-1 * var(--depth)));
+}
+/* Orthographic turns keep the whisker tips inside the face at any angle. */
+:root[data-tess-cat] :is(.agent-gaze, .tess-ears) {
+  --turn: translateZ(calc(-1 * var(--depth)));
 }
 @media (prefers-reduced-motion: no-preference) {
-  .agent-gaze {
+  :is(.agent-gaze, .tess-ears) {
     transition: transform 180ms ease-out;
   }
-  #ada-launch:not([data-tracking]) .companion-agent:not([data-expression="sleepy"]) .agent-gaze {
+  #ada-launch:not([data-tracking])
+    .companion-agent:not([data-expression="sleepy"])
+    :is(.agent-gaze, .tess-ears) {
     animation: agent-idle 8s ease-in-out 0.4s infinite;
   }
-  #ada-launch[data-tracking] .agent-gaze {
-    transform: var(--turn) rotateZ(var(--roll)) rotateY(var(--yaw)) rotateX(var(--pitch))
-      translateZ(80px);
+  #ada-launch[data-tracking] :is(.agent-gaze, .tess-ears) {
+    transform: var(--turn) rotateZ(calc(var(--roll) * var(--follow)))
+      rotateY(calc(var(--yaw) * var(--follow))) rotateX(calc(var(--pitch) * var(--follow)))
+      translateZ(var(--depth));
   }
   #ada-launch .agent-eyes path {
     transition: transform 180ms ease-out;
@@ -121,19 +161,20 @@
   #ada-launch[data-tracking] .agent-eyes path:last-child {
     transform: scaleX(min(1, calc(1 - var(--foreshorten))));
   }
-  :is(#ada-launch, #ada header) .companion-agent:not([data-squint]) .agent-eyes {
+  :is(#ada-launch, #ada header, .tess-appearance) .companion-agent:not([data-squint]) .agent-eyes {
     animation: agent-blink 9s infinite;
   }
-  .companion-agent[data-expression="curious"] .agent-gaze {
-    transform: var(--turn) rotateZ(-9deg) rotateY(16deg) rotateX(-14deg) translateZ(80px);
+  .companion-agent[data-expression="curious"] :is(.agent-gaze, .tess-ears) {
+    transform: var(--turn) rotateZ(calc(-9deg * var(--follow))) rotateY(calc(16deg * var(--follow)))
+      rotateX(calc(-14deg * var(--follow))) translateZ(var(--depth));
   }
-  .companion-agent[data-expression="thinking"] .agent-gaze {
+  .companion-agent[data-expression="thinking"] :is(.agent-gaze, .tess-ears) {
     animation: agent-look 2.4s ease-in-out infinite;
   }
-  .companion-agent[data-expression="sad"] .agent-gaze {
-    transform: var(--turn) rotateX(-12deg) translateZ(80px);
+  .companion-agent[data-expression="sad"] :is(.agent-gaze, .tess-ears) {
+    transform: var(--turn) rotateX(calc(-12deg * var(--follow))) translateZ(var(--depth));
   }
-  .companion-agent[data-expression="happy"] .agent-eyes {
+  :root:not([data-tess-cat]) .companion-agent[data-expression="happy"] .agent-eyes {
     animation: agent-hop 470ms ease-out;
   }
 }
@@ -163,15 +204,19 @@
   48%,
   71%,
   100% {
-    transform: var(--turn) rotateZ(0deg) rotateY(0deg) rotateX(0deg) translateZ(80px);
+    transform: var(--turn) rotateZ(0deg) rotateY(0deg) rotateX(0deg) translateZ(var(--depth));
   }
   27%,
   39% {
-    transform: var(--turn) rotateZ(14deg) rotateY(-33deg) rotateX(18deg) translateZ(80px);
+    transform: var(--turn) rotateZ(calc(14deg * var(--follow)))
+      rotateY(calc(-33deg * var(--follow))) rotateX(calc(18deg * var(--follow)))
+      translateZ(var(--depth));
   }
   79%,
   87% {
-    transform: var(--turn) rotateZ(-10deg) rotateY(26deg) rotateX(9deg) translateZ(80px);
+    transform: var(--turn) rotateZ(calc(-10deg * var(--follow)))
+      rotateY(calc(26deg * var(--follow))) rotateX(calc(9deg * var(--follow)))
+      translateZ(var(--depth));
   }
 }
 @keyframes agent-look {
@@ -179,11 +224,15 @@
   12%,
   88%,
   100% {
-    transform: var(--turn) rotateZ(13deg) rotateY(-29deg) rotateX(22deg) translateZ(80px);
+    transform: var(--turn) rotateZ(calc(13deg * var(--follow)))
+      rotateY(calc(-29deg * var(--follow))) rotateX(calc(22deg * var(--follow)))
+      translateZ(var(--depth));
   }
   38%,
   62% {
-    transform: var(--turn) rotateZ(-13deg) rotateY(29deg) rotateX(22deg) translateZ(80px);
+    transform: var(--turn) rotateZ(calc(-13deg * var(--follow)))
+      rotateY(calc(29deg * var(--follow))) rotateX(calc(22deg * var(--follow)))
+      translateZ(var(--depth));
   }
 }
 @keyframes agent-hop {
@@ -491,29 +540,28 @@ body:has(#job-tray:not([hidden]), #agent-follow.is-up) #ada #ada-launch {
   min-width: 0;
   margin: 16px 0;
 }
-.ada-settings {
-  container-type: inline-size;
-}
 .tess-appearance {
   display: grid;
-  grid-template-columns: 68px minmax(0, 1fr) auto;
-  gap: 12px 18px;
+  grid-template-columns: 56px minmax(0, 1fr);
+  gap: 12px;
   align-items: center;
   background: var(--t-surface-soft);
   border-radius: 14px;
   padding: 14px;
 }
 .tess-appearance .companion-agent {
-  width: 68px;
-  height: 68px;
+  width: 56px;
+  height: 56px;
 }
 :is(#ada, .chat-choice) .tess-appearance button {
   justify-content: space-between;
   gap: 10px;
   font-weight: 600;
-  min-height: 36px;
+  min-height: 44px;
+  text-align: left;
 }
 .tess-switch {
+  flex: none;
   width: 36px;
   height: 22px;
   padding: 3px;
@@ -533,13 +581,6 @@ body:has(#job-tray:not([hidden]), #agent-follow.is-up) #ada #ada-launch {
 }
 [aria-checked="true"] .tess-switch::before {
   transform: translateX(14px);
-}
-@container (max-width: 500px) {
-  :is(#ada, .chat-choice) .tess-appearance button {
-    grid-column: 1/-1;
-    border-top: 1px solid var(--t-border);
-    padding-top: 12px;
-  }
 }
 #ada .ada-settings {
   margin: 0 0 14px;
@@ -595,21 +636,122 @@ body:has(#job-tray:not([hidden]), #agent-follow.is-up) #ada #ada-launch {
   text-decoration: underline;
 }
 @media (max-width: 900px) {
+  .topbar > #ada-launch:not([hidden]) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    margin: 0 0 0 auto;
+    padding: 0;
+    width: 44px;
+    height: 44px;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    box-shadow: none;
+    cursor: pointer;
+  }
+  .topbar > #ada-launch[hidden] {
+    display: none;
+  }
   #ada #ada-launch {
     right: 14px;
-    bottom: calc(80px + env(safe-area-inset-bottom));
+    bottom: calc(14px + env(safe-area-inset-bottom));
     width: 58px;
     height: 58px;
   }
-}
-@media (max-width: 540px) {
   #ada-window {
-    inset: auto 8px calc(8px + env(safe-area-inset-bottom));
-    width: auto;
-    height: min(640px, calc(100dvh - 24px - env(safe-area-inset-bottom)));
+    z-index: 520;
+    container: tess-chat / size;
+    bottom: calc(var(--chat-bottom, 0px) + 8px);
+    right: max(12px, env(safe-area-inset-right));
+    height: min(620px, calc(var(--chat-height, 100dvh) - 16px));
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  #ada header {
+    padding: 8px 10px;
+    gap: 4px;
+  }
+  #ada header button {
+    flex: none;
+    width: 44px;
+    height: 44px;
+  }
+  #ada header > div {
+    min-width: 0;
+  }
+  #ada #ada-source {
+    display: block;
+    font-size: clamp(11px, 3vw, 12px);
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+  }
+  #ada #ada-input,
+  #ada .ada-settings :is(input, select) {
+    font-size: 16px;
+  }
+  #ada-compose {
+    padding: 6px;
+    align-items: center;
   }
   #ada #ada-input {
-    font-size: 16px;
+    padding: 4px 8px;
+    min-height: 42px;
+    line-height: 1.3;
+  }
+  #ada #ada-compose button {
+    width: 44px;
+    height: 44px;
+  }
+  #ada #ada-disclosure {
+    flex: none;
+    padding: 7px 16px 10px;
+    text-wrap: balance;
+  }
+  #ada-approval {
+    max-height: 50%;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    flex-shrink: 0;
+  }
+  #ada [data-suggest] {
+    min-height: 46px;
+    align-items: center;
+    text-align: left;
+    font-size: 14px;
+  }
+}
+@media (max-width: 540px) {
+  body:has(> #ada > #ada-window:not([hidden])) {
+    overflow: hidden;
+  }
+  #ada-window {
+    left: 0;
+    right: 0;
+    bottom: var(--chat-bottom, 0px);
+    width: auto;
+    height: var(--chat-height, 100dvh);
+    padding-top: env(safe-area-inset-top);
+    border-radius: 0;
+    border: 0;
+    box-shadow: none;
+  }
+  #ada-thread:has(#ada-intro:not([hidden])) {
+    display: flex;
+    flex-direction: column;
+  }
+  #ada-intro {
+    margin-block: auto;
+    padding-bottom: clamp(10px, 10dvh, 92px);
+  }
+  #ada #ada-greeting {
+    font: 800 clamp(21px, 6vw, 25px)/1.25 var(--cx-title, var(--t-font));
+    text-wrap: balance;
+  }
+  #ada [data-suggest] {
+    justify-content: flex-start;
+    width: 100%;
+    padding: 12px 14px;
   }
 }
 :is(#ada, .chat-choice) .ada-settings :is(select, input) {
@@ -764,10 +906,41 @@ html:has(#ada-surface[open]) {
     height: min(620px, calc(100dvh - 76px));
   }
 }
-@media (max-width: 900px) {
+@media (max-width: 900px) and (orientation: portrait) {
   :is(#ada-surface, .ed-body) #ada-window:not(:has(#ada-config-panel:not([hidden]))) {
-    bottom: calc(8px + env(safe-area-inset-bottom));
-    height: min(54dvh, 464px);
+    height: min(clamp(348px, 54dvh, 464px), var(--chat-height, 100dvh));
+    border-radius: 18px 18px 0 0;
+    border: 1px solid var(--t-border);
+    padding-top: 0;
+    box-shadow: 0 -4px 18px #121a1612;
+  }
+}
+@media (max-width: 900px) {
+  :is(#ada-surface, .ed-body) #ada #ada-launch {
+    width: 46px;
+    height: 46px;
+    right: calc(8px + env(safe-area-inset-right));
+    bottom: calc(9px + env(safe-area-inset-bottom));
+    filter: none;
+  }
+}
+
+/* In landscape, let the editor re-fit the artboard alongside the chat. */
+@media (min-width: 541px) and (max-width: 900px) and (orientation: landscape) {
+  :is(.ed-body, #ada-surface) {
+    --tess-side: min(46vw, 395px);
+  }
+  :is(.ed-body, #ada-surface) #ada-window {
+    right: 0;
+    bottom: var(--chat-bottom, 0px);
+    width: var(--tess-side);
+    height: var(--chat-height, 100dvh);
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .ed-body:has(> #ada #ada-window:not([hidden])) > .ed,
+  #ada-surface:has(#ada-window:not([hidden])) #ada-canvas {
+    width: calc(100% - var(--tess-side));
   }
 }
 
@@ -917,8 +1090,47 @@ html:has(#ada-surface[open]) {
     font-size: 11.5px;
   }
 }
-@media (max-width: 900px) {
-  :is(#ada-surface, .ed-body) #ada #ada-launch {
-    bottom: calc(68px + env(safe-area-inset-bottom));
+
+/* Keep conversations usable in the space left by a landscape keyboard. */
+@container tess-chat (height < 380px) {
+  #ada header {
+    padding-block: 2px;
+  }
+  #ada-intro {
+    padding: 0;
+  }
+  #ada #ada-greeting {
+    font-size: 16px;
+    margin-bottom: 10px;
+  }
+  #ada-thread {
+    padding: 10px 14px;
+  }
+  #ada #ada-disclosure {
+    padding-block: 4px;
+  }
+}
+@container tess-chat (height < 290px) {
+  #ada-conversation {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  #ada-thread {
+    flex: 1 0 44px;
+    padding-block: 4px;
+  }
+  #ada #ada-compose {
+    position: sticky;
+    bottom: 0;
+    background: var(--t-surface);
+    padding: 0 4px;
+  }
+  #ada #ada-disclosure {
+    padding: 3px 8px;
+    line-height: 1.2;
+  }
+  #ada #ada-input {
+    height: 40px;
+    min-height: 0;
   }
 }

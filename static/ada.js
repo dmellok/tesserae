@@ -146,11 +146,64 @@
   const avatar = launcher.querySelector(".companion-agent");
   const portrait = panel.querySelector("header .companion-agent");
   const motion = matchMedia("(prefers-reduced-motion: no-preference)");
+  // Give the visible settings sample a few natural reactions, independent
+  // of the chat's state. Hidden samples and reduced motion need no timer.
+  const samples = new Set();
+  const poses = ["attentive", "curious", "happy", "thinking", "wink", "sleepy"];
+  let sampleIndex = 0,
+    sampleTimer;
+  function cycleSamples() {
+    clearTimeout(sampleTimer);
+    const active = motion.matches && !document.hidden && samples.size;
+    for (const sample of samples) express(sample, active ? poses[sampleIndex] : "neutral");
+    if (active)
+      sampleTimer = setTimeout(() => {
+        sampleIndex = (sampleIndex + 1) % poses.length;
+        cycleSamples();
+      }, 3200);
+  }
+  if ("IntersectionObserver" in window) {
+    const observer = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        if (entry.isIntersecting) samples.add(entry.target);
+        else samples.delete(entry.target);
+      }
+      cycleSamples();
+    });
+    for (const box of settings) observer.observe(box.querySelector(".companion-agent"));
+    document.addEventListener("visibilitychange", cycleSamples);
+    motion.addEventListener("change", cycleSamples);
+  }
+
+  let settleTimer;
+  function react(mood) {
+    clearTimeout(settleTimer);
+    express(portrait, mood);
+    if (!busy && motion.matches && !panel.hidden) {
+      settleTimer = setTimeout(() => {
+        if (!panel.hidden && !busy && motion.matches) express(portrait, "neutral");
+      }, 3500);
+    }
+  }
   let gazeFrame, restTimer, introTimer, sleepTimer;
-  function napLater() {
+  // A couple of short glances before settling down. Pointer movement,
+  // opening chat and reduced motion all interrupt the same idle sequence.
+  const idle = [
+    [8100, "curious"],
+    [1500, "neutral"],
+    [13300, "wink"],
+    [650, "neutral"],
+    [17600, "unimpressed"],
+    [3850, "sleepy"],
+  ];
+  function napLater(index = 0) {
     clearTimeout(sleepTimer);
-    if (!launcher.hidden && motion.matches)
-      sleepTimer = setTimeout(() => express(avatar, "sleepy"), 45000);
+    if (!idle[index] || launcher.hidden || !motion.matches) return;
+    const [delay, mood] = idle[index];
+    sleepTimer = setTimeout(() => {
+      express(avatar, mood);
+      napLater(index + 1);
+    }, delay);
   }
   let pointer;
   function rest() {
@@ -192,13 +245,14 @@
     clearTimeout(introTimer);
     introTimer = null;
     const enabled = motion.matches;
+    const intro = enabled && !launcher.closest(".topbar");
     window.removeEventListener("pointermove", follow);
     if (enabled) window.addEventListener("pointermove", follow, { passive: true });
     launcher.querySelectorAll(".companion-agent [begin]").forEach((part) => {
-      if (!enabled) part.endElement?.();
+      if (!intro) part.endElement?.();
       else if (!launcher.hidden) part.beginElement?.();
     });
-    if (enabled && !launcher.hidden) {
+    if (intro && !launcher.hidden) {
       // Keep the two tiles aligned until they finish becoming eyes.
       introTimer = setTimeout(() => {
         introTimer = null;
@@ -273,7 +327,7 @@
     toolPrompt = "";
     el("setup-tools").hidden = true;
     setAuto(false);
-    express(portrait, "neutral");
+    react("neutral");
     history = [];
     spec = null;
     log.replaceChildren();
@@ -412,14 +466,11 @@
   }
   for (const box of settings) {
     const get = (k) => box.querySelector("[data-" + k + "]");
-    const picker = get("expression-picker");
-    for (const mood of Object.keys(expressions))
-      picker.add(new Option(mood[0].toUpperCase() + mood.slice(1), mood));
-    picker.onchange = () => express(box.querySelector(".companion-agent"), picker.value);
     get("tess-cat-toggle").onclick = () => {
       const on = !document.documentElement.hasAttribute("data-tess-cat");
       catLook(on);
       write("cat-look", on ? "1" : "0");
+      if (motion.matches) express(box.querySelector(".companion-agent"), on ? "happy" : "wink");
     };
     get("provider").onchange = (e) => {
       selectProvider(e.target.value);
@@ -511,6 +562,42 @@
     ?.addEventListener("submit", () => write("provider", ""));
   if (direct() && settings.every((box) => panel.contains(box)))
     load(panel.querySelector("[data-ada-settings]"));
+  // In the Paper shell, give Tess a place in the header instead of
+  // floating over card actions. Canvas and setup have their own layouts.
+  const mobile = matchMedia("(max-width: 900px)");
+  const surface = el("surface");
+  const topbar =
+    document.querySelector(".tabbar") &&
+    !document.querySelector("main.first-run") &&
+    document.querySelector("body > .topbar");
+  if (topbar) {
+    const placeLauncher = () => {
+      const target = mobile.matches && !surface.open ? topbar : root;
+      if (launcher.parentElement === target) return;
+      if (target === topbar) topbar.append(launcher);
+      else root.prepend(launcher);
+    };
+    placeLauncher();
+    mobile.addEventListener("change", placeLauncher);
+    new MutationObserver(placeLauncher).observe(surface, { attributeFilter: ["open"] });
+  }
+
+  // A software keyboard can shrink and pan the visual viewport while
+  // leaving the layout viewport (and 100dvh) unchanged.
+  const viewport = window.visualViewport;
+  function sizeChat() {
+    if (!viewport || panel.hidden || !mobile.matches || viewport.scale !== 1) {
+      panel.style.removeProperty("--chat-height");
+      panel.style.removeProperty("--chat-bottom");
+      return;
+    }
+    const bottom = Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop);
+    panel.style.setProperty("--chat-height", viewport.height + "px");
+    panel.style.setProperty("--chat-bottom", bottom + "px");
+  }
+  viewport?.addEventListener("resize", sizeChat);
+  viewport?.addEventListener("scroll", sizeChat);
+  mobile.addEventListener("change", sizeChat);
   catLook(read("cat-look") === "1");
   animateAgent();
   updateSource();
@@ -522,10 +609,11 @@
     if (open) {
       const box = panel.querySelector("[data-ada-settings]");
       load(box);
-      box.querySelector(needsSetup() ? "[data-provider]" : "[data-expression-picker]").focus();
+      box.querySelector(needsSetup() ? "[data-provider]" : "[data-tess-cat-toggle]").focus();
     } else {
       panel.querySelector("[data-key-form]").reset();
-      input.focus();
+      if (mobile.matches) el("close").focus({ preventScroll: true });
+      else input.focus();
     }
   }
   let opener;
@@ -533,15 +621,18 @@
     opener = button;
     launcher.hidden = true;
     rest();
-    if (!busy && !input.value && !log.children.length) express(portrait, "attentive");
     launcher.setAttribute("aria-expanded", "true");
     panel.hidden = false;
+    if (!busy) react(input.value ? "curious" : "attentive");
+    sizeChat();
     configure(needsSetup());
     fit();
   }
   function close() {
     setAuto(false);
     panel.hidden = true;
+    clearTimeout(settleTimer);
+    sizeChat();
     launcher.hidden = false;
     napLater();
     launcher.setAttribute("aria-expanded", "false");
@@ -591,11 +682,15 @@
     if (text.endsWith("!")) mood = "excited";
     if (/[😂🤣]$/u.test(text)) mood = "laughing";
     if (/❤️?$/u.test(text)) mood = "shy";
-    express(portrait, mood);
+    if (/🤨$/u.test(text)) mood = "suspicious";
+    if (/😒$/u.test(text)) mood = "unimpressed";
+    if (/😱$/u.test(text)) mood = "scared";
+    if (/[😠😡]$/u.test(text)) mood = "angry";
+    react(mood);
   });
   function pending(value, status = "", mood = "thinking") {
-    express(portrait, mood);
     busy = value;
+    react(mood);
     root.toggleAttribute("data-working", busy);
     for (const item of [el("config"), el("new"), el("save"), el("compose").querySelector("button")])
       item.disabled = value;
@@ -740,10 +835,11 @@
     line("user", prompt);
     pending(true, "Tess is thinking…");
     let status = "";
-    let failed = false;
+    let outcome = "happy";
     try {
       const data = await runTools(await request("chat", params));
       if (data.cancelled) {
+        outcome = "neutral";
         status = data.message;
         return;
       }
@@ -778,12 +874,12 @@
         ].slice(-8);
       line("assistant", data.message);
     } catch (error) {
-      failed = true;
+      outcome = "sad";
       status = error.message;
       if (params.tools) setAuto(false);
       if (!params.tools && !input.value) input.value = prompt;
     } finally {
-      pending(false, status, failed ? "sad" : "happy");
+      pending(false, status, outcome);
       // Long answers should start at their heading, not the last line of a diagram.
       const answer = log.lastElementChild;
       if (

@@ -1286,6 +1286,8 @@ def test_companion_draft_followup_and_save(server, pw, width, monkeypatch):
         switch = page.locator(".wizard [data-tess-cat-toggle]")
         expect(switch).to_have_attribute("aria-checked", "false")
         expect(tile.locator(".tess-cat")).to_be_hidden()
+        expect(tile.locator(".tess-whiskers")).to_be_hidden()
+        expect(tile.locator(".tess-mouth")).to_have_count(0)
         # Reduced motion should open on the face without starting the logo morph.
         expect(tile.locator(".agent-eyes path")).to_have_count(2)
         assert (
@@ -1295,8 +1297,9 @@ def test_companion_draft_followup_and_save(server, pw, width, monkeypatch):
         expect(tile.locator(".agent-gaze")).to_have_css("animation-name", "none")
         assert tile.evaluate("svg => getComputedStyle(svg).padding") == "0px"
         switch.click()
-        expect(tile.locator(".tess-tail")).to_be_visible()
-        expect(tile.locator(".tess-tail")).to_have_css("animation-name", "none")
+        expect(tile.locator(".tess-ears")).to_be_visible()
+        expect(tile.locator(".tess-ears")).to_have_css("animation-name", "none")
+        expect(tile.locator(".tess-tail")).to_have_count(0)
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         page.locator(".wizard [data-ada-open]").click()
         expect(page.locator("#ada-title")).to_have_text("Tess")
@@ -1359,11 +1362,13 @@ def test_companion_draft_followup_and_save(server, pw, width, monkeypatch):
         page.keyboard.press("Escape")
         page.goto(base + "/displays")
         expect(page.locator("#ada-launch")).to_have_attribute("aria-label", "Chat with Tess")
-        expect(tile.locator(".tess-tail")).to_be_visible()
+        expect(tile.locator(".tess-ears")).to_be_visible()
         page.locator("#ada-launch").click()
         page.locator("#ada-config").click()
         page.locator("#ada [data-tess-cat-toggle]").click()
         expect(page.locator("#ada header .tess-cat")).to_be_hidden()
+        expect(tile.locator(".tess-whiskers")).to_be_hidden()
+        expect(tile.locator(".agent-eyes path").first).to_have_css("fill", "rgb(255, 253, 248)")
     finally:
         browser.close()
 
@@ -1384,9 +1389,12 @@ def test_companion_agent_expressions(server, pw, monkeypatch):
         tile = page.locator("#ada-launch .companion-agent")
         expect(tile).to_be_visible()
         # Sample the real morph without relying on wall-clock frame timing.
-        frames = tile.evaluate("""svg => {
+        start = tile.evaluate("""svg => {
           svg.pauseAnimations();
-          const start = svg.querySelector("animate").getStartTime();
+          return svg.querySelector("animate").getStartTime();
+        }""")
+        frames = tile.evaluate(
+            """(svg, start) => {
           return [0, 1.3, 3.1].map(t => {
             svg.setCurrentTime(start + t);
             const outline = svg.querySelector(".agent-shell");
@@ -1396,7 +1404,9 @@ def test_companion_agent_expressions(server, pw, monkeypatch):
                     box.x + box.width / 2 - (view.x + view.width / 2),
                     box.y + box.height / 2 - (view.y + view.height / 2)];
           });
-        }""")
+        }""",
+            start,
+        )
         assert [frame[0] for frame in frames] == [256, 316, 316]
         assert [frame[1] for frame in frames] == [72, 128, 128]
         for _, _, dx, dy in frames:
@@ -1414,19 +1424,37 @@ def test_companion_agent_expressions(server, pw, monkeypatch):
           return turn.m41 < -10 && turn.m42 < -5;
         }""")
         page.locator(".wizard [data-tess-cat-toggle]").click()
-        picker = page.locator(".wizard [data-expression-picker]")
+        expect(page.locator("[data-expression-picker]")).to_have_count(0)
         preview = page.locator(".wizard .tess-appearance svg")
-        expect(picker.locator("option")).to_have_count(18)
-        for mood in picker.locator("option").evaluate_all("opts => opts.map(o => o.value)"):
-            picker.select_option(mood)
-            expect(preview).to_have_attribute("data-expression", mood)
-            expect(preview.locator(".agent-gaze path:visible")).to_have_count(2)
-        expect(preview.locator(".tess-tail")).to_have_css("animation-name", "tess-flick")
-        picker.select_option("sleepy")
-        expect(preview.locator(".tess-tail")).to_have_css("animation-name", "tess-droop")
+        for cat in (preview, tile):
+            expect(cat.locator(".tess-mouth, .tess-tail")).to_have_count(0)
+            expect(cat.locator(".tess-ears path:visible")).to_have_count(2)
+            expect(cat.locator(".agent-gaze .tess-whiskers")).to_be_visible()
+            expect(cat.locator(".tess-whiskers")).to_have_css("stroke", "rgb(255, 253, 248)")
+            expect(cat.locator(".agent-eyes path").first).to_have_css("fill", "rgb(255, 85, 69)")
+            expect(cat.locator(".agent-eyes path").last).to_have_css("fill", "rgb(255, 85, 69)")
+        # Cat mode still starts with the two original logo tiles before the blink.
+        tile.evaluate("(svg, t) => svg.setCurrentTime(t)", start + 0.2)
+        expect(eyes.first).to_have_css("fill", "rgb(255, 253, 248)")
+        expect(eyes.last).to_have_css("fill", "rgb(208, 73, 60)")
+        expect(tile.locator(".tess-whiskers")).to_have_css("opacity", "0")
+        tile.evaluate("(svg, t) => svg.setCurrentTime(t)", start + 1.3)
+        expect(eyes.first).to_have_css("fill", "rgb(255, 85, 69)")
+        expect(tile.locator(".tess-whiskers")).to_have_css("opacity", "1")
+        # The ears follow behind the eyes.
+        page.mouse.move(55, 80)
+        page.wait_for_function("""() => {
+          const svg = document.querySelector('#ada-launch svg');
+          const x = part => new DOMMatrix(getComputedStyle(svg.querySelector(part)).transform).m41;
+          return x('.agent-gaze') < x('.tess-ears') && x('.tess-ears') < -2;
+        }""")
+        reaction = preview.get_attribute("data-expression")
+        expect(preview).not_to_have_attribute("data-expression", reaction)
         page.emulate_media(reduced_motion="reduce")
         expect(button).not_to_have_attribute("data-tracking", "")
         expect(tile.locator(".agent-gaze")).to_have_css("transform", "none")
+        expect(tile.locator(".tess-ears")).to_have_css("transform", "none")
+        expect(preview).to_have_attribute("data-expression", "neutral")
         expect(tile.locator(".agent-eyes")).to_have_css("animation-name", "none")
         button.click()
         expect(page.locator("#ada-title")).to_have_text("Tess")
@@ -1437,8 +1465,16 @@ def test_companion_agent_expressions(server, pw, monkeypatch):
         expect(page.locator("#ada-source")).to_have_text("GPT-4.1 mini · Canvas drafts")
         face = page.locator("#ada-window header .companion-agent")
         entry = page.locator("#ada-input")
-        entry.fill("Weather")
-        expect(face).to_have_attribute("data-expression", "curious")
+        for sample, mood in [
+            ("Weather?", "confused"),
+            ("Hey!", "excited"),
+            ("😂", "laughing"),
+            ("❤️", "shy"),
+            ("Weather", "curious"),
+        ]:
+            entry.fill(sample)
+            expect(face).to_have_attribute("data-expression", mood)
+            expect(face.locator(".agent-eyes path:visible")).to_have_count(2)
         page.evaluate("""() => {
           const send = window.fetch;
           window.fetch = () => {
@@ -1448,16 +1484,16 @@ def test_companion_agent_expressions(server, pw, monkeypatch):
         }""")
         entry.press("Enter")
         expect(face).to_have_attribute("data-expression", "thinking")
-        expect(face.locator(".agent-gaze path:visible")).to_have_count(2)
+        expect(face.locator(".agent-eyes path:visible")).to_have_count(2)
         page.evaluate("reply(Response.json({error: 'Try again'}, {status: 503}))")
         expect(face).to_have_attribute("data-expression", "sad")
         expect(entry).to_have_value("Weather")
         entry.press("Enter")
         expect(face).to_have_attribute("data-expression", "happy")
-        expect(face.locator(".agent-gaze path:visible")).to_have_count(2)
+        expect(face.locator(".agent-eyes path:visible")).to_have_count(2)
         page.locator("#ada-close").click()
         expect(tile.locator(".agent-gaze > g:visible")).to_have_count(1)
-        expect(tile.locator(".agent-gaze path:visible")).to_have_count(2)
+        expect(tile.locator(".agent-eyes path:visible")).to_have_count(2)
         button.click()
         page.locator("#ada-new").click()
         expect(face.locator(".agent-eyes")).to_be_visible()
@@ -1859,5 +1895,102 @@ def test_companion_markdown_reply_previews_and_followup(server, pw, monkeypatch)
         entry.fill("Revise it")
         entry.press("Enter")
         expect(answer.last).to_have_text("Revised.")
+    finally:
+        browser.close()
+
+
+@pytest.mark.parametrize(
+    "device,width,height",
+    [*PHONES, ("iPhone 15", 390, 844), ("iPhone 15", 320, 568), ("iPhone 15", 852, 393)],
+)
+def test_companion_phone_navigation_and_keyboard(
+    phone_server, pw, monkeypatch, device, width, height
+):
+    from playwright.sync_api import expect
+
+    from app import ada
+
+    base, app = phone_server
+    app.config["SETTINGS_STORE"].patch_section("app", {"whats_new_off": True})
+    monkeypatch.setattr(ada.openai_images, "resolve_key", lambda: "fake")
+    monkeypatch.setattr(ada, "_openai", lambda *args: {"message": "**Done**", "widgets": ""})
+    browser, page, errors = _phone(
+        pw, device, width, height, "dark" if width in (320, 412) else "light"
+    )
+    try:
+        page.context.add_cookies([{"name": "tesserae_chat", "value": "1", "url": base}])
+        page.add_init_script(
+            "if (window === top) localStorage.setItem('tesserae-chat:/agent/ada/chat:provider','openai')"
+        )
+        page.goto(base + "/displays")
+        page.wait_for_function(
+            "document.querySelector('#ada-source').textContent.includes('Canvas drafts')"
+        )
+        tabs = page.locator("[data-tabbar]")
+        launcher = page.locator(".topbar #ada-launch")
+        expect(launcher).to_be_visible()
+        expect(tabs.locator("[aria-current=page]")).to_have_text("Displays")
+        assert tabs.locator("a, button").evaluate_all("""tabs => tabs.length === 5 && tabs.every(t=>{
+            const r = t.getBoundingClientRect();
+            return r.height >= 44 && r.width >= 44 && t.scrollWidth <= t.clientWidth &&
+                t.contains(document.elementFromPoint(r.left + r.width/2, r.top + r.height/2));
+        })""")
+        more = tabs.locator("[data-more-toggle]")
+        more.tap()
+        expect(page.locator("#primary-nav")).to_be_visible()
+        expect(more).to_have_attribute("aria-expanded", "true")
+        expect(more.locator(".ph-x")).to_be_visible()
+        page.keyboard.press("Escape")
+        expect(more).to_be_focused()
+        expect(page.locator("#primary-nav")).to_be_hidden()
+        page.evaluate("window.scrollTo(0,380)")
+        scroll = page.evaluate("window.scrollY")
+        launcher.tap()
+        expect(tabs).to_be_hidden()
+        entry = page.locator("#ada-input")
+        expect(entry).not_to_be_focused()
+        entry.tap()
+        entry.fill("Build this")
+        # Mobile Safari pans the visual viewport without changing the layout viewport.
+        visible = min(height - 100, 202 if width > height else 390)
+        page.evaluate(
+            """height => {
+            for (const [key, value] of Object.entries({height, offsetTop: 30})) {
+                Object.defineProperty(visualViewport, key, {value, configurable:true});
+            }
+            visualViewport.dispatchEvent(new Event('resize'));
+        }""",
+            visible,
+        )
+        for selector in ("#ada-close", "#ada-input", "#ada-compose button", "#ada-disclosure"):
+            assert page.locator(selector).evaluate(
+                """(el,height)=>{
+                const r = el.getBoundingClientRect();
+                return r.top >= 29 && r.bottom <= height+31 &&
+                    el.contains(document.elementFromPoint(r.left+r.width/2, r.top+r.height/2));
+            }""",
+                visible,
+            ), selector
+        page.locator("#ada-compose button").tap()
+        expect(page.locator(".ada-assistant strong")).to_have_text("Done")
+        page.evaluate("""() => {
+            delete visualViewport.height;
+            delete visualViewport.offsetTop;
+            visualViewport.dispatchEvent(new Event('resize'));
+        }""")
+        page.locator("#ada-config").tap()
+        expect(tabs).to_be_hidden()
+        page.locator("#ada-close").tap()
+        expect(tabs).to_be_visible()
+        expect(launcher).to_be_visible()
+        assert abs(page.evaluate("window.scrollY") - scroll) < 2
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        launcher.tap()
+        expect(page.locator(".ada-assistant strong")).to_have_text("Done")
+        page.locator("#ada-close").tap()
+        page.set_viewport_size({"width": 1080, "height": 780})
+        expect(page.locator("#ada #ada-launch")).to_be_visible()
+        expect(tabs).to_be_hidden()
+        assert not errors
     finally:
         browser.close()
