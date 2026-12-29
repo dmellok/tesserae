@@ -311,8 +311,11 @@
   }
 
   // ---- navigation -----------------------------------------------------
+  function tessActive() {
+    return document.querySelector("#ada[data-working], #ada-surface[open]");
+  }
   function go() {
-    if (!openUrl) return;
+    if (!openUrl || tessActive()) return;
     navigated = true;
     window.location.href = openUrl;
   }
@@ -406,9 +409,12 @@
             // panel editor): it takes the change now, not at its next look.
             document.dispatchEvent(new CustomEvent("tesserae:agent-step", { detail: s }));
           });
-          show();
-          render();
-          startCountdown();
+          if (tessActive()) hide();
+          else {
+            show();
+            render();
+            startCountdown();
+          }
         }
         schedule(data.idle_s == null ? 999 : data.idle_s);
       })

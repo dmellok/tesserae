@@ -87,6 +87,7 @@ def test_openai_reads_edits_and_verifies_actual_canvas(app, monkeypatch):
     assert {t["name"] for t in ai.call_args.args[0]["tools"]} == set(mcp_docs.TOOL_DOCS)
     done = step(client, read, "read")
     assert done.json["completed"] == "get_canvas" and not done.json["failed"]
+    assert "editor" not in done.json
     edit = step(client, done, "next")
     assert edit.json["review"] and edit.json["arguments"]["patch"] == {"w": 610}
     assert client.get(f"/api/mcp/pages/{pid}/canvas").json["w"] == 800
@@ -98,6 +99,7 @@ def test_openai_reads_edits_and_verifies_actual_canvas(app, monkeypatch):
     )
     approved = step(client, edit, "approve")
     assert not approved.json["failed"]
+    assert approved.json["editor"] == f"/pages/canvas/c/{pid}"
     assert step(client, edit, "approve").status_code == 422
     verify = step(client, approved, "next")
     finished = step(client, step(client, verify, "read"), "next")
@@ -344,3 +346,21 @@ def test_long_tool_run_can_reach_review_and_stop_after_twelve_calls(app, monkeyp
     assert step(client, pending, "cancel").json["cancelled"]
     assert not app.config["PAGE_STORE"].list()
     assert ai.call_count == 19
+
+
+def test_long_mcp_markdown_reply_reaches_the_next_turn(app, monkeypatch):
+    client = connect(app)
+    message = "## HomeOS 95\n\n```text\n" + ("│" + " " * 34 + "│\n") * 45 + "```\n\n**Complete.**"
+    ai = Mock(
+        return_value={
+            "output": [{"type": "message", "content": [{"type": "output_text", "text": message}]}]
+        }
+    )
+    monkeypatch.setattr(ada, "openai_request", ai)
+    assert propose(client).json["message"] == message
+    history = [{"role": "user", "text": "Sketch HomeOS"}, {"role": "assistant", "text": message}]
+    response = client.post(
+        CHAT, json={"provider": "openai", "tools": True, "prompt": "Refine it", "history": history}
+    )
+    assert response.status_code == 200
+    assert ai.call_args.args[0]["input"][-2]["content"] == message

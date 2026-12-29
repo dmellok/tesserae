@@ -29,8 +29,9 @@ OPENAI_MODELS = {
 ANTHROPIC_MODEL = "claude-haiku-5-5"
 KEY_NAMES = {"openai": "api_key", "anthropic": "anthropic_api_key"}
 KEY_FIELDS = [{"name": name, "secret": True} for name in KEY_NAMES.values()]
+MAX_REPLY = 32_000
 FIELDS = {
-    "message": "Brief plain text reply, no markdown. Explain what changed or answer the question.",
+    "message": "Brief reply. Use Markdown where helpful. Explain what changed or answer the question.",
     "widgets": "Comma-separated available widget keys in display order. Empty string for conversation without a new draft.",
     "layout": "focus or grid",
     "style": "One of " + ", ".join(tess_draft.STYLES),
@@ -41,7 +42,7 @@ FIELDS = {
 class Turn(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     role: Literal["user", "assistant"]
-    text: str = Field(max_length=1500, min_length=1)
+    text: str = Field(max_length=MAX_REPLY, min_length=1)
 
 
 class Chat(BaseModel):
@@ -49,6 +50,7 @@ class Chat(BaseModel):
     cat: Literal["ada", "tux", "agent"] = "agent"
     provider: str = Field(min_length=1, max_length=160)
     tools: bool = False
+    canvas_id: str = Field(default="", pattern=r"^[a-zA-Z0-9_-]{1,128}$")
     model: str = Field(default="", max_length=160)
     prompt: str = Field(min_length=1, max_length=600)
     history: list[Turn] = Field(default_factory=list, max_length=8)
@@ -467,7 +469,7 @@ def reply(body: Any) -> dict[str, Any]:
         result = _task(chat.provider, instructions, context)
     try:
         message = result["message"]
-        if not isinstance(message, str) or not message.strip() or len(message) > 1500:
+        if not isinstance(message, str) or not message.strip() or len(message) > MAX_REPLY:
             raise ValueError
         widgets = result["widgets"].strip()
         draft = (

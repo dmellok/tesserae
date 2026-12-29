@@ -6,11 +6,13 @@ Tess creates **Canvas dashboards** for displays and **native LVGL scenes** for c
 
 Choose **Enable chat** in the setup wizard’s **Assistant** step or on the **Agent** page. Chat starts off in every browser. Choose a provider before starting a conversation. If this browser previously used local commands, Tess opens provider setup. Connecting Claude, Codex or another app through MCP lets that app use Tesserae. It does not enable chat or provide a model for it.
 
-**Tess** is the default companion. Use **Preview expression** to try Tess’s reactions. Turn on **Cat ears and tail** for this browser. Both options leave the chat provider and replies unchanged. With tools off, select **Open chat** and try “Weather and clock”, followed by “Add my calendar”. The preview uses sample data. **Save to Canvas** creates a new dashboard with separately editable elements. Choose **Open in Canvas** to move or configure them. Saving leaves your displays unchanged.
+**Tess** is the default companion. Use **Preview expression** to try Tess’s reactions. Turn on **Cat ears and tail** for this browser. Both options leave the chat provider and replies unchanged. With tools off, select **Open chat** and try “Weather and clock”, followed by “Add my calendar”. The preview uses sample data. **Save to Canvas** creates a new dashboard with separately editable elements. Canvas opens under the chat so you can move or configure them. Saving leaves your displays unchanged.
 
 - **OpenAI** starts with GPT-4.1 mini. Under **OpenAI model**, you can also choose GPT-5.4 mini or [GPT-6.3 Astra](https://developers.openai.com/api/docs/models/gpt-6.3-astra). Tess remembers the choice in this browser for both Canvas drafts and MCP tools. Astra costs more per token and requires access on your OpenAI API project. Select **Test OpenAI chat** to check a saved or shared key. For a dedicated key, choose **Test chat and save**. Each test sends a short sample to the Responses API and may incur a charge. It excludes chat history and dashboard data. Other admins on the same server can use the saved key.
 - **Anthropic (Claude)** lets you choose from the [models available to your API key](https://platform.claude.com/docs/en/api/models/list), including Claude Fable when available. Enter the key and select **Verify and save** to load the list without generating a reply. Pick a **Claude model** for this browser. Tess starts with Claude Haiku 5.5 when available. If the selected model is unavailable, choose another. Other admins on this server can use the saved key. This works independently of Claude’s MCP connection.
 - **Home Assistant AI Task** lets you choose a text task from your connected Home Assistant instance.
+
+Replies support Markdown headings, emphasis, lists, tables, links and code. Use **Expand preview** on a diagram or code block for a larger view. **Copy to clipboard** copies the source. If the browser restricts clipboard access, use the highlighted text to copy manually.
 
 The “How do I pair a display?” shortcut shows USB setup instructions without sending the question to a provider.
 
@@ -32,7 +34,9 @@ Choose **Off · Canvas drafts** to return to the sample dashboard workflow. Revo
 
 ## Custom dashboards
 
-For a layout such as “On my E1002, draw a horizon with the sun following the time of day on the left. Put the weather at top right and today’s agenda below it”, connect MCP tools. Tess can check the panel dimensions, inspect data sources and render a preview. **Open in Canvas** opens a newly created dashboard in another tab while Tess works.
+For a layout such as “On my E1002, draw a horizon with the sun following the time of day on the left. Put the weather at top right and today’s agenda below it”, connect MCP tools. Tess can check the panel dimensions, inspect data sources and render a preview. When Tess creates or edits a dashboard, Canvas opens in the same tab. Watch the changes behind the chat and keep talking to Tess. With MCP tools enabled, Tess includes the open dashboard ID with your request so you can say “move the weather up on this dashboard”.
+
+Use the editor’s back arrow to return to the previous page with the conversation intact. If you’ve turned off agent following, choose **Open in Canvas** in the chat when you’re ready.
 
 The **HTML** element displays static HTML and CSS. For a scene that changes with live data, Tess can use the **Code** element with HTML, CSS, JavaScript and named data sources. It updates when the display refreshes. If chat says **Canvas drafts**, select **Set up MCP tools** when prompted. After choosing a token for the same provider, review the restored request and send it.
 

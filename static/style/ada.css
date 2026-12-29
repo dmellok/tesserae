@@ -715,3 +715,210 @@ body:has(#job-tray:not([hidden]), #agent-follow.is-up) #ada #ada-launch {
 #ada-conversation:has(#ada-consent:not([hidden])) #ada-args {
   max-height: 92px;
 }
+
+/* The original page stays mounted beneath the live editor and conversation. */
+html:has(#ada-surface[open]) {
+  overflow: hidden;
+}
+#ada-surface[open] {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100dvh;
+  margin: 0;
+  max-width: none;
+  max-height: none;
+  border: 0;
+  padding: 0;
+  overflow: hidden;
+  background: transparent;
+}
+#ada-surface::backdrop {
+  background: transparent;
+}
+#ada-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  border: 0;
+  opacity: 0;
+}
+#ada-canvas.is-ready {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #ada-canvas {
+    transition: opacity 160ms ease;
+  }
+}
+:is(#ada-surface, .ed-body) #ada #ada-launch {
+  visibility: visible;
+  right: 14px;
+  bottom: calc(14px + env(safe-area-inset-bottom));
+}
+@media (min-width: 901px) {
+  :is(#ada-surface, .ed-body) #ada-window {
+    width: 320px;
+    right: 10px;
+    bottom: 10px;
+    height: min(620px, calc(100dvh - 76px));
+  }
+}
+@media (max-width: 900px) {
+  :is(#ada-surface, .ed-body) #ada-window:not(:has(#ada-config-panel:not([hidden]))) {
+    bottom: calc(8px + env(safe-area-inset-bottom));
+    height: min(54dvh, 464px);
+  }
+}
+
+/* Replies share the editor's paper, type and ink palette. */
+#ada .ada-assistant {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.8em;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+#ada .ada-assistant :is(h2, h3, h4, h5, h6) {
+  margin: 0.35em 0 0;
+  font: 680 16px/1.3 var(--t-font);
+  letter-spacing: -0.022em;
+}
+#ada .ada-assistant :is(h2, h3) {
+  font-size: 19px;
+}
+#ada .ada-assistant :is(ul, ol) {
+  padding: 0 0 0 1.4em;
+  margin: 0;
+  list-style: revert;
+}
+#ada .ada-assistant li + li {
+  margin-top: 0.32em;
+}
+#ada .ada-assistant li::marker {
+  color: var(--t-muted);
+}
+#ada .ada-assistant blockquote {
+  border-left: 3px solid var(--t-accent);
+  color: var(--t-fg-soft);
+  padding-left: 12px;
+  margin: 0;
+}
+#ada .ada-assistant hr {
+  margin: 4px 0;
+  border: 0;
+  border-bottom: 1px solid var(--t-border);
+}
+#ada .ada-assistant code {
+  background: var(--t-surface-sunk);
+  color: inherit;
+  font: 500 0.9em var(--t-font-mono);
+  border-radius: 5px;
+  padding: 1px 4px;
+}
+#ada .ada-table,
+#ada .ada-snippet {
+  border: 1px solid var(--t-border);
+  border-radius: 12px;
+  overflow: auto;
+  background: var(--t-surface-soft);
+  color: var(--t-fg);
+  padding: 0;
+}
+#ada .ada-table table {
+  font-size: 13px;
+  width: 100%;
+  border-collapse: collapse;
+}
+#ada .ada-table :is(th, td) {
+  padding: 7px 9px;
+  text-align: left;
+  min-width: 7em;
+}
+#ada .ada-table tr + tr {
+  border-top: 1px solid var(--t-border);
+}
+#ada .ada-snippet > div {
+  display: flex;
+  align-items: center;
+  color: var(--t-fg-soft);
+  padding: 3px 4px 3px 13px;
+  background: var(--t-surface);
+  border-bottom: 1px solid var(--t-border);
+}
+#ada .ada-snippet > div span {
+  font: 600 12px var(--t-font);
+  margin-right: auto;
+}
+#ada .ada-snippet button {
+  width: 32px;
+  height: 32px;
+  font-size: 16px;
+  border-radius: 8px;
+}
+#ada .ada-snippet button:hover {
+  background: var(--t-surface-sunk);
+}
+#ada .ada-snippet pre {
+  margin: 0;
+  padding: 12px;
+  overflow: auto;
+  white-space: pre;
+  overflow-wrap: normal;
+  word-break: normal;
+  font: 400 12px/1.55 var(--t-font-mono);
+  letter-spacing: 0;
+  font-variant-ligatures: none;
+  color: inherit;
+  background: none;
+  tab-size: 2;
+}
+#ada .ada-snippet .ada-diagram {
+  font-family: Menlo, Consolas, monospace;
+  line-height: 1.2;
+}
+#ada .ada-diagram span {
+  display: inline-block;
+  width: 1ch;
+  text-align: center;
+}
+#ada dialog.ada-snippet {
+  margin: auto;
+  max-width: calc(100vw - 24px);
+  box-shadow: 0 12px 60px #0003;
+}
+#ada dialog.ada-snippet::backdrop {
+  background: #10141266;
+}
+#ada dialog.ada-snippet pre {
+  font-size: clamp(13px, 3.9vw, 16px);
+  max-height: calc(90dvh - 54px);
+  padding: 16px;
+}
+#ada [data-editor][aria-current],
+#ada-draft:has(#ada-edit[aria-current]:not([hidden])) {
+  display: none;
+}
+#ada .ada-assistant a {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--t-accent);
+  text-underline-offset: 3px;
+}
+@media (min-width: 901px) {
+  :is(#ada-surface, .ed-body) #ada header {
+    gap: 4px;
+    padding-inline: 12px 8px;
+  }
+  :is(#ada-surface, .ed-body) #ada-source {
+    font-size: 11px;
+  }
+  :is(#ada-surface, .ed-body) #ada div.ada-snippet .ada-diagram {
+    font-size: 11.5px;
+  }
+}
+@media (max-width: 900px) {
+  :is(#ada-surface, .ed-body) #ada #ada-launch {
+    bottom: calc(68px + env(safe-area-inset-bottom));
+  }
+}
