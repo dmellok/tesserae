@@ -105,3 +105,18 @@ def test_usb_ticket_expires_after_consumption(monkeypatch) -> None:
     monkeypatch.setattr(time, "time", lambda: now + 30)
     assert store.usb_progress(setup.ticket) is None
     assert store.take_welcome("panel", setup.mac) is None
+
+
+def test_usb_link_and_grant_expire(monkeypatch):
+    store = PairingStore(ttl_s=10)
+    now = time.time()
+    monkeypatch.setattr(time, "time", lambda: now)
+    link = store.usb_link("http://server", True)
+    now += 10
+    assert store.claim_usb_link(link.key) is None
+    link = store.usb_link("http://server", True)
+    claimed = store.claim_usb_link(link.key)
+    assert claimed
+    now += 10
+    assert store.bind_usb_link(claimed[1], "esp32_client", "021122bbccee") is None
+    assert store.usb_progress(link.setup.ticket) is None

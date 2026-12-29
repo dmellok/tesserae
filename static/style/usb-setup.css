@@ -165,3 +165,61 @@
     max-height: 145px;
   }
 }
+#usb-link {
+  width: 100%;
+  box-sizing: border-box;
+}
+#usb-switch {
+  font-size: 22px;
+  margin: 0;
+}
+#usb-switch:not([hidden]) ~ #usb-message {
+  margin-top: 10px;
+}
+#usb-other {
+  border-top: 1px solid var(--t-border);
+  margin-top: 24px;
+  padding-top: 16px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+#usb-other summary {
+  margin: 0 0 10px;
+}
+#usb-address {
+  overflow-wrap: anywhere;
+}
+.usb-relay {
+  margin: 0;
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  background: var(--t-bg);
+  color: var(--t-fg);
+  font-family: var(--t-font);
+}
+.usb-relay main {
+  max-width: 410px;
+  margin: 24px;
+  padding: clamp(20px, 5vw, 42px);
+  border-radius: 18px;
+  background: var(--t-surface);
+  border: 1px solid var(--t-border);
+}
+.usb-relay h1 {
+  font-size: 26px;
+  letter-spacing: -0.6px;
+}
+.usb-relay button {
+  cursor: pointer;
+  background: var(--t-accent);
+  color: var(--t-accent-fg);
+  font: inherit;
+  font-weight: 600;
+  padding: 12px 18px;
+  border: 0;
+  border-radius: 10px;
+}
+.usb-relay #usb-model:empty {
+  display: none;
+}

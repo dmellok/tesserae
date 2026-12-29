@@ -3787,3 +3787,82 @@ def test_usb_setup_guardrails(app):
     assert (
         client.post(_USB + "/status", json={"ticket": pair["ticket"]}).json["frame"] == "conflict"
     )
+
+
+_CONTINUE = "/api/v1/usb/continue"
+_LAN = "http://192.168.1.23:8765"
+
+
+def test_usb_link_pairs_one_display_without_sharing_admin_session(app):
+    admin = app.test_client()
+    _sign_in(admin)
+    guest = app.test_client()
+    assert guest.post(_USB + "/link", json={"server": _LAN}).status_code in (302, 401, 403)
+    for server in (
+        "http://a b",
+        "http://user@host",
+        _LAN + "/other",
+        "ftp://host",
+        "http://host:99999",
+        None,
+    ):
+        assert admin.post(_USB + "/link", json={"server": server}).status_code == 400
+    landing = guest.get(_CONTINUE)
+    assert landing.status_code == 200 and landing.cache_control.no_store
+    issued = admin.post(_USB + "/link", json={"server": _LAN, "welcome": False})
+    assert issued.cache_control.no_store and issued.json["path"] == _CONTINUE
+    ticket = {"ticket": issued.json["ticket"]}
+    assert guest.post(_USB + "/status", json=ticket).status_code in (302, 401, 403)
+
+    def progress():
+        return admin.post(_USB + "/status", json=ticket).json
+
+    assert progress()["frame"] == "link"
+    claim = {"key": issued.json["token"], "action": "claim"}
+    assert (
+        guest.post(_CONTINUE, json=claim, headers={"Origin": "https://elsewhere.test"}).status_code
+        == 403
+    )
+    assert guest.post(_CONTINUE, json={**claim, "action": "pair", **_BOARD}).status_code == 410
+    result = guest.post(_CONTINUE, json=claim)
+    assert result.cache_control.no_store
+    assert set(result.json) == {"grant", "server"} and result.json["server"] == _LAN
+    assert progress()["frame"] == "claimed"
+    assert guest.post(_CONTINUE, json=claim).status_code == 410
+    pair = {"action": "pair", "key": result.json["grant"], "welcome": True, **_BOARD}
+    assert guest.post(_CONTINUE, json={**pair, "kind": "missing"}).status_code == 422
+    paired = guest.post(_CONTINUE, json=pair)
+    assert set(paired.json) == {"name", "code"}
+    assert guest.post(_CONTINUE, json=pair).status_code == 410
+    assert progress()["mac"] == "021122bbccee"
+    assert _usb_register(guest, paired.json["code"], kind="esp32_client").status_code == 403
+    assert _usb_register(guest, paired.json["code"]).status_code == 201
+    assert progress()["registered"] and progress()["frame"] == "off"
+
+
+def test_usb_link_ingress_and_cancellation(app):
+    client = app.test_client()
+    _sign_in(client)
+    app.config["BASE_URL_FN"] = lambda: _LAN
+    for claimed in (True, False):
+        link = client.post(
+            _USB + "/link",
+            json={"server": "http://board.local"},
+            environ_overrides={"SCRIPT_NAME": "/api/hassio_ingress/private"},
+        ).json
+        assert link["path"] == _LAN + _CONTINUE
+        key = link["token"]
+        if claimed:
+            key = client.post(_CONTINUE, json={"key": key, "action": "claim"}).json["grant"]
+        assert (
+            client.post(
+                _USB + "/status", json={"ticket": link["ticket"], "cancel": True}
+            ).status_code
+            == 410
+        )
+        assert (
+            client.post(
+                _CONTINUE, json={"key": key, "action": "pair" if claimed else "claim", **_BOARD}
+            ).status_code
+            == 410
+        )

@@ -52,6 +52,17 @@ class UsbSetup:
     frame: str = "waiting"
 
 
+@dataclass
+class UsbHandoff:
+    """The admin keeps setup.ticket. The other browser gets a single-use key."""
+
+    setup: UsbSetup
+    server: str
+    expires_at: float
+    key: str = field(default_factory=lambda: secrets.token_urlsafe(32), repr=False)
+    claimed: bool = False
+
+
 @dataclass(frozen=True)
 class PairingCode:
     code: str
@@ -71,8 +82,9 @@ class PairingStore:
     def __init__(self, ttl_s: int = _CODE_TTL_S) -> None:
         self._ttl_s = ttl_s
         self._codes: dict[str, PairingCode] = {}
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
         self._setups: dict[str, PairingCode] = {}
+        self._links: dict[str, UsbHandoff] = {}
 
     def issue(
         self, *, note: str = "", owner_key: str | None = None, usb: UsbSetup | None = None
@@ -138,9 +150,64 @@ class PairingStore:
             self._codes.pop(matched.code, None)
             return matched
 
+    def usb_link(self, server: str, welcome: bool) -> UsbHandoff:
+        with self._lock:
+            now = time.time()
+            self._gc(now)
+            setup = UsbSetup("", "", welcome, frame="link")
+            link = UsbHandoff(setup, server, now + self._ttl_s)
+            self._links[setup.ticket] = link
+            return link
+
+    def _link(self, key: str, *, claimed: bool) -> UsbHandoff | None:
+        self._gc(time.time())
+        if not key or not key.isascii() or len(key) != 43:
+            return None
+        return next(
+            (
+                link
+                for link in self._links.values()
+                if link.claimed == claimed and secrets.compare_digest(link.key, key)
+            ),
+            None,
+        )
+
+    def claim_usb_link(self, key: str) -> tuple[str, str] | None:
+        """Exchange the URL fragment for a different, memory-only pairing grant."""
+        with self._lock:
+            link = self._link(key, claimed=False)
+            if not link:
+                return None
+            link.claimed = True
+            link.key = secrets.token_urlsafe(32)
+            link.setup.frame = "claimed"
+            link.expires_at = time.time() + self._ttl_s
+            return link.server, link.key
+
+    def usb_link_valid(self, key: str) -> bool:
+        with self._lock:
+            return self._link(key, claimed=True) is not None
+
+    def bind_usb_link(self, key: str, kind: str, mac: str) -> PairingCode | None:
+        """Claim exactly one board and carry the original progress ticket over."""
+        with self._lock:
+            link = self._link(key, claimed=True)
+            if not link:
+                return None
+            setup = link.setup
+            del self._links[setup.ticket]
+            setup.kind, setup.mac, setup.frame = kind, mac, "waiting"
+            # Keep issuance atomic with cancellation and concurrent redemption.
+            return self.issue(owner_key="usb:" + mac, usb=setup)
+
     def usb_progress(self, ticket: str, *, cancel: bool = False) -> UsbSetup | None:
         with self._lock:
             self._gc(time.time())
+            if ticket in self._links:
+                if cancel:
+                    del self._links[ticket]
+                    return None
+                return self._links[ticket].setup
             record = self._setups.get(ticket)
             if record and cancel and self._codes.get(record.code) is record:
                 self._discard(record.code)
@@ -190,6 +257,8 @@ class PairingStore:
 
     def _gc(self, now: float) -> None:
         """Drop expired codes. Caller holds the lock."""
+        for ticket in [t for t, link in self._links.items() if link.expires_at <= now]:
+            del self._links[ticket]
         expired = [k for k, v in self._codes.items() if v.expires_at <= now]
         for k in expired:
             self._discard(k)

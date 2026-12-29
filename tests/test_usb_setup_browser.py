@@ -76,6 +76,49 @@ def test_cancel_usb_setup_keeps_installer_open_and_revokes_code(tmp_path: Path) 
             assert not app.config["PAIRING_STORE"].consume(
                 code, board=("esp32_client", "020000010203")
             )
+            # Safari-like session on a LAN without clipboard permission.
+            # Continue in a different browser profile with a fresh cookie jar.
+            source = browser.new_context()
+            source.set_default_timeout(7000)
+            source.add_init_script("""
+                delete Navigator.prototype.serial;
+                delete Navigator.prototype.clipboard;
+                document.execCommand = () => false;
+                localStorage.setItem('tesserae-theme', 'dark');
+            """)
+            original = source.new_page()
+            original.goto(f"http://127.0.0.1:{server.server_port}/settings/devices/usb")
+            assert not original.locator("#usb-open").is_visible()
+            assert "never shared" in original.locator(".usb-foot").inner_text()
+            original.locator("#usb-copy").click()
+            field = original.locator("#usb-link")
+            field.wait_for()
+            link = field.input_value()
+            assert link.endswith(".dark") and "/api/v1/usb/continue#" in link
+            guest = context.new_page()
+            guest.goto(link)
+            assert "#" not in guest.url
+            assert guest.evaluate("document.documentElement.dataset.theme") == "dark"
+            with guest.expect_popup() as win:
+                guest.locator("#usb-open").click()
+            popup = win.value
+            popup.wait_for_function("window.code && window.rejected")
+            assert popup.url.endswith("?theme=dark#tesserae-usb")
+            assert popup.evaluate("document.referrer") == ""
+            assert popup.evaluate("window.server") == "http://192.168.1.25:8765"
+            original.wait_for_function(
+                "document.getElementById('usb-board').textContent === '020000010203'"
+            )
+            assert not field.input_value()
+            handoff_code = popup.evaluate("window.code")
+            with original.expect_response(
+                lambda response: response.url.endswith("/usb/status") and response.status == 410
+            ):
+                original.locator("#usb-cancel").click()
+            assert not app.config["PAIRING_STORE"].consume(
+                handoff_code, board=("esp32_client", "020000010203")
+            )
+            assert not popup.is_closed()
             browser.close()
         finally:
             server.shutdown()
