@@ -2380,6 +2380,7 @@ class PushManager:
         framing: dict[str, float] | None = None,
         page_id: str | None = None,
         lock_timeout_s: float | None = None,
+        native_palette_test: bool = False,
         picpak_test: dict[str, Any] | None = None,
     ) -> PushResult:
         """Hand arbitrary image bytes to every renderer.
@@ -2413,6 +2414,9 @@ class PushManager:
         on the live-render entry so the touch-v3 spec and the post-action
         reconcile can find the page behind the frame; without it the
         frame is an anonymous image and the spec comes back empty.
+
+        ``native_palette_test`` sends nominal swatches or a solid fill
+        without applying the very calibration being measured.
 
         ``lock_timeout_s`` (optional): give up with ``status="busy"`` when
         the render lock stays held longer than this. Omitted, wait for it
@@ -2448,6 +2452,7 @@ class PushManager:
                     rotate=rotate,
                     force_publish=force_publish,
                     framing=framing,
+                    native_palette_test=native_palette_test,
                     picpak_test=picpak_test,
                 )
             finally:
@@ -3174,6 +3179,7 @@ class PushManager:
         force_client_refetch: bool = False,
         framing: dict[str, float] | None = None,
         page_id: str | None = None,
+        native_palette_test: bool = False,
         picpak_test: dict[str, Any] | None = None,
     ) -> PushResult:
         """Shared tail end of push_image / push_webpage / republish."""
@@ -3204,6 +3210,7 @@ class PushManager:
             force_client_refetch=force_client_refetch,
             framing=framing,
             page_id=page_id,
+            native_palette_test=native_palette_test,
             picpak_test=picpak_test,
         )
 
@@ -3227,6 +3234,7 @@ class PushManager:
         page_id: str | None = None,
         waited: tuple[float, int] = (0.0, 0),
         image_warning: str | None = None,
+        native_palette_test: bool = False,
         picpak_test: dict[str, Any] | None = None,
     ) -> PushResult:
         """Common fanout: thumbnail + per-renderer transform / publish / log.
@@ -3318,7 +3326,9 @@ class PushManager:
             # Resolve settings up front so the skip signature sees the same
             # inputs the render would (gamut, calibration, saturation, …).
             # Reused by _publish_artifact below, so no double resolution.
-            render_settings = self._resolve_render_settings(renderer, image_fit=image_fit)
+            render_settings = self._resolve_render_settings(
+                renderer, image_fit=image_fit, native_palette_test=native_palette_test
+            )
             if picpak_test is not None:
                 if "_picpak_chroma" not in render_settings:
                     return self._log_failure(
@@ -3806,7 +3816,7 @@ class PushManager:
         return out.getvalue()
 
     def _resolve_render_settings(
-        self, renderer: Renderer, *, image_fit: str | None = None
+        self, renderer: Renderer, *, image_fit: str | None = None, native_palette_test: bool = False
     ) -> dict[str, Any]:
         """Resolve the effective settings for one renderer push: base
         runtime settings, the per-push fit override, and any Calibration-
@@ -3846,13 +3856,23 @@ class PushManager:
                 from app.chroma import picpak
 
                 status = self._device_status_fn().get(device.id) or {}
-                if picpak.supported(device, status):
-                    options = picpak.options(self._settings, device.id)
-                    if options["mode"] == "photo":
-                        return {
-                            "_picpak_chroma": options,
-                            "image_fit": settings.get("image_fit", "fit"),
-                        }
+                options = picpak.active_photo_options(device, status, self._settings)
+                if options is not None:
+                    return {
+                        "_picpak_chroma": options,
+                        "image_fit": settings.get("image_fit", "fit"),
+                    }
+        if native_palette_test:
+            # The pattern already names nominal ink slots. Tone mapping to
+            # measured RGB values before quantisation would mix the inks.
+            return {
+                **settings,
+                "_native_palette_test": True,
+                "calibrated": False,
+                "dither": "none",
+                "saturation": 1.0,
+                "contrast": 1.0,
+            }
         if self._palette_profile_store is not None and renderer.device is not None:
             profile = _resolve_full_profile(
                 device_id=renderer.device,
@@ -3931,7 +3951,9 @@ class PushManager:
         # last-known battery decides whether its push wears the warning.
         # A composition fanned out to a Pi + a TRMNL only paints the
         # chip on the TRMNL artifact when its battery is low.
-        if not (settings.get("_picpak_chroma") or {}).get("swatches"):
+        if not settings.get("_native_palette_test") and not (
+            settings.get("_picpak_chroma") or {}
+        ).get("swatches"):
             composition_png = self._overlay_low_battery_if_needed(composition_png, renderer.device)
         artifact = renderer.transform(composition_png, panel=panel, settings=settings)
         digest = hashlib.sha256(artifact).hexdigest()[:16]

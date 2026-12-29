@@ -2535,9 +2535,8 @@ def devices_send_test_pattern(instance_id: str) -> Response:
     Payload: ``pattern`` (one of :data:`test_patterns.PATTERN_IDS`) and
     an optional ``color_index`` for patterns that need one. The bytes
     go through the same push pipeline as ``push_image`` so the panel's
-    real renderer + transport handle framing; palette-locked pixels
-    make the dither step a no-op so what the user picked is what the
-    panel paints."""
+    real renderer and transport handle framing. Swatches and solid fills
+    use nominal ink slots. Other patterns exercise normal calibration."""
     ctx = _resolve_pattern_context(instance_id)
     if ctx is None:
         flash(f"Unknown device {instance_id!r}.", "error")
@@ -2554,6 +2553,7 @@ def devices_send_test_pattern(instance_id: str) -> Response:
             color_index = int(raw_color)
         except ValueError:
             color_index = 0
+    native_palette_test = pattern_id in test_patterns.NATIVE_PALETTE_PATTERNS
     custom_path = _custom_image_path_for(instance_id)
     try:
         pattern_bytes = test_patterns.build_pattern(
@@ -2561,7 +2561,7 @@ def devices_send_test_pattern(instance_id: str) -> Response:
             params["w"],
             params["h"],
             gamut=params["gamut"],
-            calibrated=params["calibrated"],
+            calibrated=False if native_palette_test else params["calibrated"],
             color_index=color_index,
             custom_image_path=str(custom_path) if custom_path.exists() else None,
         )
@@ -2571,6 +2571,7 @@ def devices_send_test_pattern(instance_id: str) -> Response:
     result = push_manager().push_image(
         pattern_bytes,
         source_label=f"test-pattern:{pattern_id}:{instance_id}",
+        native_palette_test=native_palette_test,
         device_id=instance_id,
     )
     if result.status == "sent":
@@ -2586,9 +2587,7 @@ def devices_send_test_pattern(instance_id: str) -> Response:
 
 @bp.get("/settings/devices/<instance_id>/test-pattern/preview.png")
 def devices_test_pattern_preview(instance_id: str) -> Response:
-    """Return the raw PNG the send button would push, so the tab can
-    show an inline preview before the user commits. Same generator, no
-    push side-effect. 404s when the device or panel is unknown."""
+    """Preview the pattern with the selected profile's estimates of the inks."""
     ctx = _resolve_pattern_context(instance_id)
     if ctx is None:
         return FlaskResponse("unknown device", status=404, mimetype="text/plain")

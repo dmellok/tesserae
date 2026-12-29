@@ -4,9 +4,8 @@ Covers the two endpoints wired to the new Calibration tab:
 
 * ``GET /settings/devices/<id>/test-pattern/preview.png``, returns raw
   PNG bytes for the pattern picker's inline preview;
-* ``POST /settings/devices/<id>/test-pattern``, hands the same bytes
-  to :meth:`PushManager.push_image` so the device's real renderer +
-  transport paint the panel.
+* ``POST /settings/devices/<id>/test-pattern`` sends the pattern through
+  the device's renderer and transport, using nominal colours for ink tests.
 
 Orientation calibration lives in :mod:`test_calibration` (unit) and is
 mounted at the same routes it always was; this suite covers the new
@@ -148,6 +147,48 @@ def test_send_solid_fill_forwards_color_index(app: Flask) -> None:
 
     img = Image.open(BytesIO(payload)).convert("RGB")
     assert img.getpixel((0, 0)) == WAVESHARE_E6_PALETTE[3]
+
+
+def test_e1004_calibration_sends_native_inks_only_for_swatches_and_fills(app: Flask) -> None:
+    """Check the bytes delivered to the panel, including the E6 reserved nibble."""
+    from io import BytesIO
+
+    from app.test_patterns import build_pattern
+
+    client = app.test_client()
+    _sign_in(client)
+    dev = _register_device(client, "frame", "seeed_reterminal_e1004")
+    route = f"/settings/devices/{dev}"
+    client.post(f"{route}/palette/apply", data={"slug": "paperlesspaper-spectra6"})
+    manager = app.config["PUSH_MANAGER"]
+
+    def frame() -> bytes:
+        latest = manager.latest_render_for(dev)
+        return (app.config["RENDERS_DIR"] / latest["filename"]).read_bytes()
+
+    client.post(f"{route}/test-pattern", data={"pattern": "palette_swatches"})
+    packed = frame()
+    # The first quarter is well clear of all six labels.
+    row = b"".join(bytes([ink * 17]) * 100 for ink in (0, 1, 2, 3, 5, 6))
+    assert len(packed) == 960000
+    assert packed[: 400 * len(row)] == row * 400
+
+    # Even legacy calibration and non-neutral renderer controls must leave
+    # the measurement alone. They still apply to a regular image push.
+    app.config["SETTINGS_STORE"].update_item(
+        "renderers", "esp32_bin__frame", {"calibrated": True, "saturation": 0.0}
+    )
+    client.post(f"{route}/test-pattern", data={"pattern": "solid_fill", "color_index": "3"})
+    assert frame() == b"\x33" * 960000
+
+    # Preview estimates the profile's red, independent of the tone sliders.
+    preview = client.get(
+        f"{route}/test-pattern/preview.png?pattern=solid_fill&color_index=3&exposure=60"
+    )
+    assert Image.open(BytesIO(preview.data)).getpixel((0, 0)) == (0x62, 0x20, 0x1E)
+    red = build_pattern("solid_fill", 1200, 1600, color_index=3)
+    assert manager.push_image(red, source_label="photo", device_id=dev).status == "sent"
+    assert len(set(frame())) > 1
 
 
 def test_send_rejects_unknown_pattern(app: Flask) -> None:

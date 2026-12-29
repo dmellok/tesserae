@@ -1222,6 +1222,7 @@ def devices() -> Response:
     local storage and navigates decks without a network round trip. All are
     read-only facts about the hardware; their absence just means those
     features silently don't apply there."""
+    from app.chroma import picpak
     from app.panel import device_panel
 
     reg = current_app.config.get("DEVICE_REGISTRY")
@@ -1248,6 +1249,17 @@ def devices() -> Response:
                 entry["touch"] = True
             status = status_cache.get(d.id) if isinstance(status_cache, dict) else None
             if isinstance(status, dict):
+                photo = picpak.active_photo_options(d, status, current_app.config["SETTINGS_STORE"])
+                if photo is not None:
+                    # Keep the declared hardware gamut. The active profile's
+                    # indexed shades replace the four-ink blend recipes.
+                    profile = photo["panel"]
+                    entry.update(
+                        color_mode=f"Chroma 16 · Photo (16 shades, profile {profile})",
+                        colors=list(picpak.swatches(profile)),
+                        blends=[],
+                        picpak_chroma={"mode": "photo", "profile": profile},
+                    )
                 overlay_cap = status.get("overlay")
                 if isinstance(overlay_cap, dict):
                     # max_targets = how many tap zones get instant echo on

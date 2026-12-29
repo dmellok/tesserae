@@ -267,9 +267,9 @@ LAY OUT BY INTENT, NOT PIXELS:
 MATCH THE HARDWARE:
   list_devices() reports each panel's colour capability (color_mode, the renderable palette as hex,
   and a "mono" flag). The panel does NOT paint only those raw inks: the renderer dithers the
-  full-colour composition down to them (Floyd-Steinberg error diffusion), so rich colours,
-  gradients, and photos reproduce as blended approximations -- a red+yellow dither reads as orange
-  at panel DPI. So DESIGN IN FULL COLOUR; don't flatten a layout to the handful of pure palette inks
+  full-colour composition down to them, so rich colours, gradients, and photos reproduce as
+  blended approximations. A red+yellow dither reads as orange at panel DPI.
+  So DESIGN IN FULL COLOUR; don't flatten a layout to the handful of pure palette inks
   (that's the common mistake -- it throws away everything dithering buys you and looks poster-flat).
   Two caveats: (1) reserve exact palette hex for FINE detail -- thin text, hairline rules, small
   icons -- where dithering reads as speckle; (2) honour the "mono" flag, going grayscale only on a
@@ -911,6 +911,11 @@ def tool_functions(transport: Any, Image: Any) -> tuple[Any, ...]:
         the target panel. The panel dithers the full-colour render down to these inks,
         so DESIGN IN FULL COLOUR -- the palette guides fine detail (thin text/icons),
         it doesn't cap the whole layout. Honour "mono" for grayscale-only panels.
+
+        In PicPak Chroma 16 Photo mode, "gamut" stays "bwry_4". Choose from 16
+        shades in "colors" from the active "picpak_chroma" profile. These hexes
+        estimate the printed shades. The photo encoder can still dither them,
+        so use high contrast for small text and icons.
 
         "touch": true appears on panels with a touch digitizer (e.g. the Seeed
         reTerminal E1003). On those, the on_tap / on_swipe / on_slide actions you

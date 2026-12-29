@@ -305,6 +305,55 @@ def test_devices_surface_firmware_capabilities(app: Flask) -> None:
     assert entry["proto"] == {"v": 2}
 
 
+def test_devices_report_active_picpak_photo_palette(app: Flask) -> None:
+    from app.chroma import picpak
+    from app.device_service import create_instance
+    from app.mcp_api import _gamut_info
+
+    _enable(app)
+    client = app.test_client()
+    store = app.config["SETTINGS_STORE"]
+    status = app.config["DEVICE_STATUS"]
+    for key, kind in (("desk", "picpak_client"), ("wall", "picpak_4_2"), ("note", "note4c_client")):
+        assert create_instance(
+            devices=app.config["DEVICE_REGISTRY"],
+            renderers=app.config["RENDERER_REGISTRY"],
+            data_root=app.config["DEVICE_DATA_ROOT"],
+            instance_id=key,
+            kind_id=kind,
+        ).ok
+        status[key] = {"parsed": {"picpak_chroma": 1}}
+
+    def devices() -> dict[str, Any]:
+        return {d["id"]: d for d in client.get("/api/mcp/devices").get_json()["devices"]}
+
+    def assert_standard(entry: dict[str, Any]) -> None:
+        standard = _gamut_info("bwry_4")
+        assert {k: entry[k] for k in standard} == standard
+        assert "picpak_chroma" not in entry
+
+    assert_standard(devices()["desk"])
+    # The NOTE4C shares the protocol and gamut. A capability flag alone
+    # cannot opt that hardware into PicPak's photo format.
+    store.update_item("devices", "note", {"picpak_chroma": {"mode": "photo", "panel": "B"}})
+    assert_standard(devices()["note"])
+    for key, profile in (("desk", "A"), ("wall", "B"), ("desk", "C")):
+        store.update_item("devices", key, {"picpak_chroma": {"mode": "photo", "panel": profile}})
+        entry = devices()[key]
+        assert entry["gamut"] == "bwry_4" and entry["mono"] is False
+        assert "Chroma 16" in entry["color_mode"]
+        assert entry["colors"] == list(picpak.swatches(profile))
+        assert entry["blends"] == []
+        assert entry["picpak_chroma"] == {"mode": "photo", "profile": profile}
+
+    # Lose firmware support on one device and switch the other back to Native.
+    status["desk"] = {"parsed": {}}
+    store.update_item("devices", "wall", {"picpak_chroma": {"mode": "standard", "panel": "B"}})
+    current = devices()
+    assert_standard(current["desk"])
+    assert_standard(current["wall"])
+
+
 def test_render_report_extracts_overlay_slots(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
     """The combined interactive extraction splits into tap_regions +
     overlay_slots, and slots normalize through the same validator the

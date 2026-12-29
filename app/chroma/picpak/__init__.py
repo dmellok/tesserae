@@ -28,8 +28,8 @@ def supported(device: Device | None, status: dict[str, Any]) -> bool:
     if device is None or device.kind_of not in PICPAK_CHROMA_KINDS:
         return False
     panel = device.panel or {}
-    parsed = status.get("parsed") or {}
-    version = parsed.get("picpak_chroma")
+    parsed = status.get("parsed")
+    version = parsed.get("picpak_chroma") if isinstance(parsed, dict) else None
     return (
         type(version) is int
         and version == 1
@@ -52,6 +52,16 @@ def options(store: SettingsStore, device_id: str) -> dict[str, Any]:
         if type(value) is int and low <= value <= high:
             result[key] = value
     return result
+
+
+def active_photo_options(
+    device: Device, status: dict[str, Any], store: SettingsStore
+) -> dict[str, Any] | None:
+    """The mode used for the next frame requires both firmware support and opt-in."""
+    if not supported(device, status):
+        return None
+    saved = options(store, device.id)
+    return saved if saved["mode"] == "photo" else None
 
 
 # Wire numbers match firmware/main/display_mode.h. Higher revisions win,

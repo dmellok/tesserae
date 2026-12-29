@@ -303,9 +303,9 @@ LAY OUT BY INTENT, NOT PIXELS:
 MATCH THE HARDWARE:
   list_devices() reports each panel's colour capability (color_mode, the renderable palette as hex,
   and a "mono" flag). The panel does NOT paint only those raw inks: the renderer dithers the
-  full-colour composition down to them (Floyd-Steinberg error diffusion), so rich colours,
-  gradients, and photos reproduce as blended approximations -- a red+yellow dither reads as orange
-  at panel DPI. So DESIGN IN FULL COLOUR; don't flatten a layout to the handful of pure palette inks
+  full-colour composition down to them, so rich colours, gradients, and photos reproduce as
+  blended approximations. A red+yellow dither reads as orange at panel DPI.
+  So DESIGN IN FULL COLOUR; don't flatten a layout to the handful of pure palette inks
   (that's the common mistake -- it throws away everything dithering buys you and looks poster-flat).
   Two caveats: (1) reserve exact palette hex for FINE detail -- thin text, hairline rules, small
   icons -- where dithering reads as speckle; (2) honour the "mono" flag, going grayscale only on a
@@ -419,6 +419,8 @@ comes out looking unfinished. Set all four:
   large area -- backgrounds, card fills, headers, chart bands -- and keep the pure inks for type,
   hairlines and icons, which are the only places a dither shows as speckle. Anything between two
   of the listed colours also renders; the named ones are simply the mixes that land predictably.
+  For PicPak Chroma 16 Photo mode, use the 16 profile shades in "colors" for fills even
+  though "gamut" remains "bwry_4" and "blends" is empty. Keep text high contrast.
   Give a page one accent doing one job, and check any colour you are unsure of with
   render_preview. On a "mono" panel drop colour entirely and carry hierarchy with weight, size
   and space.
@@ -689,6 +691,11 @@ areas -- card and panel fills, headers, chart bands, backgrounds -- where the
 dither averages out and reads as the colour rather than as speckle. A colour
 that is neither still renders, dithered to whatever is nearest, so use one
 deliberately and check it with render_preview.
+
+In PicPak Chroma 16 Photo mode, "gamut" stays "bwry_4". Choose from 16
+shades in "colors" from the active "picpak_chroma" profile. These hexes
+estimate the printed shades. The photo encoder can still dither them,
+so use high contrast for small text and icons.
 
 "touch": true appears on panels with a touch digitizer (e.g. the Seeed
 reTerminal E1003). On those, the on_tap / on_swipe / on_slide actions you

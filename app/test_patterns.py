@@ -1,11 +1,9 @@
 """Colour test patterns for panel calibration.
 
-Sends native-palette blocks straight to the push pipeline. Every pixel
-is picked from the target panel's palette, so the renderer's dither
-step has zero error to diffuse and the panel paints exactly what the
-generator produced. This gives a per-device sanity check for gamut,
-tone mapping (nominal vs calibrated), pixel alignment, and text
-legibility without going through the composer / Chromium path.
+Swatches and solid fills measure the inks themselves. Sends use nominal
+palette slots and previews show the profile's estimates of those inks.
+Other patterns exercise the rendering pipeline, including tone mapping
+and dithering, without going through the composer or Chromium.
 
 Patterns are enumerated by :func:`list_patterns` (kept in sync with the
 template picker) and built by :func:`build_pattern`, both consumed by
@@ -32,6 +30,8 @@ from app.quantizer import (
 )
 
 RGB = tuple[int, int, int]
+
+NATIVE_PALETTE_PATTERNS = frozenset({"palette_swatches", "solid_fill"})
 
 _COLOUR_LABELS_E6: tuple[str, ...] = (
     "black",
@@ -224,11 +224,9 @@ def build_pattern(
     hues their profile picks rather than the built-in default gamut.
     Snaps to the same shape (6-7 RGB tuples) as the built-in tables.
 
-    ``exposure`` / ``s_curve`` / ``lab_compress_*`` / ``smoothing_radius``
-    apply the same tone / edge pipeline the renderer uses so slider
-    movement in the Calibration tab produces a byte-for-byte match of
-    what the panel would paint (skipping dither, which is a per-pixel
-    lookup that this preview surface doesn't recreate).
+    Tone and edge settings adjust the preview for images, ramps, text
+    and grids. Swatches and solid fills retain the selected palette
+    values so they show the estimates of the unmodified inks.
 
     Unknown ``pattern_id`` values raise :class:`ValueError` rather than
     silently producing white bytes; the route handler validates against
@@ -265,7 +263,9 @@ def build_pattern(
     # shows what the panel would paint (short of the dither step,
     # which is a per-pixel lookup this preview surface doesn't
     # replay). Skip work when the caller left every knob neutral.
-    if exposure or s_curve or lab_compress_min > 0 or lab_compress_max < 100 or smoothing_radius:
+    if pattern_id not in NATIVE_PALETTE_PATTERNS and (
+        exposure or s_curve or lab_compress_min > 0 or lab_compress_max < 100 or smoothing_radius
+    ):
         from app.quantizer import (
             _apply_exposure,
             _apply_s_curve,
