@@ -9,7 +9,10 @@
 <div class="cx" data-collection="displays">
   <header class="cx-heading">
     <div><h1>Displays</h1><p>{{ today }}</p></div>
-    <a class="cx-btn cx-primary" href="{{ add_url }}"><i class="ph ph-plus" aria-hidden="true"></i>Add display</a>
+    <div class="cx-actions">
+      <a class="cx-btn" href="{{ url_for('auth.usb_setup') }}"><i class="ph ph-usb" aria-hidden="true"></i>USB setup</a>
+      <a class="cx-btn cx-primary" href="{{ add_url }}"><i class="ph ph-plus" aria-hidden="true"></i>Add display</a>
+    </div>
   </header>
   {% if fleet %}
   <div class="cx-tools">

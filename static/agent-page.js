@@ -139,6 +139,9 @@
 
     async function tick() {
       if (stopped || document.hidden) return;
+      // Preserve a draft or a provider key being typed during MCP setup.
+      if (document.querySelector("#ada-window:not([hidden]), [data-ada-settings] input:focus"))
+        return;
       let doc;
       try {
         const resp = await fetch(url, { headers: { Accept: "application/json" } });

@@ -388,6 +388,12 @@ def devices_rename(instance_id: str) -> FlaskResponse:
     return jsonify(ok=True, name=device.display_name)
 
 
+def _pairing_return() -> Response:
+    if request.form.get("wizard") == "1":
+        return redirect(url_for("onboarding.step", step="device", _anchor="pair-device"))
+    return redirect(url_for("auth.settings_area", area="devices") + "#pair-device")
+
+
 @bp.post("/settings/devices/pair")
 def devices_pair_issue() -> Response:
     """Mint a fresh REST pairing code from the Pair card on the
@@ -398,7 +404,7 @@ def devices_pair_issue() -> Response:
     store = current_app.config.get("PAIRING_STORE")
     if store is None:
         flash("REST pairing is not configured on this install.", "error")
-        return redirect(url_for("auth.settings_area", area="devices"))
+        return _pairing_return()
     note = (request.form.get("note") or "").strip()[:64]
     record = store.issue(note=note)
     session["_rest_pairing_reveal"] = {
@@ -407,7 +413,7 @@ def devices_pair_issue() -> Response:
         "note": record.note,
     }
     flash("Pairing code issued. Paste it into the firmware's setup form.", "ok")
-    return redirect(url_for("auth.settings_area", area="devices") + "#pair-device")
+    return _pairing_return()
 
 
 @bp.post("/settings/devices/pair/<code>/revoke")
@@ -418,10 +424,10 @@ def devices_pair_revoke(code: str) -> Response:
     page so the workflow keeps moving."""
     store = current_app.config.get("PAIRING_STORE")
     if store is None:
-        return redirect(url_for("auth.settings_area", area="devices"))
+        return _pairing_return()
     if store.revoke(code):
         flash(f"Pairing code {code} revoked.", "ok")
-    return redirect(url_for("auth.settings_area", area="devices") + "#pair-device")
+    return _pairing_return()
 
 
 @bp.post("/settings/devices/<instance_id>/set-transport")

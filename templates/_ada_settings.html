@@ -1,0 +1,33 @@
+{% from "_agent_tile.html" import agent_tile %}
+<div class="ada-settings" data-ada-settings>
+  <div class="tess-appearance">
+    {{ agent_tile() }}
+    <label>Preview expression<select data-expression-picker></select></label>
+    <button type="button" role="switch" aria-checked="false" data-tess-cat-toggle>
+      <span>Cat ears and tail</span><span class="tess-switch" aria-hidden="true"></span>
+    </button>
+  </div>
+  <label>Chat provider
+    <select data-provider>
+      <option value="local">Local commands</option>
+      <option value="openai">OpenAI</option>
+      <option value="anthropic">Anthropic (Claude)</option>
+      <option value="ha">Home Assistant AI Task</option>
+    </select>
+  </label>
+  <p data-privacy>Try “Weather and clock”, then “Add a calendar”. Local commands run on this server without an AI account.</p>
+  <div data-ha hidden>
+    <label>AI Task<select data-task aria-label="AI Task"></select></label>
+    <small data-task-help></small>
+  </div>
+  <div data-api hidden>
+    <p data-key-status></p>
+    <form method="post" action="{{ url_for('agent_page.ada_options') }}" data-key-form>
+      <input type="hidden" name="provider" value="openai">
+      <label><span data-key-label>OpenAI API key</span><input type="password" name="key" autocomplete="off" placeholder="sk-…" required maxlength="512" spellcheck="false"></label>
+      <button class="ada-action" type="submit">Verify and save</button>
+    </form>
+    <button type="button" data-remove-key hidden>Remove chat key</button>
+  </div>
+  <p data-settings-status role="status"></p>
+</div>

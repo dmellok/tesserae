@@ -585,3 +585,22 @@ def test_wizard_token_comes_back_to_the_wizard(app: Flask) -> None:
     )
     token = _token(app)
     assert f"TESSERAE_MCP_TOKEN={token}" in resp.get_data(as_text=True)
+
+
+def test_companion_wizard_preserves_mcp_flow_and_requires_admin(app: Flask) -> None:
+    admin = _admin(app)
+    guest = app.test_client()
+    assert b"ada-launch" not in guest.get("/login").data
+    for endpoint in ("chat", "options"):
+        url = "/agent/ada/" + endpoint
+        assert guest.post(url, json={}).status_code in (302, 401, 403)
+        assert (
+            admin.post(url, json={}, headers={"Origin": "https://elsewhere.test"}).status_code
+            == 403
+        )
+    path = "/onboarding/agent?connect=1"
+    assert 'name="next" value="' + path + '"' in admin.get(path).get_data(as_text=True)
+    res = admin.post("/settings/system/mcp/regenerate", data={"next": path}, follow_redirects=True)
+    assert res.request.path == "/onboarding/agent"
+    assert _token(app) and _token(app) in res.get_data(as_text=True)
+    assert _token(app) not in admin.get(path).get_data(as_text=True)

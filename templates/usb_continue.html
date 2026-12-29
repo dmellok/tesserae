@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en" data-ui="paper">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="same-origin">
+  <title>Continue USB setup · Tesserae</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style/paper-tokens.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style/usb-setup.css') }}">
+  <script defer src="{{ url_for('static', filename='usb-setup.js') }}"></script>
+</head>
+<body class="usb-relay">
+  <main class="usb" data-usb-setup data-continue data-pair="{{ url_for('auth.usb_redeem') }}">
+    <img src="{{ url_for('static', filename='brand/icon.svg') }}" alt="Tesserae" width="48" height="48">
+    <h1 id="usb-title">Continue USB setup</h1>
+    <p id="usb-message" role="status">Plug your display into this computer with a USB data cable. Keep this tab open while you use the flasher.</p>
+    <button type="button" id="usb-open" hidden>Open USB flasher</button>
+    <p class="usb-foot">Your Wi-Fi details and local server address are never shared with us or third parties.</p>
+    <div id="usb-model"></div>
+    <small id="usb-board"></small>
+  </main>
+</body>
+</html>

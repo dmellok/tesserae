@@ -1,0 +1,35 @@
+{# Solid silhouettes at every size. Only the eye bars blink. #}
+{% macro cat(who='ada') -%}
+<svg class="companion-cat cat-{{ who }}" viewBox="0 0 64 64" width="48" height="48"
+     fill="currentColor" aria-hidden="true" focusable="false">
+  <rect x="30.5" y="6" width="3" height="13" rx="1.5"/>
+  <circle cx="32" cy="6" r="4" fill="var(--t-accent)"/>
+  {% if who == 'ada' %}
+  <path d="M8 27L7 11Q7 5 12 8L25 17H39L52 8Q57 5 57 11L56 27Z"/>
+  <path d="M15 57Q17 46 32 46T49 57Q50 60 47 60H17Q14 60 15 57Z"/>
+  <path d="M25 50Q27 57 32 57T39 50Z" fill="#fff"/>
+  <rect x="4" y="15" width="56" height="36" rx="16"/>
+  <rect x="10" y="21" width="44" height="24" rx="10" fill="#0e1110"/>
+  <g class="cat-eyes" fill="#d6f5ae">
+    <rect x="19.5" y="28" width="5" height="10" rx="2.5"/>
+    <rect x="39.5" y="28" width="5" height="10" rx="2.5"/>
+  </g>
+  <path d="M27 37Q27 35 29 36Q30 38 31 36Q32 35 33 36Q34 38 35 36Q37 35 37 37Q35 41 32 39Q29 41 27 37Z" fill="#fff"/>
+  <g fill="#f2a295"><rect x="12" y="37" width="5" height="2.5" rx="1.25"/><rect x="47" y="37" width="5" height="2.5" rx="1.25"/></g>
+  <rect x="1" y="29" width="6" height="10" rx="3"/>
+  <rect x="57" y="29" width="6" height="10" rx="3"/>
+  {% else %}
+  <path d="M11 29L8 6Q8 3 11 5L26 17H38L53 5Q56 3 56 6L53 29Z"/>
+  <path d="M21 58L24 47H40L43 58Q43 60 41 60H23Q21 60 21 58Z"/>
+  <path d="M21 16H43Q56 16 56 29V37Q56 44 49 47L40 51Q32 54 24 51L15 47Q8 44 8 37V29Q8 16 21 16Z"/>
+  <path d="M22 22H42Q50 22 50 30V36Q50 40 46 42L38 45Q32 47 26 45L18 42Q14 40 14 36V30Q14 22 22 22Z" fill="#0e1110"/>
+  <g class="cat-eyes" fill="#ffce70">
+    <rect x="18" y="29.5" width="11" height="4" rx="2" transform="rotate(9 23 31)"/>
+    <rect x="35" y="29.5" width="11" height="4" rx="2" transform="rotate(-9 41 31)"/>
+  </g>
+  <rect x="29" y="37" width="6" height="2" rx="1" fill="#ffce70"/>
+  <rect x="5" y="29" width="5" height="10" rx="2.5"/>
+  <rect x="54" y="29" width="5" height="10" rx="2.5"/>
+  {% endif %}
+</svg>
+{%- endmacro %}

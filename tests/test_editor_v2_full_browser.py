@@ -1238,3 +1238,267 @@ def test_done_drawing_reads_on_its_own_background(server: tuple[str, Flask], pw:
         assert not errors, errors
     finally:
         browser.close()
+
+
+@pytest.mark.parametrize("route,width", [("/pages/library/", 1280), ("/pages/full", 390)])
+def test_sketch_preview_refine_undo_create(server, pw, route, width):
+    from playwright.sync_api import expect
+
+    base, app = server
+    browser = pw.chromium.launch(executable_path=_EXE) if _EXE else pw.chromium.launch()
+    try:
+        page = browser.new_page(viewport={"width": width, "height": 840})
+        page.set_default_timeout(8000)
+        page.goto(base + route)
+        page.locator("[data-open-sketch]").click()
+        dialog = page.locator("#sketch")
+        expect(dialog.locator("[data-save]")).to_be_enabled()
+        assert dialog.evaluate("el => el.scrollWidth <= el.clientWidth")
+        prompt = dialog.locator("#sk-input")
+        prompt.fill("Word clock and agenda")
+        prompt.press("Enter")
+        expect(dialog.locator("#sk-widgets span")).to_have_count(2)
+        expect(
+            page.frame_locator("#sketch iframe").locator('[data-plugin="clock_word"]')
+        ).to_be_visible()
+        dialog.locator("#sk-size").select_option("480x800")
+        expect(dialog.locator("iframe")).to_have_attribute("width", "480")
+        dialog.get_by_role("button", name="Remove Agenda").click()
+        expect(dialog.locator("#sk-widgets span")).to_have_count(1)
+        dialog.locator("[data-undo]").click()
+        expect(dialog.locator("#sk-widgets span")).to_have_count(2)
+        store = app.config["PAGE_STORE"]
+        assert len(store.list()) == 1
+        dialog.locator("#sk-name").fill("Portrait")
+        dialog.locator("[data-save]").click()
+        page.wait_for_url(lambda url: url.startswith(base + "/pages/") and url != base + route)
+        created = store.get(page.url.rsplit("/", 1)[-1])
+        assert created.name == "Portrait" and created.test_display_w == 480
+        assert [cell.plugin for cell in created.cells] == ["clock_word", "calendar_day"]
+        assert store.get(PAGE_ID).name == "Full editor"
+    finally:
+        browser.close()
+
+
+@pytest.mark.parametrize("width", [390, 1280])
+def test_companion_draft_followup_and_save(server, pw, width):
+    from playwright.sync_api import expect
+
+    base, app = server
+    browser = pw.chromium.launch(executable_path=_EXE) if _EXE else pw.chromium.launch()
+    try:
+        page = browser.new_page(viewport={"width": width, "height": 844}, reduced_motion="reduce")
+        page.set_default_timeout(7000)
+        page.goto(base + "/onboarding/agent")
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        expect(page.locator("#ada-launch")).to_have_count(0)
+        page.evaluate("localStorage.setItem('tesserae-chat:/agent/ada/chat:cat', 'tux')")
+        page.locator("[data-chat-toggle] button").click()
+        tile = page.locator("#ada-launch .companion-agent")
+        expect(tile).to_be_visible()
+        expect(page.locator("#ada-launch")).to_have_attribute("aria-label", "Chat with Tess")
+        expect(page.locator("[data-cat], .companion-cat")).to_have_count(0)
+        switch = page.locator(".wizard [data-tess-cat-toggle]")
+        expect(switch).to_have_attribute("aria-checked", "false")
+        expect(tile.locator(".tess-cat")).to_be_hidden()
+        # Reduced motion should open on the face without starting the logo morph.
+        expect(tile.locator(".agent-eyes path")).to_have_count(2)
+        assert (
+            tile.evaluate("svg => svg.querySelector('.agent-eyes path:last-child').getBBox().x")
+            == 157
+        )
+        expect(tile.locator(".agent-gaze")).to_have_css("animation-name", "none")
+        assert tile.evaluate("svg => getComputedStyle(svg).padding") == "0px"
+        switch.click()
+        expect(tile.locator(".tess-tail")).to_be_visible()
+        expect(tile.locator(".tess-tail")).to_have_css("animation-name", "none")
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.locator(".wizard [data-ada-open]").click()
+        expect(page.locator("#ada-title")).to_have_text("Tess")
+        entry = page.locator("#ada-input")
+        entry.fill("Word clock and agenda")
+        entry.press("Enter")
+        frame = page.frame_locator("#ada iframe")
+        expect(frame.locator('[data-plugin="clock_word"]')).to_be_visible()
+        expect(page.locator(".ada-assistant")).to_contain_text("The preview includes Word clock")
+        page.locator("#ada-config").click()
+        expect(page.locator("#ada [data-tess-cat-toggle]")).to_have_attribute(
+            "aria-checked", "true"
+        )
+        expect(page.locator("#ada-title")).to_have_text("Tess")
+        page.locator("#ada-return").click()
+        entry.fill("add sunrise")
+        entry.press("Enter")
+        expect(frame.locator('[data-plugin="clock_sunrise_sunset"]')).to_be_visible()
+        expect(frame.locator('[data-plugin="clock_word"]')).to_be_visible()
+        store = app.config["PAGE_STORE"]
+        assert len(store.list()) == 1
+        page.locator("#ada-save").click()
+        expect(page.locator("#ada-edit")).to_be_visible()
+        assert len(store.list()) == 2
+        assert store.get(PAGE_ID).name == "Full editor"
+        page.locator("#ada-config").click()
+        page.locator("#ada [data-provider]").select_option("openai")
+        expect(page.locator("#ada-log p")).to_have_count(0)
+        expect(page.locator("#ada-draft")).to_be_hidden()
+        page.locator("#ada [data-provider]").select_option("anthropic")
+        field = page.locator("#ada").get_by_label("Anthropic API key")
+        expect(field).to_have_attribute("type", "password")
+        expect(page.locator("#ada [data-privacy]")).to_contain_text("Anthropic receives")
+        field.fill("sk-ant-test")
+        page.locator("#ada [data-provider]").select_option("openai")
+        expect(page.locator("#ada").get_by_label("OpenAI API key")).to_have_value("")
+        page.locator("#ada [data-provider]").select_option("anthropic")
+        expect(field).to_have_value("")
+        expect(page.locator(".wizard [data-provider]")).to_have_value("anthropic")
+        page.locator("#ada [data-provider]").select_option("local")
+        page.keyboard.press("Escape")
+        page.goto(base + "/displays")
+        expect(page.locator("#ada-launch")).to_have_attribute("aria-label", "Chat with Tess")
+        expect(tile.locator(".tess-tail")).to_be_visible()
+        page.locator("#ada-launch").click()
+        page.locator("#ada-config").click()
+        page.locator("#ada [data-tess-cat-toggle]").click()
+        expect(page.locator("#ada header .tess-cat")).to_be_hidden()
+    finally:
+        browser.close()
+
+
+def test_companion_agent_expressions(server, pw):
+    from playwright.sync_api import expect
+
+    base, _ = server
+    browser = pw.chromium.launch(executable_path=_EXE) if _EXE else pw.chromium.launch()
+    try:
+        page = browser.new_page(reduced_motion="no-preference")
+        page.goto(base + "/onboarding/agent")
+        page.locator("[data-chat-toggle] button").click()
+        tile = page.locator("#ada-launch .companion-agent")
+        expect(tile).to_be_visible()
+        # Sample the real morph without relying on wall-clock frame timing.
+        frames = tile.evaluate("""svg => {
+          svg.pauseAnimations();
+          const start = svg.querySelector("animate").getStartTime();
+          return [0, 1.3, 3.1].map(t => {
+            svg.setCurrentTime(start + t);
+            const outline = svg.querySelector(".agent-shell");
+            const view = svg.viewBox.animVal;
+            const box = outline.getBBox();
+            return [view.width, outline.rx.animVal.value,
+                    box.x + box.width / 2 - (view.x + view.width / 2),
+                    box.y + box.height / 2 - (view.y + view.height / 2)];
+          });
+        }""")
+        assert [frame[0] for frame in frames] == [256, 316, 316]
+        assert [frame[1] for frame in frames] == [72, 128, 128]
+        for _, _, dx, dy in frames:
+            assert (dx, dy) == pytest.approx((0, 0), abs=0.01)
+        # The two tiles retain their colours, and the face turns toward the pointer.
+        eyes = tile.locator(".agent-eyes path")
+        expect(eyes.first).to_have_css("fill", "rgb(255, 253, 248)")
+        expect(eyes.last).to_have_css("fill", "rgb(255, 85, 69)")
+        button = page.locator("#ada-launch")
+        page.mouse.move(40, 40)
+        expect(button).to_have_attribute("data-tracking", "")
+        page.wait_for_function("""() => {
+          const gaze = document.querySelector('#ada-launch .agent-gaze');
+          const turn = new DOMMatrix(getComputedStyle(gaze).transform);
+          return turn.m41 < -10 && turn.m42 < -5;
+        }""")
+        page.locator(".wizard [data-tess-cat-toggle]").click()
+        picker = page.locator(".wizard [data-expression-picker]")
+        preview = page.locator(".wizard .tess-appearance svg")
+        expect(picker.locator("option")).to_have_count(18)
+        for mood in picker.locator("option").evaluate_all("opts => opts.map(o => o.value)"):
+            picker.select_option(mood)
+            expect(preview).to_have_attribute("data-expression", mood)
+            expect(preview.locator(".agent-gaze path:visible")).to_have_count(2)
+        expect(preview.locator(".tess-tail")).to_have_css("animation-name", "tess-flick")
+        picker.select_option("sleepy")
+        expect(preview.locator(".tess-tail")).to_have_css("animation-name", "tess-droop")
+        page.emulate_media(reduced_motion="reduce")
+        expect(button).not_to_have_attribute("data-tracking", "")
+        expect(tile.locator(".agent-gaze")).to_have_css("transform", "none")
+        expect(tile.locator(".agent-eyes")).to_have_css("animation-name", "none")
+        button.click()
+        expect(page.locator("#ada-title")).to_have_text("Tess")
+        expect(page.locator("#ada-greeting")).to_contain_text("I’m Tess")
+        expect(page.locator("#ada-source")).to_have_text("Local commands")
+        face = page.locator("#ada-window header .companion-agent")
+        entry = page.locator("#ada-input")
+        entry.fill("Weather")
+        expect(face).to_have_attribute("data-expression", "curious")
+        page.evaluate("""() => {
+          const send = window.fetch;
+          window.fetch = () => {
+            window.fetch = send;
+            return new Promise(resolve => { window.reply = resolve; });
+          };
+        }""")
+        entry.press("Enter")
+        expect(face).to_have_attribute("data-expression", "thinking")
+        expect(face.locator(".agent-gaze path:visible")).to_have_count(2)
+        page.evaluate("reply(Response.json({error: 'Try again'}, {status: 503}))")
+        expect(face).to_have_attribute("data-expression", "sad")
+        expect(entry).to_have_value("Weather")
+        entry.press("Enter")
+        expect(face).to_have_attribute("data-expression", "happy")
+        expect(face.locator(".agent-gaze path:visible")).to_have_count(2)
+        page.locator("#ada-close").click()
+        expect(tile.locator(".agent-gaze > g:visible")).to_have_count(1)
+        expect(tile.locator(".agent-gaze path:visible")).to_have_count(2)
+        button.click()
+        page.locator("#ada-new").click()
+        expect(face.locator(".agent-eyes")).to_be_visible()
+    finally:
+        browser.close()
+
+
+def test_companion_anthropic_setup_and_chat(server, pw, monkeypatch):
+    import json
+
+    from playwright.sync_api import expect
+
+    from app import ada
+
+    def claude(key, payload=None):
+        assert key == "sk-ant-fixture"
+        if payload is None:
+            return {"id": ada.ANTHROPIC_MODEL}
+        assert json.loads(payload["messages"][0]["content"])["request"] == "Hello"
+        return {
+            "stop_reason": "end_turn",
+            "content": [
+                {
+                    "type": "text",
+                    "text": json.dumps({"message": "Hello from Claude.", "widgets": ""}),
+                }
+            ],
+        }
+
+    monkeypatch.setattr(ada, "_anthropic_request", claude)
+    base, _ = server
+    browser = pw.chromium.launch(executable_path=_EXE) if _EXE else pw.chromium.launch()
+    try:
+        page = browser.new_page(viewport={"width": 390, "height": 844})
+        page.goto(base + "/onboarding/agent")
+        page.locator("[data-chat-toggle] button").click()
+        wizard = page.locator(".wizard")
+        wizard.locator("[data-provider]").select_option("anthropic")
+        wizard.get_by_label("Anthropic API key").fill("sk-ant-fixture")
+        wizard.get_by_role("button", name="Verify and save").click()
+        expect(wizard.locator("[data-settings-status]")).to_have_text("Key verified and saved.")
+        assert "sk-ant-fixture" not in page.evaluate("JSON.stringify(localStorage)")
+        page.reload()
+        expect(wizard.locator("[data-remove-key]")).to_be_visible()
+        wizard.locator("[data-ada-open]").click()
+        expect(page.locator("#ada-source")).to_have_text("Anthropic")
+        page.locator("#ada-input").fill("Hello")
+        page.locator("#ada-input").press("Enter")
+        expect(page.locator(".ada-assistant")).to_have_text("Hello from Claude.")
+        page.locator("#ada-config").click()
+        page.locator("#ada [data-remove-key]").click()
+        expect(page.locator("#ada").get_by_label("Anthropic API key")).to_have_value("")
+        expect(wizard.locator("[data-remove-key]")).to_be_hidden()
+    finally:
+        browser.close()

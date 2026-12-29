@@ -1,0 +1,16 @@
+<section class="chat-choice" aria-labelledby="chat-choice-title">
+  <div class="chat-switch">
+    <div>
+      <h2 id="chat-choice-title">Chat with Tess</h2>
+      <p>{{ 'Chat is on in this browser. Choose how Tess looks and answers.' if has_chat else 'Start with local commands. No account or API key needed. For AI replies, choose OpenAI, Anthropic or a Home Assistant AI Task.' }}</p>
+    </div>
+    <form action="{{ url_for('agent_page.chat_toggle') }}" method="post" data-chat-toggle>
+      {% if request.blueprint == 'onboarding' %}<input type="hidden" name="wizard" value="1">{% endif %}
+      <button type="submit" name="enabled" value="{{ '0' if has_chat else '1' }}" class="dx-btn {{ '' if has_chat else 'is-primary' }}">{{ 'Turn off chat' if has_chat else 'Enable chat' }}</button>
+    </form>
+  </div>
+  {% if has_chat %}
+    {% include "_ada_settings.html" %}
+    <button type="button" data-ada-open class="dx-btn"><i class="ph ph-chat-circle" aria-hidden="true"></i>Open chat</button>
+  {% endif %}
+</section>

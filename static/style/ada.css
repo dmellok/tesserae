@@ -1,0 +1,605 @@
+.companion-agent {
+  display: block;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  overflow: visible;
+}
+[data-theme="dark"] .companion-agent {
+  filter: drop-shadow(0 0 1px #fff9);
+}
+.agent-eyes,
+.agent-eyes path {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.tess-cat {
+  display: none;
+}
+:root[data-tess-cat] .tess-cat {
+  display: block;
+}
+:root[data-tess-cat] .agent-head {
+  transform-origin: 128px 128px;
+  transform: translate(-14px, 6px) scale(0.86);
+}
+.tess-tail {
+  transform-origin: 187px 215px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .tess-tail {
+    animation: tess-sway 3.6s ease-in-out infinite;
+  }
+  :is(
+      [data-expression="curious"],
+      [data-expression="attentive"],
+      [data-expression="thinking"],
+      [data-expression="suspicious"],
+      [data-expression="confused"]
+    )
+    .tess-tail {
+    animation: tess-flick 1.8s ease-in-out infinite;
+  }
+  :is(
+      [data-expression="excited"],
+      [data-expression="laughing"],
+      [data-expression="happy"],
+      [data-expression="surprised"],
+      [data-expression="proud"],
+      [data-expression="wink"],
+      [data-expression="angry"],
+      [data-expression="scared"]
+    )
+    .tess-tail {
+    animation: tess-flick 670ms ease-in-out infinite;
+  }
+  :is(
+      [data-expression="sleepy"],
+      [data-expression="sad"],
+      [data-expression="shy"],
+      [data-expression="unimpressed"]
+    )
+    .tess-tail {
+    animation: tess-droop 5s ease-in-out infinite;
+  }
+}
+@keyframes tess-sway {
+  0%,
+  100% {
+    transform: rotate(-4deg) scale(1, 1.04);
+  }
+  46% {
+    transform: rotate(12deg) scale(0.95, 0.88);
+  }
+  69% {
+    transform: rotate(2deg);
+  }
+  78% {
+    transform: rotate(5deg);
+  }
+}
+@keyframes tess-flick {
+  0%,
+  100% {
+    transform: rotate(-5deg) scale(1.04, 1.08);
+  }
+  48% {
+    transform: rotate(14deg) scale(0.95, 0.85);
+  }
+}
+@keyframes tess-droop {
+  0%,
+  100% {
+    transform: rotate(24deg) scale(0.87, 0.68);
+  }
+  50% {
+    transform: rotate(17deg) scale(0.92, 0.78);
+  }
+}
+/* Rotate just the eyes around the centre of the sphere. */
+.agent-gaze {
+  transform-origin: 128px 128px;
+  --turn: perspective(500px) translateZ(-80px);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .agent-gaze {
+    transition: transform 180ms ease-out;
+  }
+  #ada-launch:not([data-tracking]) .companion-agent:not([data-expression="sleepy"]) .agent-gaze {
+    animation: agent-idle 8s ease-in-out 0.4s infinite;
+  }
+  #ada-launch[data-tracking] .agent-gaze {
+    transform: var(--turn) rotateZ(var(--roll)) rotateY(var(--yaw)) rotateX(var(--pitch))
+      translateZ(80px);
+  }
+  #ada-launch .agent-eyes path {
+    transition: transform 180ms ease-out;
+  }
+  #ada-launch[data-tracking] .agent-eyes path:first-child {
+    transform: scaleX(min(1, calc(1 + var(--foreshorten))));
+  }
+  #ada-launch[data-tracking] .agent-eyes path:last-child {
+    transform: scaleX(min(1, calc(1 - var(--foreshorten))));
+  }
+  :is(#ada-launch, #ada header) .companion-agent:not([data-squint]) .agent-eyes {
+    animation: agent-blink 9s infinite;
+  }
+  .companion-agent[data-expression="curious"] .agent-gaze {
+    transform: var(--turn) rotateZ(-9deg) rotateY(16deg) rotateX(-14deg) translateZ(80px);
+  }
+  .companion-agent[data-expression="thinking"] .agent-gaze {
+    animation: agent-look 2.4s ease-in-out infinite;
+  }
+  .companion-agent[data-expression="sad"] .agent-gaze {
+    transform: var(--turn) rotateX(-12deg) translateZ(80px);
+  }
+  .companion-agent[data-expression="happy"] .agent-eyes {
+    animation: agent-hop 470ms ease-out;
+  }
+}
+@keyframes agent-blink {
+  0%,
+  20%,
+  22%,
+  55%,
+  57%,
+  58.5%,
+  60.5%,
+  87%,
+  89%,
+  100% {
+    transform: scaleY(1);
+  }
+  21%,
+  56%,
+  59.5%,
+  88% {
+    transform: scaleY(0.11);
+  }
+}
+@keyframes agent-idle {
+  0%,
+  19%,
+  48%,
+  71%,
+  100% {
+    transform: var(--turn) rotateZ(0deg) rotateY(0deg) rotateX(0deg) translateZ(80px);
+  }
+  27%,
+  39% {
+    transform: var(--turn) rotateZ(14deg) rotateY(-33deg) rotateX(18deg) translateZ(80px);
+  }
+  79%,
+  87% {
+    transform: var(--turn) rotateZ(-10deg) rotateY(26deg) rotateX(9deg) translateZ(80px);
+  }
+}
+@keyframes agent-look {
+  0%,
+  12%,
+  88%,
+  100% {
+    transform: var(--turn) rotateZ(13deg) rotateY(-29deg) rotateX(22deg) translateZ(80px);
+  }
+  38%,
+  62% {
+    transform: var(--turn) rotateZ(-13deg) rotateY(29deg) rotateX(22deg) translateZ(80px);
+  }
+}
+@keyframes agent-hop {
+  0%,
+  100% {
+    transform: none;
+  }
+  18% {
+    transform: translateY(8px);
+  }
+  52% {
+    transform: translateY(-20px);
+  }
+  82% {
+    transform: translateY(4px);
+  }
+}
+.chat-choice {
+  margin: 22px 0;
+}
+main:not(.first-run) .chat-choice {
+  padding: 20px;
+  border-radius: 14px;
+  border: 1px solid var(--t-border);
+  background: var(--t-surface);
+}
+.chat-switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.chat-switch div {
+  flex: 1 1 240px;
+}
+.chat-switch h2 {
+  font: 700 17px var(--t-font);
+  margin: 0 0 6px;
+}
+.chat-switch p {
+  margin: 0;
+  max-width: 65ch;
+  font-size: 14px;
+  color: var(--t-fg-soft);
+}
+.chat-choice [data-ada-settings] {
+  max-width: 720px;
+}
+.chat-choice form {
+  margin: 0;
+}
+.chat-choice [data-ada-open] {
+  gap: 6px;
+}
+#ada,
+[data-ada-settings] {
+  font: 14px/1.5 var(--t-font);
+  color: var(--t-fg);
+}
+#ada *,
+[data-ada-settings] * {
+  box-sizing: border-box;
+}
+#ada [hidden],
+[data-ada-settings] [hidden] {
+  display: none !important;
+}
+#ada button,
+[data-ada-settings] button {
+  cursor: pointer;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  min-width: 0;
+  min-height: 0;
+  height: auto;
+  padding: 0;
+  box-shadow: none;
+  font: inherit;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+#ada button:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
+#ada button:focus-visible,
+[data-ada-settings] button:focus-visible {
+  outline: 3px solid var(--t-accent);
+  outline-offset: 2px;
+}
+#ada #ada-launch,
+#ada-window {
+  position: fixed;
+  z-index: 210;
+  right: 22px;
+  bottom: 22px;
+  background: var(--t-surface);
+  color: var(--t-fg);
+  box-shadow:
+    0 8px 34px #121a1621,
+    0 2px 6px #121a160e;
+  border: 1px solid var(--t-border);
+}
+#ada #ada-launch {
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  filter: drop-shadow(0 3px 6px #10181226);
+}
+#ada-launch .companion-agent {
+  width: 100%;
+  height: 100%;
+}
+body:has(#job-tray:not([hidden]), #agent-follow.is-up) #ada #ada-launch {
+  visibility: hidden;
+}
+#ada-window {
+  width: min(395px, calc(100vw - 36px));
+  height: min(580px, calc(100dvh - 44px));
+  border-radius: 20px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  z-index: 265;
+}
+#ada header {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 13px 14px 13px 18px;
+  border-bottom: 1px solid var(--t-border);
+}
+
+#ada header strong {
+  font-size: 17px;
+  display: block;
+  line-height: 1.25;
+}
+#ada small,
+[data-ada-settings] small {
+  font-size: 12px;
+  color: var(--t-muted);
+  line-height: 1.45;
+}
+#ada header button {
+  border-radius: 9px;
+  width: 32px;
+  height: 34px;
+  font-size: 19px;
+}
+#ada #ada-new {
+  margin-left: auto;
+}
+#ada header button:is(:hover, [aria-expanded="true"]) {
+  background: var(--t-surface-sunk);
+}
+#ada p,
+.ada-settings p {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+#ada-config-panel,
+#ada-thread {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 18px;
+  flex: 1;
+}
+#ada-conversation {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+}
+#ada-intro {
+  padding: 8px 0;
+}
+#ada #ada-greeting {
+  font-size: 18px;
+  line-height: 1.45;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  margin: 0 0 18px;
+  max-width: 29ch;
+}
+#ada [data-suggest] {
+  display: flex;
+  gap: 9px;
+  border: 1px solid var(--t-border);
+  border-radius: 12px;
+  padding: 9px 12px;
+  margin-bottom: 9px;
+  font-size: 13px;
+}
+#ada [data-suggest]:hover {
+  background: var(--t-bg);
+}
+#ada [data-suggest] i {
+  font-size: 18px;
+  color: var(--t-accent);
+}
+#ada-log {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+#ada-log .ada-user {
+  align-self: end;
+  max-width: 88%;
+  padding: 9px 14px;
+  border-radius: 16px 16px 4px;
+  background: var(--t-surface-sunk);
+}
+#ada #ada-status:not(:empty) {
+  margin-top: 10px;
+  color: var(--t-fg-soft);
+  font-size: 13px;
+}
+#ada-compose {
+  border-radius: 15px;
+  border: 1px solid var(--t-border-strong);
+  margin: 0 15px;
+  display: flex;
+  align-items: flex-end;
+  gap: 5px;
+  padding: 10px;
+}
+#ada-compose:focus-within {
+  border-color: var(--t-fg-soft);
+}
+#ada #ada-input {
+  resize: none;
+  border: 0;
+  padding: 2px 4px;
+  outline: none;
+  box-shadow: none;
+  font: inherit;
+  color: inherit;
+  background: none;
+  flex: 1;
+  min-width: 0;
+  min-height: 46px;
+}
+#ada #ada-disclosure {
+  display: block;
+  padding: 9px 18px 14px;
+  text-align: center;
+  font-size: 11.5px;
+}
+#ada #ada-compose button,
+#ada .ada-action,
+[data-ada-settings] button.ada-action {
+  background: var(--t-accent);
+  color: var(--t-accent-fg, white);
+  font-size: 14px;
+  padding: 9px 13px;
+  border-radius: 10px;
+  font-weight: 600;
+}
+#ada #ada-compose button {
+  width: 36px;
+  height: 36px;
+  font-size: 18px;
+  border-radius: 50%;
+}
+#ada-draft {
+  margin-top: 12px;
+  display: grid;
+  gap: 8px;
+  text-align: center;
+}
+#ada-stage {
+  background: var(--t-surface-sunk);
+  width: 100%;
+  height: 192px;
+  position: relative;
+  overflow: hidden;
+  border-radius: 10px;
+  border: 1px solid var(--t-border);
+}
+#ada-stage iframe {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform-origin: center;
+  max-width: none;
+  pointer-events: none;
+  border: 0;
+  background: white;
+}
+[data-ada-settings] {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  margin: 16px 0;
+}
+.ada-settings {
+  container-type: inline-size;
+}
+.tess-appearance {
+  display: grid;
+  grid-template-columns: 68px minmax(0, 1fr) auto;
+  gap: 12px 18px;
+  align-items: center;
+  background: var(--t-surface-soft);
+  border-radius: 14px;
+  padding: 14px;
+}
+.tess-appearance .companion-agent {
+  width: 68px;
+  height: 68px;
+}
+:is(#ada, .chat-choice) .tess-appearance button {
+  justify-content: space-between;
+  gap: 10px;
+  font-weight: 600;
+  min-height: 36px;
+}
+.tess-switch {
+  width: 36px;
+  height: 22px;
+  padding: 3px;
+  border-radius: 20px;
+  background: var(--t-muted);
+}
+.tess-switch::before {
+  content: "";
+  display: block;
+  background: white;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+}
+[aria-checked="true"] .tess-switch {
+  background: var(--t-accent);
+}
+[aria-checked="true"] .tess-switch::before {
+  transform: translateX(14px);
+}
+@container (max-width: 500px) {
+  :is(#ada, .chat-choice) .tess-appearance button {
+    grid-column: 1/-1;
+    border-top: 1px solid var(--t-border);
+    padding-top: 12px;
+  }
+}
+#ada .ada-settings {
+  margin: 0 0 14px;
+}
+.ada-settings label {
+  min-width: 0;
+  display: grid;
+  gap: 6px;
+  font: inherit;
+  font-weight: 600;
+}
+.ada-settings :is(input, select) {
+  width: 100%;
+  min-width: 0;
+  min-height: 39px;
+  font: inherit;
+  font-weight: 400;
+}
+.ada-settings p,
+.ada-settings small {
+  color: var(--t-fg-soft);
+  font-size: 13px;
+}
+.ada-settings p:empty {
+  display: none;
+}
+.ada-settings [data-key-form] {
+  display: grid;
+  gap: 9px;
+  margin-top: 10px;
+  justify-items: start;
+}
+.ada-settings [data-key-form] label {
+  width: 100%;
+}
+.ada-settings [data-remove-key] {
+  text-decoration: underline;
+}
+@media (max-width: 900px) {
+  #ada #ada-launch {
+    right: 14px;
+    bottom: calc(80px + env(safe-area-inset-bottom));
+    width: 58px;
+    height: 58px;
+  }
+}
+@media (max-width: 540px) {
+  #ada-window {
+    inset: auto 8px calc(8px + env(safe-area-inset-bottom));
+    width: auto;
+    height: min(640px, calc(100dvh - 24px - env(safe-area-inset-bottom)));
+  }
+  #ada #ada-input {
+    font-size: 16px;
+  }
+}
+:is(#ada, .chat-choice) .ada-settings :is(select, input) {
+  background: var(--t-surface);
+  color: var(--t-fg);
+  border: 1px solid var(--t-border-strong);
+  border-radius: 9px;
+  padding: 8px 12px;
+}
+#ada header button i {
+  font-size: 19px;
+}

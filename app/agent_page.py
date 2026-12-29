@@ -15,7 +15,7 @@ The switch, the token and the bridge's version live here too. The routes that
 change them stay where they were (``app/settings/system_routes.py``), and
 send the browser back here.
 
-``connect_context`` is shared with the setup wizard, whose last step offers
+``connect_context`` is shared with the setup wizard, whose Assistant step offers
 the same three steps (``templates/partials/_agent_connect.html``).
 
 mypy --strict applies to this module, see pyproject.toml.
@@ -31,6 +31,7 @@ from flask import (
     Blueprint,
     Flask,
     current_app,
+    has_request_context,
     jsonify,
     redirect,
     render_template,
@@ -38,9 +39,19 @@ from flask import (
     session,
     url_for,
 )
+from pydantic import ValidationError
 from werkzeug.wrappers import Response
 
-from app import agent_activity, agent_clients, agent_log, experiments, mcp_bridge, mcp_tokens
+from app import (
+    ada,
+    agent_activity,
+    agent_clients,
+    agent_log,
+    experiments,
+    mcp_bridge,
+    mcp_tokens,
+    sketch,
+)
 from app.state.settings_store import SettingsStore
 
 # Same prefix as the activity feed (``/agent/activity.json``): one place in
@@ -370,7 +381,7 @@ def _state_key(seen: bool, working: dict[str, Any] | None, pages: int) -> str:
 
 def poll_state() -> str:
     """The state key as it stands now, for a page that is not this one (the
-    wizard's last step) to carry and compare against ``/agent/status.json``."""
+    wizard’s Assistant step) to carry and compare against ``/agent/status.json``."""
     bridge = mcp_bridge.status(_settings())
     return _state_key(bool(bridge["seen"]), _working(), len(_agent_pages()))
 
@@ -410,7 +421,7 @@ def log_clear() -> Response:
 @bp.get("/status.json")
 def status() -> Response:
     """The page's own state key, and whether an agent has connected. Polled by
-    the Agent page and the wizard's last step. Cheap: a settings read, the
+    the Agent page and the wizard’s Assistant step. Cheap: a settings read, the
     in-memory activity bus and the page list."""
     bridge = mcp_bridge.status(_settings())
     working = _working()
@@ -423,6 +434,80 @@ def status() -> Response:
             "state": _state_key(bool(bridge["seen"]), working, len(pages)),
         }
     )
+
+
+@bp.app_context_processor
+def chat_context() -> dict[str, bool]:
+    return {"chat_enabled": has_request_context() and request.cookies.get("tesserae_chat") == "1"}
+
+
+@bp.post("/ada/toggle")
+def chat_toggle() -> Response:
+    target = (
+        url_for("onboarding.step", step="agent")
+        if request.form.get("wizard") == "1"
+        else url_for("agent_page.index")
+    )
+    response = redirect(target)
+    # This is a browser preference, independent of permission to use MCP.
+    path = request.script_root or "/"
+    if request.form.get("enabled") == "1":
+        response.set_cookie(
+            "tesserae_chat", "1", max_age=365 * 86400, path=path, httponly=True, samesite="Lax"
+        )
+    else:
+        response.delete_cookie("tesserae_chat", path=path)
+    return response
+
+
+@bp.before_request
+def chat_gate() -> Response | None:
+    if (
+        request.endpoint
+        in {"agent_page.ada_options", "agent_page.ada_tasks", "agent_page.ada_chat"}
+        and request.cookies.get("tesserae_chat") != "1"
+    ):
+        return current_app.make_response(
+            (jsonify(error="Enable floating chat on the Agent page first."), 403)
+        )
+    return None
+
+
+@bp.route("/ada/options", methods=["GET", "POST"])
+def ada_options() -> Response:
+    if request.method == "POST":
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict) or not isinstance(body.get("key"), str):
+            return current_app.make_response((jsonify(error="Check the key."), 400))
+        try:
+            ada.save_key(body["key"].strip(), body.get("provider", "openai"))
+        except sketch.SketchError as exc:
+            return current_app.make_response((jsonify(error=str(exc)), 422))
+    response = jsonify(ada.options())
+    response.cache_control.no_store = True
+    return response
+
+
+@bp.get("/ada/tasks")
+def ada_tasks() -> Response:
+    try:
+        response = jsonify(tasks=sketch.home()[1])
+    except sketch.SketchError as exc:
+        return current_app.make_response((jsonify(error=str(exc)), 503))
+    response.cache_control.no_store = True
+    return response
+
+
+@bp.post("/ada/chat")
+def ada_chat() -> Response:
+    try:
+        response = jsonify(ada.reply(request.get_json(silent=True)))
+    except sketch.SketchError as exc:
+        return current_app.make_response((jsonify(error=str(exc)), 422))
+    except ValidationError:
+        return current_app.make_response((jsonify(error="Check the message and draft."), 400))
+    response.cache_control.no_store = True
+    return response
 
 
 def register(app: Flask) -> None:
