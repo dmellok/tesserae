@@ -104,6 +104,11 @@ def clean_image(data: str) -> str:
 def content(provider: str, text: str, images: list[str]) -> str | list[dict[str, Any]]:
     if not images:
         return text
+    if provider == "local_model":
+        return [{"type": "text", "text": text}] + [
+            {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + image}}
+            for image in images
+        ]
     if provider == "openai":
         return [{"type": "input_text", "text": text}] + [
             {"type": "input_image", "image_url": "data:image/jpeg;base64," + image}

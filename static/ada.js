@@ -29,7 +29,10 @@
     }
   };
   let provider = read("provider") || "";
-  if (!["openai", "anthropic", "ha"].includes(provider) && !provider.startsWith("ai_task."))
+  if (
+    !["openai", "anthropic", "local_model", "ha"].includes(provider) &&
+    !provider.startsWith("ai_task.")
+  )
     provider = "";
   let history = [],
     spec = null,
@@ -40,15 +43,22 @@
   let claudeModel = read("anthropic-model");
   const selectedClaude = () =>
     Object.hasOwn(options?.anthropic?.models || {}, claudeModel) ? claudeModel : "";
-  const direct = () => provider === "openai" || provider === "anthropic";
+  const local = () => provider === "local_model";
+  let localModel = read("local-model");
+  const direct = () => local() || provider === "openai" || provider === "anthropic";
+  const selectedModel = () =>
+    local() ? localModel : provider === "openai" ? model : selectedClaude();
+  const connection = () => (local() ? { connection_id: options?.local_model?.connection_id } : {});
   const toolsOn = () => direct() && options?.mcp?.provider === provider && !!options.mcp.active;
-  const keyState = () => (provider === "anthropic" ? options?.anthropic : options);
+  const keyState = () => (provider === "openai" ? options : options?.[provider]);
   const needsSetup = () =>
     !provider ||
     provider === "ha" ||
     (provider === "anthropic" && !selectedClaude()) ||
+    (local() && !Object.hasOwn(options?.local_model?.models || {}, localModel)) ||
     (direct() && !keyState()?.saved && !keyState()?.shared);
   const source = () => {
+    if (local()) return "Your local server";
     if (provider === "anthropic") return "Anthropic";
     if (provider === "openai") return "OpenAI";
     return provider ? "Home Assistant" : "Choose a provider";
@@ -59,7 +69,7 @@
     const response = await fetch(root.dataset[key] + query, {
       redirect: "error",
       signal: AbortSignal.timeout(
-        provider === "anthropic" || (provider === "openai" && model === "gpt-6.3-astra")
+        local() || provider === "anthropic" || (provider === "openai" && model === "gpt-6.3-astra")
           ? 105000
           : 70000
       ),
@@ -304,9 +314,7 @@
   const design = window.tessDesign({ el, source, direct, send, busy: () => busy });
   function updateSource() {
     design.refresh();
-    const label = direct()
-      ? keyState()?.models?.[provider === "openai" ? model : selectedClaude()]
-      : source();
+    const label = direct() ? keyState()?.models?.[selectedModel()] : source();
     el("approval").hidden = !toolsOn();
     el("source").textContent = needsSetup()
       ? "Provider setup"
@@ -325,7 +333,9 @@
     input.placeholder = "Describe a dashboard…";
     el("greeting").textContent = "Hi, I’m Tess. What would you like on your dashboard?";
     el("disclosure").textContent =
-      source() + " receives recent chat and layout details. Charges may apply.";
+      source() +
+      " receives recent chat and layout details." +
+      (local() ? "" : " Charges may apply.");
   }
   let toolPrompt = "",
     toolAnswers = [];
@@ -360,6 +370,12 @@
       model = options.model;
     if (provider === "anthropic" && !claudeModel && options?.anthropic?.saved)
       claudeModel = options.anthropic.model;
+    if (
+      local() &&
+      options?.local_model?.saved &&
+      !Object.hasOwn(options.local_model.models, localModel)
+    )
+      localModel = Object.keys(options?.local_model?.models || {})[0] || "";
     if (!toolsOn() && autoApprove) setAuto(false);
     else updateSource();
     const suggestions = panel.querySelectorAll("[data-prompt]");
@@ -373,11 +389,13 @@
       const get = (k) => box.querySelector("[data-" + k + "]");
       get("provider").value = mode();
       get("privacy").textContent = !provider
-        ? "Connect OpenAI or Anthropic for MCP tools, or choose a Home Assistant AI Task for Canvas drafts."
-        : source() +
-          " receives your messages, " +
-          (direct() ? "attached images, " : "") +
-          "recent replies, widget names, display size and draft. Charges may apply. Switching providers clears this chat.";
+        ? "Choose a local model, OpenAI, Anthropic or a Home Assistant AI Task."
+        : local()
+          ? "Your server receives messages, images and dashboard details. Use a trusted server and choose a model that runs locally. Switching providers clears this chat."
+          : source() +
+            " receives your messages, " +
+            (direct() ? "attached images, " : "") +
+            "recent replies, widget names, display size and draft. Charges may apply. Switching providers clears this chat.";
       get("api").hidden = !direct();
       get("ha").hidden = mode() !== "ha";
       const openai = provider === "openai";
@@ -405,8 +423,21 @@
           state.error ||
           "Models available to your Anthropic key. Costs vary by model and tool usage.";
       }
-      if (direct()) {
+      get("local").hidden = !local();
+      if (local()) {
+        const state = options?.local_model;
+        get("local-form").hidden = !!state?.saved;
+        get("local-saved").hidden = !state?.saved;
+        get("local-host").textContent = state?.url || "";
+        const picker = get("local-model");
+        picker.replaceChildren(...Object.keys(state?.models || {}).map((id) => new Option(id, id)));
+        picker.value = localModel;
+        for (const field of ["key-form", "key-status", "test-chat", "remove-key", "separate-key"])
+          get(field).hidden = true;
+      }
+      if (direct() && !local()) {
         const state = keyState();
+        get("key-status").hidden = false;
         const form = get("key-form");
         form.elements.provider.value = provider;
         form.querySelector("button").textContent = openai
@@ -428,6 +459,9 @@
         if (separate.hidden) separate.setAttribute("aria-expanded", "false");
         form.hidden =
           !!state?.saved || (!separate.hidden && separate.getAttribute("aria-expanded") !== "true");
+      }
+      if (direct()) {
+        const state = keyState();
         const mcp = options?.mcp;
         get("tool-settings").hidden = !mcp || !(state?.saved || state?.shared);
         if (mcp) {
@@ -439,9 +473,11 @@
           picker.value = toolsOn() ? mcp.active : "";
           picker.disabled = !mcp.enabled;
           get("tool-help").textContent = mcp.enabled
-            ? "Use a token to let " +
-              source() +
-              " build Canvas dashboards and LVGL control panels. It can read displays, dashboards, live data and previews. Changes need review unless you enable auto-approve in chat. Tool calls may increase API costs. Switching access clears this chat."
+            ? local()
+              ? "Tool results and live data go to this server. Changes need approval unless you turn on auto-approve. Switching access clears the chat."
+              : "Use a token to let " +
+                source() +
+                " build Canvas dashboards and LVGL control panels. It can read displays, dashboards, live data and previews. Changes need review unless you enable auto-approve in chat. Tool calls may increase API costs. Switching access clears this chat."
             : "Enable MCP in Settings → System to use tools.";
         }
       }
@@ -466,6 +502,12 @@
       if (direct()) {
         const fresh = await request("options");
         if (revision !== settingsRevision) return;
+        if (
+          local() &&
+          options &&
+          fresh.local_model?.connection_id !== options.local_model?.connection_id
+        )
+          clear();
         options = fresh;
       }
       if (mode() === "ha") tasks = (await request("tasks")).tasks;
@@ -486,9 +528,67 @@
       selectProvider(e.target.value);
       settings.forEach((item) => {
         item.querySelector("[data-key-form]").reset();
+        item.querySelector("[data-local-form]").reset();
         item.querySelector("[data-settings-status]").textContent = "";
       });
       load(box);
+    };
+    get("local-preset").onchange = (event) => {
+      const port = event.target.value;
+      get("local-key").value = "";
+      get("local-url").value = port ? "http://127.0.0.1:" + port : "";
+      get("local-url").focus();
+    };
+    async function updateLocal(action) {
+      const status = get("settings-status");
+      const disconnect = action === "disconnect";
+      const test = action === "test";
+      const payload =
+        action === "connect"
+          ? { url: get("local-url").value.trim(), key: get("local-key").value.trim() }
+          : { [action]: true, ...connection(), ...(test ? { model: localModel } : {}) };
+      settingsRevision++;
+      for (const item of settings) item.inert = true;
+      status.textContent = test
+        ? "Testing local chat…"
+        : disconnect
+          ? "Disconnecting…"
+          : "Checking available models…";
+      try {
+        const fresh = await request("options", { provider, ...payload });
+        if (test) {
+          status.textContent = "Tess received a structured reply from " + localModel + ".";
+          return;
+        }
+        if (action !== "refresh" || !Object.hasOwn(fresh.local_model.models, localModel)) clear();
+        options = fresh;
+        if (disconnect) get("local-form").reset();
+        reflect();
+        status.textContent = disconnect
+          ? "Local server disconnected."
+          : action === "refresh"
+            ? "Model list refreshed."
+            : "Connected. Choose a local chat model.";
+      } catch (error) {
+        status.textContent = error.message;
+      } finally {
+        get("local-key").value = "";
+        for (const item of settings) item.inert = false;
+      }
+    }
+    get("local-form").onsubmit = (e) => {
+      e.preventDefault();
+      updateLocal("connect");
+    };
+    get("local-test").onclick = () => updateLocal("test");
+    get("local-refresh").onclick = () => updateLocal("refresh");
+    get("local-remove").onclick = () => updateLocal("disconnect");
+    get("local-model").onchange = (event) => {
+      localModel = event.target.value;
+      write("local-model", localModel);
+      for (const item of settings) item.querySelector("[data-settings-status]").textContent = "";
+      clear();
+      reflect();
     };
     get("separate-key").onclick = (event) => {
       const button = event.currentTarget;
@@ -506,7 +606,7 @@
       for (const item of settings) item.inert = true;
       try {
         settingsRevision++;
-        const access = await request("access", { provider, token_id });
+        const access = await request("access", { provider, token_id, ...connection() });
         options.mcp = access;
         // Only carry the unsent request back to this same provider. Changing
         // provider clears it. Enabling tools never submits a request.
@@ -955,7 +1055,8 @@
       const id = editor?.querySelector(".ed[data-canvas-id]")?.dataset.canvasId;
       if (id) params.canvas_id = id;
     }
-    if (direct()) params.model = provider === "openai" ? model : selectedClaude();
+    if (direct()) params.model = selectedModel();
+    if (local()) Object.assign(params, connection());
     input.value = "";
     el("intro").hidden = true;
     const previousRequest = toolPrompt;

@@ -11,7 +11,7 @@ from typing import Any
 
 from flask import current_app, session, url_for
 
-from app import ada, experiments, mcp_docs, tess_brief, tess_draft, tess_tools
+from app import ada, experiments, mcp_docs, tess_brief, tess_draft, tess_local, tess_tools
 
 _CANVAS_EDITS = {
     "set_canvas",
@@ -81,6 +81,7 @@ class Run:
     model: str
     owner: str
     messages: list[dict[str, Any]]
+    connection_id: str = ""
     offer_questions: bool = False
     pending: Call | None = None
     expires: float = 0
@@ -111,7 +112,66 @@ def _tools(openai: bool, offer_questions: bool) -> list[dict[str, Any]]:
     return result
 
 
+def _ask_local(run: Run) -> tuple[str, Call | None]:
+    tools = [
+        {"name": item["name"], "description": item["description"], "parameters": item["parameters"]}
+        for item in _tools(True, run.offer_questions)
+    ]
+    message = tess_local.completion(
+        run.connection_id,
+        run.model,
+        [
+            {
+                "role": "system",
+                "content": _SYSTEM
+                + "\nPreviews are shown to the user. Use render_report for text feedback.",
+            },
+            *run.messages,
+        ],
+        tools=tools,
+    )
+    calls = message.get("tool_calls")
+    if not calls:
+        text = message.get("content")
+        if not isinstance(text, str) or not text.strip():
+            raise tess_draft.DraftError("Choose a local model that supports tool calling.")
+        return text, None
+    if not isinstance(calls, list) or len(calls) != 1:
+        raise tess_draft.DraftError("Ask the local model for one tool action at a time.")
+    item = calls[0]
+    fn = item["function"]
+    args = fn["arguments"]
+    if isinstance(args, str):
+        args = json.loads(args)
+    name = fn["name"]
+    call_id = item.get("id") or secrets.token_hex(12)
+    if (
+        item.get("type", "function") != "function"
+        or not isinstance(name, str)
+        or not isinstance(call_id, str)
+        or not isinstance(args, dict)
+    ):
+        raise ValueError
+    # Replay only this validated function turn. Never accept extra roles or messages.
+    run.messages.append(
+        {
+            "role": "assistant",
+            "content": message.get("content") or "",
+            "tool_calls": [
+                {
+                    "id": call_id,
+                    "type": "function",
+                    "function": {"name": name, "arguments": json.dumps(args)},
+                }
+            ],
+        }
+    )
+    return "", Call(name, args, call_id)
+
+
 def _ask(run: Run) -> tuple[str, Call | None]:
+    if run.provider == "local_model":
+        return _ask_local(run)
     if run.provider == "openai":
         data = ada.openai_request(
             {
@@ -210,6 +270,10 @@ def _next(run: Run) -> dict[str, Any]:
     except tess_draft.DraftError:
         raise
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        if run.provider == "local_model":
+            raise tess_draft.DraftError(
+                "Invalid local tool reply. Choose a model with tool calling support."
+            ) from None
         if run.provider == "anthropic":
             raise tess_draft.DraftError(
                 "Claude returned an invalid tool response. Try a simpler request."
@@ -220,8 +284,8 @@ def _next(run: Run) -> dict[str, Any]:
 
 
 def start(chat: ada.Chat) -> dict[str, Any]:
-    if chat.provider not in ("openai", "anthropic"):
-        raise tess_draft.DraftError("Select OpenAI or Anthropic to use MCP tools.")
+    if chat.provider not in ("openai", "anthropic", "local_model"):
+        raise tess_draft.DraftError("Select OpenAI, Anthropic or a local model to use MCP tools.")
     owner = tess_tools.require(chat.provider)
     messages: list[dict[str, Any]] = [{"role": t.role, "content": t.text} for t in chat.history]
     prompt = chat.prompt
@@ -238,6 +302,7 @@ def start(chat: ada.Chat) -> dict[str, Any]:
             chat.model,
             owner,
             messages,
+            connection_id=chat.connection_id,
             offer_questions=not chat.history and chat.answers is None,
         )
     )
@@ -260,7 +325,7 @@ def resume(ticket: str, action: str) -> dict[str, Any]:
         try:
             return _next(run)
         except tess_draft.DraftError as exc:
-            if run.provider != "anthropic":
+            if run.provider not in ("anthropic", "local_model"):
                 raise
             raise tess_draft.DraftError(
                 f"{exc} Check the completed steps before retrying."
@@ -270,7 +335,9 @@ def resume(ticket: str, action: str) -> dict[str, Any]:
     result, image = tess_tools.run(call.name, call.args)
     run.pending = None
     url = "data:image/png;base64," + image if image else ""
-    if run.provider == "openai":
+    if run.provider == "local_model":
+        run.messages.append({"role": "tool", "tool_call_id": call.id, "content": result})
+    elif run.provider == "openai":
         run.messages.append({"type": "function_call_output", "call_id": call.id, "output": result})
         if image:
             run.messages.append(

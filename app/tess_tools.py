@@ -21,7 +21,7 @@ from PIL import Image
 from pydantic import BaseModel, ConfigDict, ValidationError, create_model
 from werkzeug.wrappers import Request, Response
 
-from app import experiments, mcp_docs, mcp_tokens, tess_draft
+from app import experiments, mcp_docs, mcp_tokens, tess_draft, tess_local
 
 GRANT = "tess_mcp"
 # New tools require review unless explicitly classified here.
@@ -58,6 +58,12 @@ def access() -> dict[str, Any]:
         return {"enabled": False}
     tokens = mcp_tokens.list_tokens(current_app.config["SETTINGS_STORE"])
     grant = session.get(GRANT, {})
+    if (
+        grant.get("provider") == "local_model"
+        and grant.get("connection_id") != tess_local.options()["connection_id"]
+    ):
+        session.pop(GRANT, None)
+        grant = {}
     active = next(
         (t for t in tokens if t.id == grant.get("id") and _version(t) == grant.get("version")), None
     )
@@ -73,12 +79,16 @@ def _version(token: mcp_tokens.Token) -> str:
     return hashlib.sha256(token.token.encode()).hexdigest()
 
 
-def grant(provider: str, token_id: str) -> None:
+def grant(provider: str, token_id: str, *, connection_id: str = "") -> None:
     if not token_id:
         session.pop(GRANT, None)
         return
-    if not experiments.is_enabled("mcp") or provider not in ("openai", "anthropic"):
-        raise tess_draft.DraftError("Enable MCP and select OpenAI or Anthropic first.")
+    if not experiments.is_enabled("mcp") or provider not in ("openai", "anthropic", "local_model"):
+        raise tess_draft.DraftError(
+            "Enable MCP and select OpenAI, Anthropic or a local model first."
+        )
+    if provider == "local_model":
+        tess_local.check(connection_id)
     settings = current_app.config["SETTINGS_STORE"]
     token: mcp_tokens.Token | None
     if token_id == "new":
@@ -94,6 +104,7 @@ def grant(provider: str, token_id: str) -> None:
         raise tess_draft.DraftError("Choose an available MCP token.")
     session[GRANT] = {
         "provider": provider,
+        "connection_id": connection_id if provider == "local_model" else "",
         "id": token.id,
         "version": _version(token),
         "nonce": secrets.token_urlsafe(24),
@@ -104,6 +115,8 @@ def _token(provider: str) -> mcp_tokens.Token:
     grant = session.get(GRANT, {})
     if not experiments.is_enabled("mcp") or provider != grant.get("provider"):
         raise tess_draft.DraftError("MCP access is off for this provider. Check Tess’s settings.")
+    if provider == "local_model":
+        tess_local.check(grant.get("connection_id", ""))
     token = mcp_tokens.get_token(current_app.config["SETTINGS_STORE"], grant["id"])
     if not token or _version(token) != grant["version"]:
         raise tess_draft.DraftError("MCP access changed. Choose a token again in Tess’s settings.")

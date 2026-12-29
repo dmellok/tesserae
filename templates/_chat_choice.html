@@ -2,7 +2,7 @@
   <div class="chat-switch">
     <div>
       <h2 id="chat-choice-title">Chat with Tess</h2>
-      <p>{{ 'Draft Canvas dashboards here. Connect MCP tools for live data, custom elements and LVGL control panels.' if has_chat else 'Choose OpenAI, Anthropic or a Home Assistant AI Task to chat with Tess.' }}</p>
+      <p>{{ 'Draft Canvas dashboards here. Connect MCP tools for live data, custom elements and LVGL control panels.' if has_chat else 'Choose a local model, OpenAI, Anthropic or a Home Assistant AI Task to chat with Tess.' }}</p>
     </div>
     <form action="{{ url_for('agent_page.chat_toggle') }}" method="post" data-chat-toggle>
       {% if request.blueprint == 'onboarding' %}<input type="hidden" name="wizard" value="1">{% endif %}

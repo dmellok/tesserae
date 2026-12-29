@@ -308,6 +308,28 @@ class _PinnedHTTPSConnection(http.client.HTTPSConnection):
             raise
 
 
+_LAN_RANGES = tuple(
+    ipaddress.ip_network(cidr)
+    for cidr in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7")
+)
+
+
+def local_connection(
+    host: str, port: int, *, tls: bool, timeout: float
+) -> http.client.HTTPConnection:
+    """One pinned connection to a loopback or LAN service. No proxy or redirect."""
+    addresses = resolve_checked(host, port, allow_local=True)
+    for address in addresses:
+        ip = ipaddress.ip_address(address)
+        if not ip.is_loopback and not any(ip in network for network in _LAN_RANGES):
+            raise BlockedURLError("expected a local address")
+    if tls:
+        return _PinnedHTTPSConnection(
+            host, port=port, pinned=addresses, context=ssl.create_default_context(), timeout=timeout
+        )
+    return _PinnedHTTPConnection(host, port=port, pinned=addresses, timeout=timeout)
+
+
 class _PinnedHTTPHandler(urllib.request.HTTPHandler):
     def __init__(self, *, allow_local: bool = False) -> None:
         super().__init__()

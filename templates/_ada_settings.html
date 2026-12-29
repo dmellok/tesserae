@@ -11,15 +11,48 @@
       <option value="" disabled>Choose a provider</option>
       <option value="openai">OpenAI</option>
       <option value="anthropic">Anthropic (Claude)</option>
+      <option value="local_model">Local model (Ollama, LM Studio)</option>
       <option value="ha">Home Assistant AI Task</option>
     </select>
   </label>
-  <p data-privacy>Connect OpenAI or Anthropic for MCP tools, or choose a Home Assistant AI Task for Canvas drafts.</p>
+  <p data-privacy>Choose a local model, OpenAI, Anthropic or a Home Assistant AI Task.</p>
   <div data-ha hidden>
     <label>AI Task<select data-task aria-label="AI Task"></select></label>
     <small data-task-help></small>
   </div>
   <div data-api hidden>
+    <div data-local hidden>
+      <form data-local-form method="post" action="{{ url_for('agent_page.ada_options') }}">
+        <label>Model server
+          <select data-local-preset>
+            <option value="11434">Ollama</option>
+            <option value="1234">LM Studio</option>
+            <option value="8080">llama.cpp</option>
+            <option value="">Other OpenAI-compatible server</option>
+          </select>
+        </label>
+        <label>Server address
+          <input data-local-url type="url" value="http://127.0.0.1:11434" required maxlength="512" spellcheck="false" autocomplete="off">
+        </label>
+        <small>Use an address reachable from Tesserae. In Docker, use the model server’s LAN address or host.docker.internal where available.</small>
+        <label>Local API key (optional)
+          <input data-local-key type="password" autocomplete="off" placeholder="Leave blank for Ollama" maxlength="512" spellcheck="false">
+        </label>
+        <small>Other admins can use this connection. Choose HTTPS for keys sent over your network.</small>
+        <button class="ada-action" type="submit">Connect and save</button>
+      </form>
+      <div data-local-saved hidden>
+        <small data-local-host></small>
+        <label>Local chat model<select data-local-model></select></label>
+        <small>Choose a chat model with structured output. Images need vision support. MCP needs tool calling.</small>
+        <small>Test chat sends a sample without your history or dashboard data.</small>
+        <div class="ada-local-actions">
+          <button class="ada-action" type="button" data-local-test>Test chat</button>
+          <button type="button" data-local-refresh>Refresh models</button>
+          <button type="button" data-local-remove>Disconnect server</button>
+        </div>
+      </div>
+    </div>
     <div data-openai hidden>
       <label>OpenAI model<select data-openai-model></select></label>
       <small data-astra-cost hidden>Astra costs more per token than the mini models. Each MCP step can trigger another API call.</small>

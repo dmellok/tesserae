@@ -16,7 +16,7 @@ from typing import Annotated, Any, Literal
 from flask import current_app
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from app import openai_images, tess_brief, tess_draft
+from app import openai_images, tess_brief, tess_draft, tess_local
 from app.panel import resolve_settings_panel
 
 MODEL = "gpt-4.1-mini"
@@ -50,6 +50,7 @@ class Chat(BaseModel):
     cat: Literal["ada", "tux", "agent"] = "agent"
     provider: str = Field(min_length=1, max_length=160)
     tools: bool = False
+    connection_id: str = Field(default="", max_length=64)
     canvas_id: str = Field(default="", pattern=r"^[a-zA-Z0-9_-]{1,128}$")
     model: str = Field(default="", max_length=160)
     prompt: str = Field(min_length=1, max_length=600)
@@ -258,6 +259,7 @@ def options(*, load_claude: bool = False) -> dict[str, Any]:
         "model": MODEL,
         "models": OPENAI_MODELS,
         "anthropic": claude,
+        "local_model": tess_local.options(),
     }
 
 
@@ -347,6 +349,25 @@ def _openai_problem(status: int, error: Any, model: str) -> str:
     if status == 400:
         return f"OpenAI rejected Tess’s request for {model} (HTTP 400). Try another model."
     return "OpenAI couldn’t complete this response. Try again."
+
+
+def test_local(connection_id: str, model: str) -> None:
+    """Exercise structured replies without reading any dashboard or conversation."""
+    result = tess_local.draft(
+        connection_id,
+        model,
+        "Return a short JSON reply. Set message to OK and all other fields to empty strings.",
+        '{"request":"Connection test"}',
+        [],
+        _reply_schema(),
+    )
+    if (
+        not all(isinstance(result.get(field), str) for field in FIELDS)
+        or not result["message"].strip()
+    ):
+        raise tess_draft.DraftError(
+            "The local model didn’t return the required draft fields. Try another model."
+        )
 
 
 def test_openai(model: str, key: str | None = None) -> None:
@@ -497,10 +518,14 @@ _CUSTOM_ELEMENT = re.compile(
 
 def reply(body: Any) -> dict[str, Any]:
     chat = Chat.model_validate(body)
-    if chat.provider not in ("openai", "anthropic") and not chat.provider.startswith("ai_task."):
+    if chat.provider not in ("openai", "anthropic", "local_model") and not chat.provider.startswith(
+        "ai_task."
+    ):
         raise tess_draft.DraftError(
-            "Choose OpenAI, Anthropic or a Home Assistant AI Task in chat settings."
+            "Choose OpenAI, Anthropic, a local model or a Home Assistant AI Task in chat settings."
         )
+    if chat.provider == "local_model" and not chat.model:
+        raise tess_draft.DraftError("Choose a local model.")
     if not chat.model:
         chat.model = ANTHROPIC_MODEL if chat.provider == "anthropic" else MODEL
     choices = tess_draft.catalog()
@@ -520,14 +545,17 @@ def reply(body: Any) -> dict[str, Any]:
             "spec": None,
             "pairing_help": True,
         }
+    local = chat.provider == "local_model"
     if chat.images:
-        if chat.provider not in KEY_NAMES:
-            raise tess_draft.DraftError("Reference images need OpenAI or Anthropic.")
+        if not local and chat.provider not in KEY_NAMES:
+            raise tess_draft.DraftError(
+                "Choose OpenAI, Anthropic or a local vision model to use images."
+            )
         chat.images = [tess_brief.clean_image(image) for image in chat.images]
     if chat.guide:
         if chat.answers is not None:
             raise tess_draft.DraftError("Send your answers separately from a new design request.")
-        if chat.provider not in KEY_NAMES:
+        if not local and chat.provider not in KEY_NAMES:
             # AI Task integrations support text selectors, not nested arrays.
             return tess_brief.questions(
                 {
@@ -551,7 +579,6 @@ def reply(body: Any) -> dict[str, Any]:
                     ]
                 }
             )
-        ask = _openai if chat.provider == "openai" else _anthropic
         context = json.dumps(
             {
                 "request": chat.prompt,
@@ -560,6 +587,18 @@ def reply(body: Any) -> dict[str, Any]:
                 "history": [turn.model_dump() for turn in chat.history],
             }
         )
+        if local:
+            return tess_brief.questions(
+                tess_local.draft(
+                    chat.connection_id,
+                    chat.model,
+                    tess_brief.GUIDE,
+                    context,
+                    chat.images,
+                    tess_brief.SCHEMA,
+                )
+            )
+        ask = _openai if chat.provider == "openai" else _anthropic
         return tess_brief.questions(
             ask(tess_brief.GUIDE, context, chat.model, images=chat.images, guide=True)
         )
@@ -584,8 +623,8 @@ def reply(body: Any) -> dict[str, Any]:
         setup = []
         if not experiments.is_enabled("mcp"):
             setup.append("Enable MCP in Settings → System.")
-        if chat.provider not in ("openai", "anthropic"):
-            setup.append("Choose OpenAI or Anthropic in chat settings.")
+        if chat.provider not in ("openai", "anthropic", "local_model"):
+            setup.append("Choose OpenAI, Anthropic or a local model in chat settings.")
         setup.append("Select or create a token under MCP tools.")
         if native:
             reason = "Control panels use native LVGL scenes. I need MCP access to check the display and preview the scene."
@@ -605,7 +644,7 @@ def reply(body: Any) -> dict[str, Any]:
     }[chat.cat]
     instructions = voice + (
         "You help with setup or propose an e-paper dashboard in Tesserae. Avoid cat puns. "
-        "Displays > USB setup pairs a board. MCP connects external apps to Tesserae. MCP tools are off in this chat. An admin can select a token under MCP tools in Tess’s settings with OpenAI or Anthropic. "
+        "Displays > USB setup pairs a board. MCP connects external apps to Tesserae. MCP tools are off in this chat. An admin can select a token under MCP tools in Tess’s settings with OpenAI, Anthropic or a local model. "
         "You cannot inspect settings, read live data, save, send, or change devices. Never ask for credentials. "
         "Draft Canvas dashboards with individually editable widget elements. Custom HTML and live Code elements require MCP. Control panels use native LVGL scenes via MCP. "
         "If a request needs a custom visual or a layout you cannot express, leave widgets empty "
@@ -624,7 +663,16 @@ def reply(body: Any) -> dict[str, Any]:
             "request": chat.prompt,
         }
     )
-    if chat.provider in KEY_NAMES:
+    if local:
+        result = tess_local.draft(
+            chat.connection_id,
+            chat.model,
+            instructions + tess_brief.REFERENCE_RULES,
+            context,
+            chat.images,
+            _reply_schema(),
+        )
+    elif chat.provider in KEY_NAMES:
         ask = _openai if chat.provider == "openai" else _anthropic
         if chat.images:
             result = ask(

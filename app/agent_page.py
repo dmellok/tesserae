@@ -52,6 +52,7 @@ from app import (
     mcp_tokens,
     tess_agent,
     tess_draft,
+    tess_local,
     tess_tools,
 )
 from app.state.settings_store import SettingsStore
@@ -493,10 +494,19 @@ def ada_options() -> Response:
         provider = body.get("provider", "openai")
         test = body.get("test") is True
         model = body.get("model", ada.MODEL)
-        if test and (provider != "openai" or not isinstance(model, str)):
-            return current_app.make_response((jsonify(error="Check the OpenAI model."), 400))
+        if test and (provider not in ("openai", "local_model") or not isinstance(model, str)):
+            return current_app.make_response((jsonify(error="Check the chat model."), 400))
         try:
-            if test and "key" not in body:
+            if provider == "local_model" and test:
+                ada.test_local(body.get("connection_id", ""), model)
+            elif provider == "local_model":
+                tess_local.configure(body)
+                if (
+                    body.get("refresh") is not True
+                    and session.get(tess_tools.GRANT, {}).get("provider") == provider
+                ):
+                    session.pop(tess_tools.GRANT, None)
+            elif test and "key" not in body:
                 ada.test_openai(model)
             elif isinstance(body.get("key"), str) and (not test or body["key"].strip()):
                 ada.save_key(body["key"].strip(), provider, test_model=model if test else None)
@@ -517,7 +527,9 @@ def ada_access() -> Response:
     if not isinstance(body, dict) or not isinstance(body.get("token_id"), str):
         return current_app.make_response((jsonify(error="Choose an MCP token."), 400))
     try:
-        tess_tools.grant(body.get("provider", ""), body["token_id"])
+        tess_tools.grant(
+            body.get("provider", ""), body["token_id"], connection_id=body.get("connection_id", "")
+        )
     except tess_draft.DraftError as exc:
         return current_app.make_response((jsonify(error=str(exc)), 422))
     response = jsonify(tess_tools.access())

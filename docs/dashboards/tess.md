@@ -10,6 +10,7 @@ Choose **Enable chat** in the setup wizard’s **Assistant** step or on the **Ag
 
 - **OpenAI** starts with GPT-4.1 mini. Under **OpenAI model**, you can also choose GPT-5.4 mini or [GPT-6.3 Astra](https://developers.openai.com/api/docs/models/gpt-6.3-astra). Tess remembers the choice in this browser for both Canvas drafts and MCP tools. Astra costs more per token and requires access on your OpenAI API project. Select **Test OpenAI chat** to check a saved or shared key. For a dedicated key, choose **Test chat and save**. Each test sends a short sample to the Responses API and may incur a charge. It excludes chat history and dashboard data. Other admins on the same server can use the saved key.
 - **Anthropic (Claude)** lets you choose from the [models available to your API key](https://platform.claude.com/docs/en/api/models/list), including Claude Fable when available. Enter the key and select **Verify and save** to load the list without generating a reply. Pick a **Claude model** for this browser. Tess starts with Claude Haiku 5.5 when available. If the selected model is unavailable, choose another. Other admins on this server can use the saved key. This works independently of Claude’s MCP connection.
+- **Local model** connects to [a server you run](#connect-a-local-model), including Ollama, LM Studio and llama.cpp. You can use it without an OpenAI or Anthropic key.
 - **Home Assistant AI Task** lets you choose a text task from your connected Home Assistant instance.
 
 Replies support Markdown headings, emphasis, lists, tables, links and code. Use **Expand preview** on a diagram or code block for a larger view. **Copy to clipboard** copies the source. If the browser restricts clipboard access, use the highlighted text to copy manually.
@@ -19,6 +20,27 @@ The “How do I pair a display?” shortcut shows USB setup instructions without
 AI requests include your message, up to eight recent messages and replies, the draft, display dimensions and available widget names. Provider charges may apply. Keep credentials and private details out of chat. Switching providers, starting a new chat or leaving the page clears the conversation.
 
 To disable chat in this browser, select **Turn off chat** on the Agent page. To remove a dedicated chat key from the server, choose its provider and select **Remove chat key**. Other providers keep their keys.
+
+## Connect a local model
+
+1. Start your model server and install a chat model that supports structured JSON output.
+2. In Tess settings, choose **Chat provider → Local model (Ollama, LM Studio)**. Pick your server from the list and check the address.
+3. Enter a key only if your local server requires one. Select **Connect and save**, then choose a **Local chat model**. Other Tesserae admins can use the same server connection. Each browser remembers its model.
+4. Select **Test chat**. Tess requests a sample structured reply without your chat history, displays or dashboard data. Once it succeeds, try “Make a dashboard with the time and weather”.
+
+| Server | Address on the same host |
+| --- | --- |
+| [Ollama](https://docs.ollama.com/api/openai-compatibility) | `http://127.0.0.1:11434` |
+| [LM Studio](https://lmstudio.ai/docs/developer/openai-compat) | `http://127.0.0.1:1234` |
+| [llama.cpp](https://github.com/ggml-org/llama.cpp/tree/master/tools/server) | `http://127.0.0.1:8080` |
+
+Tesserae Server makes the connection. In Docker or a Home Assistant add-on, `127.0.0.1` points inside the container. Use a Docker service name on a shared network, `host.docker.internal` where available, or the model host’s private LAN address. Keep access restricted to trusted devices. Use HTTPS with a trusted certificate when sending a key over the network.
+
+Other compatible servers need `GET /v1/models` and `POST /v1/chat/completions` with JSON schema support. Enter the server address with or without `/v1`. Tess checks for loopback or private LAN addresses on each request and rejects redirects. Choose a model that runs locally and check your server’s forwarding settings. A local endpoint can still proxy a remote provider.
+
+Use **Refresh models** after installing a model. **Disconnect server** removes the shared connection and its key and invalidates pending local tool approvals. Switching to a different chat provider keeps the local connection saved.
+
+For MCP, choose a model with function calling and enough context for the tool descriptions and results. Ask “List my displays” to check it. Tess handles one tool action per turn. Preview images appear in chat and the model receives text results. For image attachments, choose a vision model.
 
 ## Start from an illustrated dashboard
 
@@ -35,9 +57,9 @@ To personalise a copy, enable MCP tools and keep the Canvas open. For example, a
 
 ## Guide a design
 
-Type an idea and select **Guide my design**. Tess can also start with questions for a broad request or a first message with references. OpenAI and Anthropic can tailor up to three questions to the design. Home Assistant AI Tasks use a standard set of questions. Choose an option or type your own answer. You can go back to change a choice or skip a question. **Send answers** gives Tess the brief. Design choices do not approve tools.
+Type an idea and select **Guide my design**. Tess can also start with questions for a broad request or a first message with references. OpenAI, Anthropic and local models can tailor up to three questions to the design. Home Assistant AI Tasks use a standard set of questions. Choose an option or type your own answer. You can go back to change a choice or skip a question. **Send answers** gives Tess the brief. Design choices do not approve tools.
 
-With OpenAI or Anthropic, use the image button, paste into the message field or drop up to three PNG, JPEG or WebP files into chat. Each file can be up to 12 MB. Remove a reference by selecting its thumbnail. Tess resizes images to at most 1280 pixels on the longest side and removes metadata. Visible details such as names and addresses are still in the image. Crop out anything private first.
+With OpenAI, Anthropic or a local vision model, use the image button, paste into the message field or drop up to three PNG, JPEG or WebP files into chat. Each file can be up to 12 MB. Remove a reference by selecting its thumbnail. Tess resizes images to at most 1280 pixels on the longest side and removes metadata. Visible details such as names and addresses are still in the image. Crop out anything private first.
 
 Sending the request shares the images with the selected provider. A guided request uses them again with the answers and during related tool calls, which can increase costs. Later chat messages include the text history only. References are design guidance and do not become dashboard assets.
 
@@ -47,7 +69,7 @@ On desktop, drag the top left corner to resize Tess. Double-click to reset the s
 
 ## Use MCP tools in chat
 
-1. Open Tess’s settings and connect **OpenAI** or **Anthropic (Claude)**. If **MCP tools** is disabled, enable MCP under **Settings → System**.
+1. Open Tess’s settings and connect **Local model**, **OpenAI** or **Anthropic (Claude)**. If **MCP tools** is disabled, enable MCP under **Settings → System**.
 2. Under **MCP tools**, select an existing token or **Create a token for Tess**. Tesserae stores the token on the server. Selecting it enables tools for this provider in this browser session. Changing tool access clears the conversation.
 3. Try “List my displays” or “Find my Kitchen canvas and show me a preview”. You can inspect and edit canvas dashboards, preview native screens, manage schedules and send dashboards to displays.
 

@@ -6,6 +6,8 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+- **Tess** can use Ollama, LM Studio, llama.cpp and compatible local servers for chat and Canvas drafts. Select a model with tool calling to enable MCP or a vision model for reference images.
+
 - Tess now explains Anthropic API errors, timeouts and incomplete replies when loading models, drafting dashboards or using MCP tools.
 
 ## [0.583.0], 2026-12-29

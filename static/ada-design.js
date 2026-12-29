@@ -79,7 +79,10 @@ window.tessDesign = function ({ el, source, direct, send, busy }) {
     const status = el("status");
     status.textContent = "Preparing references…";
     try {
-      if (!direct()) throw new Error("Choose OpenAI or Anthropic to use reference images.");
+      if (!direct())
+        throw new Error(
+          "Choose a local vision model, OpenAI or Anthropic to use reference images."
+        );
       if (refs.length + files.length > 3) throw new Error("Attach up to three reference images.");
       const batch = [];
       for (const item of files) {

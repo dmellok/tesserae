@@ -1501,6 +1501,77 @@ def test_companion_agent_expressions(server, pw, monkeypatch):
         browser.close()
 
 
+def test_companion_local_models_setup_and_chat(server, pw, monkeypatch):
+    import json
+
+    from playwright.sync_api import expect
+
+    from app import tess_local
+
+    def local(url, key, payload=None):
+        assert url == "http://127.0.0.1:11434/v1"
+        assert key == "fixture-only"
+        if payload is None:
+            return {"data": [{"id": "first"}, {"id": "second:8b"}]}
+        assert payload["model"] == "second:8b"
+        prompt = json.loads(payload["messages"][-1]["content"])["request"]
+        assert prompt in ("Connection test", "Hello")
+        text = json.dumps(
+            {
+                "message": "Local model connected.",
+                "widgets": "",
+                "layout": "",
+                "theme": "",
+                "style": "",
+            }
+        )
+        return {"choices": [{"message": {"role": "assistant", "content": text}}]}
+
+    monkeypatch.setattr(tess_local, "_request", local)
+    base, _ = server
+    browser = pw.chromium.launch(executable_path=_EXE) if _EXE else pw.chromium.launch()
+    try:
+        page = browser.new_page(viewport={"width": 390, "height": 844})
+        page.goto(base + "/onboarding/agent")
+        page.locator("[data-chat-toggle] button").click()
+        wizard = page.locator(".wizard")
+        wizard.locator("[data-provider]").select_option("local_model")
+        expect(wizard.locator("[data-key-form]")).to_be_hidden()
+        preset = wizard.locator("[data-local-preset]")
+        preset.select_option(label="LM Studio")
+        expect(wizard.locator("[data-local-url]")).to_have_value("http://127.0.0.1:1234")
+        preset.select_option(label="Ollama")
+        wizard.locator("[data-local-key]").fill("fixture-only")
+        wizard.get_by_role("button", name="Connect and save").click()
+        models = wizard.get_by_label("Local chat model")
+        expect(models).to_have_value("first")
+        models.select_option("second:8b")
+        wizard.locator("[data-local-test]").click()
+        expect(wizard.locator("[data-settings-status]")).to_contain_text(
+            "structured reply from second:8b"
+        )
+        expect(page.locator("#ada [data-local-model]")).to_have_value("second:8b")
+        assert "fixture-only" not in page.evaluate("JSON.stringify(localStorage)")
+        page.reload()
+        expect(models).to_have_value("second:8b")
+        wizard.locator("[data-ada-open]").click()
+        expect(page.locator("#ada-source")).to_have_text("second:8b · Canvas drafts")
+        page.locator("#ada-input").fill("Hello")
+        page.locator("#ada-input").press("Enter")
+        expect(page.locator(".ada-assistant")).to_have_text("Local model connected.")
+        page.locator("#ada-config").click()
+        expect(page.locator("#ada [data-local-host]")).to_have_text("http://127.0.0.1:11434/v1")
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.locator("#ada [data-local-remove]").click()
+        expect(page.locator("#ada [data-local-form]")).to_be_visible()
+        expect(page.locator("#ada [data-local-key]")).to_have_value("")
+        page.locator("#ada [data-provider]").select_option("anthropic")
+        expect(page.locator("#ada [data-key-form]")).to_be_visible()
+        expect(page.locator("#ada [data-local-form]")).to_be_hidden()
+    finally:
+        browser.close()
+
+
 def test_companion_anthropic_setup_and_chat(server, pw, monkeypatch):
     import json
 

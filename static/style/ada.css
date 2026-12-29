@@ -762,6 +762,27 @@ body:has(#job-tray:not([hidden]), #agent-follow.is-up) #ada #ada-launch {
 .ada-settings p:empty {
   display: none;
 }
+.ada-settings [data-local] {
+  width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ada-settings :is([data-local-form], [data-local-saved]) {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.ada-settings [data-local-form] button {
+  justify-self: start;
+}
+.ada-local-actions {
+  display: flex;
+  gap: 8px 16px;
+  flex-wrap: wrap;
+}
+.ada-local-actions button:not(.ada-action) {
+  text-decoration: underline;
+}
 .ada-settings [data-key-form] {
   display: grid;
   gap: 9px;
