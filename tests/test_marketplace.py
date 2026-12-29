@@ -1539,3 +1539,80 @@ def test_catalog_entries_carry_the_least_tesserae_they_need():
     assert CatalogEntry.from_dict({**raw, "tesserae_min": None}).tesserae_min is None
     del raw["tesserae_min"]
     assert CatalogEntry.from_dict(raw).tesserae_min is None
+
+
+_NATIVE = {
+    "faces": ["card", "page", "square", "large"],
+    "glass": ["lcd", "ink2", "ink4", "ink6"],
+    "looks": ["Cream", "Black"],
+    "tesserae_min": "0.585.0",
+    "renderer": ["place", "fade", "cutout"],
+}
+
+
+def test_native_summary_schema() -> None:
+    import jsonschema
+
+    schema = json.loads((REPO_ROOT / "schema/marketplace.schema.json").read_text())
+    validator = jsonschema.Draft202012Validator(schema)
+    required = {k: _NATIVE[k] for k in ("faces", "glass", "tesserae_min")}
+
+    def valid(block: object) -> bool:
+        return validator.is_valid({"version": 1, "widgets": [_entry_with(native=block)]})
+
+    assert valid(required) and valid(_NATIVE)
+    theme = _entry_with(kind="theme", native=_NATIVE)
+    assert not validator.is_valid({"version": 1, "widgets": [theme]})
+    assert CatalogEntry.from_dict(theme).native is None
+    for key in required:
+        assert not valid({k: v for k, v in required.items() if k != key})
+    for change in (
+        {"faces": []},
+        {"faces": ["card", "card"]},
+        {"glass": []},
+        {"glass": ["ink7"]},
+        {"looks": [" "]},
+        {"tesserae_min": "0.585"},
+        {"renderer": "place"},
+        {"renderer": ["needs a newer screen"]},
+        {"unknown": True},
+    ):
+        assert not valid({**_NATIVE, **change})
+
+
+@pytest.mark.parametrize(
+    "bad", [None, "page", [], {}, {**_NATIVE, "extra": True}, {**_NATIVE, "glass": ["bad"]}]
+)
+def test_bad_native_summary_keeps_the_widget_and_its_neighbours(
+    marketplace: Marketplace, url_fixture: dict[str, bytes], bad: object
+) -> None:
+    url_fixture[marketplace.index_url()] = _make_index(
+        [
+            _entry_with(id="bad", native=bad, tesserae_min="0.463.0"),
+            _entry_with(id="good", native=_NATIVE),
+            _entry_with(id="plain"),
+        ]
+    )
+    entries = marketplace.fetch_index()
+    assert [(e.id, e.native) for e in entries] == [
+        ("bad", None),
+        ("good", _NATIVE),
+        ("plain", None),
+    ]
+    assert CatalogEntry.from_dict(_entry_with(native=bad)).native is None
+    assert CatalogEntry.from_dict(_entry_with(native=_NATIVE)).native == _NATIVE
+    assert entries[0].tesserae_min == "0.463.0"
+    assert entries[1].tesserae_min is None
+
+
+def test_native_minimum_does_not_block_web_install(
+    marketplace: Marketplace, url_fixture: dict[str, bytes]
+) -> None:
+    from dataclasses import replace
+
+    tarball = _make_tarball(folder="sample-main", manifest=_minimal_manifest())
+    entry = replace(
+        _make_catalog_entry(sha256=_sha256(tarball)), native={**_NATIVE, "tesserae_min": "99.0.0"}
+    )
+    url_fixture[entry.release_tarball_url] = tarball
+    assert marketplace.install(entry).plugin_id == "sample"

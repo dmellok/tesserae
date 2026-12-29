@@ -144,6 +144,7 @@
         <div class="dx-widget-head">
           <span class="dx-widget-name">{{ plugin.name }}</span>
           <code class="dx-widget-id">{{ plugin.id }} · v{{ plugin.manifest.version }}</code>
+          {% if plugin.native_faces %}<span class="dx-pill">Native face</span>{% endif %}
           {% if plugin.has_admin %}<span class="dx-pill is-ok"><i class="ph ph-gear-six" aria-hidden="true"></i> admin page</span>{% endif %}
           {% if plugin_sources.get(plugin.id, 'bundled') == 'bundled' and plugin.kind in disableable_kinds and plugin.id not in always_on_ids %}<span class="dx-pill" title="Ships with Tesserae. It can be disabled but not removed.">Bundled</span>{% endif %}
         </div>
@@ -203,6 +204,7 @@
         <div class="dx-widget-head">
           <span class="dx-widget-name">{{ plugin.name }}</span>
           <code class="dx-widget-id">{{ plugin.id }} · v{{ plugin.manifest.version }}</code>
+          {% if plugin.native_faces %}<span class="dx-pill">Native face</span>{% endif %}
           <span class="dx-pill">{{ plugin.kind|capitalize }}</span>
         </div>
         {% if plugin.manifest.description %}

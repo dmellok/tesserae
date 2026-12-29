@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://tesserae.local/schema/marketplace.schema.json",
   "title": "Tesserae widget marketplace index",
-  "description": "Shape of widgets.json in the catalog repo (e.g. dmellok/tesserae-widgets). See docs/contracts/marketplace.md for the prose contract.",
+  "description": "Shape of widgets.json in the catalog repo (e.g. dmellok/tesserae-widgets). See docs/dev/publishing-a-widget.md in the Tesserae server for the prose contract.",
   "type": "object",
   "required": ["version", "widgets"],
   "properties": {
@@ -19,6 +19,9 @@
   "$defs": {
     "widget": {
       "type": "object",
+      "dependentSchemas": {
+        "native": {"properties": {"kind": {"const": "widget"}}}
+      },
       "required": [
         "id",
         "name",
@@ -50,6 +53,11 @@
           "type": "string",
           "pattern": "^ph-[a-z0-9-]+$",
           "description": "Phosphor icon class. Optional; falls back to ph-puzzle-piece if absent."
+        },
+        "icon_asset": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9_-]*\\.(png|svg)$",
+          "description": "Filename of an image icon shipped in this repo's icons/ directory, for an entry fronting a service with a recognisable mark of its own. When set it replaces the SCREENSHOT as the Browse card image, so use it only where a screenshot wouldn't say what the widget is (one that renders the user's own photo library, say). A bare filename only: the value is resolved under icons/, never as a URL, so a catalog can't point every Browse page at a host of its choosing. 'icon' stays the fallback and should still be set, since an install that can't reach the catalog renders the glyph."
         },
         "author": {
           "type": "object",
@@ -92,6 +100,43 @@
           "type": "string",
           "pattern": "^\\d+\\.(x|\\d+)(\\..*)?$",
           "description": "Same shape as plugin.json's field. Host filters the Browse list against its major version."
+        },
+        "native": {
+          "description": "Summary of the native scenes in this widget release. The minimum here applies only to its native faces.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["faces", "glass", "tesserae_min"],
+          "properties": {
+            "faces": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {"type": "string", "pattern": "^[a-z][a-z0-9_-]*$", "maxLength": 64}
+            },
+            "glass": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {"enum": ["lcd", "ink2", "ink4", "ink6"]}
+            },
+            "looks": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {"type": "string", "pattern": "\\S", "maxLength": 32}
+            },
+            "tesserae_min": {
+              "type": "string",
+              "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$",
+              "maxLength": 32
+            },
+            "renderer": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {"type": "string", "pattern": "^[a-z][a-z0-9_.-]*$", "maxLength": 48}
+            }
+          }
         },
         "official": {
           "type": "boolean",
@@ -140,6 +185,11 @@
               "description": "Hex sha256 of the tarball at tarball_url. Verified on install; mismatch hard-fails."
             }
           }
+        },
+        "tesserae_min": {
+          "type": "string",
+          "pattern": "^\\d+\\.\\d+\\.\\d+$",
+          "description": "The least Tesserae version the widget runs on (for example 0.463.0). A host at or above 0.463.0 refuses to install or update past it; older hosts ignore it, so a widget that needs it must still load on them and say so."
         },
         "source": {
           "type": "string",

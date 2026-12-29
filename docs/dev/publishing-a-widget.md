@@ -117,6 +117,39 @@ Find all field rules in
 Put longer descriptions in the widget's README.
 Use only the `tags` values listed in the schema.
 
+## Native faces in the catalog
+
+When the tagged archive ships [native scenes](writing-a-widget.md#a-native-card-or-page),
+you can include this optional summary in its `widgets.json` entry.
+
+```json
+{
+  "native": {
+    "faces": ["card", "square", "page", "large"],
+    "glass": ["lcd", "ink2", "ink4", "ink6"],
+    "looks": ["Cream", "Black"],
+    "tesserae_min": "0.585.0",
+    "renderer": ["place", "fade", "cutout"]
+  }
+}
+```
+
+- `faces` lists distinct scene names from the released manifest. For example,
+  `page.json` and `page-black.json` are two looks of `page`.
+- `glass` is the union of supported glass kinds across the faces. A particular
+  look may support fewer kinds. The editor checks the installed manifest for fit.
+- Optional `looks` lists the manifest's variant names in order, default first.
+- `native.tesserae_min` is the first server that can list and feed the scenes.
+  Browse warns about an older server. Only the entry's top-level `tesserae_min`
+  can block installation or updates.
+- Optional `renderer` lists scene features the screen needs. These are hints
+  for future compatibility checks. There is no firmware version requirement here.
+
+Supply at least one face and one glass kind. Use each value once per list
+and omit empty optional lists. No other keys belong inside `native`.
+For a bundle, combine the display widgets' faces in one summary. Include
+only scene metadata. No widget code runs on the screen.
+
 ## Bundle entries (widget families)
 
 A bundle installs several plugin folders from one catalog entry.

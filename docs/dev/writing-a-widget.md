@@ -331,6 +331,13 @@ use the first compatible variant and the largest size that fits within that look
 Backyard Birds lists Cream first for both cards and pages. Black is second on lit
 screens. Cream prints on plain white paper.
 
+Once a tagged release includes the scenes, add a matching
+[native summary to the catalog](publishing-a-widget.md#native-faces-in-the-catalog).
+List the face names, supported glass and any named looks. Use
+`native.tesserae_min` for the server that can feed the faces (0.585.0 for
+the first ones). Keep the web widget's minimum separate. Optional `renderer`
+lists feature names such as `place` and `fade`.
+
 An installed widget can offer a face under **Add → Native widgets** in the control
 panel editor. The screen draws it from the same data as the dashboard widget.
 Add a block like this to the widget manifest.

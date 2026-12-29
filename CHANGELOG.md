@@ -6,6 +6,10 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+- Browse can filter widgets by Native face. The badge also appears on installed
+  widgets. If a face needs a newer Tesserae, the detail view explains which
+  version it needs and you can still install the web widget.
+
 - Backyard Birds defaults to Cream. The last bird heard has its own label and
   native captions can fade out before their replacements appear. Six-ink paper
   keeps neutral feathers free of coloured speckle.
