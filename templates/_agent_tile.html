@@ -8,12 +8,12 @@
 {% set squash = 'M93 17 C117 25 139 25 163 17 C215 0 250 29 256 80 C260 113 260 143 256 176 C250 227 215 256 163 239 C139 231 117 231 93 239 C41 256 6 227 0 176 C-4 143 -4 113 0 80 C6 29 41 0 93 17Z' %}
 {% set red = 'M128 55H164Q164 55 164 55V128Q164 128 164 128H128Q128 128 128 128V55Q128 55 128 55Z
               M164 55H174Q201 55 201 82V128Q201 128 201 128H164Q164 128 164 128V55Q164 55 164 55Z' %}
-{% set blink = 'M71 98H86Q97 98 97 105V106Q97 113 86 113H71Q60 113 60 106V105Q60 98 71 98Z
-                M170 98H185Q196 98 196 105V106Q196 113 185 113H170Q159 113 159 106V105Q159 98 170 98Z' %}
-{% set eyes = 'M81 74H83Q97 74 97 88V110Q97 126 81 126H76Q60 126 60 110V95Q60 74 81 74Z
-               M173 74H175Q196 74 196 95V110Q196 126 180 126H175Q159 126 159 110V88Q159 74 173 74Z' %}
+{% set blink = 'M59 116H83Q94 116 94 123V124Q94 131 83 131H59Q48 131 48 124V123Q48 116 59 116Z
+                M173 116H197Q208 116 208 123V124Q208 131 197 131H173Q162 131 162 124V123Q162 116 173 116Z' %}
+{% set eyes = 'M71 88H71Q94 88 94 118V118Q94 148 71 148H71Q48 148 48 118V118Q48 88 71 88Z
+               M185 88H185Q208 88 208 118V118Q208 148 185 148H185Q162 148 162 118V118Q162 88 185 88Z' %}
 {% set paper = 'M55 128Q91 128 128 128Q128 128 128 128C128 201 128 201 128 201H82C67 201 55 189 55 174Q55 128 55 128Z' %}
-{% set smile = 'M93 149Q128 154 163 149Q172 148 170 158C167 178 150 191 129 191H127C106 191 89 178 86 158Q84 148 93 149Z' %}
+{% set smile = 'M116 143Q128 157 140 143Q151 140 150 149C146 157 137 164 129 164H127C119 164 110 157 106 149Q105 140 116 143Z' %}
 <svg class="companion-agent" viewBox="-30 -30 316 316" width="44" height="44" aria-hidden="true" focusable="false">
   {% if animate %}
   <animate attributeName="viewBox" begin="indefinite" dur="1s" calcMode="spline"
@@ -34,14 +34,23 @@
       {% endif %}
     </path>
     <g class="agent-smile">
-      <path class="agent-eyes" fill="#ff5948" d="{{ eyes }}">
-        {% if animate %}
-        <animate attributeName="d" begin="indefinite" dur="1s" calcMode="spline"
-                 keyTimes="0;0.3;0.76;1" keySplines="0 0 1 1;0.55 0 0.24 1;0.28 0 0.15 1"
-                 values="{{ red }};{{ red }};{{ blink }};{{ eyes }}"/>
-        <animate attributeName="fill" begin="indefinite" dur="1s" values="#d0493c;#d0493c;#ff5948"/>
-        {% endif %}
-      </path>
+      <g class="agent-eyes">
+        <path fill="#ff6253" d="{{ eyes }}">
+          {% if animate %}
+          <animate attributeName="d" begin="indefinite" dur="1s" calcMode="spline"
+                   keyTimes="0;0.3;0.76;1" keySplines="0 0 1 1;0.55 0 0.24 1;0.28 0 0.15 1"
+                   values="{{ red }};{{ red }};{{ blink }};{{ eyes }}"/>
+          <animate attributeName="fill" begin="indefinite" dur="1s" values="#d0493c;#d0493c;#ff6253"/>
+          {% endif %}
+        </path>
+        <g fill="var(--p-logo-b)">
+          {% if animate %}
+          <animate attributeName="opacity" begin="indefinite" dur="1s" keyTimes="0;0.86;1" values="0;0;1"/>
+          {% endif %}
+          <ellipse cx="65" cy="106" rx="7" ry="8"/>
+          <ellipse cx="179" cy="106" rx="7" ry="8"/>
+        </g>
+      </g>
       <path fill="var(--p-logo-b)" d="{{ smile }}">
         {% if animate %}
         <animate attributeName="d" begin="indefinite" dur="1s" calcMode="spline"
@@ -50,29 +59,30 @@
       </path>
     </g>
     {% if expressive %}
-    <g fill="#ff5948" class="agent-curious">
-      <rect x="58" y="75" width="39" height="55" rx="18"/>
-      <path d="M154 103Q176 75 203 100Q212 113 199 118Q180 108 165 119Q150 120 154 103Z"/>
-      <path d="M95 155Q140 166 166 146Q175 144 173 155Q164 189 130 189Q104 189 92 164Q89 156 95 155Z" fill="var(--p-logo-b)"/>
+    <g fill="#ff6253" class="agent-curious">
+      <ellipse cx="71" cy="118" rx="23" ry="30"/>
+      <ellipse cx="65" cy="106" rx="7" ry="8" fill="var(--p-logo-b)"/>
+      <path d="M159 119Q185 88 211 117Q214 132 201 131Q185 115 169 132Q156 133 159 119Z"/>
+      <path d="M101 148Q128 152 155 144C154 183 102 189 101 148Z" fill="var(--p-logo-b)"/>
     </g>
-    <g fill="#ff5948" class="agent-thinking">
+    <g fill="#ff6253" class="agent-thinking">
       <g class="agent-glance">
-        <rect x="61" y="66" width="37" height="49" rx="18"/>
-        <rect x="158" y="66" width="37" height="49" rx="18"/>
+        {% for x in [79, 177] %}
+        <ellipse cx="{{ x }}" cy="101" rx="21" ry="28"/>
+        <ellipse cx="{{ x-6 }}" cy="90" rx="7" ry="8" fill="var(--p-logo-b)"/>
+        {% endfor %}
       </g>
-      <circle cx="128" cy="162" r="17" fill="var(--p-logo-b)"/>
+      <circle cx="128" cy="157" r="13" fill="var(--p-logo-b)"/>
     </g>
-    <g fill="#ff5948" class="agent-happy">
-      <path d="M43 112Q75 49 107 112Q108 126 94 124L75 108L56 124Q42 126 43 112Z
-               M149 112Q181 49 213 112Q214 126 200 124L181 108L162 124Q148 126 149 112Z"/>
-      <path d="M81 148Q128 156 175 148Q184 147 181 158C171 214 85 214 75 158Q72 147 81 148Z" fill="var(--p-logo-b)"/>
-      <rect x="34" y="137" width="30" height="12" rx="6"/>
-      <rect x="192" y="137" width="30" height="12" rx="6"/>
+    <g fill="#ff6253" class="agent-happy">
+      <path d="M46 124Q71 84 96 124Q100 136 87 135Q71 114 55 135Q42 136 46 124Z
+               M160 124Q185 84 210 124Q214 136 201 135Q185 114 169 135Q156 136 160 124Z"/>
+      <path d="M99 155Q128 159 157 155C154 202 102 202 99 155Z" fill="var(--p-logo-b)"/>
     </g>
-    <g fill="#ff5948" class="agent-concerned">
+    <g fill="#ff6253" class="agent-concerned">
       <path d="M53 95Q75 88 88 76Q102 73 99 88Q89 112 58 111Q46 108 53 95Z
                M203 95Q181 88 168 76Q154 73 157 88Q167 112 198 111Q210 108 203 95Z"/>
-      <path d="M91 174Q128 133 165 174Q169 189 154 186Q128 166 102 186Q87 189 91 174Z" fill="var(--p-logo-b)"/>
+      <path d="M105 165Q128 138 151 165Q154 176 144 176Q128 162 112 176Q102 176 105 165Z" fill="var(--p-logo-b)"/>
     </g>
     {% endif %}
   </g>

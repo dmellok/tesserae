@@ -1296,7 +1296,7 @@ def test_companion_draft_followup_and_save(server, pw, width):
         tile = page.locator("#ada-launch .companion-agent")
         expect(tile).to_be_visible()
         # Reduced motion should open on the face without starting the logo morph.
-        assert tile.evaluate("svg => svg.querySelector('.agent-eyes').getBBox().x") < 100
+        assert tile.evaluate("svg => svg.querySelector('.agent-eyes path').getBBox().x") < 100
         assert tile.evaluate("svg => getComputedStyle(svg).padding") == "0px"
         assert page.locator(".ada-cats svg [stroke], .ada-cats svg[stroke]").count() == 0
         page.locator(".wizard [data-cat=tux]").click()
