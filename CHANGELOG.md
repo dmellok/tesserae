@@ -28,6 +28,10 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 - **Home Assistant, Energy** can **Lead with solar production**. The flow diagram remains the default.
 - Home Assistant and news widgets use stronger contrast for readings and metadata, with more room for long labels.
 
+### Documentation
+
+- Bernhard Bablok’s **Mastering Scheduling** guide explains how lineups, sleep intervals and quiet hours work together (#845).
+
 ## [0.582.0], 2026-12-28
 
 ### Dashboards and schedules
