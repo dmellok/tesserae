@@ -309,6 +309,39 @@ class _Lint:
             for i, child in enumerate(children):
                 name = child.get("type") if isinstance(child, dict) else None
                 self.node(child, f"{where} > {name or 'node'}[{i}]{_tag(child)}")
+        if kind == "each" and "layouts" in node:
+            layouts = node["layouts"]
+            if not isinstance(layouts, list) or not isinstance(node.get("place"), dict):
+                self.warn(where, "layouts needs a list and place")
+            else:
+                for i, layout in enumerate(layouts):
+                    path = f"{where} > layouts[{i}]"
+                    if (
+                        not isinstance(layout, dict)
+                        or set(layout) - {"max", "x", "y", "items"}
+                        or type(layout.get("max")) is not int
+                        or not 1 <= layout["max"] <= 30
+                    ):
+                        self.warn(path, "expected max (1 to 30), x, y and optional items")
+                        continue
+                    for axis in ("x", "y"):
+                        points = layout.get(axis)
+                        if (
+                            not isinstance(points, list)
+                            or len(points) != layout["max"]
+                            or any(type(v) not in (float, int) for v in points)
+                        ):
+                            self.warn(path, f"{axis} needs one number per place")
+                    slots = layout.get("items", [])
+                    if not isinstance(slots, list) or len(slots) > layout["max"]:
+                        self.warn(path, "items needs a list no longer than max")
+                    else:
+                        for j, slot in enumerate(slots):
+                            self.node(slot, f"{path} > items[{j}]")
+        following = node.get("following")
+        if kind == "each" and isinstance(following, list):
+            for i, extra in enumerate(following):
+                self.node(extra, f"{where} > following[{i}]")
         for inner in ("item", "empty"):
             if isinstance(node.get(inner), dict):
                 self.node(node[inner], f"{where} > {inner}{_tag(node[inner])}")

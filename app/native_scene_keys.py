@@ -27,6 +27,7 @@ ANY_NODE_KEYS: frozenset[str] = frozenset(
         # what it looks like, and whether it is there
         "font",
         "font_size",
+        "paper",
         "letter_space",
         "color",
         "accent",
@@ -194,7 +195,21 @@ NODE_KEYS: dict[str, frozenset[str]] = {
         }
     ),
     "each": frozenset(
-        {"align", "bind", "cross", "empty", "gap", "item", "layout", "max", "scroll", "snap"}
+        {
+            "align",
+            "bind",
+            "cross",
+            "empty",
+            "gap",
+            "item",
+            "following",
+            "layouts",
+            "layout",
+            "max",
+            "place",
+            "scroll",
+            "snap",
+        }
     ),
     "entry": frozenset({"action", "bind", "hint", "icon", "kind", "max", "size", "title"}),
     "gauge": frozenset({"bind", "icon", "label", "max", "min", "precision", "unit"}),
@@ -222,7 +237,7 @@ NODE_KEYS: dict[str, frozenset[str]] = {
     "icon": frozenset({"icon", "muted", "size"}),
     "image": frozenset(
         # "quality" is the server's: how small a live picture is sent
-        {"bind", "every", "frame", "icon", "label", "live", "open", "quality"}
+        {"bind", "cutout", "every", "frame", "icon", "label", "live", "open", "quality"}
     ),
     "key": frozenset({"action", "bind", "icon", "icon_on", "label", "size"}),
     "light": frozenset(
@@ -299,6 +314,7 @@ NODE_KEYS: dict[str, frozenset[str]] = {
     ),
     "text": frozenset(
         {
+            "tabular",
             "align",
             "bind",
             "clock_of",
