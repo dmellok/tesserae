@@ -6,6 +6,10 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+### Dashboards
+
+- **Sketch** a new grid from a few words. Preview sample or live widgets, try a different display size and undo edits before saving. Local keywords work without an AI account. You can also choose a Home Assistant AI Task for free-form requests or pick entities for a Home status widget.
+
 ### Widgets
 
 - **Bento** is the default style for new dashboards. Existing dashboards keep their current look. Choose **Bento** in the style picker to switch a dashboard or a single cell. Bento uses flat fills and readable type in six inks and mono, principles shared with the planned Phoenix engine, which is still in design.

@@ -2,6 +2,7 @@
 {% extends "_base.html" %}
 {% block title %}Dashboards, Tesserae{% endblock %}
 {% block main %}
+{% include "_sketch.html" %}
 {# Dashboards list: one table, like Settings › Devices. A toolbar (search,
    panel filter, Active / Archived, count) heads the sheet; each row opens in
    place onto a larger preview, four figures and the row's controls.
@@ -28,6 +29,7 @@
     <p class="lede">Group dashboards by display, adjust refresh times or manage several at once.</p>
   </div>
   <div class="page-head-cta dx-dash-head-actions">
+    <button type="button" class="dx-btn" data-open-sketch title="Sketch a new dashboard"><img src="{{ url_for('static', filename='brand/sketch-cat.svg') }}" width="27" height="23" alt=""> Sketch</button>
     {% if _paper %}<a class="dx-btn" href="{{ url_for('pages.library') }}"><i class="ph ph-squares-four" aria-hidden="true"></i>Library</a>{% endif %}
     <a class="dx-btn" href="{{ url_for('send.index') }}">
       <i class="ph ph-paper-plane-tilt" aria-hidden="true"></i><span>Send now</span>
