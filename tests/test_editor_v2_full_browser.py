@@ -1342,3 +1342,52 @@ def test_companion_draft_followup_and_save(server, pw, width):
         )
     finally:
         browser.close()
+
+
+def test_companion_agent_expressions(server, pw):
+    from playwright.sync_api import expect
+
+    base, _ = server
+    browser = pw.chromium.launch(executable_path=_EXE) if _EXE else pw.chromium.launch()
+    try:
+        page = browser.new_page(reduced_motion="no-preference")
+        page.goto(base + "/onboarding/agent")
+        page.locator("[data-chat-toggle] button").click()
+        tile = page.locator("#ada-launch .companion-agent")
+        expect(tile).to_be_visible()
+        # Sample the real morph without relying on wall-clock frame timing.
+        frames = tile.evaluate("""svg => {
+          svg.pauseAnimations();
+          const start = svg.querySelector("animate").getStartTime();
+          return [0, 1.3, 3.1].map(t => {
+            svg.setCurrentTime(start + t);
+            const outline = svg.querySelector(".agent-shell");
+            return [svg.viewBox.animVal.width, outline.getPointAtLength(0).y];
+          });
+        }""")
+        assert [frame[0] for frame in frames] == [256, 316, 316]
+        assert frames[1][1] != frames[2][1]  # The outline keeps moving after the intro.
+        page.locator("#ada-launch").click()
+        face = page.locator("#ada-window header .companion-agent")
+        entry = page.locator("#ada-input")
+        entry.fill("Weather")
+        expect(face.locator(".agent-curious")).to_be_visible()
+        page.evaluate("""() => {
+          const send = window.fetch;
+          window.fetch = () => {
+            window.fetch = send;
+            return new Promise(resolve => { window.reply = resolve; });
+          };
+        }""")
+        entry.press("Enter")
+        expect(face.locator(".agent-thinking")).to_be_visible()
+        expect(face.locator(".agent-smile")).to_be_hidden()
+        page.evaluate("reply(Response.json({error: 'Try again'}, {status: 503}))")
+        expect(face.locator(".agent-concerned")).to_be_visible()
+        expect(entry).to_have_value("Weather")
+        entry.press("Enter")
+        expect(face.locator(".agent-happy")).to_be_visible()
+        page.locator("#ada-new").click()
+        expect(face.locator(".agent-smile")).to_be_visible()
+    finally:
+        browser.close()

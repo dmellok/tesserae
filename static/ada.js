@@ -57,6 +57,21 @@
     if (!response.ok) throw new Error(data.error || "Couldn’t complete that request.");
     return data;
   }
+  const motion = matchMedia("(prefers-reduced-motion: no-preference)");
+  function animateAgent() {
+    const intro = !launcher.hidden && !root.dataset.mood;
+    root.querySelectorAll(".companion-agent [begin]").forEach((part) => {
+      if (cat !== "agent" || !motion.matches) {
+        part.endElement?.();
+      } else if (part.classList.contains("agent-breathe")) {
+        // The launcher's shape finishes leaving the square after 800 ms.
+        part.beginElementAt?.(intro && launcher.contains(part) ? 0.8 : 0);
+      } else if (intro) {
+        part.beginElement?.();
+      }
+    });
+  }
+  motion.addEventListener("change", animateAgent);
   function updateCat() {
     document.documentElement.dataset.companion = cat;
     document.querySelectorAll("[data-cat-name]").forEach((t) => (t.textContent = name()));
@@ -65,11 +80,7 @@
       .forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.cat === cat)));
     launcher.setAttribute("aria-label", "Chat with " + name());
     launcher.title = "Chat with " + name();
-    if (cat === "agent" && matchMedia("(prefers-reduced-motion: no-preference)").matches) {
-      launcher
-        .querySelectorAll(".companion-agent animate")
-        .forEach((part) => part.beginElement?.());
-    }
+    animateAgent();
     el("greeting").textContent =
       cat === "ada"
         ? "Hi, I’m Ada. What would you like to see on your display?"
@@ -85,6 +96,7 @@
         : source() + " receives recent chat and layout details. Charges may apply.";
   }
   function clear() {
+    delete root.dataset.mood;
     history = [];
     spec = null;
     log.replaceChildren();
@@ -250,7 +262,13 @@
     frame.style.transform = "translate(-50%,-50%) scale(" + scale + ")";
   }
   new ResizeObserver(fit).observe(el("stage"));
-  function pending(value, status = "") {
+  input.addEventListener("input", () => {
+    if (busy) return;
+    if (input.value.trim()) root.dataset.mood = "curious";
+    else delete root.dataset.mood;
+  });
+  function pending(value, status = "", mood = "thinking") {
+    root.dataset.mood = mood;
     busy = value;
     for (const item of [el("config"), el("new"), el("save"), el("compose").querySelector("button")])
       item.disabled = value;
@@ -301,7 +319,7 @@
       status = error.message;
       if (!input.value) input.value = prompt;
     } finally {
-      pending(false, status);
+      pending(false, status, status ? "concerned" : "happy");
     }
   }
   el("compose").onsubmit = (e) => {
@@ -325,9 +343,9 @@
       el("save").hidden = true;
       el("edit").href = saved.url;
       el("edit").hidden = false;
-      pending(false, "Dashboard saved. No displays changed.");
+      pending(false, "Dashboard saved. No displays changed.", "happy");
     } catch (e) {
-      pending(false, e.message);
+      pending(false, e.message, "concerned");
     }
   };
 })();
