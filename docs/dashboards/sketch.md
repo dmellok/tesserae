@@ -6,6 +6,20 @@ the current display size and leaves the open dashboard alone.
 
 ![Sketch showing a sample weather report, clock and agenda before the next edit](../screenshots/tour/sketch.png)
 
+## Floating chat
+
+Choose **Enable chat** in the setup wizard’s **Assistant** step or on the **Agent** page. Chat starts off in every browser. You can use it independently of external MCP agents.
+
+Choose **Agent** for a neutral voice, **Ada** for a warmer tone or **Tux** for concise replies. Open the floating button and try “Weather and clock”, followed by “Add my calendar”. The preview uses sample data. **Save new dashboard** creates a separate dashboard without assigning any displays. Open it to configure widgets or send it.
+
+- **Local commands** match English widget names and layout instructions on your server.
+- **OpenAI** uses GPT-4.1 mini with the server’s OpenAI key or a separate chat key you can verify and save here. Other admins on the same server can use the saved key.
+- **Home Assistant AI Task** lets you choose a connected text task.
+
+AI requests include your message, up to eight recent messages and replies, the draft, display dimensions and available widget names. Provider charges may apply. Keep credentials and private details out of chat. Switching companions keeps the draft. Switching providers, starting a new chat or leaving the page clears the conversation.
+
+To disable chat in this browser, select **Turn off chat** on the Agent page. To remove a dedicated OpenAI key from the server, select **Remove chat key** in the OpenAI settings first.
+
 ## Start with a few words
 
 1. Type **Weather, clock and agenda** and choose **Preview**. Or try **Morning**, **Home** or **Commute**.

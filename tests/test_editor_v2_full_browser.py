@@ -1278,3 +1278,63 @@ def test_sketch_preview_refine_undo_create(server, pw, route, width):
         assert store.get(PAGE_ID).name == "Full editor"
     finally:
         browser.close()
+
+
+@pytest.mark.parametrize("width", [390, 1280])
+def test_companion_draft_followup_and_save(server, pw, width):
+    from playwright.sync_api import expect
+
+    base, app = server
+    browser = pw.chromium.launch(executable_path=_EXE) if _EXE else pw.chromium.launch()
+    try:
+        page = browser.new_page(viewport={"width": width, "height": 844}, reduced_motion="reduce")
+        page.set_default_timeout(7000)
+        page.goto(base + "/onboarding/agent")
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        expect(page.locator("#ada-launch")).to_have_count(0)
+        page.locator("[data-chat-toggle] button").click()
+        expect(page.locator("#ada-launch .ph-fill.ph-robot")).to_be_visible()
+        assert page.locator(".ada-cats svg [stroke], .ada-cats svg[stroke]").count() == 0
+        page.locator(".wizard [data-cat=tux]").click()
+        page.locator(".wizard [data-ada-open]").click()
+        expect(page.locator("#ada-title")).to_have_text("Tux")
+        entry = page.locator("#ada-input")
+        entry.fill("Word clock and agenda")
+        entry.press("Enter")
+        frame = page.frame_locator("#ada iframe")
+        expect(frame.locator('[data-plugin="clock_word"]')).to_be_visible()
+        expect(page.locator(".ada-assistant")).to_contain_text("Draft ready")
+        page.locator("#ada-config").click()
+        page.locator("#ada [data-cat=agent]").click()
+        expect(page.locator("#ada-title")).to_have_text("Agent")
+        page.locator("#ada [data-cat=ada]").click()
+        page.locator("#ada-return").click()
+        entry.fill("add sunrise")
+        entry.press("Enter")
+        expect(frame.locator('[data-plugin="clock_sunrise_sunset"]')).to_be_visible()
+        expect(frame.locator('[data-plugin="clock_word"]')).to_be_visible()
+        store = app.config["PAGE_STORE"]
+        assert len(store.list()) == 1
+        page.locator("#ada-save").click()
+        expect(page.locator("#ada-edit")).to_be_visible()
+        assert len(store.list()) == 2
+        assert store.get(PAGE_ID).name == "Full editor"
+        page.locator("#ada-config").click()
+        page.locator("#ada [data-provider]").select_option("openai")
+        expect(page.locator("#ada-log p")).to_have_count(0)
+        expect(page.locator("#ada-draft")).to_be_hidden()
+        page.locator("#ada [data-provider]").select_option("local")
+        page.locator("#ada [data-cat=tux]").click()
+        page.keyboard.press("Escape")
+        page.goto(base + "/displays")
+        expect(page.locator("#ada-launch")).to_have_attribute("aria-label", "Chat with Tux")
+        expect(page.locator("#ada-launch .cat-tux")).to_be_visible()
+        expect(page.locator("#ada-launch .ph-robot")).to_be_hidden()
+        assert (
+            page.locator("#ada-launch .cat-tux .cat-eyes").evaluate(
+                "el=>getComputedStyle(el).animationName"
+            )
+            == "none"
+        )
+    finally:
+        browser.close()

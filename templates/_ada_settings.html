@@ -1,0 +1,31 @@
+{% from "_cats.html" import cat %}
+<div class="ada-settings" data-ada-settings>
+  <div class="ada-cats" role="group" aria-label="Chat companion">
+    {% for name,desc in [('Ada','Warm and curious'), ('Tux','Brief and dry'), ('Agent','Neutral')] %}
+    <button type="button" data-cat="{{ name|lower }}" aria-pressed="{{ 'true' if loop.last else 'false' }}">
+      {% if name == 'Agent' %}<i class="ph-fill ph-robot" aria-hidden="true"></i>{% else %}{{ cat(name|lower) }}{% endif %}<span><strong>{{ name }}</strong><small>{{ desc }}</small></span>
+    </button>
+    {% endfor %}
+  </div>
+  <label>Chat provider
+    <select data-provider>
+      <option value="local">Local commands</option>
+      <option value="openai">OpenAI</option>
+      <option value="ha">Home Assistant AI Task</option>
+    </select>
+  </label>
+  <p data-privacy>Match widget names and change layouts on this server. No AI account needed.</p>
+  <div data-ha hidden>
+    <label>AI Task<select data-task aria-label="AI Task"></select></label>
+    <small data-task-help></small>
+  </div>
+  <div data-api hidden>
+    <p data-key-status></p>
+    <form method="post" action="{{ url_for('agent_page.ada_options') }}" data-key-form>
+      <label>OpenAI API key<input type="password" name="key" autocomplete="off" placeholder="sk-…" required maxlength="512" spellcheck="false"></label>
+      <button class="ada-action" type="submit">Verify and save</button>
+    </form>
+    <button type="button" data-remove-key hidden>Remove chat key</button>
+  </div>
+  <p data-settings-status role="status"></p>
+</div>

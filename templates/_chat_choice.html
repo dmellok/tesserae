@@ -1,0 +1,16 @@
+<section class="chat-choice" aria-labelledby="chat-choice-title">
+  <div class="chat-switch">
+    <div>
+      <h2 id="chat-choice-title">Floating chat</h2>
+      <p>{{ 'Chat is on in this browser. Change your companion or provider here or in chat.' if has_chat else 'Draft and refine dashboards without leaving the page. Chat starts with local commands. AI is optional.' }}</p>
+    </div>
+    <form action="{{ url_for('agent_page.chat_toggle') }}" method="post" data-chat-toggle>
+      {% if request.blueprint == 'onboarding' %}<input type="hidden" name="wizard" value="1">{% endif %}
+      <button type="submit" name="enabled" value="{{ '0' if has_chat else '1' }}" class="dx-btn {{ '' if has_chat else 'is-primary' }}">{{ 'Turn off chat' if has_chat else 'Enable chat' }}</button>
+    </form>
+  </div>
+  {% if has_chat %}
+    {% include "_ada_settings.html" %}
+    <button type="button" data-ada-open class="dx-btn"><i class="ph ph-chat-circle" aria-hidden="true"></i>Open chat</button>
+  {% endif %}
+</section>

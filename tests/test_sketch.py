@@ -145,3 +145,107 @@ def test_reject_invalid_edits(app):
     assert len(app.config["PAGE_STORE"].list()) == 1
     app.config["PLUGIN_REGISTRY"].set_disabled("clock_word", True)
     assert c.post(CREATE, json={"draft": {"widgets": ["clock_word"]}}).status_code == 422
+
+
+CHAT = "/agent/ada/chat"
+OPTIONS = "/agent/ada/options"
+
+
+def test_companions_share_a_validated_draft_but_have_distinct_voices(app, ha):
+    c = app.test_client()
+    c.post("/agent/ada/toggle", data={"enabled": "1"})
+    one = c.post(CHAT, json={"prompt": "Clock and weather", "cat": "ada"})
+    assert one.cache_control.no_store and "preview" in one.json["message"]
+    assert one.json["spec"]["draft"]["widgets"] == ["clock_analog", "weather_now"]
+    two = c.post(
+        CHAT, json={"cat": "tux", "draft": one.json["spec"]["draft"], "prompt": "add news"}
+    )
+    assert "Draft ready" in two.json["message"]
+    assert two.json["spec"]["draft"]["widgets"] == ["clock_analog", "weather_now", "news_rss"]
+    assert c.post(CHAT, json={"prompt": "pair a display"}).json["spec"] is None
+    assert len(app.config["PAGE_STORE"].list()) == 1
+    ha.assert_not_called()
+
+
+def test_chat_only_sends_layout_and_conversation_to_selected_task(app, ha):
+    c = app.test_client()
+    c.post("/agent/ada/toggle", data={"enabled": "1"})
+    tasks = c.get("/agent/ada/tasks")
+    assert list(tasks.json["tasks"]) == ["ai_task.test"] and b"oven" not in tasks.data
+    args = {
+        "prompt": "Make it dark",
+        "provider": "ai_task.test",
+        "cat": "tux",
+        "history": [{"role": "user", "text": "I like clocks"}],
+    }
+    result = ha.return_value["service_response"]["data"]
+    result["message"] = "Done."
+    reply = c.post(CHAT, json=args)
+    assert reply.json["spec"]["draft"]["theme"] == "dark"
+    instructions = ha.call_args.kwargs["data"]["instructions"]
+    assert "You are Tux" in instructions and "I like clocks" in instructions
+    assert "oven" not in instructions and "Keep me" not in instructions
+    result["widgets"] = "webpage"
+    assert c.post(CHAT, json=args).status_code == 422
+    assert c.post(CHAT, json={**args, "provider": "ai_task.image"}).status_code == 422
+    for body in (
+        {"cat": "invalid"},
+        {"device_ids": ["a"]},
+        {"prompt": "x" * 601},
+        {"history": [{"role": "system", "text": "bad"}]},
+    ):
+        assert c.post(CHAT, json={**args, **body}).status_code == 400
+    assert ha.call_count == 2
+    assert len(app.config["PAGE_STORE"].list()) == 1
+
+
+def test_chat_key_stays_server_side_and_no_provider_replay(app, monkeypatch):
+    import json
+    from unittest.mock import MagicMock
+
+    from app import ada
+
+    c = app.test_client()
+    c.post("/agent/ada/toggle", data={"enabled": "1"})
+    monkeypatch.setattr(ada.openai_images, "resolve_key", lambda: "")
+    monkeypatch.setattr(ada.openai_images, "check_key", lambda key: (key == "synthetic-secret", ""))
+    assert c.post(OPTIONS, json={"key": "invalid"}).status_code == 422
+    saved = c.post(OPTIONS, json={"key": "synthetic-secret"})
+    assert saved.json["saved"] and saved.cache_control.no_store
+    assert b"synthetic-secret" not in saved.data + c.get("/onboarding/agent").data
+    output = {
+        "message": "Here you go.",
+        "layout": "grid",
+        "widgets": "clock_word",
+        "theme": "light",
+        "style": "bento",
+    }
+    response = MagicMock()
+    response.__enter__.return_value.read.return_value = json.dumps(
+        {
+            "output": [
+                {
+                    "type": "message",
+                    "content": [{"type": "output_text", "text": json.dumps(output)}],
+                }
+            ]
+        }
+    ).encode()
+    call = Mock(return_value=response)
+    monkeypatch.setattr(ada.urllib.request, "urlopen", call)
+    args = {"prompt": "Design a clock", "cat": "ada", "provider": "openai"}
+    reply = c.post(CHAT, json=args)
+    spec = reply.json["spec"]
+    req = call.call_args.args[0]
+    assert req.full_url == "https://api.openai.com/v1/responses"
+    assert req.headers["Authorization"] == "Bearer synthetic-secret"
+    assert b"synthetic-secret" not in req.data and b"synthetic-secret" not in reply.data
+    payload = json.loads(req.data)
+    assert payload["store"] is False and "You are Ada" in payload["instructions"]
+    assert c.post(PREVIEW, json=spec).status_code == 200
+    assert c.post(CREATE, json=spec).status_code == 200
+    call.assert_called_once()
+    call.side_effect = TimeoutError("private upstream details")
+    assert b"private upstream" not in c.post(CHAT, json=args).data
+    assert not c.post(OPTIONS, json={"key": ""}).json["saved"]
+    assert c.post(CHAT, json=args).status_code == 422

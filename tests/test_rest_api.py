@@ -3700,7 +3700,7 @@ def test_usb_first_wake(app, monkeypatch, welcome, success):
     _sign_in(client)
     app.config["BASE_URL_FN"] = lambda: "http://192.168.1.22:8765"
     html = client.get(_USB + "?from=onboarding").get_data(as_text=True)
-    assert "192.168.1.22:8765" in html and "onboarding/dashboard" in html
+    assert "192.168.1.22:8765" in html and "onboarding/agent" in html
     calls = []
 
     def send(page_id, *, device_ids):

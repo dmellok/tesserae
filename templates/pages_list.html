@@ -29,7 +29,7 @@
     <p class="lede">Group dashboards by display, adjust refresh times or manage several at once.</p>
   </div>
   <div class="page-head-cta dx-dash-head-actions">
-    <button type="button" class="dx-btn" data-open-sketch title="Sketch a new dashboard"><img src="{{ url_for('static', filename='brand/sketch-cat.svg') }}" width="27" height="23" alt=""> Sketch</button>
+    <button type="button" class="dx-btn" data-open-sketch title="Sketch a new dashboard"><i class="ph ph-pencil-line" aria-hidden="true"></i> Sketch</button>
     {% if _paper %}<a class="dx-btn" href="{{ url_for('pages.library') }}"><i class="ph ph-squares-four" aria-hidden="true"></i>Library</a>{% endif %}
     <a class="dx-btn" href="{{ url_for('send.index') }}">
       <i class="ph ph-paper-plane-tilt" aria-hidden="true"></i><span>Send now</span>

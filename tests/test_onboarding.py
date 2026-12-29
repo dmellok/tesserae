@@ -73,7 +73,7 @@ def test_share_opt_out_disables_and_advances_to_timezone(app: Flask) -> None:
 def test_wizard_steps_render(app: Flask) -> None:
     client = app.test_client()
     _sign_in(client)
-    for step in ("welcome", "share", "timezone", "broker", "device", "dashboard"):
+    for step in ("welcome", "share", "timezone", "broker", "device", "agent", "dashboard"):
         resp = client.get(f"/onboarding/{step}")
         assert resp.status_code == 200, step
     # Unknown step falls back to welcome.
@@ -355,13 +355,28 @@ def test_wizard_links_only_move_forward(app: Flask, transport: str) -> None:
             assert STEPS.index(target) > i, f"{step} links back to {target}"
 
 
-def test_welcome_leads_to_share_and_device_leads_to_dashboard(app: Flask) -> None:
+def test_both_transports_offer_agent_before_dashboard(app: Flask) -> None:
     client = app.test_client()
     _sign_in(client)
     welcome = client.get("/onboarding/welcome").get_data(as_text=True)
     assert "share" in _step_links(welcome)
     device = client.get("/onboarding/device").get_data(as_text=True)
-    assert _step_links(device) == ["dashboard"]
+    assert _step_links(device) == ["agent"]
+    agent = client.get("/onboarding/agent").get_data(as_text=True)
+    assert "Enable chat" in agent and "data-agent-connect" in agent
+    assert "data-ada-settings" not in agent and "ada-launch" not in agent
+    assert client.get("/agent/ada/options").status_code == 403
+    assert client.post("/agent/ada/chat", json={"prompt": "hello"}).status_code == 403
+    active = client.post(
+        "/agent/ada/toggle", data={"enabled": "1", "wizard": "1"}, follow_redirects=True
+    )
+    assert active.request.path == "/onboarding/agent" and b"data-ada-settings" in active.data
+    assert b"ada-launch" in client.get("/displays").data
+    assert b"ph-fill ph-robot" in active.data and b'data-cat="agent"' in active.data
+    off = client.post("/agent/ada/toggle", data={"enabled": "0"}, follow_redirects=True)
+    assert off.request.path == "/agent" and b"ada-launch" not in off.data
+    assert client.get("/agent/ada/tasks").status_code == 403
+    assert "dashboard" in _step_links(agent)
 
 
 @pytest.mark.parametrize("w,h", [(800, 480), (480, 800), (296, 128), (400, 300)])

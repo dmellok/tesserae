@@ -46,45 +46,8 @@
   font-size: 24px;
   letter-spacing: -0.025em;
 }
-#sketch header {
-  background: color-mix(in srgb, #aa90fb 14%, var(--t-surface));
-  padding-block: 0;
-}
-#sketch .sk-kitten {
-  width: 106px;
-  height: 82px;
-  flex: none;
-  display: grid;
-  place-items: end center;
-  margin-top: 5px;
-  transform: translateY(3px);
-}
-#sketch .sk-kitten > * {
-  grid-area: 1/1;
-}
-#sketch .sk-kitten img {
-  align-self: center;
-  transform: rotate(-6deg);
-  transition: transform 0.22s;
-}
-#sketch .sk-kitten svg {
-  width: 100%;
-  position: relative;
-}
-#sketch[aria-busy="true"] .sk-kitten img,
-#sketch .sk-kitten:hover img {
-  transform: rotate(8deg) translateY(-4px);
-}
-@media (prefers-reduced-motion: reduce) {
-  #sketch .sk-kitten img {
-    transition: none;
-  }
-}
 #sketch button[data-close] {
   border-radius: 50%;
-}
-[data-open-sketch]:hover img {
-  transform: rotate(-10deg);
 }
 #sketch .sk-main i {
   font-size: 17px;
@@ -302,14 +265,6 @@
   }
   #sketch h2 {
     font-size: clamp(16px, 5vw, 21px);
-  }
-  #sketch .sk-kitten {
-    width: 68px;
-    height: 57px;
-  }
-  #sketch .sk-kitten img {
-    width: 52px;
-    height: auto;
   }
   #sketch .sk-work {
     grid-template-columns: minmax(0, 1fr);

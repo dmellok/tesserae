@@ -1,0 +1,44 @@
+{% from "_cats.html" import current_cat %}
+<div id="ada" data-chat="{{ url_for('agent_page.ada_chat') }}"
+     data-options="{{ url_for('agent_page.ada_options') }}" data-tasks="{{ url_for('agent_page.ada_tasks') }}"
+     data-preview="{{ url_for('pages.sketch_dashboard',save=false) }}"
+     data-create="{{ url_for('pages.sketch_dashboard',save=true) }}">
+  <button type="button" id="ada-launch" aria-label="Chat with Agent" aria-expanded="false" aria-controls="ada-window">{{ current_cat() }}</button>
+  <section id="ada-window" role="dialog" aria-labelledby="ada-title" hidden>
+    <header>
+      {{ current_cat() }}
+      <div><strong id="ada-title" data-cat-name>Agent</strong><small id="ada-source">Local commands</small></div>
+      <button type="button" id="ada-new" title="New chat" aria-label="New chat"><i class="ph ph-note-pencil" aria-hidden="true"></i></button>
+      <button type="button" id="ada-config" aria-expanded="false" aria-controls="ada-config-panel" aria-label="Change companion or provider" title="Change companion or provider"><i class="ph ph-sliders-horizontal" aria-hidden="true"></i></button>
+      <button type="button" id="ada-close" aria-label="Close chat"><i class="ph ph-x" aria-hidden="true"></i></button>
+    </header>
+    <div id="ada-config-panel" hidden>
+      {% include "_ada_settings.html" %}
+      <button type="button" class="ada-action" id="ada-return">Back to chat</button>
+    </div>
+    <div id="ada-conversation">
+      <div id="ada-thread">
+        <div id="ada-intro">
+          <p id="ada-greeting"></p>
+          {% for prompt,icon in [('Weather, clock and agenda','sun-horizon'), ('Show my week and tasks','calendar-blank'), ('How do I pair a display?','usb')] %}
+          <button type="button" data-suggest><i class="ph ph-{{ icon }}" aria-hidden="true"></i>{{ prompt }}</button>
+          {% endfor %}
+        </div>
+        <div id="ada-log" role="log" aria-label="Conversation"></div>
+        <div id="ada-draft" hidden>
+          <div id="ada-stage"><iframe title="Dashboard preview" tabindex="-1"></iframe></div>
+          <small>Preview with sample data</small>
+          <button type="button" id="ada-save" class="ada-action">Save new dashboard</button>
+          <a id="ada-edit" hidden>Open saved dashboard</a>
+        </div>
+        <p role="status" id="ada-status"></p>
+      </div>
+      <form id="ada-compose">
+        <textarea rows="2" id="ada-input" maxlength="600" placeholder="Describe your dashboard…" aria-label="Message" required></textarea>
+        <button type="submit" aria-label="Send message"><i class="ph-bold ph-arrow-up" aria-hidden="true"></i></button>
+      </form>
+      <small id="ada-disclosure"></small>
+    </div>
+  </section>
+</div>
+<script defer src="{{ url_for('static', filename='ada.js') }}"></script>

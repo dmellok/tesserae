@@ -174,6 +174,8 @@
   {% if agent_watch_enabled %}
   <link rel="stylesheet" href="{{ url_for('static', filename='style/agent.css') }}">
   {% endif %}
+  {% set has_chat = chat_enabled and not shell_locked and request.endpoint not in ('auth.login_view','auth.setup') %}
+  {% if has_chat or request.endpoint == 'agent_page.index' or request.endpoint == 'onboarding.step' %}<link rel="stylesheet" href="{{ url_for('static', filename='style/ada.css') }}">{% endif %}
   {% block head_extra %}{% endblock %}
   {# Last, so the Paper design wins over page sheets. Inert unless
      <html data-ui="paper">, apart from the design switch's own styles. #}
@@ -723,6 +725,7 @@
      pictures, say) reports to app/jobs.py and gets a progress card here. The jobs
      live on the server, so the tray carries across pages. #}
   {% if not shell_locked %}
+  {% if has_chat %}{% include "_ada_chat.html" %}{% endif %}
   <div id="job-tray" hidden aria-live="polite"
        data-url="{{ url_for('jobs.listing') }}" data-stop-url="{{ url_for('jobs.stop') }}" data-act-url="{{ url_for('jobs.act') }}"></div>
   <script src="{{ url_for('static', filename='jobs-tray.js') }}" defer></script>

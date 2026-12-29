@@ -59,7 +59,7 @@
         <button class="cx-btn" type="button" id="usb-cancel" hidden>Cancel setup</button>
         <a class="cx-btn cx-primary" id="usb-edit" hidden>Edit dashboard</a>
         <a class="cx-btn" id="usb-display" hidden>Manage display</a>
-        <a class="cx-btn" id="usb-done" hidden href="{{ url_for('onboarding.step', step='dashboard') if onboarding else back }}">{{ 'Continue' if onboarding else 'Done' }}</a>
+        <a class="cx-btn" id="usb-done" hidden href="{{ url_for('onboarding.step', step='agent') if onboarding else back }}">{{ 'Continue' if onboarding else 'Done' }}</a>
       </div>
       <div id="usb-other">
         <details>

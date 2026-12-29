@@ -1,7 +1,7 @@
 """First-run setup wizard.
 
-A guided four-step flow that takes a fresh install from "password set" to
-"a dashboard on a panel": welcome → broker → device → dashboard. It's a
+A guided flow that takes a fresh install from "password set" to
+"a dashboard on a panel": preferences → transport → device → agent → dashboard. It's a
 thin orchestration layer, each step reuses the real services
 (``device_service`` for instances, the push manager, the settings store),
 so nothing here duplicates business logic.
@@ -50,10 +50,10 @@ from app.welcome import welcome_page
 bp = Blueprint("onboarding", __name__, url_prefix="/onboarding")
 
 # Skip the consent step when the server already has an answer.
-STEPS: tuple[str, ...] = ("welcome", "share", "timezone", "broker", "device", "dashboard")
+STEPS: tuple[str, ...] = ("welcome", "share", "timezone", "broker", "device", "agent", "dashboard")
 STEP_LABELS: dict[str, str] = {
     "welcome": "Welcome",
-    "share": "Help out",
+    "share": "Privacy",
     # Timezone slots in right after welcome because it's foundational:
     # the scheduler interprets every fire time against it. Surfaced
     # during onboarding so users on Docker / bare metal explicitly
@@ -64,8 +64,9 @@ STEP_LABELS: dict[str, str] = {
     # save_broker), but the user-facing label now reflects the v0.52.2
     # reframe to a transport choice. REST users don't touch a broker
     # at all.
-    "broker": "Transport",
-    "device": "Device",
+    "broker": "Connection",
+    "device": "Display",
+    "agent": "Assistant",
     "dashboard": "Dashboard",
 }
 # -- app.config accessors ----------------------------------------------
@@ -200,6 +201,7 @@ def step(step: str) -> Response | str:
     steps = STEPS if offer else tuple(key for key in STEPS if key != "share")
     ctx: dict[str, Any] = {
         "step": step,
+        "show_fuji": bool(current_app.config["PLUGIN_REGISTRY"].get("date_scenic")),
         "steps": _progress(step, steps),
         "step_index": steps.index(step),
         "step_count": len(steps),
@@ -298,6 +300,9 @@ def step(step: str) -> Response | str:
         # Panel-preset chrome (mirrors Settings → Devices' add form).
         ctx["panel_preset_choices"] = PANEL_PRESET_CHOICES
         ctx["panel_presets"] = PANEL_PRESETS
+    elif step == "agent":
+        ctx.update(agent_page.connect_context(back_to=request.path, keep={"connect": "1"}))
+        ctx["agent_state"] = agent_page.poll_state()
     elif step == "dashboard":
         ctx["pages"] = [{"id": p.id, "name": p.name} for p in _pages().list()]
         # The second way to a first dashboard: ask an AI agent for it. The

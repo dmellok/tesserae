@@ -12,6 +12,8 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ### Dashboards
 
+- **Floating chat** is optional in setup and on the Agent page. Choose the standard Agent icon, Ada or Tux. Draft and refine a dashboard with local commands, OpenAI or a Home Assistant AI Task. Connecting external MCP agents is a separate choice.
+
 - **Sketch** a new grid from a few words. Preview sample or live widgets, try a different display size and undo edits before saving. Local keywords work without an AI account. You can also choose a Home Assistant AI Task for free-form requests or pick entities for a Home status widget.
 
 ### Widgets
