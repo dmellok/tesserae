@@ -684,6 +684,7 @@ def widget_options(key: str) -> Response:
     return jsonify(
         {
             "key": key,
+            **({"native": plugin.native_faces} if plugin.native_faces else {}),
             "desc": str(plugin.manifest.get("description") or ""),
             "options": opts,
         }
@@ -3040,8 +3041,14 @@ def _native_panel(device: Any, asked: Any) -> Any:
 def native_guide() -> Response:
     """The native scene format: nodes, values, sources and actions."""
     from app import native_guide as guide
+    from app import native_widgets
 
-    return jsonify({"guide": guide.GUIDE})
+    return jsonify(
+        {
+            "guide": guide.GUIDE,
+            "native": native_widgets.library(_pr._registry().widgets(), summary=True),
+        }
+    )
 
 
 @bp.get("/native/<device_id>/scene")

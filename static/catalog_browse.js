@@ -77,6 +77,7 @@
     q: (payload.initial && payload.initial.q) || "",
     sort: "installs",
     fitsOnly: false,
+    nativeOnly: !!(payload.initial && payload.initial.native),
     selectedId: null,
     // id -> "install" | "uninstall" while a request is in flight.
     pending: {},
@@ -97,6 +98,7 @@
 
   var elTypes = root.querySelector("[data-cat-types]");
   var elStatus = root.querySelector("[data-cat-status]");
+  var elNative = root.querySelector("[data-cat-native]");
   var elChips = root.querySelector("[data-cat-chips]");
   var elClearCat = root.querySelector("[data-cat-clear]");
   var elFitSection = root.querySelector("[data-cat-fit-section]");
@@ -141,6 +143,9 @@
       installs: e.installs || 0,
       stars: e.stars || 0,
       verified: !!e.official,
+      hasNative: !!e.has_native,
+      native: e.native,
+      nativeNotice: e.native_notice,
       installed: !!e.installed,
       installedFromDisk: !!e.installed_from_disk,
       installedVersion: e.installed_version || null,
@@ -293,6 +298,7 @@
   // -- filtering ---------------------------------------------------------
 
   function matchesExceptType(item, tokens) {
+    if (state.nativeOnly && !item.hasNative) return false;
     if (state.status === "Installed" && !item.installed) return false;
     if (state.status === "Available" && item.installed) return false;
     if (state.cat !== "All" && item.cats.indexOf(state.cat) === -1) return false;
@@ -662,7 +668,7 @@
 
     elChips.textContent = "";
     ["All"].concat(CATS).forEach(function (c) {
-      var active = state.cat === c;
+      var active = state.cat === c && (c !== "All" || !state.nativeOnly);
       var chip = el("button", {
         type: "button",
         class: "cat-chip" + (active ? " is-active" : ""),
@@ -671,11 +677,15 @@
       });
       chip.addEventListener("click", function () {
         state.cat = c;
+        if (c === "All") state.nativeOnly = false;
         render();
       });
       elChips.appendChild(chip);
     });
-    elClearCat.hidden = state.cat === "All";
+    elChips.appendChild(elNative);
+    elNative.classList.toggle("is-active", state.nativeOnly);
+    elNative.setAttribute("aria-pressed", String(state.nativeOnly));
+    elClearCat.hidden = state.cat === "All" && !state.nativeOnly;
 
     Array.prototype.forEach.call(elStatus.querySelectorAll("[data-status]"), function (b) {
       var active = b.getAttribute("data-status") === state.status;
@@ -740,6 +750,7 @@
         )
       );
     }
+    if (item.hasNative) line1.appendChild(nativeBadge());
     line1.appendChild(el("span", { class: "cat-kind", text: item.kind }));
     if (item.updateAvailable) {
       line1.appendChild(el("span", { class: "cat-flag", text: "update available" }));
@@ -910,6 +921,7 @@
       state.cat = "All";
       state.q = "";
       state.fitsOnly = false;
+      state.nativeOnly = false;
       elSearch.value = "";
       render();
     });
@@ -969,6 +981,10 @@
     if (lastFocus && lastFocus.focus) lastFocus.focus();
   }
 
+  function nativeBadge() {
+    return el("span", { class: "cat-verified", text: "Native face" });
+  }
+
   function detailRows(item) {
     var rows = [
       ["Type", item.kind],
@@ -980,6 +996,11 @@
       rows.push(["Needs config", item.inputs ? "yes — " + plural(item.inputs, "question") : "no"]);
     } else {
       rows.push(["Panel", "any"]);
+      if (item.native) {
+        rows.push(["Native faces", item.native.faces.join(", ")]);
+        rows.push(["Native glass", item.native.glass.join(", ")]);
+        if (item.native.looks) rows.push(["Looks", item.native.looks.join(", ")]);
+      }
       rows.push(["Plugin folders", item.folders.join("  ")]);
     }
     if (item.installedVersion) rows.push(["Installed", "v" + item.installedVersion]);
@@ -1005,6 +1026,7 @@
         ])
       );
     }
+    if (item.hasNative) titleRow.appendChild(nativeBadge());
     headText.appendChild(titleRow);
     var meta = el("div", { class: "cat-mono cat-sheet-meta" });
     if (item.version) meta.appendChild(el("span", { text: "v" + item.version }));
@@ -1027,6 +1049,9 @@
     sheetPanel.appendChild(head);
 
     sheetPanel.appendChild(sheetPreview(item));
+    if (item.nativeNotice) {
+      sheetPanel.appendChild(el("div", { class: "cat-sheet-note", text: item.nativeNotice }));
+    }
 
     if (item.kind === "template" && item.missing && item.missing.length) {
       var note = el("div", { class: "cat-sheet-note" });
@@ -1293,6 +1318,7 @@
         }
         item.installed = false;
         item.installedFromDisk = false;
+        item.hasNative = !!item.native;
         item.installedVersion = null;
         item.updateAvailable = false;
         flash(r.body.message, "ok");
@@ -1398,6 +1424,7 @@
       if (state.type !== "All") params.set("type", state.type);
       if (state.status !== "All") params.set("status", state.status);
       if (state.cat !== "All") params.set("tag", state.cat);
+      if (state.nativeOnly) params.set("native", "1");
       if (state.q) params.set("q", state.q);
       var qs = params.toString();
       history.replaceState(null, "", qs ? "?" + qs : location.pathname);
@@ -1475,7 +1502,13 @@
     render();
   });
 
+  elNative.addEventListener("click", function () {
+    state.nativeOnly = !state.nativeOnly;
+    render();
+  });
+
   elClearCat.addEventListener("click", function () {
+    state.nativeOnly = false;
     state.cat = "All";
     render();
   });

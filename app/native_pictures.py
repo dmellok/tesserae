@@ -24,6 +24,7 @@ their own rather than a state: a to-do list, a calendar and a forecast.
 
 from __future__ import annotations
 
+import base64
 import colorsys
 import hashlib
 import io
@@ -523,6 +524,36 @@ def widget_value(
     "convert" (in `zone`, the server's), and for a list of things, each as the
     row a list on the glass takes ("rows" says which of its fields are the
     text, the detail and the icon)."""
+    value = _project(data, source, zone=zone, now=now)
+    if "native_bytes" in source:
+        from app.native_widgets import MAX_BYTES
+
+        budget = min(MAX_BYTES, int(source["native_bytes"]))
+        encoded = json.dumps(
+            value, ensure_ascii=False, allow_nan=False, separators=(",", ":")
+        ).encode()
+        if len(encoded) > budget or b"data:image" in encoded.lower():
+            return None
+        # A field is a scalar, or a list with explicitly named scalar columns.
+        if isinstance(value, dict) or (
+            isinstance(value, list)
+            and (
+                not source.get("rows")
+                or any(
+                    not isinstance(row, dict)
+                    or any(
+                        k not in source["rows"] or isinstance(v, (dict, list))
+                        for k, v in row.items()
+                    )
+                    for row in value
+                )
+            )
+        ):
+            return None
+    return value
+
+
+def _project(data: Any, source: dict[str, Any], *, zone: tzinfo | None, now: float | None) -> Any:
     value = field_of(data, str(source.get("field") or "")) if source.get("field") else data
     if "convert" in source:
         value = native_convert.convert(value, source["convert"], zone=zone, now=now)
@@ -674,6 +705,8 @@ def picture_word(app: Flask, source: dict[str, Any]) -> str | None:
     if of.get("url") or (of.get("widget") and of.get("field")):
         # A picture on the web: another one when its address is another.
         address = picture_address(app, of)
+        if address and of.get("over"):
+            address = f"{of['over']}:{address}"
         return "u" + hashlib.sha256(address.encode()).hexdigest()[:10] if address else None
     if not entity:
         return tick if of.get("page") or of.get("widget") else None
@@ -738,7 +771,25 @@ def picture_address(app: Flask, of: dict[str, Any]) -> str | None:
         return str(of["url"])
     if of.get("widget") and of.get("field"):
         options = of.get("options") if isinstance(of.get("options"), dict) else None
-        found = field_of(_kept_widget_data(app, str(of["widget"]), options), str(of["field"]))
+        if "native_every" in of:
+            from app.native_routes import widget_read
+
+            data, state, _ = widget_read(app, str(of["widget"]), options or {}, of["native_every"])
+            if state != "live":
+                return None
+        else:
+            data = _kept_widget_data(app, str(of["widget"]), options)
+        found = field_of(data, str(of["field"]))
+        # Some widgets have the pixels already. Keep them on the picture
+        # path, with just the same short change token as a web address.
+        if (
+            isinstance(found, str)
+            and len(found) <= 16 * 1024 * 1024
+            and found.startswith(
+                ("data:image/png;base64,", "data:image/jpeg;base64,", "data:image/webp;base64,")
+            )
+        ):
+            return found
         if isinstance(found, str) and found.startswith(("http://", "https://")):
             return found
     return None
@@ -773,6 +824,11 @@ def _source_png(app: Flask, of: dict[str, Any], w: int, h: int) -> bytes | None:
         return _fetch_ha_picture(app, str(of["ha"]))
     address = picture_address(app, of)
     if address:
+        if of.get("widget") and of.get("field") and address.startswith("data:image/"):
+            try:
+                return base64.b64decode(address.partition(",")[2], validate=True)
+            except ValueError:
+                return None
         return _fetch_address(address)
     if of.get("url") or of.get("field"):
         return None
@@ -806,7 +862,7 @@ def _hex(colour: Any, fallback: tuple[int, int, int]) -> tuple[int, int, int]:
         return fallback
 
 
-def placed(png: bytes, w: int, h: int, *, over: Any, tint: Any) -> bytes:
+def placed(png: bytes, w: int, h: int, *, over: Any, tint: Any, enlarge: bool = False) -> bytes:
     """An uploaded picture or logo made ready for its place: whole, not
     cropped, in the middle of a ground of the colour it stands on (a glass has
     no see-through, so the ground is painted in). With `tint` only its shape
@@ -814,7 +870,26 @@ def placed(png: bytes, w: int, h: int, *, over: Any, tint: Any) -> bytes:
     from PIL import Image
 
     img: Any = Image.open(io.BytesIO(png)).convert("RGBA")
-    img.thumbnail((w, h), Image.Resampling.LANCZOS)
+    if enlarge:
+        from PIL import ImageStat
+
+        from app.native_matte import cutout
+
+        img = cutout(img)
+        # A long, thin sprig should get more room than a dense silhouette.
+        # Keep the whole subject and respect the actual source resolution.
+        # Long side profiles can fill a panoramic slot. A small perched
+        # subject still stops at its native resolution plus a little slack.
+        profile = w > 700 and w > 2 * h and img.width > 2 * img.height
+        scale = min(w / img.width, h / img.height, 1.35 if profile else 1.05)
+        if max(w, h) <= 2 * min(w, h):
+            paint = ImageStat.Stat(img.getchannel("A")).sum[0] / 255
+            scale = min(scale, (0.32 * w * h / max(1, paint)) ** 0.5)
+        size = (max(1, int(img.width * scale)), max(1, int(img.height * scale)))
+        if size != img.size:
+            img = img.resize(size, Image.Resampling.LANCZOS)
+    else:
+        img.thumbnail((w, h), Image.Resampling.LANCZOS)
     if tint:
         solid = Image.new("RGBA", img.size, (*_hex(tint, (255, 255, 255)), 255))
         alpha = img.split()[-1]
@@ -829,6 +904,54 @@ def placed(png: bytes, w: int, h: int, *, over: Any, tint: Any) -> bytes:
     ground.paste(img, ((w - img.width) // 2, (h - img.height) // 2), img)
     out = io.BytesIO()
     ground.save(out, format="PNG")
+    return out.getvalue()
+
+
+def _six_ink_plate(png: bytes, *, dark: bool) -> bytes:
+    """Diffuse only the illustration. The screen can print these six RGB565
+    primaries directly, without putting an ordered screen over the artwork."""
+    import numpy as np
+    from PIL import Image, ImageFilter
+
+    from app.quantizer import WAVESHARE_E6_PALETTE, quantize
+
+    image = Image.open(io.BytesIO(png)).convert("RGB")
+    rgb = np.asarray(image, dtype=np.float32)
+    chroma = rgb.max(axis=2) - rgb.min(axis=2)
+    lightness = image.convert("L")
+    luma = np.asarray(lightness, dtype=np.float32)
+    if dark:
+        # Faint warm paper and metal shadows otherwise acquire blue and red
+        # speckle. Keep orange paint between red and yellow, not brown.
+        grey = np.clip((luma - 128) * 1.35 + 128, 0, 255)
+        colour = np.clip((rgb - 80) * 1.55 + 48, 0, 255)
+        neutral = chroma < 48
+    else:
+        # Reserve pure paper white for the ground. Keep a little ink in
+        # pale plumage and bring back the fine edges of wings and sprigs.
+        blurred = np.asarray(lightness.filter(ImageFilter.GaussianBlur(1.4)), dtype=np.float32)
+        tone = np.interp(luma, [0, 95, 155, 213, 247, 255], [0, 49, 116, 173, 208, 255])
+        grey = np.clip(tone + (luma - blurred) * 1.9, 0, 255)
+        colour = np.clip((rgb - 105) * 1.28 + 94, 0, 255)
+        neutral = chroma < 78
+    paint = np.where(neutral[:, :, None], grey[:, :, None], colour)
+    plate = quantize(
+        Image.fromarray(paint.astype("uint8")), dither="atkinson", palette=WAVESHARE_E6_PALETTE
+    )
+    if not dark:
+        # Desaturating alone still lets a neighbour diffuse blue or red
+        # error into a neutral feather. Make those dots from K and W alone.
+        mono = quantize(
+            Image.fromarray(grey.astype("uint8")),
+            dither="atkinson",
+            palette=WAVESHARE_E6_PALETTE[:2],
+        )
+        plate.paste(mono, mask=Image.fromarray(neutral))
+    # Stop error diffusion at the cut-out's ground.
+    ground = (rgb == 0).all(axis=2) | (rgb == 255).all(axis=2)
+    plate.paste(image, mask=Image.fromarray(ground))
+    out = io.BytesIO()
+    plate.save(out, "PNG")
     return out.getvalue()
 
 
@@ -1038,6 +1161,18 @@ def picture_bytes(
     png = _source_png(app, of, w, h)
     if not png:
         return None
+    # A plate keeps the whole cut-out. Six-ink panels take RGB565 like
+    # a lit screen but the paper around the cut-out must stay pure white.
+    if of.get("widget") and of.get("over") in ("black", "parchment", "white"):
+        over = "#F7EFDE" if inks == 0 and of["over"] == "parchment" else "#FFFFFF"
+        if of["over"] == "black":
+            over = "#000000"
+        png = placed(png, w, h, over=over, tint=None, enlarge=True)
+        if inks == 6:
+            png = _six_ink_plate(png, dark=over == "#000000")
+        if jpeg and not inks:
+            return to_jpeg(png, w, h, cover=False, photo=True)
+        return to_glass(png, w, h, inks, cover=False)
     # A photo fills its place; something Tesserae rendered is already the size.
     photo = bool(of.get("ha") or of.get("url") or of.get("field"))
     if jpeg and inks not in PAPER_INKS:

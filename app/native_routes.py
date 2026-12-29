@@ -69,7 +69,14 @@ from flask import (
 )
 from werkzeug.wrappers import Response
 
-from app import experiments, native_convert, native_credits, native_kit, native_pictures
+from app import (
+    experiments,
+    native_convert,
+    native_credits,
+    native_kit,
+    native_pictures,
+    native_widgets,
+)
 from app.device_loader import Device, DeviceRegistry
 
 bp_device = Blueprint("native_device", __name__, url_prefix="/api/v1/device")
@@ -1349,6 +1356,17 @@ def _source_value(
     return known, value
 
 
+def widget_read(
+    app: Flask, key: str, options: dict[str, Any], every: float
+) -> tuple[Any, str, str | None]:
+    """The picture and the text beside it come from the same reading."""
+    name = f"widget:{key}:{json.dumps(options, sort_keys=True)}"
+    result: tuple[Any, str, str | None] = _hub(app).cached(
+        name, max(30.0, float(every)), lambda: native_pictures.widget_probe(app, key, options)
+    )
+    return result
+
+
 def _read_source(
     app: Flask, mod: Any | None, source: dict[str, Any], states: dict[str, Any] | None = None
 ) -> tuple[bool, Any]:
@@ -1363,10 +1381,9 @@ def _read_source(
         key = str(source.get("widget") or "")
         options = source.get("options") if isinstance(source.get("options"), dict) else {}
         every = max(30.0, float(source.get("every") or 300))
-        name = f"widget:{key}:{json.dumps(options, sort_keys=True)}"
-        data, state, _ = hub.cached(
-            name, every, lambda: native_pictures.widget_probe(app, key, options)
-        )
+        data, state, _ = widget_read(app, key, options or {}, every)
+        if "native_bytes" in source and state != "live":
+            return True, None
         if state == "error":
             return False, None
         return True, native_pictures.widget_value(data, source, zone=native_pictures.app_zone(app))
@@ -1612,6 +1629,18 @@ def picture(
     source = (scene.get("sources") or {}).get(key)
     if not isinstance(source, dict) or "picture" not in source:
         return None
+    # Six-ink boards can ask for raw RGB565 with inks=0. Only the cut-out
+    # needs to know which ground will be printed behind its soft edge.
+    of = source["picture"]
+    if (
+        not jpeg
+        and not inks
+        and isinstance(of, dict)
+        and of.get("widget")
+        and of.get("over")
+        and _glass(device)[2] == 3
+    ):
+        inks = 6
     jpeg = jpeg and inks not in native_pictures.PAPER_INKS
     camera = native_pictures.live_camera(source) if jpeg else None
     if camera and _shown_live(scene.get("pages"), key):
@@ -1888,7 +1917,7 @@ def _picture_response(device: Device, key: str) -> Response:
     except (KeyError, ValueError):
         return jsonify({"ok": False, "error": "w and h are needed"}), 400  # type: ignore[return-value]
     app_obj: Flask = current_app._get_current_object()  # type: ignore[attr-defined]
-    inks = inks if inks in native_pictures.PAPER_INKS else 0
+    inks = inks if inks in (*native_pictures.PAPER_INKS, 6) else 0
     jpeg = inks == 0 and request.args.get("fmt") == "jpeg"
     try:
         body = picture(
@@ -2721,7 +2750,7 @@ def editor_picture(device_id: str) -> Response:
     if not isinstance(source, dict) or "picture" not in source:
         return jsonify({"ok": False, "error": "the source names no picture"}), 400  # type: ignore[return-value]
     app_obj: Flask = current_app._get_current_object()  # type: ignore[attr-defined]
-    inks = inks if inks in native_pictures.PAPER_INKS else 0
+    inks = inks if inks in (*native_pictures.PAPER_INKS, 6) else 0
     made: bytes | None = None
     try:
         word = native_pictures.picture_word(app_obj, source)
@@ -2775,7 +2804,13 @@ def editor_tesserae(device_id: str) -> Response:
     ]
     registry = current_app.config.get("PLUGIN_REGISTRY")
     widgets = sorted(registry.widgets(), key=lambda w: w.name.lower()) if registry else []
-    resp = jsonify({"pages": pages, "widgets": picker_entries(widgets)})
+    resp = jsonify(
+        {
+            "pages": pages,
+            "widgets": picker_entries(widgets),
+            "native": native_widgets.library(widgets),
+        }
+    )
     resp.headers["Cache-Control"] = "no-store"
     return resp
 
@@ -3014,7 +3049,7 @@ try {
   for (const [k, v] of Object.entries(job.values)) tn._tnw_set(str(k), str(JSON.stringify(v)));
   if (job.page) tn._tnw_show_page(job.page);
   const step = (ms) => { for (let t = 0; t < ms; t += 16) tn._tnw_step(16); };
-  const inks = [0, 4, 2, 0][job.kind];
+  const inks = [0, 4, 2, 6][job.kind];
   for (let round = 0; round < 3; round++) {
     step(400);
     const asks = [];
@@ -3152,7 +3187,7 @@ def render_preview(
         # again (a dashboard shown as a picture is itself a render), and the
         # scene is drawn a second time with them to hand.
         # As the page asks for them (six-colour paper takes full colour).
-        inks = {0: 0, 1: 4, 2: 2}.get(kind, 0)
+        inks = {0: 0, 1: 4, 2: 2, 3: 6}.get(kind, 0)
         made: dict[str, bytes] = {}
         sources = scene.get("sources") or {}
         for key, pw, ph in asks[:12]:

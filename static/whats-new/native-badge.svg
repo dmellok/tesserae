@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300" width="480" height="300" role="img" aria-label="A widget in Browse with a Native face badge">
+  <title>A widget in Browse with a Native face badge</title>
+  <rect width="480" height="300" fill="#f1ece1"/>
+  <g font-family="Helvetica, Arial, sans-serif" font-weight="700" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="40" y="62" width="400" height="176" rx="18" fill="#fffdf8" stroke="#101216" stroke-width="3"/>
+    <rect x="60" y="82" width="136" height="136" rx="10" fill="#f6efdc" stroke="#101216" stroke-width="3"/>
+    <ellipse cx="128" cy="150" rx="30" ry="20" fill="#101216"/>
+    <circle cx="156" cy="134" r="13" fill="#101216"/>
+    <path d="M167 134l14 4-14 4z" fill="#f2b33d"/>
+    <path d="M100 152l-24 14 26-2z" fill="#101216"/>
+    <path d="M118 170v18m16-18v18" stroke="#101216" stroke-width="4"/>
+    <text x="216" y="112" fill="#101216" font-size="20">Backyard Birds</text>
+    <rect x="216" y="128" width="112" height="30" rx="15" fill="#00de9d" stroke="#101216" stroke-width="3"/>
+    <text x="231" y="148" fill="#101216" font-size="13">Native face</text>
+    <path d="M216 180h196m-196 18h140" stroke="#d9d3c7" stroke-width="6"/>
+  </g>
+</svg>

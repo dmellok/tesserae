@@ -79,6 +79,36 @@ class Entry:
 # Newest release first; within a release, in the order they are shown.
 ENTRIES: tuple[Entry, ...] = (
     Entry(
+        version="0.586.0",
+        key="native-face",
+        tag="Control panels",
+        title="Add a widget's native face to a control panel",
+        body=(
+            "A widget can now ship a face that the screen draws itself. "
+            "Overhead and Backyard Birds are the first: update them in Widgets, "
+            "then add a card or a page to a panel. "
+            "The screen needs firmware 1.78.0 or later."
+        ),
+        where="Control panels → open a panel → Add → Native widgets",
+        image="native-face.svg",
+        alt="A screen showing three aircraft drawn by the Overhead widget's native face.",
+    ),
+    Entry(
+        version="0.586.0",
+        key="native-badge",
+        tag="Widgets",
+        title="Find widgets with a native face",
+        body=(
+            "Browse marks widgets that ship a native face and can show only those. "
+            "A widget's details list the faces, the displays they suit and its looks."
+        ),
+        where="Widgets → Browse catalog → Native face",
+        image="native-badge.svg",
+        alt="A widget card in Browse with a Native face badge.",
+        endpoint="marketplace.browse",
+        link="Open Browse",
+    ),
+    Entry(
         version="0.584.0",
         key="tess-local",
         tag="Tess",

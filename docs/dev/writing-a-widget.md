@@ -321,3 +321,106 @@ Users find it in Widgets → Browse catalog.
 
 Follow [Publish a widget through the catalog](publishing-a-widget.md) for releases and review.
 It also covers bundles, which install `_core` and display widgets together.
+
+## A native card or page
+
+For a choice of looks, set `"variant": "Cream"` or `"variant": "Black"` on each
+entry in `faces`. Use the same name at every size. The editor lists the looks
+separately. The editor and MCP preserve manifest order. When no look is requested,
+use the first compatible variant and the largest size that fits within that look.
+Backyard Birds lists Cream first for both cards and pages. Black is second on lit
+screens. Cream prints on plain white paper.
+
+Once a tagged release includes the scenes, add a matching
+[native summary to the catalog](publishing-a-widget.md#native-faces-in-the-catalog).
+List the face names, supported glass and any named looks. Use
+`native.tesserae_min` for the server that can feed the faces (0.585.0 for
+the first ones). Keep the web widget's minimum separate. Optional `renderer`
+lists feature names such as `place` and `fade`.
+
+An installed widget can offer a face under **Add → Native widgets** in the control
+panel editor. The screen draws it from the same data as the dashboard widget.
+Add a block like this to the widget manifest.
+
+```json
+{
+  "native": {
+    "every": 60,
+    "fields": {
+      "speed": {"field": "now.kph", "convert": {"round": 0}, "bytes": 16},
+      "marks": {
+        "field": "readings",
+        "convert": {"limit": 6},
+        "rows": {"angle": {"field": "bearing"}, "name": "station"},
+        "bytes": 768
+      },
+      "photo": {"field": "now.picture", "picture": true}
+    },
+    "faces": [
+      {"kind": "card", "file": "native/card.json", "min": [200, 120], "glass": ["lcd", "ink4", "ink6"]},
+      {"kind": "page", "file": "native/page.json", "min": [440, 400], "glass": ["lcd", "ink4", "ink6"]}
+    ]
+  }
+}
+```
+
+A file holds one scene node. This one works as a card.
+
+```json
+{
+  "type": "box", "fill": "card", "radius": 20,
+  "children": [
+    {"type": "text", "text": "Wind", "x": 16, "y": 12, "font_size": 18},
+    {"type": "text", "bind": "speed", "unit": " km/h", "x": 16, "y": 44, "font_size": 32}
+  ]
+}
+```
+
+- Provide one or both kinds. Each file is local JSON up to 64 KiB, rooted at a
+  `box`. No scripts, actions, IDs, panel sources or embedded pictures. Native lint
+  must pass. The editor supplies IDs and binds only the fields the face uses.
+  A placed face is a copy. Add it again to take up a new layout.
+- `min` is width and height in design pixels (480 on the short side at scale 1).
+  Declare separate square and wide files if needed. The largest fitting minimum
+  area wins per kind. For a composition that needs the resolution, also give
+  `"pixels": [1152, 720]` as a minimum in physical pixels. A fitting physical
+  variant takes priority, largest physical minimum first.
+  Cards need free grid cells. Pages get zero padding. Allow
+  room for page dots. Glass choices are `lcd`, `ink2`, `ink4` and `ink6`.
+- `options` beside `every` overrides the widget's normal cell defaults. Use public
+  options only. Add `"ask": ["url"]` to prompt for a public string cell option
+  when placing a face. Leave it blank for the default. The answer goes in every
+  source and may be shared with the panel. Keep credentials in the widget's settings. Refresh is in seconds
+  (30 to 86400, default 300). Server fallback samples are withheld.
+- Declare 1 to 32 fields. Names and column names start with a letter and use up
+  to 24 ASCII letters, digits or underscores. Use a nonempty widget path, then
+  optional native source `convert` steps and `count` or `rows`. See the native
+  scene guide for conversions. A value is a scalar or up to 12 projected rows.
+  A column path gives text. An object with `field` keeps a number or boolean.
+  Bind `marks.0.name` or use `each` with `bind: "marks"` and `$.angle` inside
+  its item. Only named columns can reach the screen.
+- Budget each value in compact UTF-8 JSON bytes (128 by default). The loader
+  refuses a total above 3584 bytes. A reading over its budget becomes null.
+  Use a small limit and truncate long text. Design for missing readings.
+- Bind an image to `photo`. A picture costs 16 bytes of budget. The server
+  reads the widget's HTTP(S) address or base64 PNG, JPEG or WebP data URI,
+  sends only a short change token, and serves pixels through the picture route.
+  Nothing in the face calls the network or runs widget drawing code.
+- For a cut-out, use `{"field": "birds[0].pic.src", "picture": true, "over": "parchment"}`.
+  Put a bare image (`"frame": false`) on a box filled with `parchment`. The editor
+  sets `cutout` on the image. The other grounds are `black` and `white` (use the
+  matching hex colour for the box). Prefer a transparent PNG. For opaque
+  illustrations the server estimates the paper from the edges. Photographs
+  and textured scans can leave marks. Exact ground pixels become transparent
+  on a new renderer. Soft edges are blended for that one ground.
+  Cut-outs enlarge by at most 5%, except for long profiles in wide slots over
+  700 pixels across, where the limit is 35%. For upright or square boxes the server measures
+  painted area as well as the bounds so a long sprig need not dwarf its bird.
+- Give each picture a separate alias, even in an `each`. For a hero and one
+  companion use `"place": {"x": [180, 540], "y": 200, "by": "$.name", "ease": 800, "fade": 800}`,
+  the hero node as `item` and `"following": [companionNode]` for the second.
+  Declare `name` in `rows` and pick a unique stable value. The screen follows
+  that identity on a lit display and prints the new arrangement at once on paper.
+  For fewer results add `"layouts": [{"max": 1, "x": [360], "y": [200]}]` on the
+  `each`. The first matching upper bound wins. Include `items` in a layout for
+  different nodes, starting with the first slot. Keep the same declared row fields.

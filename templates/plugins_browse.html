@@ -108,7 +108,9 @@
         <div class="cat-rail-label" id="cat-cat-label">Category</div>
         <button type="button" class="cat-clear" data-cat-clear hidden>clear</button>
       </div>
-      <div class="cat-chips" role="group" aria-labelledby="cat-cat-label" data-cat-chips></div>
+      <div class="cat-chips" role="group" aria-labelledby="cat-cat-label" data-cat-chips>
+        <button type="button" class="cat-chip" data-cat-native aria-pressed="false">Native face</button>
+      </div>
     </div>
 
     <div class="cat-rail-section cat-rail-section--fit" data-cat-fit-section hidden>
@@ -196,7 +198,9 @@
       <li>
         <strong>{{ e.name }}</strong> <code>v{{ e.version }}</code>
         {% if e.author_name %}<span class="muted">by {{ e.author_name }}</span>{% endif %}
+        {% if e.has_native %}<span class="cat-verified">Native face</span>{% endif %}
         <p>{{ e.description }}</p>
+        {% if e.native_notice %}<p>{{ e.native_notice }}</p>{% endif %}
         {% if e.source %}<a href="{{ e.source }}" target="_blank" rel="noopener">Source</a>{% endif %}
         {% if not e.installed %}
         <form method="post" action="{{ url_for('marketplace.install') }}" class="inline">

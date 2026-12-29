@@ -34,6 +34,11 @@ LAYOUT NODES
   align (along the flow): start center end between around evenly. cross: start center end.
 
 PARTS (lay these out yourself inside a card, a row or a col: any layout is a scene change)
+  text   "tabular": true aligns digits. On two and six inks the type prints with solid edges.
+         Free drawing colours include "parchment" (cream, white on paper) and "ink" (brown, black
+         on paper). A node's "paper": {"color": "#FFFFFF"} replaces that colour on every paper glass.
+  image  With "frame": false, "cutout": "black" lifts the matching ground. Use the same "over"
+         on the widget picture source. Also "white" or "parchment". Edges use that ground.
   text   text | bind, style (caption label body strong title number hero), muted, align (left center right)
          A time counted on the glass (firmware with a renderer newer than 63d3638; an older one
          leaves these keys out). The key holds a time: unix seconds (a number or a string of digits)
@@ -324,6 +329,27 @@ MORE PARTS
             the item node drawn once for every item of the list. Inside it "$" is the item:
             "bind": "$.title", "fill": "@$.color", or "bind": "$" for a list of plain strings.
             An item in a column needs "h", in a row "w".
+            "place" on each stands the items freely by their middles. Give them w and h.
+            {"x": "$.x", "y": "$.y"} in design pixels from top left, or add "percent": true for 0..100.
+            {"bearing": "$.angle", "distance": "$.km", "range": 50} clockwise from north, from the
+            centre to half the shorter side. Numbers may be constants or item paths. Missing or
+            out of bounds: no mark. Add "ease": 400 in place to move by list index on lit glass
+            over 400 ms (max 5000). Paper sets it at once. Older firmware stacks the marks.
+            Add "by": "$.flight" to place for stable unique string or number identities across
+            reorders and count changes. Add "fade": 800 there to fade arrivals and departures for
+            800 ms (up to 5000). New items rise 12 pixels with ease. Paper and first draw are still.
+            With "fade_out_first": true inside place, new entries wait for departing entries
+            to finish fading. Each phase takes fade ms. Retained entries move immediately.
+            Coordinates can also be arrays by slot, e.g. "x": [60,180], "y": 80. On each,
+            "following": [node, ...] gives the second and later places their own designs, each
+            with its own $ paths. Missing slots use item. Bind one picture key per place.
+            On each, "layouts": [{"max": 1, "x": [380], "y": [220]}] changes the positions
+            for a short list. First max covering the count shown wins. Its optional "items"
+            array replaces designs from the first place. Missing slots keep item or following.
+            Give the usual arrangement too for longer lists and older screens.
+            With by and ease, proportional size changes ease about the retained item's centre
+            on lit glass. Separate placed lists let a picture move while its old label fades.
+            On the item: "turn": {"bind": "$.heading", "max": 360, "wrap": true} for its heading.
   A key may be a path into a value anywhere a key is taken: "picked.title", "events.2.text".
   key       "label" puts a word under the icon; "hold": true needs a long press (a garage door)
   The chart card takes kind, history2 and range too.
@@ -367,6 +393,19 @@ WHOLE CARDS (fixed layout, each takes label and icon)
   Icons are Phosphor names from the device's set, e.g. house lightbulb thermometer drop fan lock
   music-notes play pause skip-back skip-forward power sun moon cloud-sun calendar list-checks
   camera garage robot shield-check timer user arrow-up arrow-down plus minus check x.
+
+NATIVE WIDGETS
+  native_scene_guide also returns "native", the installed faces. get_widget_options(key) returns
+  each face's "root" and "sources". Pick a matching glass (lcd, ink2, ink4, ink6) and minimum
+  [width, height] in design pixels. Unless a look is requested, use the first compatible
+  variant in manifest order (Cream for Backyard Birds), then the largest size that fits.
+  Give root.id a fresh name and replace the face_nw_ prefix
+  with that name plus _nw_ on all its bindings and source keys. Add the sources unchanged.
+  Put a card root into a grid with at and span, or a page root on a new page with pad: 0.
+  "ask" names optional public text options. Put a choice under options on each widget source
+  (inside picture on a picture source). Never put a password or token in a scene.
+  Keep native_bytes and rows: they limit what the widget sends. A picture field sends a short
+  word and the picture is fetched separately. A card and a page each need their own prefix.
 
 VALUES
   bind and the other *_bind / title / artist / target / level / history keys name VALUE KEYS.

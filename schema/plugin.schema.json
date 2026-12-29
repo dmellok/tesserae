@@ -25,6 +25,133 @@
     "description": {
       "type": "string"
     },
+    "native": {
+      "type": "object",
+      "required": [
+        "fields",
+        "faces"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "every": {
+          "type": "integer",
+          "minimum": 30,
+          "maximum": 86400
+        },
+        "options": {
+          "type": "object"
+        },
+        "ask": {
+          "type": "array",
+          "items": {"type": "string"},
+          "maxItems": 4,
+          "uniqueItems": true
+        },
+        "fields": {
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 32,
+          "additionalProperties": {
+            "type": "object",
+            "required": [
+              "field"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "field": {
+                "type": "string",
+                "minLength": 1
+              },
+              "convert": {},
+              "count": {
+                "type": "boolean"
+              },
+              "rows": {
+                "type": "object",
+                "minProperties": 1,
+                "maxProperties": 24,
+                "additionalProperties": {
+                  "type": [
+                    "object",
+                    "string"
+                  ]
+                }
+              },
+              "over": {"enum": ["black", "parchment", "white"]},
+              "picture": {
+                "type": "boolean"
+              },
+              "bytes": {
+                "type": "integer",
+                "minimum": 4,
+                "maximum": 3584
+              }
+            }
+          }
+        },
+        "faces": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "kind",
+              "file",
+              "min",
+              "glass"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "enum": [
+                  "page",
+                  "card"
+                ]
+              },
+              "file": {
+                "type": "string",
+                "minLength": 1
+              },
+              "min": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 4096
+                },
+                "minItems": 2,
+                "maxItems": 2
+              },
+              "variant": {"type": "string", "minLength": 1, "maxLength": 32},
+              "pixels": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 4096
+                },
+                "minItems": 2,
+                "maxItems": 2
+              },
+              "glass": {
+                "type": "array",
+                "items": {
+                  "enum": [
+                    "lcd",
+                    "ink4",
+                    "ink2",
+                    "ink6"
+                  ]
+                },
+                "minItems": 1,
+                "maxItems": 4
+              }
+            }
+          },
+          "minItems": 1,
+          "maxItems": 12
+        }
+      }
+    },
     "overrides_look": {
       "type": "string",
       "minLength": 1,
