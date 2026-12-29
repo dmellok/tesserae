@@ -33,31 +33,22 @@
         {% endif %}
       </rect>
       <g class="agent-gaze">
-        <g class="tess-features">
-          <g class="agent-eyes">
-            {% for x, tile, colour in [(82, paper, 'var(--p-logo-b)'), (174, red, '#ff5545')] %}
-            {% set eye = 'M%d 94h0q17 0 17 17v34q0 17 -17 17h0q-17 0 -17 -17v-34q0 -17 17 -17Z'|format(x) %}
-            {% set blink = 'M%d 121h20q7 0 7 7v0q0 7 -7 7h-20q-7 0 -7 -7v0q0 -7 7 -7Z'|format(x-10) %}
-            <path fill="{{ colour }}" d="{{ eye }}">
-              {% if animate %}
-              <animate attributeName="d" begin="indefinite" dur="1s" calcMode="spline"
-                       keyTimes="0;0.3;0.74;1" keySplines="0 0 1 1;0.55 0 0.24 1;0.28 0 0.15 1"
-                       values="{{ tile }};{{ tile }};{{ blink }};{{ eye }}"/>
-              {% if loop.last %}
-              {# Release the red logo tile to the selected eye colour at the blink. #}
-              <set attributeName="fill" begin="indefinite" dur="0.74s" to="#d0493c"/>
-              {% endif %}
-              {% endif %}
-            </path>
-            {% endfor %}
-          </g>
-          <path class="tess-mouth" fill="none" stroke="#ff5545" stroke-width="15"
-                stroke-linecap="round" stroke-linejoin="round"
-                d="M92 182C92 204 124 204 128 184C132 204 164 204 164 182">
+        <g class="agent-eyes">
+          {% for x, tile, colour in [(82, paper, 'var(--p-logo-b)'), (174, red, '#ff5545')] %}
+          {% set eye = 'M%d 94h0q17 0 17 17v34q0 17 -17 17h0q-17 0 -17 -17v-34q0 -17 17 -17Z'|format(x) %}
+          {% set blink = 'M%d 121h20q7 0 7 7v0q0 7 -7 7h-20q-7 0 -7 -7v0q0 -7 7 -7Z'|format(x-10) %}
+          <path fill="{{ colour }}" d="{{ eye }}">
             {% if animate %}
-            <animate attributeName="opacity" begin="indefinite" dur="1s" keyTimes="0;0.78;1" values="0;0;1"/>
+            <animate attributeName="d" begin="indefinite" dur="1s" calcMode="spline"
+                     keyTimes="0;0.3;0.74;1" keySplines="0 0 1 1;0.55 0 0.24 1;0.28 0 0.15 1"
+                     values="{{ tile }};{{ tile }};{{ blink }};{{ eye }}"/>
+            {% if loop.last %}
+            {# Switch from logo red to eye red at the blink. #}
+            <set attributeName="fill" begin="indefinite" dur="0.74s" to="#d0493c"/>
+            {% endif %}
             {% endif %}
           </path>
+          {% endfor %}
         </g>
       </g>
     </g>

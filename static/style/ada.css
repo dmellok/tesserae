@@ -18,27 +18,16 @@
 .tess-cat {
   transform-origin: center;
 }
-.tess-cat,
-.tess-mouth {
+.tess-cat {
   visibility: hidden;
   transform: scale(0.52);
 }
-:root[data-tess-cat] :is(.tess-cat, .tess-mouth) {
+:root[data-tess-cat] .tess-cat {
   visibility: visible;
   transform: scale(1);
 }
 :root[data-tess-cat] .agent-head {
   transform: translateY(7px) scale(0.97);
-}
-:root[data-tess-cat] .agent-eyes path {
-  fill: var(--p-logo-b);
-}
-:root[data-tess-cat] .tess-features {
-  transform: translateY(-11px);
-}
-.tess-mouth {
-  transform-origin: center;
-  transform-box: fill-box;
 }
 .tess-ear-left {
   transform-box: fill-box;
@@ -51,17 +40,16 @@
 @media (prefers-reduced-motion: no-preference) {
   .agent-head,
   .tess-pose,
-  .tess-features,
   .tess-ear-left,
   .tess-ear-right {
     transition: transform 280ms cubic-bezier(0.2, 0.85, 0.35, 1.25);
   }
-  :is(.tess-cat, .tess-mouth) {
+  .tess-cat {
     transition:
       transform 260ms ease-in,
       visibility 0s 260ms;
   }
-  :root[data-tess-cat] :is(.tess-cat, .tess-mouth) {
+  :root[data-tess-cat] .tess-cat {
     transition: transform 400ms cubic-bezier(0.22, 1.35, 0.36, 1);
   }
   :root[data-tess-cat] .companion-agent {
@@ -120,18 +108,8 @@
   :root[data-tess-cat] :is([data-expression="happy"], [data-expression="laughing"]) .tess-pose {
     animation: agent-hop 470ms ease-out;
   }
-  :root[data-tess-cat]
-    :is([data-expression="happy"], [data-expression="laughing"], [data-expression="excited"])
-    .tess-mouth {
-    transform: scale(1.12, 1.2);
-  }
-  :root[data-tess-cat]
-    :is([data-expression="sleepy"], [data-expression="sad"], [data-expression="shy"])
-    .tess-mouth {
-    transform: scale(0.8, 0.75);
-  }
 }
-/* Rotate around the same centre. Eyes and mouth travel farther than the ears. */
+/* Rotate around the same centre. Eyes travel farther than the ears. */
 .agent-gaze {
   --depth: 80px;
   --follow: 1;

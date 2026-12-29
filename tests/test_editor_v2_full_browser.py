@@ -1286,7 +1286,7 @@ def test_companion_draft_followup_and_save(server, pw, width, monkeypatch):
         switch = page.locator(".wizard [data-tess-cat-toggle]")
         expect(switch).to_have_attribute("aria-checked", "false")
         expect(tile.locator(".tess-cat")).to_be_hidden()
-        expect(tile.locator(".tess-mouth")).to_be_hidden()
+        expect(tile.locator(".tess-mouth")).to_have_count(0)
         # Reduced motion should open on the face without starting the logo morph.
         expect(tile.locator(".agent-eyes path")).to_have_count(2)
         assert (
@@ -1296,7 +1296,7 @@ def test_companion_draft_followup_and_save(server, pw, width, monkeypatch):
         expect(tile.locator(".agent-gaze")).to_have_css("animation-name", "none")
         assert tile.evaluate("svg => getComputedStyle(svg).padding") == "0px"
         switch.click()
-        expect(tile.locator(".tess-mouth")).to_be_visible()
+        expect(tile.locator(".tess-ears")).to_be_visible()
         expect(tile.locator(".tess-ears")).to_have_css("animation-name", "none")
         expect(tile.locator(".tess-tail")).to_have_count(0)
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
@@ -1361,7 +1361,7 @@ def test_companion_draft_followup_and_save(server, pw, width, monkeypatch):
         page.keyboard.press("Escape")
         page.goto(base + "/displays")
         expect(page.locator("#ada-launch")).to_have_attribute("aria-label", "Chat with Tess")
-        expect(tile.locator(".tess-mouth")).to_be_visible()
+        expect(tile.locator(".tess-ears")).to_be_visible()
         page.locator("#ada-launch").click()
         page.locator("#ada-config").click()
         page.locator("#ada [data-tess-cat-toggle]").click()
@@ -1418,19 +1418,18 @@ def test_companion_agent_expressions(server, pw, monkeypatch):
         page.locator(".wizard [data-tess-cat-toggle]").click()
         expect(page.locator("[data-expression-picker]")).to_have_count(0)
         preview = page.locator(".wizard .tess-appearance svg")
-        expect(preview.locator(".tess-mouth")).to_be_visible()
-        expect(preview.locator(".tess-mouth")).to_have_css("stroke", "rgb(255, 85, 69)")
-        for eye in (eyes.first, eyes.last):
-            expect(eye).to_have_css("fill", "rgb(255, 253, 248)")
-        expect(preview.locator(".tess-ears path")).to_have_count(2)
-        # The muzzle and eyes share a plane. The ears follow behind the eyes.
+        for cat in (preview, tile):
+            expect(cat.locator(".tess-mouth, .tess-tail")).to_have_count(0)
+            expect(cat.locator(".tess-ears path:visible")).to_have_count(2)
+            expect(cat.locator(".agent-eyes path").first).to_have_css("fill", "rgb(255, 253, 248)")
+            expect(cat.locator(".agent-eyes path").last).to_have_css("fill", "rgb(255, 85, 69)")
+        # The ears follow behind the eyes.
         page.mouse.move(55, 80)
         page.wait_for_function("""() => {
           const svg = document.querySelector('#ada-launch svg');
           const x = part => new DOMMatrix(getComputedStyle(svg.querySelector(part)).transform).m41;
           return x('.agent-gaze') < x('.tess-ears') && x('.tess-ears') < -2;
         }""")
-        expect(tile.locator(".agent-gaze .tess-mouth")).to_be_visible()
         reaction = preview.get_attribute("data-expression")
         expect(preview).not_to_have_attribute("data-expression", reaction)
         page.emulate_media(reduced_motion="reduce")
