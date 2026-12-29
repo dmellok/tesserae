@@ -52,6 +52,7 @@ def base_url(tmp_path: Path, request: pytest.FixtureRequest) -> Iterator[str]:
         renderers_dir=REPO_ROOT / "renderers",
     )
     app.config["TESTING"] = True
+    app.config["APP_VERSION"] = "0.583.0"
     store = app.config["SETTINGS_STORE"]
     store.patch_section("app", {"onboarded": True, "ui_design": request.param})
     store.patch_section("auth", {"disabled": True})
@@ -137,9 +138,11 @@ def test_the_dialog_and_its_next_button_stay_put(
     page.click("[data-whats-new-back]")
     assert _near(_box(page, "[data-whats-new-next]"), button)
 
-    # And one more click on the last page, in the same place, closes it.
-    for _ in range(pages - 1):
-        page.mouse.click(button[0] + button[2] / 2, button[1] + button[3] / 2)
+    # One Back always leaves us one step from the last page, regardless
+    # of how many entries this release has.
+    page.mouse.click(button[0] + button[2] / 2, button[1] + button[3] / 2)
+    assert page.locator("[data-whats-new-next]").inner_text() == "Done"
+    page.mouse.click(button[0] + button[2] / 2, button[1] + button[3] / 2)
     assert page.locator("[data-whats-new]").count() == 0
     ctx.close()
 
@@ -168,3 +171,51 @@ def test_pages_that_are_not_showing_are_out_of_reach(browser: Any, base_url: str
     # Only the first page's own link, never one from a page behind it.
     assert {s.split(":")[1] for s in seen} <= {"-", "0"}, seen
     ctx.close()
+
+
+def test_survey_link_has_no_install_info(
+    browser: Any, base_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("app.sponsor_prompt.install_age_days", lambda value: 94)
+    ctx = browser.new_context(viewport={"width": 390, "height": 844})
+    page = ctx.new_page()
+    page.goto(f"{base_url}/settings/about?whats-new=1")
+    page.locator("#whats-new-tab-community").click()
+    link = page.get_by_role("link", name="Take the 2-minute survey")
+    assert link.is_visible()
+    assert link.get_attribute("href") == "https://tesserae.ink/survey/"
+    assert "noreferrer" in link.get_attribute("rel")
+    invitation = page.locator("#whats-new-panel-community").inner_text()
+    assert "What do you use Tesserae for" in invitation
+    assert "94 days" not in invitation
+    ctx.close()
+
+
+def test_new_year_then_local_tess_demo(browser: Any, base_url: str) -> None:
+    page = browser.new_page(viewport={"width": 390, "height": 844}, reduced_motion="no-preference")
+    page.goto(f"{base_url}/settings/about?whats-new=1")
+    greeting = page.locator("#whats-new-panel-new-year")
+    assert greeting.is_visible()
+    assert "A massive thank you" in greeting.inner_text()
+    assert "Happy New Year" in greeting.inner_text()
+    demo = page.locator(".wn-demo")
+    animations = (
+        "el => el.getAnimations({subtree:true})"
+        ".filter(a => a.animationName?.startsWith('wn-')).map(a => a.playState)"
+    )
+    assert not demo.evaluate(animations)
+    page.locator("[data-whats-new-next]").click()
+    assert demo.locator(".companion-agent").is_visible()
+    assert set(demo.evaluate(animations)) == {"running"}
+    demo.get_by_role("button", name="Pause animation").click()
+    assert set(demo.evaluate(animations)) == {"paused"}
+    demo.get_by_role("button", name="Play animation").click()
+    assert set(demo.evaluate(animations)) == {"running"}
+    page.locator("[data-whats-new-next]").click()
+    assert not demo.evaluate(animations)
+    page.emulate_media(reduced_motion="reduce")
+    page.locator("[data-whats-new-back]").click()
+    assert not demo.evaluate(animations)
+    assert demo.locator("button").is_hidden()
+    assert demo.locator(".wn-day").evaluate("el => getComputedStyle(el).opacity") == "1"
+    page.close()

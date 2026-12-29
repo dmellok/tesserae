@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 300" width="640" height="300">
+  <title>Happy New Year!</title>
+  <defs>
+    <path id="ray" d="M0 -12V-43M5 -55L8 -69M-5 -54L-7 -61" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
+    <g id="quarter">
+      <use href="#ray"/><use href="#ray" transform="rotate(22.5) scale(.78)"/>
+      <use href="#ray" transform="rotate(45)"/><use href="#ray" transform="rotate(67.5) scale(.88)"/>
+    </g>
+    <g id="burst">
+      <use href="#quarter"/><use href="#quarter" transform="rotate(90)"/>
+      <use href="#quarter" transform="rotate(180)"/><use href="#quarter" transform="rotate(270)"/>
+      <circle r="6" fill="#fff8df"/>
+    </g>
+    <path id="star" d="M0 -9Q1 -1 8 0Q1 1 0 9Q-1 1 -8 0Q-1 -1 0 -9" fill="#fff8df"/>
+    <pattern id="windows" width="10" height="13" patternUnits="userSpaceOnUse">
+      <rect width="4" height="6" fill="#ffd950"/>
+    </pattern>
+    <pattern id="dots" width="4" height="4" patternUnits="userSpaceOnUse">
+      <path fill="#6272a0" d="M0 0H2V2H0z"/>
+    </pattern>
+    <g id="ripple" fill="currentColor">
+      <path d="M-40 0h76v3h-76zM-22 7h58v3h-58zM-35 14h44v3h-44zM-10 21h36v3h-36zM-20 28h18v3h-18zM-4 36h20v2h-20zM-7 44h11v2h-11z"/>
+    </g>
+  </defs>
+  <rect width="640" height="300" fill="#171928"/>
+  <use href="#burst" transform="translate(79 78) rotate(9) scale(1.12)" color="#ff594b"/>
+  <use href="#burst" transform="translate(551 91) rotate(5) scale(1.25)" color="#ffd950"/>
+  <use href="#burst" transform="translate(148 162) scale(.55)" color="#ffda4b"/>
+  <use href="#burst" transform="translate(464 42) scale(.48)" color="#ff594b"/>
+  <use href="#star" x="179" y="48"/><use href="#star" x="594" y="180"/>
+  <use href="#star" x="121" y="16"/><use href="#star" x="512" y="157"/>
+  <use href="#star" x="48" y="167"/><use href="#star" x="432" y="94"/>
+  <use href="#star" x="200" y="92"/><use href="#star" x="618" y="28"/>
+  <g text-anchor="middle" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-weight="800" font-size="65" letter-spacing="-3" fill="#fffaf0">
+    <text x="319" y="91">Happy</text>
+    <text x="319" y="154">New Year!</text>
+  </g>
+  <path fill="url(#dots)" d="M0 165h31v31h55v-11h27v22h40v-14h31v13h39v-18h29v25h97v-20h45v18h31v-29h25v20h29v-16h40v-21h25v28h55v-40h41v81H0Z"/>
+  <path fill="#070911" d="M0 193h23v16h28v-22h12v-19h23v39h20v-8h32v20h57v-37h37v32h71v-9h51v14h35v-26h19v-19h21v39h35v-12h21v23h50v-43h29v16h35v-18h17v-4h24v69H0Z"/>
+  <path fill="url(#windows)" d="M0 200h20v29H0zM68 178h13v50H68zM111 207h19v22h-19zM200 190h21v39h-21zM410 181h13v48h-13zM539 191h20v39h-20zM607 186h23v45h-23z"/>
+  <path d="M129 238Q314 124 509 238" stroke="#fff8df" stroke-width="3" fill="none"/>
+  <path d="M172 233v-17m30 17v-30m31 30v-40m31 40v-48m34 48v-51m34 51v-51m34 51v-47m32 47v-41m32 41v-30m32 30v-18" stroke="#fff8df" stroke-width="2"/>
+  <path d="M0 238H640" stroke="#ff604a" stroke-width="4"/>
+  <use href="#ripple" transform="translate(74 247)" color="#ff604a"/>
+  <use href="#ripple" transform="translate(552 247)" color="#ffdb55"/>
+  <use href="#ripple" transform="translate(313 247) scale(2 .6)" color="#fef5d8"/>
+  <path d="M7 269h17m99 10h33m23-22h33m-59 31h14m230-13h35m17-22h62m88 15h30" stroke="#64749a" stroke-width="3"/>
+</svg>

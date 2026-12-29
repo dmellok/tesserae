@@ -28,6 +28,7 @@ mypy --strict applies to this module, see pyproject.toml.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from flask import Blueprint, Flask, current_app, flash, redirect, request, url_for
@@ -41,6 +42,7 @@ bp = Blueprint("whats_new", __name__, url_prefix="/whats-new")
 
 SEEN_KEY = "whats_new_seen"
 OFF_KEY = "whats_new_off"
+SURVEY_VERSION = "0.583.0"
 
 # ``?whats-new=1`` on any admin page raises the newest release's entries
 # again, whatever has been seen. Settings, System links to it.
@@ -76,6 +78,37 @@ class Entry:
 
 # Newest release first; within a release, in the order they are shown.
 ENTRIES: tuple[Entry, ...] = (
+    Entry(
+        version="0.583.0",
+        key="new-year",
+        tag="Happy New Year!",
+        title="A massive thank you",
+        body=(
+            "Whether you’ve put Tesserae on your kitchen wall, shared a dashboard, "
+            "reported a bug or helped someone get their first display working, thank you. "
+            "Seeing what you build is my favourite part of working on Tesserae. "
+            "Happy New Year to you and yours!"
+        ),
+        where="— Kayden",
+        image="new-year.svg",
+        alt="Happy New Year! Fireworks light up the city and the water below.",
+    ),
+    Entry(
+        version="0.583.0",
+        key="tess-canvas",
+        tag="Dashboards",
+        title="Design a dashboard with Tess",
+        body=(
+            "Describe the display you want or start with an illustrated example. "
+            "Open a copy in Canvas to move the elements and change the sample data. "
+            "You can explore the designs without an API key."
+        ),
+        where="Tess → Explore e-ink designs → Open a copy in Canvas",
+        image="agent.svg",
+        alt="A request for a kitchen dashboard beside an example with weather and an agenda.",
+        endpoint="agent_page.index",
+        link="Open Tess",
+    ),
     Entry(
         version="0.582.0",
         key="widget-copy",
@@ -906,13 +939,44 @@ def setting() -> Response:
     return redirect(url_for("auth.settings_area", area="system") + "#whats-new")
 
 
-def template_context(entries: list[Entry], current: str) -> dict[str, Any] | None:
+def _survey_eligible(display_count: int) -> bool:
+    """Keep the age and display count out of the invitation."""
+    if display_count >= 2:
+        return True
+
+    from app import install_id, sponsor_prompt
+
+    root = current_app.config.get("DATA_ROOT")
+    meta = install_id.read_metadata(Path(root)) if root else None
+    return sponsor_prompt.install_age_days((meta or {}).get("created_at", "")) > 60
+
+
+def template_context(
+    entries: list[Entry], current: str, *, display_count: int = 0
+) -> dict[str, Any] | None:
     """The dialog's data for the base template, or None for no dialog. Its
     title names the running version: entries from more than one release can
     be pending at once, and that is the version the operator updated to."""
     if not entries:
         return None
-    return {"entries": entries, "version": current}
+    from app import sponsor_prompt
+
+    context: dict[str, Any] = {"entries": entries, "version": current, "show_survey": False}
+    try:
+        settings = _settings().get_section("app")
+        context["support_dismissed"] = bool(settings.get(sponsor_prompt.DISMISSED_KEY))
+        # Tie this invitation to one release. The existing seen marker also
+        # suppresses it on manual reopens and on later upgrades.
+        if (
+            any(e.version == SURVEY_VERSION for e in entries)
+            and not settings.get(OFF_KEY)
+            and is_strictly_newer(SURVEY_VERSION, str(settings.get(SEEN_KEY) or "0.0.0"))
+        ):
+            context["show_survey"] = _survey_eligible(display_count)
+    except (OSError, ValueError, OverflowError, TypeError):
+        # Optional metadata should never prevent the admin page from opening.
+        pass
+    return context
 
 
 def register(app: Flask) -> None:

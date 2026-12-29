@@ -1,0 +1,51 @@
+{% from "_agent_tile.html" import agent_tile %}
+<div class="whats-new-picture wn-demo">
+  <svg viewBox="0 0 640 300" role="img" aria-label="Tess turns a request into a kitchen dashboard showing the weather, recycling day and an agenda.">
+    <g font-family="var(--t-font)" fill="#1c1b19">
+      <path d="M40 35H227Q242 35 242 50V99Q242 114 227 114H135L113 132V114H40Q25 114 25 99V50Q25 35 40 35Z"
+            fill="#fffdf8" stroke="#ccc4b4" stroke-width="1.5"/>
+      <text font-size="19" font-weight="600" x="43" y="68">Show the weather,</text>
+      <text font-size="19" font-weight="600" x="43" y="92">bins and my day.</text>
+      <g transform="translate(58 138) scale(2.95)">
+        <g class="wn-tess">{{ agent_tile() }}</g>
+      </g>
+      <g fill="#c63729">
+        <circle class="wn-dot" cx="204" cy="202" r="5"/>
+        <circle class="wn-dot" cx="224" cy="202" r="5"/>
+        <circle class="wn-dot" cx="244" cy="202" r="5"/>
+      </g>
+      <rect x="273" y="34" width="342" height="236" rx="16" fill="#cec7ba"/>
+      <rect x="273" y="29" width="342" height="236" rx="16"/>
+      <rect x="285" y="41" width="318" height="212" rx="5" fill="#fffdf8"/>
+      <g fill="#efebe1">
+        <rect x="293" y="49" width="136" height="196" rx="3"/>
+        <rect x="437" y="49" width="158" height="61" rx="3"/>
+        <path d="M444 126h68v16h-68zm0 40h132v14H444zm0 42h114v14H444z"/>
+      </g>
+      <g class="wn-weather">
+        <rect x="293" y="49" width="136" height="196" rx="3" fill="#f9d942"/>
+        <circle cx="361" cy="101" r="21"/>
+        <path d="M361 65v8m0 56v8m-36-36h8m56 0h8m-61-25 6 6m38 38 6 6m0-50-6 6m-38 38-6 6" stroke="#1c1b19" stroke-width="5" stroke-linecap="round"/>
+        <text x="361" y="201" font-size="67" letter-spacing="-4" font-weight="800" text-anchor="middle">24°</text>
+        <text x="361" y="228" font-size="19" font-weight="600" text-anchor="middle">Sunny</text>
+      </g>
+      <g class="wn-bins">
+        <rect x="437" y="49" width="158" height="61" rx="3" fill="#bf3024"/>
+        <path d="M453 72h20m-14-5h8m-12 10 2 16h12l2-16" stroke="#fffdf8" stroke-width="3.5" fill="none" stroke-linecap="round"/>
+        <text x="482" y="86" font-weight="700" font-size="19" fill="#fffdf8">Recycling</text>
+      </g>
+      <g class="wn-day">
+        <rect x="437" y="117" width="158" height="128" fill="#fffdf8"/>
+        <text x="444" y="143" font-size="22" font-weight="750">Today</text>
+        <path d="M444 154h144m-144 40h144" stroke="#1c1b19" stroke-width="2"/>
+        <g font-size="17" font-weight="600">
+          <text x="444" y="181">9:00</text><text x="502" y="181">Coffee</text>
+          <text x="444" y="222">4:30</text><text x="502" y="222">Tennis</text>
+        </g>
+      </g>
+    </g>
+  </svg>
+  <button type="button" class="wn-motion" aria-label="Pause animation">
+    <i class="ph ph-pause" aria-hidden="true"></i>
+  </button>
+</div>

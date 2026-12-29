@@ -20,6 +20,20 @@
   let at = 0;
   let closed = false;
 
+  // The illustration is a local example. No chat session or provider is needed.
+  const demo = dialog.querySelector("template[data-tess-demo]");
+  if (demo) {
+    const scene = demo.content.firstElementChild;
+    const toggle = scene.querySelector(".wn-motion");
+    toggle.addEventListener("click", () => {
+      const paused = scene.toggleAttribute("data-paused");
+      toggle.setAttribute("aria-label", paused ? "Play animation" : "Pause animation");
+      toggle.querySelector("i").className = paused ? "ph ph-play" : "ph ph-pause";
+    });
+    demo.previousElementSibling.replaceWith(scene);
+    demo.remove();
+  }
+
   function show(index) {
     at = Math.max(0, Math.min(last, index));
     tabs.forEach((tab, i) => {
@@ -35,6 +49,9 @@
       panel.classList.toggle("is-off", i !== at);
       panel.setAttribute("aria-hidden", i !== at ? "true" : "false");
     });
+    const list = dialog.querySelector(".whats-new-list");
+    list.scrollLeft = tabs[at].offsetLeft - tabs[0].offsetLeft;
+    dialog.querySelector(".whats-new-body").scrollTop = 0;
     if (count) count.textContent = at + 1 + " of " + panels.length;
     if (back) back.disabled = at === 0;
     if (next) next.textContent = at === last ? "Done" : "Next";

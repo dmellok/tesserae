@@ -168,3 +168,174 @@
     width: 190px;
   }
 }
+
+#whats-new-panel-new-year .whats-new-picture {
+  background: #171928;
+}
+
+/* Tess uses the same face as chat, even on installs without chat enabled. */
+.wn-demo {
+  position: relative;
+  aspect-ratio: 640 / 300;
+  --p-logo-tile: #1c1b19;
+  --p-logo-b: #fffdf8;
+}
+/* Cat mode sets its own visibility on the ears and whiskers. */
+.whats-new-panel.is-off .wn-demo {
+  opacity: 0;
+}
+.wn-demo > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.wn-demo .companion-agent {
+  overflow: visible;
+  filter: none;
+}
+:root:not([data-tess-cat]) .wn-demo :is(.tess-cat, .tess-whiskers) {
+  visibility: hidden;
+}
+.wn-demo .wn-motion {
+  position: absolute;
+  bottom: 5px;
+  left: 5px;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  background: #fffdf8;
+  border: 1px solid #ccc4b4;
+  color: #1c1b19;
+  border-radius: 50%;
+}
+.wn-demo .wn-motion:hover {
+  background: #1c1b19;
+  color: #fffdf8;
+}
+.wn-demo :is(.wn-tess, .agent-eyes, .wn-dot, .wn-weather, .wn-bins, .wn-day) {
+  transform-origin: center;
+  transform-box: fill-box;
+}
+@media (prefers-reduced-motion: reduce) {
+  .wn-demo .wn-motion {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .wn-demo {
+    --wn-loop: 9s ease-in-out infinite;
+  }
+  .wn-demo .wn-tess {
+    animation: wn-nod var(--wn-loop);
+  }
+  .wn-demo .agent-eyes {
+    animation: wn-glance var(--wn-loop);
+  }
+  .wn-demo .wn-dot {
+    animation: wn-think var(--wn-loop);
+  }
+  .wn-demo .wn-dot:nth-child(2) {
+    animation-delay: 120ms;
+  }
+  .wn-demo .wn-dot:nth-child(3) {
+    animation-delay: 240ms;
+  }
+  .wn-demo :is(.wn-weather, .wn-bins, .wn-day) {
+    animation: wn-place var(--wn-loop) backwards;
+  }
+  .wn-demo .wn-bins {
+    animation-delay: 550ms;
+  }
+  .wn-demo .wn-day {
+    animation-delay: 1.1s;
+  }
+  .whats-new-panel.is-off .wn-demo * {
+    animation: none;
+  }
+  .wn-demo[data-paused] * {
+    animation-play-state: paused;
+  }
+}
+@keyframes wn-glance {
+  0%,
+  7%,
+  76%,
+  100% {
+    transform: none;
+  }
+  14%,
+  25% {
+    transform: translate(-4px, -21px);
+  }
+  29%,
+  61% {
+    transform: translate(27px, 1px);
+  }
+  28%,
+  63% {
+    transform: translate(20px, 1px) scaleY(0.08);
+  }
+  65% {
+    transform: translate(15px, 1px);
+  }
+}
+@keyframes wn-nod {
+  0%,
+  8%,
+  30%,
+  56%,
+  69%,
+  100% {
+    transform: none;
+  }
+  17%,
+  24% {
+    transform: rotate(-9deg);
+  }
+  42%,
+  49% {
+    transform: rotate(6deg);
+  }
+  59% {
+    transform: translateY(1px) scale(1.04, 0.94);
+  }
+  63% {
+    transform: translateY(-3px);
+  }
+}
+@keyframes wn-think {
+  0%,
+  24%,
+  32%,
+  40%,
+  48%,
+  56%,
+  100% {
+    transform: none;
+  }
+  28%,
+  36%,
+  44%,
+  52% {
+    transform: translateY(-11px);
+  }
+}
+@keyframes wn-place {
+  0%,
+  26%,
+  100% {
+    opacity: 0;
+    transform: translateY(6px) scale(0.93);
+  }
+  34%,
+  81% {
+    opacity: 1;
+    transform: none;
+  }
+  88% {
+    opacity: 0;
+    transform: none;
+  }
+}

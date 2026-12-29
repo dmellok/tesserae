@@ -1686,6 +1686,7 @@ def create_app(
                 show_online_prompt = onboarding.is_onboarded(store)
             except Exception:
                 show_online_prompt = False
+        nav_devices = _collect_nav_devices(app)
         return {
             "shell_locked": False,
             "time_cycle": time_cycle,
@@ -1697,7 +1698,7 @@ def create_app(
             "nav_batteries": _collect_battery_status(app),
             # Every device instance by name: Settings > Devices lists them in
             # the sidebar for quick switching.
-            "nav_devices": _collect_nav_devices(app),
+            "nav_devices": nav_devices,
             # Heard-but-unregistered devices; lights the topbar chip that
             # links to the Devices tab with the register rows opened.
             "nav_discovered": _collect_discovered(app),
@@ -1753,6 +1754,7 @@ def create_app(
                     onboarded=store is not None and _safe_onboarded(store),
                 ),
                 str(app.config.get("APP_VERSION") or ""),
+                display_count=len(nav_devices),
             ),
         }
 

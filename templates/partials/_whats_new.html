@@ -25,13 +25,12 @@
           <span class="whats-new-item-title">{{ e.title }}</span>
         </button>
         {% endfor %}
-        {# The last page is not news: where to find the other people who use
-           Tesserae, and how to support the work. Same links as the footer. #}
+        {% set community_title = "Help shape Tesserae" if whats_new.show_survey else ("Join the community" if whats_new.support_dismissed else "Join in, or support the work") %}
         <button type="button" role="tab" id="whats-new-tab-community" class="whats-new-item"
                 aria-selected="false" aria-controls="whats-new-panel-community"
                 data-whats-new-tab="{{ whats_new.entries | length }}">
           <span class="whats-new-tag">Community</span>
-          <span class="whats-new-item-title">Join in, or support the work</span>
+          <span class="whats-new-item-title">{{ community_title }}</span>
         </button>
       </div>
 
@@ -41,9 +40,16 @@
                  aria-labelledby="whats-new-tab-{{ e.key }}" data-whats-new-panel="{{ loop.index0 }}"{% if not loop.first %} hidden{% endif %}>
           <img class="whats-new-picture" src="{{ url_for('static', filename='whats-new/' ~ e.image) }}"
                width="480" height="300" alt="{{ e.alt }}"{% if not loop.first %} loading="lazy"{% endif %}>
+          {% if e.key == "tess-canvas" %}
+          <template data-tess-demo>{% include "partials/_whats_new_tess.html" %}</template>
+          {% endif %}
           <h3>{{ e.title }}</h3>
           <p>{{ e.body }}</p>
+          {% if e.key == "new-year" %}
+          <p><strong>{{ e.where }}</strong></p>
+          {% else %}
           <p class="whats-new-where"><i class="ph ph-map-pin" aria-hidden="true"></i> {{ e.where }}</p>
+          {% endif %}
           {% if e.endpoint %}
           <a class="dx-btn whats-new-link" href="{{ url_for(e.endpoint) }}" data-whats-new-go>{{ e.link }}</a>
           {% endif %}
@@ -51,8 +57,16 @@
         {% endfor %}
         <article class="whats-new-panel" role="tabpanel" id="whats-new-panel-community"
                  aria-labelledby="whats-new-tab-community" data-whats-new-panel="{{ whats_new.entries | length }}" hidden>
-          <h3>Join in, or support the work</h3>
-          <p>Tesserae is free, self-hosted and built in spare time. If it has earned a place on your wall, come and say hello, or help keep it growing. Nothing here is gated either way.</p>
+          <h3>{{ community_title }}</h3>
+          {% if whats_new.show_survey %}
+          <p>What do you use Tesserae for, and what would you like me to improve?</p>
+          <a class="dx-btn whats-new-link" href="https://tesserae.ink/survey/" target="_blank"
+             rel="noreferrer noopener" data-whats-new-go>Take the 2-minute survey ↗</a>
+          <p class="whats-new-where">The survey opens on tesserae.ink. Your install details stay here.</p>
+          <p>Know someone who’d love a display like yours? Show them what you’ve built and tell them about Tesserae.</p>
+          {% else %}
+          <p>Meet other Tesserae users, share a dashboard or ask for help with your display.</p>
+          {% endif %}
           <ul class="community-cta-list">
             <li>
               <a href="{{ community_discord_url }}" target="_blank" rel="noreferrer noopener" class="community-cta">
@@ -61,6 +75,7 @@
                 <span class="community-cta-sub">Live chat with other Tesserae users and the maintainer.</span>
               </a>
             </li>
+            {% if not whats_new.support_dismissed %}
             <li>
               <a href="{{ community_sponsor_url }}" target="_blank" rel="noreferrer noopener" class="community-cta">
                 <i class="ph ph-heart" aria-hidden="true"></i>
@@ -75,6 +90,7 @@
                 <span class="community-cta-sub">A one-off tip, no account needed.</span>
               </a>
             </li>
+            {% endif %}
           </ul>
         </article>
       </div>
