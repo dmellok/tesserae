@@ -13,7 +13,6 @@ from flask import current_app, session, url_for
 
 from app import ada, mcp_docs, tess_draft, tess_tools
 
-_MAX_STEPS = 12
 _TTL = 300
 _LOCK = threading.Lock()
 _SYSTEM = (
@@ -67,7 +66,6 @@ class Run:
     owner: str
     messages: list[dict[str, Any]]
     pending: Call | None = None
-    count: int = 0
     expires: float = 0
 
 
@@ -111,18 +109,18 @@ def _ask(run: Run) -> tuple[str, Call | None]:
             raise ValueError
         c = calls[0]
         call = Call(c["name"], json.loads(c["arguments"]), c["call_id"])
-        run.messages.append({k: c[k] for k in ("type", "name", "arguments", "call_id")})
+        # Stateless Responses calls must replay the complete tool turn,
+        # including any opaque reasoning items. Only the call goes to review.
+        run.messages.extend(content)
         return "", call
-    key = ada.saved_key("anthropic")
-    if not key:
-        raise tess_draft.DraftError("Add your Anthropic API key before using tools.")
+    key, info = ada.claude_access(run.model)
     data = ada._anthropic_request(
         key,
         {
-            "model": ada.ANTHROPIC_MODEL,
+            "model": run.model,
             "system": _SYSTEM,
             "messages": run.messages,
-            "max_tokens": 8000,
+            "max_tokens": min(8000, info.max_tokens),
             "tools": _tools(False),
             "tool_choice": {"type": "auto", "disable_parallel_tool_use": True},
         },
@@ -166,10 +164,6 @@ def _next(run: Run) -> dict[str, Any]:
             if not text.strip():
                 raise ValueError
             return {"message": text.strip()[:1500], "spec": None}
-        if run.count >= _MAX_STEPS:
-            raise tess_draft.DraftError(
-                "Tess reached the 12-tool limit. Check the completed steps before continuing."
-            )
         tool = tess_tools.registry()[call.name]
         call.args = tool.validate(call.args)
         run.pending = call
@@ -211,7 +205,6 @@ def resume(ticket: str, action: str) -> dict[str, Any]:
     if action != ("read" if call.name in tess_tools.READS else "approve"):
         raise tess_draft.DraftError("Tess needs confirmation for this action.")
     result, image = tess_tools.run(call.name, call.args)
-    run.count += 1
     run.pending = None
     url = "data:image/png;base64," + image if image else ""
     if run.provider == "openai":

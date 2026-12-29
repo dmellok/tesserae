@@ -36,20 +36,32 @@
     options,
     tasks;
   let model = read("openai-model");
+  let claudeModel = read("anthropic-model");
+  const selectedClaude = () =>
+    Object.hasOwn(options?.anthropic?.models || {}, claudeModel) ? claudeModel : "";
   const direct = () => provider === "openai" || provider === "anthropic";
   const toolsOn = () => direct() && options?.mcp?.provider === provider && !!options.mcp.active;
   const keyState = () => (provider === "anthropic" ? options?.anthropic : options);
   const needsSetup = () =>
-    !provider || provider === "ha" || (direct() && !keyState()?.saved && !keyState()?.shared);
+    !provider ||
+    provider === "ha" ||
+    (provider === "anthropic" && !selectedClaude()) ||
+    (direct() && !keyState()?.saved && !keyState()?.shared);
   const source = () => {
     if (provider === "anthropic") return "Anthropic";
     if (provider === "openai") return "OpenAI";
     return provider ? "Home Assistant" : "Choose a provider";
   };
   async function request(key, body) {
-    const response = await fetch(root.dataset[key], {
+    const query =
+      key === "options" && !body && provider === "anthropic" ? "?provider=anthropic" : "";
+    const response = await fetch(root.dataset[key] + query, {
       redirect: "error",
-      signal: AbortSignal.timeout(70000),
+      signal: AbortSignal.timeout(
+        provider === "anthropic" || (provider === "openai" && model === "gpt-6.3-astra")
+          ? 105000
+          : 70000
+      ),
       ...(body
         ? {
             method: "POST",
@@ -234,10 +246,13 @@
   };
   window.addEventListener("pagehide", () => setAuto(false));
   function updateSource() {
+    const label = direct()
+      ? keyState()?.models?.[provider === "openai" ? model : selectedClaude()]
+      : source();
     el("approval").hidden = !toolsOn();
     el("source").textContent = needsSetup()
       ? "Provider setup"
-      : source() + (toolsOn() ? " · MCP" : " · Canvas drafts");
+      : (label || source()) + (toolsOn() ? " · MCP" : " · Canvas drafts");
     el("return").hidden = needsSetup();
     if (toolsOn()) {
       input.placeholder = "Ask Tess to build something…";
@@ -279,6 +294,10 @@
   }
   const mode = () => (provider.startsWith("ai_task.") ? "ha" : provider);
   function reflect() {
+    if (provider === "openai" && options && !Object.hasOwn(options.models, model))
+      model = options.model;
+    if (provider === "anthropic" && !claudeModel && options?.anthropic?.saved)
+      claudeModel = options.anthropic.model;
     if (!toolsOn() && autoApprove) setAuto(false);
     else updateSource();
     const suggestions = root.querySelectorAll("[data-suggest]");
@@ -305,8 +324,22 @@
           for (const [id, label] of Object.entries(options.models))
             select.add(new Option(label, id));
         }
-        if (!Object.hasOwn(options.models, model)) model = options.model;
         select.value = model;
+        get("astra-cost").hidden = model !== "gpt-6.3-astra";
+      }
+      get("claude").hidden = provider !== "anthropic" || !options?.anthropic?.saved;
+      if (!get("claude").hidden) {
+        const state = options.anthropic;
+        const picker = get("claude-model");
+        const models = Object.entries(state.models);
+        picker.replaceChildren(new Option("Choose a Claude model", ""));
+        picker.options[0].disabled = true;
+        for (const [id, label] of models) picker.add(new Option(label, id));
+        picker.value = selectedClaude();
+        picker.disabled = !models.length;
+        get("claude-help").textContent =
+          state.error ||
+          "Models available to your Anthropic key. Costs vary by model and tool usage.";
       }
       if (direct()) {
         const state = keyState();
@@ -322,8 +355,9 @@
           ? "Using the saved " + source() + " chat key."
           : state?.shared
             ? "Using the server’s existing OpenAI key."
-            : (provider === "anthropic" ? "Claude Haiku 5.5. " : "") +
-              "Other admins on this server can use the saved chat key.";
+            : provider === "anthropic"
+              ? "Verify your key to load available Claude models, including Fable where available. Other admins on this server can use the saved key."
+              : "Other admins on this server can use the saved chat key.";
         get("remove-key").hidden = !state?.saved;
         const separate = get("separate-key");
         separate.hidden = !state?.shared || !!state?.saved;
@@ -429,10 +463,11 @@
         for (const item of settings) item.inert = false;
       }
     };
-    get("openai-model").onchange = (event) => {
+    get("openai-model").onchange = get("claude-model").onchange = (event) => {
       setAuto(false);
-      model = event.target.value;
-      write("openai-model", model);
+      if (provider === "anthropic") claudeModel = event.target.value;
+      else model = event.target.value;
+      write(provider + "-model", event.target.value);
       for (const item of settings) item.querySelector("[data-settings-status]").textContent = "";
       reflect();
     };
@@ -681,7 +716,7 @@
       return;
     }
     const params = { prompt, provider, history, draft: spec?.draft, tools: toolsOn() };
-    if (provider === "openai") params.model = model;
+    if (direct()) params.model = provider === "openai" ? model : selectedClaude();
     input.value = "";
     el("intro").hidden = true;
     const previousRequest = toolPrompt;

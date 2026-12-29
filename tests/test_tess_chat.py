@@ -284,13 +284,17 @@ def test_anthropic_chat_uses_its_own_verified_secret_and_checks_drafts(app, monk
     assert c.post(OPTIONS, json={"provider": "anthropic", "key": "sk-proj-test"}).status_code == 422
     assert c.post(OPTIONS, json={"provider": [], "key": ""}).status_code == 422
     call.assert_not_called()
-    call.return_value = io.BytesIO(json.dumps({"id": ada.ANTHROPIC_MODEL}).encode())
+    call.return_value = io.BytesIO(
+        json.dumps(
+            {"data": [{"id": ada.ANTHROPIC_MODEL, "display_name": "Claude Haiku 5.5"}]}
+        ).encode()
+    )
     saved = c.post(OPTIONS, json={"provider": "anthropic", "key": key})
     assert saved.json["anthropic"]["saved"] and saved.json["saved"]
     assert saved.cache_control.no_store
     assert key.encode() not in saved.data + c.get("/onboarding/agent").data
     request = call.call_args.args[0]
-    assert request.full_url == "https://api.anthropic.com/v1/models/" + ada.ANTHROPIC_MODEL
+    assert request.full_url == "https://api.anthropic.com/v1/models?limit=100"
     assert request.get_method() == "GET" and request.data is None
     assert request.get_header("Authorization") == "Bearer " + key
     call.side_effect = TimeoutError("sensitive details")
@@ -393,7 +397,12 @@ def test_openai_test_diagnoses_failure_without_disclosing_details_or_saving(
     assert not c.get(OPTIONS).json["saved"]
 
 
-def test_openai_chat_probe_checks_structured_reply_with_no_personal_data(app, monkeypatch):
+@pytest.mark.parametrize(
+    "model,effort", [("gpt-4.1-mini", None), ("gpt-5.4-mini", "none"), ("gpt-6.3-astra", "low")]
+)
+def test_openai_chat_probe_checks_structured_reply_with_no_personal_data(
+    app, monkeypatch, model, effort
+):
     import io
     import json
 
@@ -401,7 +410,7 @@ def test_openai_chat_probe_checks_structured_reply_with_no_personal_data(app, mo
 
     c = app.test_client()
     c.post("/agent/ada/toggle", data={"enabled": "1"})
-    params = {"test": True, "key": "sk-test", "provider": "openai", "model": "gpt-5.4-mini"}
+    params = {"test": True, "key": "sk-test", "provider": "openai", "model": model}
     call = Mock()
     monkeypatch.setattr(ada.urllib.request, "urlopen", call)
     for bad in ({"model": "unlisted"}, {"model": None}, {"key": ""}, {"provider": "anthropic"}):
@@ -439,6 +448,8 @@ def test_openai_chat_probe_checks_structured_reply_with_no_personal_data(app, mo
     )
     payload = json.loads(req.data)
     assert payload["model"] == params["model"] and payload["store"] is False
+    assert payload.get("reasoning", {}).get("effort") == effort
+    assert payload["max_output_tokens"] == (2048 if model == "gpt-6.3-astra" else 700)
     assert json.loads(payload["input"]) == {"request": "Connection test"}
     assert payload["text"]["format"]["schema"] == ada._reply_schema()
     assert b"sk-test" not in req.data
@@ -446,3 +457,66 @@ def test_openai_chat_probe_checks_structured_reply_with_no_personal_data(app, mo
     assert c.post(OPTIONS, json={**params, "key": "replacement"}).status_code == 422
     with app.app_context():
         assert ada.saved_key() == "sk-test"
+
+
+def test_claude_discovery_paginates_and_rechecks_on_key_change(app, monkeypatch):
+    import json
+
+    from app import ada
+
+    client = app.test_client()
+    client.post("/agent/ada/toggle", data={"enabled": "1"})
+    first = {
+        "data": [
+            {
+                "id": "claude-fable-5-2",
+                "display_name": "Claude Fable 5.2",
+                "max_tokens": 128000,
+                "capabilities": {"structured_outputs": {"supported": False}},
+            }
+        ],
+        "has_more": True,
+        "last_id": "claude-fable-5-2",
+    }
+    second = {
+        "data": [
+            {"id": "claude-opus-5-6", "display_name": "Claude Opus 5.6"},
+            {"id": "claude-retired", "lifecycle": "retired"},
+            {"id": "unrelated"},
+        ]
+    }
+    ai = Mock(
+        side_effect=[
+            first,
+            second,
+            {
+                "stop_reason": "end_turn",
+                "content": [
+                    {"type": "thinking"},
+                    {"type": "text", "text": json.dumps({"message": "Hi", "widgets": ""})},
+                ],
+            },
+            second,
+        ]
+    )
+    monkeypatch.setattr(ada, "_anthropic_request", ai)
+    saved = client.post(OPTIONS, json={"provider": "anthropic", "key": "sk-ant-first"})
+    assert saved.json["anthropic"]["models"] == {
+        "claude-fable-5-2": "Claude Fable 5.2",
+        "claude-opus-5-6": "Claude Opus 5.6",
+    }
+    assert ai.call_args.kwargs == {"after_id": "claude-fable-5-2"}
+    assert client.get(OPTIONS + "?provider=anthropic").json["anthropic"] == saved.json["anthropic"]
+    args = {"provider": "anthropic", "prompt": "Hello", "model": "claude-fable-5-2"}
+    assert client.post(CHAT, json={**args, "model": "claude-unknown"}).status_code == 422
+    assert ai.call_count == 2
+    assert client.post(CHAT, json=args).json["message"] == "Hi"
+    payload = ai.call_args.args[1]
+    assert payload["model"] == "claude-fable-5-2" and "output_config" not in payload
+    assert "JSON" in payload["system"]
+    assert (
+        client.post(OPTIONS, json={"provider": "anthropic", "key": "sk-ant-next"}).status_code
+        == 200
+    )
+    assert client.post(CHAT, json=args).status_code == 422
+    assert ai.call_count == 4

@@ -4,9 +4,12 @@ authorised sessions use the MCP bridge in tess_agent instead.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
+import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from typing import Any, Literal
 
@@ -17,7 +20,12 @@ from app import openai_images, tess_draft
 from app.panel import resolve_settings_panel
 
 MODEL = "gpt-4.1-mini"
-OPENAI_MODELS = {MODEL: "GPT-4.1 mini", "gpt-5.4-mini": "GPT-5.4 mini"}
+ASTRA = "gpt-6.3-astra"
+OPENAI_MODELS = {
+    MODEL: "GPT-4.1 mini",
+    "gpt-5.4-mini": "GPT-5.4 mini",
+    ASTRA: "GPT-6.3 Astra",
+}
 ANTHROPIC_MODEL = "claude-haiku-5-5"
 KEY_NAMES = {"openai": "api_key", "anthropic": "anthropic_api_key"}
 KEY_FIELDS = [{"name": name, "secret": True} for name in KEY_NAMES.values()]
@@ -41,7 +49,7 @@ class Chat(BaseModel):
     cat: Literal["ada", "tux", "agent"] = "agent"
     provider: str = Field(min_length=1, max_length=160)
     tools: bool = False
-    model: str = MODEL
+    model: str = Field(default="", max_length=160)
     prompt: str = Field(min_length=1, max_length=600)
     history: list[Turn] = Field(default_factory=list, max_length=8)
     draft: tess_draft.Draft | None = None
@@ -52,17 +60,74 @@ def saved_key(provider: str = "openai") -> str:
     return str(store.get_for_runtime("app", "ada", KEY_FIELDS).get(KEY_NAMES[provider]) or "")
 
 
-def _anthropic_request(key: str, payload: dict[str, Any] | None = None) -> Any:
-    # Verify access with a model lookup. Only chat requests generate tokens.
-    path = "/messages" if payload else "/models/" + ANTHROPIC_MODEL
+def _anthropic_request(
+    key: str, payload: dict[str, Any] | None = None, *, after_id: str = ""
+) -> Any:
+    path = "/messages" if payload else "/models?limit=100"
+    if after_id:
+        path += "&" + urllib.parse.urlencode({"after_id": after_id})
     req = urllib.request.Request(
         "https://api.anthropic.com/v1" + path,
         data=json.dumps(payload).encode() if payload else None,
         headers={"anthropic-version": "2026-10-21", "Content-Type": "application/json"},
     )
     req.add_unredirected_header("Authorization", "Bearer " + key)
-    with urllib.request.urlopen(req, timeout=45 if payload else 10) as response:
+    with urllib.request.urlopen(req, timeout=90 if payload else 10) as response:
         return json.loads(response.read(1000000))
+
+
+class ClaudeModel(BaseModel):
+    label: str
+    structured: bool
+    max_tokens: int
+
+
+def claude_models(key: str, *, refresh: bool = False) -> dict[str, ClaudeModel]:
+    """Cache one catalogue per installation, never the raw API key."""
+    fingerprint = hashlib.sha256(key.encode()).digest()
+    cache = current_app.extensions.get("tess_claude_models")
+    if not refresh and cache and cache[0] == fingerprint and cache[1] > time.monotonic():
+        return dict(cache[2])
+    models: dict[str, ClaudeModel] = {}
+    seen: set[str] = set()
+    try:
+        page = _anthropic_request(key)
+        while True:
+            for item in page["data"]:
+                name = item["id"]
+                if not name.startswith("claude-") or item.get("lifecycle") == "retired":
+                    continue
+                capabilities = item.get("capabilities") or {}
+                models[name] = ClaudeModel(
+                    label=item.get("display_name") or name,
+                    structured=capabilities.get("structured_outputs", {}).get("supported", True),
+                    max_tokens=item.get("max_tokens") or 8000,
+                )
+            if not page.get("has_more"):
+                break
+            cursor = page["last_id"]
+            if not cursor or cursor in seen:
+                raise ValueError
+            seen.add(cursor)
+            page = _anthropic_request(key, after_id=cursor)
+        if not models:
+            raise ValueError
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        raise tess_draft.DraftError(
+            "Couldn’t load Claude models. Check the Anthropic key, model access and connection."
+        ) from None
+    current_app.extensions["tess_claude_models"] = (fingerprint, time.monotonic() + 300, models)
+    return models
+
+
+def claude_access(model: str) -> tuple[str, ClaudeModel]:
+    key = saved_key("anthropic")
+    if not key:
+        raise tess_draft.DraftError("Add an Anthropic API key.")
+    info = claude_models(key).get(model)
+    if not info:
+        raise tess_draft.DraftError("Choose an available Claude model in Tess’s settings.")
+    return key, info
 
 
 def save_key(key: str, provider: str = "openai", *, test_model: str | None = None) -> None:
@@ -74,10 +139,7 @@ def save_key(key: str, provider: str = "openai", *, test_model: str | None = Non
         if provider == "anthropic":
             if key.startswith("sk-") and not key.startswith("sk-ant-"):
                 raise tess_draft.DraftError("Check that this is an Anthropic API key.")
-            try:
-                ok = _anthropic_request(key)["id"] == ANTHROPIC_MODEL
-            except (OSError, ValueError, KeyError, TypeError):
-                ok = False
+            ok = bool(claude_models(key, refresh=True))
         else:
             if key.startswith("sk-ant-"):
                 raise tess_draft.DraftError("Select Anthropic to save a Claude API key.")
@@ -96,13 +158,21 @@ def save_key(key: str, provider: str = "openai", *, test_model: str | None = Non
     )
 
 
-def options() -> dict[str, Any]:
+def options(*, load_claude: bool = False) -> dict[str, Any]:
+    key = saved_key("anthropic")
+    claude: dict[str, Any] = {"saved": bool(key), "model": ANTHROPIC_MODEL, "models": {}}
+    if load_claude and key:
+        try:
+            claude["models"] = {k: v.label for k, v in claude_models(key).items()}
+        except tess_draft.DraftError as exc:
+            # Keep the remove-key control usable even when discovery fails.
+            claude["error"] = str(exc)
     return {
         "saved": bool(saved_key()),
         "shared": bool(openai_images.resolve_key()),
         "model": MODEL,
         "models": OPENAI_MODELS,
-        "anthropic": {"saved": bool(saved_key("anthropic")), "model": ANTHROPIC_MODEL},
+        "anthropic": claude,
     }
 
 
@@ -115,24 +185,29 @@ def _reply_schema() -> dict[str, Any]:
     }
 
 
-def _anthropic(instructions: str, context: str) -> Any:
-    key = saved_key("anthropic")
-    if not key:
-        raise tess_draft.DraftError("Add an Anthropic API key.")
-    payload = {
-        "model": ANTHROPIC_MODEL,
-        "max_tokens": 1024,
+def _anthropic(instructions: str, context: str, model: str) -> Any:
+    key, info = claude_access(model)
+    payload: dict[str, Any] = {
+        "model": model,
+        "max_tokens": min(info.max_tokens, 4096),
         "system": instructions,
         "messages": [{"role": "user", "content": context}],
-        "output_config": {"format": {"type": "json_schema", "schema": _reply_schema()}},
     }
+    if info.structured:
+        payload["output_config"] = {"format": {"type": "json_schema", "schema": _reply_schema()}}
+    else:
+        # Older models can return JSON as text. Validate it like a structured reply.
+        payload["system"] += "\nReturn only a JSON object with these string fields: " + json.dumps(
+            FIELDS
+        )
     try:
         result = _anthropic_request(key, payload)
         if result["stop_reason"] != "end_turn":
             raise ValueError
-        return json.loads(
-            next(part["text"] for part in result["content"] if part["type"] == "text")
-        )
+        text = next(part["text"] for part in result["content"] if part["type"] == "text")
+        if not info.structured:
+            text = text.strip().removeprefix("```json").removeprefix("```").removesuffix("```")
+        return json.loads(text)
     except (OSError, ValueError, KeyError, TypeError, StopIteration):
         raise tess_draft.DraftError(
             "Claude couldn’t answer. Check your Anthropic key, model access and usage limit."
@@ -186,7 +261,8 @@ def _openai(instructions: str, context: str, model: str, *, key: str | None = No
     payload: dict[str, Any] = {
         "model": model,
         "store": False,
-        "max_output_tokens": 700,
+        # Reasoning shares the output budget with the structured reply.
+        "max_output_tokens": 2048 if model == ASTRA else 700,
         "instructions": instructions,
         "input": context,
         "text": {
@@ -231,7 +307,9 @@ def openai_request(payload: dict[str, Any], *, key: str | None = None) -> dict[s
     key = key or saved_key() or openai_images.resolve_key()
     if not key:
         raise tess_draft.DraftError("Add an OpenAI key.")
-    if model == "gpt-5.4-mini":
+    if model == ASTRA:
+        payload["reasoning"] = {"effort": "low"}
+    elif model == "gpt-5.4-mini":
         payload["reasoning"] = {"effort": "none"}
     req = urllib.request.Request(
         openai_images.API_BASE + "/responses",
@@ -240,7 +318,7 @@ def openai_request(payload: dict[str, Any], *, key: str | None = None) -> dict[s
     )
     req.add_unredirected_header("Authorization", "Bearer " + key)
     try:
-        with urllib.request.urlopen(req, timeout=45) as response:
+        with urllib.request.urlopen(req, timeout=90 if model == ASTRA else 45) as response:
             raw = response.read(1000000)
     except urllib.error.HTTPError as exc:
         with exc:
@@ -308,6 +386,8 @@ def reply(body: Any) -> dict[str, Any]:
         raise tess_draft.DraftError(
             "Choose OpenAI, Anthropic or a Home Assistant AI Task in chat settings."
         )
+    if not chat.model:
+        chat.model = ANTHROPIC_MODEL if chat.provider == "anthropic" else MODEL
     choices = tess_draft.catalog()
     if not chat.prompt.strip():
         raise tess_draft.DraftError("Type a message first.")
@@ -382,7 +462,7 @@ def reply(body: Any) -> dict[str, Any]:
     if chat.provider == "openai":
         result = _openai(instructions, context, chat.model)
     elif chat.provider == "anthropic":
-        result = _anthropic(instructions, context)
+        result = _anthropic(instructions, context, chat.model)
     else:
         result = _task(chat.provider, instructions, context)
     try:
