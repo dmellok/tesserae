@@ -389,7 +389,7 @@ class _Api:
                 )
                 return
             if req.method == "POST" and re.search(
-                r"/decks/(edits|[^/]+/push-step|[^/]+/bind-pages)$", req.url
+                r"/decks/(edits|[^/]+/push-step|[^/]+/bind-pages|[^/]+/fit)$", req.url
             ):
                 self.posts.append((req.url, json.loads(req.post_data or "null")))
                 if req.url.endswith("/edits") and self.edits_error:
@@ -410,6 +410,15 @@ class _Api:
                     self.vm["displays"][0]["lineups"][0]["steps"][0].update(
                         off_display=False, off_display_note=""
                     )
+                if req.url.endswith("/fit"):
+                    if self.edits_error:
+                        reply = {"ok": False, "error": self.edits_error, "id": None}
+                        route.fulfill(
+                            status=409, content_type="application/json", body=json.dumps(reply)
+                        )
+                        return
+                    self.vm["displays"][0]["lineups"][0]["late"] = None
+                    reply["displays"] = self.vm["displays"]
                 if "push-step" in req.url and self.push_message:
                     reply["message"] = self.push_message
                     reply["fresh"] = True
@@ -683,6 +692,50 @@ def test_off_display_step_is_flagged_and_binds_in_one_click(live: str) -> None:
         )
         binds = [b for u, b in api.posts if u.endswith("/bind-pages")]
         assert len(binds) == 1 and binds[0]["display_id"] == api.vm["displays"][0]["id"]
+        assert page._lu_errors == []
+        browser.close()
+
+
+def test_a_short_lineup_is_fixed_in_one_click(live: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The note and its button: same markup from the server and the client, a
+    refusal shown on the row, and one press that clears the note."""
+    from playwright.sync_api import sync_playwright
+
+    original = _sample_vm
+
+    def sample(cycle: str = "h23") -> dict[str, Any]:
+        vm = original(cycle)
+        lineup = vm["displays"][0]["lineups"][0]
+        lineup["late"] = {
+            "note": "Too short to show 2 dashboards.",
+            "fit_minutes": 20,
+            "fit_label": "Show each for 20 min",
+        }
+        lineup["actions"]["fit_url"] = f"/decks/{lineup['id']}/fit"
+        return vm
+
+    monkeypatch.setitem(globals(), "_sample_vm", sample)
+    with sync_playwright() as p:
+        browser, nojs, _ = _open(p, live, js=False)
+        server = nojs.eval_on_selector(".lu-row-late", "e => e.outerHTML")
+        browser.close()
+        browser, page, api = _open(p, live)
+        row = page.locator(f"#lu-row-{api.vm['displays'][0]['lineups'][0]['id']}")
+        note = row.locator(".lu-row-late")
+        assert _shape(note.evaluate("e => e.outerHTML")) == _shape(server)
+        button = note.locator("button.lu-fit")
+        assert button.inner_text() == "Show each for 20 min"
+        api.edits_error = "It changed since this page loaded."
+        button.click()
+        row.locator(".lu-row-err").wait_for()
+        assert row.locator(".lu-row-err").inner_text() == api.edits_error
+        api.edits_error = ""
+        button.click()
+        note.wait_for(state="detached")
+        assert row.locator(".lu-row-err").count() == 0
+        fits = [b for u, b in api.posts if u.endswith("/fit")]
+        assert fits == [{"minutes": 20}, {"minutes": 20}]
+        assert "each dashboard now shows for 20 min" in page.locator(".lu").inner_text()
         assert page._lu_errors == []
         browser.close()
 

@@ -25,6 +25,7 @@ from app.lineups_view import (
     build_view,
     sample_inputs,
 )
+from app.next_update import MODE_SLEEPS, Reach
 
 HERE = Path(__file__).parent
 NOW = SAMPLE_NOW  # a Wednesday, 18:12
@@ -125,6 +126,24 @@ def test_a_dashboard_whose_turn_comes_after_the_end_never_shows() -> None:
     assert got[2].never_title == "The lineup ends at 10:00, before its turn."
     d = _show(_cycle("breakfast", *steps, start="09:00", end="10:01"))
     assert not any(s.never for s in d.lineups[0].steps)
+    assert d.lineups[0].late is None
+
+
+def test_a_short_lineup_offers_the_time_that_fits_every_dashboard() -> None:
+    steps = tuple(StepInput(x, 30) for x in ("a", "b", "c"))
+    short = _cycle("breakfast", *steps, start="09:00", end="10:00")
+    late = _show(short).lineups[0].late
+    assert late is not None
+    assert late.note == "Too short to show 1 dashboard."
+    assert (late.fit_minutes, late.fit_label) == (20, "Show each for 20 min")
+    fitted = replace(short, steps=tuple(replace(s, dwell_minutes=20) for s in steps))
+    assert _show(fitted).lineups[0].late is None
+    # No room for a minute each, or a display that wakes less often: only the note.
+    tiny = _show(replace(short, end="09:02")).lineups[0].late
+    assert tiny is not None and (tiny.fit_minutes, tiny.fit_label) == (0, "")
+    asleep = Reach(MODE_SLEEPS, next_checkin_at=None, gap_s=1800, cadence_stable=True)
+    slow = _show(short, reach=asleep).lineups[0].late
+    assert slow is not None and slow.fit_minutes == 0
 
 
 @pytest.mark.parametrize(

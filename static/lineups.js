@@ -2139,6 +2139,28 @@
     }
   }
 
+  // Every dashboard gets the time that lets all of them show before the lineup ends.
+  async function fitLineup(btn) {
+    const found = lineupOf(btn.dataset.fit, displayOf(btn));
+    if (!found || !found.d || !found.l.late) return;
+    const { d, l } = found;
+    btn.disabled = true;
+    try {
+      const res = await API.fitWindow(l, l.late.fit_minutes);
+      generation++;
+      const fresh = adoptFresh(res);
+      delete st.rowErr[l.id];
+      const done = `${l.name}: ${l.late.fit_label.replace("Show each", "each dashboard now shows")}.`;
+      st.flash[d.id] = { msg: done };
+      say(done);
+      if (!fresh) scheduleRefresh(0);
+    } catch (err) {
+      st.rowErr[l.id] = err.message;
+      say(err.message);
+    }
+    render();
+  }
+
   /* ------------------------------------------------------------ day tiles */
   function toggleDay(btn) {
     const [lid, i] = btn.dataset.toggleDay.split(":");
@@ -2842,6 +2864,10 @@
     const ds = t.dataset;
     if (ds.bind) {
       bindStep(t);
+      return;
+    }
+    if (ds.fit) {
+      fitLineup(t);
       return;
     }
     if (ds.view) {

@@ -205,6 +205,7 @@ class LineupUrls:
     name: str = ""
     order: str = ""
     bind: str = ""
+    fit: str = ""
     export: str = ""
     duplicate: str = ""
 
@@ -814,11 +815,22 @@ class ActionsView(_Dict):
     days_url: str
     can_push_step: bool
     bind_url: str = ""
+    fit_url: str = ""
     step_item_url: str = ""
     name_url: str = ""
     order_url: str = ""
     export_url: str = ""
     duplicate_url: str = ""
+
+
+@dataclass
+class LateView(_Dict):
+    """Dashboards that never show because the lineup ends before their turn."""
+
+    note: str  # "Too short to show 2 dashboards."
+    #: how long each can stay up for all of them to show; 0 when that is no help
+    fit_minutes: int
+    fit_label: str  # "Show each for 20 min"
 
 
 @dataclass
@@ -863,6 +875,7 @@ class LineupView(_Dict):
     priority: int = 0  # shared with the timeline drag and day-toggle guards
     #: see ``LineupInput.priority_mode``
     priority_mode: bool = False
+    late: LateView | None = None
 
 
 @dataclass
@@ -1149,6 +1162,46 @@ class _Block:
 
 def _dwells(lineup: LineupInput) -> list[int]:
     return [max(1, s.dwell_minutes or 1) for s in lineup.steps]
+
+
+def _late_steps(lineup: LineupInput) -> list[bool]:
+    """Per dashboard of a rotation, whether its turn comes only after the end."""
+    n = len(lineup.steps)
+    win = window_minutes(lineup)
+    if lineup.kind != "cycle" or n < 2 or lineup.priority_mode or win is None:
+        return [False] * n
+    return out_of_time(
+        _dwells(lineup),
+        win[1] - win[0],
+        [
+            () if st.always or not st.conditional else st.conditions or (f"dashboard {i}",)
+            for i, st in enumerate(lineup.steps)
+        ],
+    )
+
+
+def fit_minutes(lineup: LineupInput) -> int:
+    """How long each dashboard can stay up for all of them to show before the
+    lineup ends, or 0 when they already do (or the window has no room)."""
+    win = window_minutes(lineup)
+    if win is None or not any(_late_steps(lineup)):
+        return 0
+    return (win[1] - win[0]) // len(lineup.steps)
+
+
+def _late_view(lineup: LineupInput, d: DisplayInput) -> LateView | None:
+    count = sum(_late_steps(lineup))
+    if not count:
+        return None
+    fit = fit_minutes(lineup)
+    # A display that wakes less often than that would still miss some.
+    if d.reach.mode == MODE_SLEEPS and d.reach.cadence_stable and (d.reach.gap_s or 0) > fit * 60:
+        fit = 0
+    return LateView(
+        f"Too short to show {count} dashboard{'' if count == 1 else 's'}.",
+        fit,
+        f"Show each for {rel_long(fit)}" if fit else "",
+    )
 
 
 def _always_on(lineup: LineupInput, block: _Block) -> bool:
@@ -3474,18 +3527,7 @@ def _lineup_view(
     blocked = (
         blockers([st.always or not st.conditional for st in lineup.steps]) if ranked else [-1] * n
     )
-    late = (
-        out_of_time(
-            _dwells(lineup),
-            win[1] - win[0],
-            [
-                () if st.always or not st.conditional else st.conditions or (f"dashboard {i}",)
-                for i, st in enumerate(lineup.steps)
-            ],
-        )
-        if loops and not ranked and win is not None
-        else [False] * n
-    )
+    late = _late_steps(lineup)
     # The step a running priority lineup shows, picked as the scheduler does
     # (``Scheduler._pick_eligible_step``): the first whose conditions do not
     # fail. The others wait behind it or are skipped.
@@ -3686,6 +3728,7 @@ def _lineup_view(
             days_url=u.days,
             can_push_step=bool(lineup.steps),
             bind_url=u.bind,
+            fit_url=u.fit,
             step_item_url=u.step_item,
             name_url=u.name,
             order_url=u.order,
@@ -3696,6 +3739,7 @@ def _lineup_view(
         off_why=off_why,
         priority=lineup.priority,
         priority_mode=lineup.priority_mode,
+        late=_late_view(lineup, d),
         status_reason=standing.reason if standing and status == standing.status else "",
         status_title=standing.title if standing and status == standing.status else "",
     )

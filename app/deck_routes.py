@@ -63,6 +63,7 @@ from app.lineups_view import (
     UpcomingInput,
     build_view,
     clash_keys,
+    fit_minutes,
     parse_hhmm,
     pause_note,
     resolve_day,
@@ -1357,6 +1358,7 @@ def _lineup_input(
             name=url_for("decks.edit_name", deck_id=deck.id),
             order=url_for("decks.edit_order", deck_id=deck.id),
             bind=url_for("decks.bind_pages", deck_id=deck.id),
+            fit=url_for("decks.fit_window", deck_id=deck.id),
             export=url_for("bundles.export", lineup=deck.id),
         )
     return LineupInput(
@@ -2786,6 +2788,47 @@ def edit_order(deck_id: str) -> Response:
         resync = getattr(current_app.config.get("SCHEDULER"), "resync_cycle", None)
         if callable(resync):
             resync(saved.id)
+    page_devices = {p.id: list(p.device_ids) for p in _pages().list()}
+    return _edit_result([saved], [], page_devices, view_day)
+
+
+@bp.post("/<deck_id>/fit")
+def fit_window(deck_id: str) -> Response:
+    """Give every dashboard of a rotation the same, shorter time, so all of
+    them show before it ends. JSON ``{"minutes": 20}`` is the time the button
+    named: a lineup that changed since (another window, a step added) is
+    refused with 409. Min hold comes down with it, as it would stretch them."""
+    body = _json_body()
+    if not _is_int(body.get("minutes")):
+        return _edit_error_json(_EditError("'minutes' must be a number.", 400, deck_id))
+    minutes = int(body["minutes"])
+    try:
+        view_day = _view_day(_body_view_day(body, day_alias=True))
+    except _EditError as exc:
+        return _edit_error_json(exc)
+
+    def plan(decks: dict[str, Deck]) -> tuple[list[Deck], Deck]:
+        current = decks.get(deck_id)
+        if current is None:
+            raise _EditError(f"No lineup with id {deck_id!r}.", 404, deck_id)
+        if minutes < 1 or fit_minutes(_lineup_input(current, with_urls=False)) != minutes:
+            raise _EditError(
+                f"{current.name} changed since this page loaded; reload to see its times.",
+                409,
+                deck_id,
+            )
+        fitted = _merged_deck(
+            current,
+            advance_interval_minutes=minutes,
+            advance_min_hold_minutes=min(current.advance_min_hold_minutes, minutes),
+            pages=[p.model_copy(update={"dwell_minutes": None}) for p in current.pages],
+        )
+        return [fitted], fitted
+
+    try:
+        saved = _store().transaction(plan)
+    except _EditError as exc:
+        return _edit_error_json(exc)
     page_devices = {p.id: list(p.device_ids) for p in _pages().list()}
     return _edit_result([saved], [], page_devices, view_day)
 

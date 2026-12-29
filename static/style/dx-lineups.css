@@ -3890,6 +3890,47 @@ main.page.lu-page {
   font-size: 11px;
   line-height: 1.4;
 }
+.lu .lu-row-late {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 4px 6px;
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--lu-warn-text);
+}
+.lu .lu-row-late .lu-ico {
+  margin-top: 2px;
+}
+/* A link in the sentence, not a button beside it. */
+.lu .lu-row-late .lu-fit {
+  display: inline;
+  min-height: 0;
+  padding: 0;
+  font: inherit;
+  font-weight: 600;
+  color: inherit;
+  background: none;
+  border: 0;
+  box-shadow: none;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.lu .lu-row-late .lu-fit:hover {
+  text-decoration-thickness: 2px;
+}
+.lu .lu-row-late .lu-fit:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+/* A finger-sized target that leaves the line height alone. */
+@media (pointer: coarse) {
+  .lu .lu-row-late .lu-fit {
+    padding-block: 14px;
+    margin-block: -14px;
+  }
+}
 .lu .lu-row-warning .lu-ico {
   flex-shrink: 0;
   align-self: center;
@@ -4526,7 +4567,7 @@ main.page.lu-page {
   .lu .lu-row.is-folded .lu-row-meta {
     display: none;
   }
-  .lu .lu-row-head :is(.lu-row-warning, .lu-row-err) {
+  .lu .lu-row-head :is(.lu-row-warning, .lu-row-late, .lu-row-err) {
     grid-column: 1 / -1;
   }
   /* The time keeps its clock icon, so a gap separates it from "next Mon"; a

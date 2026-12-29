@@ -627,6 +627,17 @@
     off: "off",
   };
 
+  // Dashboards whose turn never comes, with the time that fits them all. Unsaved
+  // times would change that time, so the button waits for them to be saved.
+  function lateHtml(l) {
+    if (!l.late) return "";
+    const fix =
+      l.late.fit_minutes && l.actions.fit_url && !l.pending
+        ? ` <button type="button" class="lu-fit" data-fit="${esc(l.id)}">${esc(l.late.fit_label)}</button>`
+        : "";
+    return `<span class="lu-row-late">${ico("warn")}<span>${esc(l.late.note)}${fix}</span></span>`;
+  }
+
   // A lineup on several displays draws once per display; the first copy keeps
   // the plain id, the others add the display (ui.seen is reset per draw).
   function row(d, l, ui) {
@@ -643,7 +654,7 @@
     return (
       `<li class="lu-row ${STATE_CLS[l.status] || "is-off"}${folded ? " is-folded" : ""}${isNew ? " is-new" : ""}" id="lu-row-${esc(uid)}" data-lineup="${esc(l.id)}" data-display="${esc(d.id)}" data-kind="${esc(l.kind)}" data-status="${esc(l.status)}">` +
       `<div class="lu-row-head"><span class="lu-row-tag"><span class="lu-tag-st ${TAG_CLS[l.status] || "off"}">${l.status === "live" ? '<i class="lu-dot pulse"></i>' : ""}${esc(l.status_label)}</span></span>` +
-      `<div class="lu-row-title"><span class="lu-row-name"><button type="button" class="lu-name" data-name-edit="${esc(l.id)}" title="Rename. Click to edit">${esc(l.name)}</button>${l.actions.edit_url ? `<a class="lu-gear lu-row-gear" href="${esc(l.actions.edit_url)}" data-gear="lineup:${esc(l.id)}" aria-label="Edit ${esc(l.name)}" title="Edit ${esc(l.name)}">${ico("gear")}</a>` : ""}${edot}</span><span class="lu-row-meta" title="${esc(l.mode_label)}, ${esc(l.days_text)}">${meta}</span>${(l.warnings || []).map((w) => `<span class="lu-row-warning">${ico("info")}${esc(w)}</span>`).join("")}${l.display_removed ? `<span class="lu-row-warning">${ico("info")}Display removed</span>` : ""}${rowErr ? `<span class="lu-row-err" role="alert">${ico("info")}${esc(rowErr)}</span>` : ""}</div>` +
+      `<div class="lu-row-title"><span class="lu-row-name"><button type="button" class="lu-name" data-name-edit="${esc(l.id)}" title="Rename. Click to edit">${esc(l.name)}</button>${l.actions.edit_url ? `<a class="lu-gear lu-row-gear" href="${esc(l.actions.edit_url)}" data-gear="lineup:${esc(l.id)}" aria-label="Edit ${esc(l.name)}" title="Edit ${esc(l.name)}">${ico("gear")}</a>` : ""}${edot}</span><span class="lu-row-meta" title="${esc(l.mode_label)}, ${esc(l.days_text)}">${meta}</span>${(l.warnings || []).map((w) => `<span class="lu-row-warning">${ico("info")}${esc(w)}</span>`).join("")}${l.display_removed ? `<span class="lu-row-warning">${ico("info")}Display removed</span>` : ""}${lateHtml(l)}${rowErr ? `<span class="lu-row-err" role="alert">${ico("info")}${esc(rowErr)}</span>` : ""}</div>` +
       `<div class="lu-row-state">${rowState(l)}</div>${rowActions(l, d.id)}` +
       `<button class="lu-fold" type="button" aria-expanded="${folded ? "false" : "true"}" aria-controls="lu-body-${esc(uid)}" aria-label="${esc(l.name)}: show or hide dashboards" data-fold="${esc(l.id)}">${ico("caret")}</button></div>` +
       `<div class="lu-row-body" id="lu-body-${esc(uid)}">${l.off_why ? `<span class="lu-off-why" title="${esc(l.off_why.title)}">${ico("info")}${esc(l.off_why.label)}</span>` : ""}<div class="lu-strip-scroll" tabindex="0" role="region" aria-label="Dashboards in ${esc(l.name)}; scrolls sideways"><ol class="lu-strip${l.status === "live" ? " has-now" : ""} ${d.orientation || "l"}">${l.steps.map((s) => stepHtml(d, l, s, ui)).join("")}</ol></div></div></li>`

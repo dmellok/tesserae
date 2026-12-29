@@ -4184,6 +4184,29 @@ def test_edit_order_refuses_a_lineup_that_changed_elsewhere(client: Any, app: Fl
     assert client.post("/decks/nope/order", json={"from": 0, "to": 1}).status_code == 404
 
 
+def test_fit_gives_every_dashboard_the_time_that_fits(client: Any, app: Flask) -> None:
+    _three_steps(app)
+    client.post("/decks/morning/window", json={"start": "09:00", "end": "09:30"})
+    before = _deck(app, "morning")
+    # The time has to be the one the page would offer now.
+    for minutes, status in ((9, 409), (0, 409), ("10", 400), (True, 400), (None, 400)):
+        resp = client.post("/decks/morning/fit", json={"minutes": minutes})
+        assert resp.status_code == status and resp.get_json()["ok"] is False
+    assert _deck(app, "morning") == before
+    resp = client.post("/decks/morning/fit", json={"minutes": 10})
+    assert resp.status_code == 200, resp.get_json()
+    deck = _deck(app, "morning")
+    assert deck.advance_interval_minutes == 10
+    assert deck.advance_min_hold_minutes == min(10, before.advance_min_hold_minutes)
+    assert [p.dwell_minutes for p in deck.pages] == [None, None, None]
+    panel = next(d for d in resp.get_json()["displays"] if d["id"] == "panel")
+    morning = next(lu for lu in panel["lineups"] if lu["id"] == "morning")
+    assert morning["late"] is None and not any(s["never"] for s in morning["steps"])
+    # Pressed again from a stale page: nothing left to fit.
+    assert client.post("/decks/morning/fit", json={"minutes": 10}).status_code == 409
+    assert client.post("/decks/nope/fit", json={"minutes": 10}).status_code == 404
+
+
 def test_edit_order_keeps_a_navigable_deck_valid(client: Any, app: Flask) -> None:
     """Links and the entry page address pages by id, so moving a step is safe."""
     from app.state.deck_model import Deck, DeckLink, DeckPage
