@@ -1,0 +1,342 @@
+#sketch {
+  color: var(--t-fg);
+  background: var(--t-surface);
+  font: 14px/1.45 var(--t-font);
+  width: min(1100px, 96vw);
+  max-width: 100%;
+  max-height: 94dvh;
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--t-border);
+  border-radius: 24px;
+  --sk-ink: #6846a4;
+  box-shadow: 0 24px 80px #10161538;
+  overscroll-behavior: contain;
+}
+[data-theme="dark"] #sketch {
+  --sk-ink: #c2a7ff;
+}
+#sketch #sk-setup a {
+  color: var(--sk-ink);
+  text-decoration: underline;
+}
+#sketch .sk-suggestions button:enabled:hover {
+  color: #3f2d67;
+  border-color: #7353b1;
+}
+#sketch .sk-suggestions button i {
+  font-size: 14px;
+}
+#sketch::backdrop {
+  background: #12181780;
+}
+#sketch :is(header, footer, .sk-row, #sk-widgets, .sk-suggestions, h2, button) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+#sketch :is(header, footer) {
+  padding: 16px 22px;
+  justify-content: space-between;
+}
+#sketch :is(h2, form) {
+  margin: 0;
+}
+#sketch h2 {
+  font-size: 24px;
+  letter-spacing: -0.025em;
+}
+#sketch header {
+  background: color-mix(in srgb, #aa90fb 14%, var(--t-surface));
+  padding-block: 0;
+}
+#sketch .sk-kitten {
+  width: 106px;
+  height: 82px;
+  flex: none;
+  display: grid;
+  place-items: end center;
+  margin-top: 5px;
+  transform: translateY(3px);
+}
+#sketch .sk-kitten > * {
+  grid-area: 1/1;
+}
+#sketch .sk-kitten img {
+  align-self: center;
+  transform: rotate(-6deg);
+  transition: transform 0.22s;
+}
+#sketch .sk-kitten svg {
+  width: 100%;
+  position: relative;
+}
+#sketch[aria-busy="true"] .sk-kitten img,
+#sketch .sk-kitten:hover img {
+  transform: rotate(8deg) translateY(-4px);
+}
+@media (prefers-reduced-motion: reduce) {
+  #sketch .sk-kitten img {
+    transition: none;
+  }
+}
+#sketch button[data-close] {
+  border-radius: 50%;
+}
+[data-open-sketch]:hover img {
+  transform: rotate(-10deg);
+}
+#sketch .sk-main i {
+  font-size: 17px;
+}
+
+#sketch .sk-work {
+  display: grid;
+  grid-template-columns: 356px minmax(0, 1fr);
+  border-block: 1px solid var(--t-border);
+}
+#sketch :is(.sk-prompt, .sk-preview) {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 22px;
+  min-width: 0;
+}
+#sketch .sk-prompt > label {
+  font-weight: 650;
+}
+#sketch :is(input:not([type="checkbox"]), select, textarea, button) {
+  background: var(--t-surface);
+  color: inherit;
+  font: inherit;
+  line-height: 1.35;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border: 1px solid var(--t-border-strong);
+  border-radius: 12px;
+  margin: 0;
+  min-width: 0;
+  min-height: 38px;
+}
+#sketch :is(input, button, textarea, select):focus-visible {
+  outline: 2px solid #9073da;
+  outline-offset: 2px;
+}
+#sketch :is(button, select) {
+  cursor: pointer;
+  width: auto;
+}
+#sketch button {
+  justify-content: center;
+  font-weight: 550;
+}
+#sketch button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+#sketch button:enabled:hover {
+  border-color: var(--sk-ink);
+  color: var(--sk-ink);
+}
+#sketch button.sk-main {
+  background: #594490;
+  border-color: #594490;
+  color: white;
+  border-radius: 30px;
+}
+#sketch button.sk-main:hover {
+  background: #463279;
+  color: white;
+}
+#sketch textarea {
+  resize: vertical;
+  width: 100%;
+  font-size: 16px;
+  padding: 12px;
+  margin-top: -6px;
+}
+#sketch small {
+  font-size: 13px;
+  color: var(--t-fg-soft);
+}
+#sketch .sk-prompt .sk-row > :first-child,
+#sketch .sk-prompt .sk-row > label {
+  flex: 1;
+  min-width: 0;
+}
+#sketch .sk-prompt label select {
+  display: block;
+  margin-top: 5px;
+  width: 100%;
+}
+#sketch .sk-suggestions {
+  gap: 6px;
+  flex-wrap: wrap;
+}
+#sketch .sk-suggestions button:nth-child(1) {
+  background: #ffedc5;
+}
+#sketch .sk-suggestions button:nth-child(2) {
+  background: #d7f2e5;
+}
+#sketch .sk-suggestions button:nth-child(3) {
+  background: #e4e4ff;
+}
+#sketch .sk-suggestions button {
+  border: 1px solid transparent;
+  gap: 4px;
+  color: #2a2836;
+  font-size: 13px;
+  padding: 5px 8px;
+  min-height: 32px;
+  border-radius: 20px;
+}
+#sketch details summary {
+  cursor: pointer;
+}
+#sketch details input[type="search"] {
+  margin-block: 8px;
+  width: 100%;
+}
+#sk-entities {
+  max-height: 146px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+#sk-entities label {
+  display: block;
+  padding-block: 3px;
+}
+#sketch input[type="checkbox"] {
+  accent-color: var(--sk-ink);
+  margin-right: 6px;
+  vertical-align: middle;
+}
+#sketch .sk-preview {
+  background-color: color-mix(in srgb, #b8acf1 10%, var(--t-surface));
+  background-image: radial-gradient(
+    color-mix(in srgb, var(--t-fg-soft) 16%, transparent) 0.8px,
+    transparent 0.9px
+  );
+  background-size: 14px 14px;
+  border-inline-start: 1px solid var(--t-border);
+}
+#sketch .sk-preview .sk-row {
+  flex-wrap: wrap;
+}
+#sketch [data-undo] {
+  margin-left: auto;
+}
+#sketch .sk-stage {
+  flex: 1;
+  position: relative;
+  min-height: 340px;
+}
+#sketch iframe {
+  background: white;
+  border: 0;
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  pointer-events: none;
+  box-shadow:
+    0 0 0 9px #302e38,
+    0 12px 32px #28203536;
+  border-radius: 6px;
+  max-width: none;
+  max-height: none;
+}
+#sketch[aria-busy="true"] .sk-stage {
+  opacity: 0.6;
+}
+#sketch #sk-widgets {
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: center;
+}
+#sk-widgets span {
+  display: flex;
+}
+#sketch #sk-widgets button {
+  border-radius: 0 20px 20px 0;
+  min-height: 34px;
+  padding: 5px 9px;
+}
+#sketch #sk-widgets button:first-child {
+  border-radius: 20px 0 0 20px;
+  margin-right: -1px;
+}
+#sketch #sk-widgets button:only-child {
+  border-radius: 20px;
+}
+#sketch #sk-widgets button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--sk-ink) 12%, var(--t-surface));
+  border-color: var(--sk-ink);
+  z-index: 1;
+}
+#sketch #sk-add {
+  align-self: center;
+  font-size: 13px;
+}
+#sketch .sk-note:not(:empty) {
+  padding: 12px 22px 0;
+  color: var(--t-danger);
+}
+#sketch[aria-busy="true"] .sk-note {
+  color: var(--t-fg-soft);
+}
+#sketch #sk-name {
+  width: min(32%, 290px);
+}
+#sketch [hidden] {
+  display: none;
+}
+@media (max-width: 800px) {
+  #sketch {
+    width: 100vw;
+    max-height: 100dvh;
+    border-radius: 0;
+  }
+  #sketch header {
+    padding-block: 0;
+  }
+  #sketch h2 {
+    font-size: clamp(16px, 5vw, 21px);
+  }
+  #sketch .sk-kitten {
+    width: 68px;
+    height: 57px;
+  }
+  #sketch .sk-kitten img {
+    width: 52px;
+    height: auto;
+  }
+  #sketch .sk-work {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #sketch :is(footer, .sk-preview, .sk-prompt) {
+    padding: 14px;
+    gap: 10px;
+  }
+  #sketch .sk-stage {
+    min-height: clamp(200px, 55vw, 330px);
+  }
+  #sketch .sk-preview {
+    border: 0;
+  }
+  #sketch footer {
+    flex-wrap: wrap;
+  }
+  #sketch #sk-name {
+    width: 100%;
+  }
+  #sketch footer small {
+    flex: 1;
+  }
+  #sketch .sk-row {
+    font-size: 13px;
+  }
+  #sketch .sk-preview .sk-row {
+    gap: 6px;
+  }
+}

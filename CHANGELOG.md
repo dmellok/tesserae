@@ -10,6 +10,10 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 - **USB setup** installs firmware, sets up Wi-Fi and pairs a supported ESP32 display from the browser. Start in Safari or Firefox and use a one-time link to finish in desktop Chrome or Edge. Skip installation on a board already running Tesserae 1.43 or later. Choose whether to send a welcome dashboard when the display first checks in.
 
+### Dashboards
+
+- **Sketch** a new grid from a few words. Preview sample or live widgets, try a different display size and undo edits before saving. Local keywords work without an AI account. You can also choose a Home Assistant AI Task for free-form requests or pick entities for a Home status widget.
+
 ### Widgets
 
 - **Fuji Light** pairs the Mount Fuji prints from the website with the current week. The welcome dashboard switches between dawn and dusk at 06:00 and 18:00 in your server’s time zone.

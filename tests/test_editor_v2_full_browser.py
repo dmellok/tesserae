@@ -1238,3 +1238,43 @@ def test_done_drawing_reads_on_its_own_background(server: tuple[str, Flask], pw:
         assert not errors, errors
     finally:
         browser.close()
+
+
+@pytest.mark.parametrize("route,width", [("/pages/library/", 1280), ("/pages/full", 390)])
+def test_sketch_preview_refine_undo_create(server, pw, route, width):
+    from playwright.sync_api import expect
+
+    base, app = server
+    browser = pw.chromium.launch(executable_path=_EXE) if _EXE else pw.chromium.launch()
+    try:
+        page = browser.new_page(viewport={"width": width, "height": 840})
+        page.set_default_timeout(8000)
+        page.goto(base + route)
+        page.locator("[data-open-sketch]").click()
+        dialog = page.locator("#sketch")
+        expect(dialog.locator("[data-save]")).to_be_enabled()
+        assert dialog.evaluate("el => el.scrollWidth <= el.clientWidth")
+        prompt = dialog.locator("#sk-input")
+        prompt.fill("Word clock and agenda")
+        prompt.press("Enter")
+        expect(dialog.locator("#sk-widgets span")).to_have_count(2)
+        expect(
+            page.frame_locator("#sketch iframe").locator('[data-plugin="clock_word"]')
+        ).to_be_visible()
+        dialog.locator("#sk-size").select_option("480x800")
+        expect(dialog.locator("iframe")).to_have_attribute("width", "480")
+        dialog.get_by_role("button", name="Remove Agenda").click()
+        expect(dialog.locator("#sk-widgets span")).to_have_count(1)
+        dialog.locator("[data-undo]").click()
+        expect(dialog.locator("#sk-widgets span")).to_have_count(2)
+        store = app.config["PAGE_STORE"]
+        assert len(store.list()) == 1
+        dialog.locator("#sk-name").fill("Portrait")
+        dialog.locator("[data-save]").click()
+        page.wait_for_url(lambda url: url.startswith(base + "/pages/") and url != base + route)
+        created = store.get(page.url.rsplit("/", 1)[-1])
+        assert created.name == "Portrait" and created.test_display_w == 480
+        assert [cell.plugin for cell in created.cells] == ["clock_word", "calendar_day"]
+        assert store.get(PAGE_ID).name == "Full editor"
+    finally:
+        browser.close()

@@ -1,0 +1,75 @@
+<link rel="stylesheet" href="{{ url_for('static', filename='style/sketch.css') }}">
+<dialog id="sketch" aria-labelledby="sk-title"
+        data-options="{{ url_for('pages.sketch_options') }}"
+        data-home="{{ url_for('pages.sketch_home') }}"
+        data-preview="{{ url_for('pages.sketch_dashboard', save=false) }}"
+        data-create="{{ url_for('pages.sketch_dashboard', save=true) }}">
+  <header>
+    <h2 id="sk-title"><span class="sk-kitten" aria-hidden="true">
+        <img src="{{ url_for('static', filename='brand/sketch-cat.svg') }}" alt="" width="79" height="66">
+        <svg viewBox="0 0 112 82" fill="none">
+          <path d="M8 18v12M2 24h12M96 3v14M89 10h14M104 24v6M101 27h6" stroke="#e3992b" stroke-width="3" stroke-linecap="round"/>
+          <g stroke="#292538" stroke-width="2" stroke-linejoin="round">
+            <g transform="rotate(-7 54 69)">
+              <path d="M7 64h88l13 5-13 5H7q-6-5 0-10" fill="#ffca50"/>
+              <path d="M95 64l13 5-13 5-3-5Z" fill="#fff0d0"/>
+              <path d="M103 68l5 1-5 1Z" fill="#292538"/>
+              <path d="M7 64h9v10H7q-6-5 0-10" fill="#fe8e9c"/>
+              <path d="M18 65v8" stroke="#fff"/>
+            </g>
+            <path d="M23 74c-2-14 21-15 20 0q0 7-10 6t-10-6ZM66 69c-2-14 21-15 20 0q0 7-10 6t-10-6Z" fill="#fff9ec"/>
+            <path d="M30 74v5m6-5v5m37-10v5m6-5v5" stroke-linecap="round"/>
+          </g>
+        </svg>
+      </span> Sketch a dashboard</h2>
+    <button type="button" data-close aria-label="Close Sketch"><i class="ph ph-x" aria-hidden="true"></i></button>
+  </header>
+  <div class="sk-work">
+    <form class="sk-prompt">
+      <label for="sk-input">What should your display show?</label>
+      <textarea id="sk-input" rows="3" maxlength="600" autofocus required placeholder="Weather, clock and agenda"></textarea>
+      <div class="sk-row">
+        <select id="sk-mode" aria-label="Design assistant"><option value="">Local · keywords</option></select>
+        <button class="sk-main" type="submit"><i class="ph ph-pencil-line" aria-hidden="true"></i>Preview</button>
+      </div>
+      <small id="sk-privacy"></small>
+      <small id="sk-setup" hidden>For AI prompts, connect a <a href="https://www.home-assistant.io/integrations/ai_task/" target="_blank" rel="noreferrer">Home Assistant AI Task</a> and reload.</small>
+      <div class="sk-suggestions">
+        <button type="button" data-example="Agenda, weather and sunrise"><i class="ph ph-sun-horizon" aria-hidden="true"></i>Morning</button>
+        <button type="button" data-example="Energy, lights and climate"><i class="ph ph-house" aria-hidden="true"></i>Home</button>
+        <button type="button" data-example="Departures and hourly weather"><i class="ph ph-train" aria-hidden="true"></i>Commute</button>
+      </div>
+      <div class="sk-row">
+        <label>Style<select id="sk-style"></select></label>
+        <label>Colour<select id="sk-theme"></select></label>
+      </div>
+      <div class="sk-row">
+        <label>Layout<select id="sk-layout"><option value="focus">Feature first</option><option value="grid">Grid</option></select></label>
+        <label>Display<select id="sk-size"></select></label>
+      </div>
+      <details id="sk-home" hidden>
+        <summary>Home Assistant entities</summary>
+        <small>Add up to eight to the Home status widget. Use live data to check their readings.</small>
+        <input type="search" placeholder="Find an entity" aria-label="Find a Home Assistant entity">
+        <div id="sk-entities"></div>
+      </details>
+    </form>
+    <section class="sk-preview" aria-label="Dashboard preview">
+      <div class="sk-row">
+        <label><input type="checkbox" id="sk-live"> Use live data</label>
+        <small id="sk-source">Showing samples</small>
+        <button type="button" data-undo disabled><i class="ph ph-arrow-counter-clockwise" aria-hidden="true"></i> Undo</button>
+      </div>
+      <div class="sk-stage"><iframe title="Sketch preview" tabindex="-1"></iframe></div>
+      <div id="sk-widgets" aria-label="Widgets in order"></div>
+      <select id="sk-add" aria-label="Add widget"></select>
+    </section>
+  </div>
+  <div class="sk-note" role="status" aria-live="polite"></div>
+  <footer>
+    <input id="sk-name" maxlength="80" aria-label="New dashboard name" placeholder="Dashboard name">
+    <small>Creates a new grid. Nothing is sent to a display.</small>
+    <button type="button" class="sk-main" data-save disabled><i class="ph ph-check" aria-hidden="true"></i>Create dashboard</button>
+  </footer>
+</dialog>
+<script defer src="{{ url_for('static', filename='sketch.js') }}"></script>

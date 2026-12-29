@@ -111,6 +111,7 @@ nav:
   - Touch interactions: install/touch.md
   - Control panels (experimental): install/control-panels.md
   - Dashboards:
+      - Sketch a dashboard: dashboards/sketch.md
       - Custom CSS: dashboards/custom-css.md
       - Export and import: dashboards/export-import.md
   - REST transport (no broker): install/rest-transport.md
