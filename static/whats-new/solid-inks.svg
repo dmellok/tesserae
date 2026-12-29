@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300" width="480" height="300" role="img" aria-label="Six solid ink swatches">
+  <title>Six solid ink swatches</title>
+  <rect width="480" height="300" fill="#f1ece1"/>
+  <rect x="34" y="21" width="412" height="258" rx="16" fill="#101216"/>
+  <g transform="translate(48 35)">
+    <path fill="#212329" d="M0 0h64v230H0z"/>
+    <path fill="#fffdf8" d="M64 0h64v230H64z"/>
+    <path fill="#f5d400" d="M128 0h64v230h-64z"/>
+    <path fill="#bd3627" d="M192 0h64v230h-64z"/>
+    <path fill="#2c4b9b" d="M256 0h64v230h-64z"/>
+    <path fill="#436948" d="M320 0h64v230h-64z"/>
+    <g font-family="Helvetica, Arial, sans-serif" font-size="14" font-weight="700" text-anchor="middle" fill="#fffdf8">
+      <text x="32" y="195">Black</text>
+      <text x="96" y="195" fill="#101216">White</text>
+      <text x="160" y="195" fill="#101216">Yellow</text>
+      <text x="224" y="195">Red</text>
+      <text x="288" y="195">Blue</text>
+      <text x="352" y="195">Green</text>
+    </g>
+  </g>
+</svg>

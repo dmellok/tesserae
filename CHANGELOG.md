@@ -6,12 +6,17 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ## [Unreleased]
 
-- **Calibration** sends palette swatches and solid fills without tone adjustments or dithering. This keeps the yellow and red test bars solid on the reTerminal E1004 with the default Paperlesspaper profile.
-- **MCP** reports all 16 shades from the active PicPak profile in `list_devices` when Chroma 16 Photo mode is enabled. Standard mode still reports four inks.
+## [0.584.0], 2026-12-29
 
-- **Tess** can use Ollama, LM Studio, llama.cpp and compatible local servers for chat and Canvas drafts. Select a model with tool calling to enable MCP or a vision model for reference images.
+### Tess
 
+- **Use a local model** for chat and Canvas drafts. In Tess settings, choose **Chat provider → Local model** and connect Ollama, LM Studio, llama.cpp or a compatible server. Choose a model with tool calling for MCP actions or a vision model for reference images.
 - Tess now explains Anthropic API errors, timeouts and incomplete replies when loading models, drafting dashboards or using MCP tools.
+
+### Displays and MCP
+
+- **Palette swatches and solid fills** now bypass tone adjustments and dithering. This keeps the yellow and red test bars solid on the reTerminal E1004 with the default Paperlesspaper profile. Photos and dashboards keep their usual calibration.
+- **PicPak Chroma 16** users can design with all 16 shades in MCP. In Photo mode, `list_devices` reports the colours of the selected profile (A, B or C). Standard mode still reports four inks. Existing MCP bridges pick up the new palette from the server.
 
 ## [0.583.0], 2026-12-29
 

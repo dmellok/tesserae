@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300" width="480" height="300" role="img" aria-label="Tess connected to a local model server">
+  <title>Tess connected to a local model server</title>
+  <rect width="480" height="300" fill="#f1ece1"/>
+  <g font-family="Helvetica, Arial, sans-serif" font-weight="700" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M142 150h87" fill="none" stroke="#101216" stroke-width="4" stroke-dasharray="3 9"/>
+    <circle cx="186" cy="150" r="17" fill="#00de9d" stroke="#101216" stroke-width="3"/>
+    <path d="m179 150 5 5 9-10" fill="none" stroke="#101216" stroke-width="3"/>
+    <rect x="28" y="92" width="116" height="116" rx="32" fill="#101216"/>
+    <rect x="50" y="126" width="72" height="48" rx="18" fill="#fffdf8"/>
+    <path d="M73 143v14m26-14v14" stroke="#101216" stroke-width="7"/>
+    <rect x="228" y="49" width="224" height="202" rx="18" fill="#fffdf8" stroke="#101216" stroke-width="3"/>
+    <text x="248" y="82" fill="#55524b" font-size="13" letter-spacing="1.5">LOCAL MODEL</text>
+    <rect x="245" y="99" width="190" height="41" rx="7" fill="#101216"/>
+    <g font-size="17">
+      <text x="258" y="126" fill="#fffdf8">Ollama</text>
+      <text x="258" y="172" fill="#101216">LM Studio</text>
+      <text x="258" y="218" fill="#101216">llama.cpp</text>
+    </g>
+    <path d="m403 119 5 5 10-11" fill="none" stroke="#00de9d" stroke-width="3"/>
+    <path d="M248 189h184" stroke="#d9d3c7"/>
+  </g>
+</svg>

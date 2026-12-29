@@ -79,6 +79,36 @@ class Entry:
 # Newest release first; within a release, in the order they are shown.
 ENTRIES: tuple[Entry, ...] = (
     Entry(
+        version="0.584.0",
+        key="tess-local",
+        tag="Tess",
+        title="Connect Tess to a local model",
+        body=(
+            "Chat and draft dashboards with a model running on your own computer. "
+            "Connect Ollama, LM Studio, llama.cpp or a compatible server, "
+            "choose a model and select Test chat."
+        ),
+        where="Tess settings → Chat provider → Local model",
+        image="tess-local.svg",
+        alt="Tess connected to a local model server with Ollama selected.",
+        endpoint="agent_page.index",
+        link="Open Tess",
+    ),
+    Entry(
+        version="0.584.0",
+        key="solid-inks",
+        tag="Displays",
+        title="Check each ink on your display",
+        body=(
+            "Palette swatches and solid fills now skip tone adjustments and dithering. "
+            "Each bar shows a single ink. Use the grayscale ramp or a photo to see "
+            "how your calibration settings affect an image."
+        ),
+        where="Displays → Calibrate → Colour test patterns",
+        image="solid-inks.svg",
+        alt="Six solid bars of black, white, yellow, red, blue and green on an e-paper display.",
+    ),
+    Entry(
         version="0.583.0",
         key="new-year",
         tag="Happy New Year!",
