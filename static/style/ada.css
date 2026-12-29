@@ -572,6 +572,20 @@ body:has(#job-tray:not([hidden]), #agent-follow.is-up) #ada #ada-launch {
 .ada-settings [data-key-form] label {
   width: 100%;
 }
+.ada-settings [data-api] {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+}
+.ada-settings [data-openai],
+.ada-settings [data-key-form] {
+  width: 100%;
+}
+.ada-settings [data-openai] small {
+  display: block;
+  margin-top: 6px;
+}
+.ada-settings [data-separate-key],
 .ada-settings [data-remove-key] {
   text-decoration: underline;
 }
@@ -602,4 +616,57 @@ body:has(#job-tray:not([hidden]), #agent-follow.is-up) #ada #ada-launch {
 }
 #ada header button i {
   font-size: 19px;
+}
+.tess-tools {
+  width: 100%;
+  border-top: 1px solid var(--t-border);
+  padding-top: 12px;
+}
+.tess-tools small {
+  display: block;
+  margin-top: 6px;
+}
+#ada .ada-step {
+  color: var(--t-fg-soft);
+  font-size: 13px;
+}
+#ada-log img {
+  max-width: 100%;
+  border-radius: 10px;
+}
+#ada-review {
+  padding: 14px;
+  margin-top: 10px;
+  background: var(--t-surface-soft);
+  border: 1px solid var(--t-border);
+  border-radius: 14px;
+}
+#ada-review strong {
+  font-size: 16px;
+}
+#ada-review p {
+  margin-top: 4px;
+  color: var(--t-fg-soft);
+}
+#ada-args {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: min(170px, 22dvh);
+  overflow: auto;
+  font-size: 12px;
+  padding: 10px;
+  background: var(--t-surface);
+  border-radius: 8px;
+}
+#ada #ada-deny {
+  padding: 0 10px;
+  border-radius: 8px;
+  margin-left: 12px;
+  font-weight: 600;
+  min-height: 40px;
+}
+#ada #ada-stop {
+  text-decoration: underline;
+  font-size: 13px;
+  margin-top: 6px;
 }

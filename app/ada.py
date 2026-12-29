@@ -1,13 +1,12 @@
-"""Optional chat about Tesserae and unsaved dashboard drafts. No tool calls.
-
-The model sees the conversation and a small layout vocabulary. It never gets
-the admin page, plugin settings, live values, device metadata or MCP tokens.
+"""Optional Tess chat. The default draft path has no tools. Explicitly
+authorised sessions use the MCP bridge in tess_agent instead.
 """
 
 from __future__ import annotations
 
 import json
 import re
+import urllib.error
 import urllib.request
 from typing import Any, Literal
 
@@ -18,6 +17,7 @@ from app import openai_images, sketch
 from app.panel import resolve_settings_panel
 
 MODEL = "gpt-4.1-mini"
+OPENAI_MODELS = {MODEL: "GPT-4.1 mini", "gpt-5.4-mini": "GPT-5.4 mini"}
 ANTHROPIC_MODEL = "claude-haiku-5-5"
 KEY_NAMES = {"openai": "api_key", "anthropic": "anthropic_api_key"}
 KEY_FIELDS = [{"name": name, "secret": True} for name in KEY_NAMES.values()]
@@ -40,6 +40,8 @@ class Chat(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     cat: Literal["ada", "tux", "agent"] = "agent"
     provider: str = Field(default="local", max_length=160)
+    tools: bool = False
+    model: str = MODEL
     prompt: str = Field(min_length=1, max_length=600)
     history: list[Turn] = Field(default_factory=list, max_length=8)
     draft: sketch.Draft | None = None
@@ -63,7 +65,7 @@ def _anthropic_request(key: str, payload: dict[str, Any] | None = None) -> Any:
         return json.loads(response.read(1000000))
 
 
-def save_key(key: str, provider: str = "openai") -> None:
+def save_key(key: str, provider: str = "openai", *, test_model: str | None = None) -> None:
     if provider not in ("openai", "anthropic"):
         raise sketch.SketchError("Choose OpenAI or Anthropic.")
     if key:
@@ -79,7 +81,12 @@ def save_key(key: str, provider: str = "openai") -> None:
         else:
             if key.startswith("sk-ant-"):
                 raise sketch.SketchError("Select Anthropic to save a Claude API key.")
-            ok, _ = openai_images.check_key(key)
+            if test_model is not None:
+                test_openai(test_model, key)
+                ok = True
+            else:
+                # Older clients do not consent to a billable test.
+                ok, _ = openai_images.check_key(key)
         if not ok:
             raise sketch.SketchError(
                 "Couldn’t verify this key. Check the key, model access and your connection."
@@ -94,6 +101,7 @@ def options() -> dict[str, Any]:
         "saved": bool(saved_key()),
         "shared": bool(openai_images.resolve_key()),
         "model": MODEL,
+        "models": OPENAI_MODELS,
         "anthropic": {"saved": bool(saved_key("anthropic")), "model": ANTHROPIC_MODEL},
     }
 
@@ -131,12 +139,52 @@ def _anthropic(instructions: str, context: str) -> Any:
         ) from None
 
 
-def _openai(instructions: str, context: str) -> Any:
-    key = saved_key() or openai_images.resolve_key()
-    if not key:
-        raise sketch.SketchError("Add an OpenAI key or choose local commands.")
-    payload = {
-        "model": MODEL,
+def _openai_problem(status: int, error: Any, model: str) -> str:
+    # Only translate known codes. Provider messages can include credentials,
+    # prompt fragments or account details and must never be displayed verbatim.
+    error = error if isinstance(error, dict) else {}
+    code = error.get("code")
+    if status == 401 or code == "invalid_api_key":
+        return "OpenAI rejected the API key. Replace it in Tess’s chat settings."
+    if code == "model_not_found" or status == 404:
+        return f"OpenAI couldn’t use {model}. Choose another model or check project access."
+    if status == 403 or code == "insufficient_permissions":
+        return f"OpenAI denied access. Check that the key can write to Responses and the project can use {model}."
+    if code in (
+        "organization_spend_limit_exceeded",
+        "project_spend_limit_exceeded",
+        "api_key_spend_limit_exceeded",
+        "organization_usage_limit_exceeded",
+    ):
+        return "OpenAI reports a spending or usage limit. Check the key, project and organization limits."
+    if (
+        code in ("insufficient_quota", "credit_balance_exhausted", "billing_hard_limit_reached")
+        or error.get("type") == "insufficient_quota"
+    ):
+        return "OpenAI reports no available API quota. Check the API project’s credits and spending limits."
+    if status == 429 or code == "rate_limit_exceeded":
+        return "OpenAI’s rate limit was reached. Wait a moment before trying again."
+    if status >= 500 or code == "server_error":
+        return "OpenAI is temporarily unavailable. Try again later or select Local commands."
+    if status == 400:
+        return f"OpenAI rejected Tess’s request for {model} (HTTP 400). Try another model."
+    return "OpenAI couldn’t complete this response. Try again or select Local commands."
+
+
+def test_openai(model: str, key: str | None = None) -> None:
+    # Match the real chat endpoint, schema and model without including any
+    # conversation, widget inventory, display dimensions or saved draft.
+    _openai(
+        "Return a short JSON reply. Set message to OK and all other fields to empty strings.",
+        '{"request":"Connection test"}',
+        model,
+        key=key,
+    )
+
+
+def _openai(instructions: str, context: str, model: str, *, key: str | None = None) -> Any:
+    payload: dict[str, Any] = {
+        "model": model,
         "store": False,
         "max_output_tokens": 700,
         "instructions": instructions,
@@ -150,27 +198,76 @@ def _openai(instructions: str, context: str) -> Any:
             }
         },
     }
+    result = openai_request(payload, key=key)
+    try:
+        for item in result["output"]:
+            if item["type"] != "message":
+                continue
+            for part in item["content"]:
+                if part["type"] == "refusal":
+                    raise sketch.SketchError("OpenAI declined this request. Try rephrasing it.")
+                if part["type"] == "output_text":
+                    data = json.loads(part["text"])
+                    if (
+                        not isinstance(data, dict)
+                        or not all(isinstance(data.get(k), str) for k in FIELDS)
+                        or not data["message"].strip()
+                    ):
+                        raise ValueError
+                    return data
+        raise ValueError
+    except sketch.SketchError:
+        raise
+    except (ValueError, KeyError, TypeError):
+        raise sketch.SketchError(
+            "OpenAI replied, but Tess couldn’t read the response. Try another model."
+        ) from None
+
+
+def openai_request(payload: dict[str, Any], *, key: str | None = None) -> dict[str, Any]:
+    model = payload["model"]
+    if not isinstance(model, str) or model not in OPENAI_MODELS:
+        raise sketch.SketchError("Choose a supported OpenAI model.")
+    key = key or saved_key() or openai_images.resolve_key()
+    if not key:
+        raise sketch.SketchError("Add an OpenAI key or choose local commands.")
+    if model == "gpt-5.4-mini":
+        payload["reasoning"] = {"effort": "none"}
     req = urllib.request.Request(
         openai_images.API_BASE + "/responses",
         data=json.dumps(payload).encode(),
-        headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"},
+        headers={"Content-Type": "application/json", "User-Agent": "tesserae/chat"},
     )
+    req.add_unredirected_header("Authorization", "Bearer " + key)
     try:
         with urllib.request.urlopen(req, timeout=45) as response:
-            result = json.loads(response.read(1000000))
-        return json.loads(
-            next(
-                part["text"]
-                for item in result["output"]
-                if item["type"] == "message"
-                for part in item["content"]
-                if part["type"] == "output_text"
-            )
-        )
-    except (OSError, ValueError, KeyError, TypeError, StopIteration):
+            raw = response.read(1000000)
+    except urllib.error.HTTPError as exc:
+        with exc:
+            try:
+                error = json.loads(exc.read(65536))["error"]
+            except (OSError, ValueError, KeyError, TypeError):
+                error = None
+        raise sketch.SketchError(_openai_problem(exc.code, error, model)) from None
+    except TimeoutError:
+        raise sketch.SketchError("OpenAI timed out. Try again or select Local commands.") from None
+    except OSError:
         raise sketch.SketchError(
-            "OpenAI couldn’t answer. Check your key, model access and usage limit, or try local commands."
+            "Tesserae couldn’t reach OpenAI. Check the server’s network connection."
         ) from None
+    try:
+        result = json.loads(raw)
+        if not isinstance(result, dict):
+            raise ValueError
+        if result.get("error") or result.get("status") == "failed":
+            raise sketch.SketchError(_openai_problem(0, result.get("error"), model))
+        if result.get("status") == "incomplete":
+            raise sketch.SketchError("OpenAI returned an incomplete reply. Try a shorter request.")
+        return result
+    except sketch.SketchError:
+        raise
+    except ValueError:
+        raise sketch.SketchError("OpenAI returned an unreadable response.") from None
 
 
 def _task(task: str, instructions: str, context: str) -> Any:
@@ -207,7 +304,7 @@ def _local(chat: Chat, choices: dict[str, str]) -> tuple[str, sketch.Draft | Non
         )
     if re.search(r"\b(mcp|claude|anthropic|codex|agent)\b", text):
         return (
-            "MCP lets you use Tesserae from an external app. Open Agent, choose your app and run the test prompt there. To use AI in this chat, choose OpenAI, Anthropic or a Home Assistant AI Task in chat settings.",
+            "To use MCP in this chat, choose OpenAI or Anthropic in Tess’s settings and select a token under MCP tools. To use an external app like Claude or Codex, open Agent and follow the instructions for that app.",
             None,
         )
     if re.fullmatch(r"(?:hi |hello )?tess[?!. ]*", text):
@@ -237,6 +334,21 @@ def reply(body: Any) -> dict[str, Any]:
     if chat.draft:
         sketch.checked(chat.draft, choices)
     panel = resolve_settings_panel(current_app.config["SETTINGS_STORE"])
+    # Answer the built-in pairing shortcut without an external request. Keep
+    # more specific troubleshooting questions available to the chosen model.
+    if re.fullmatch(
+        r"(?:how (?:do|can) i )?(?:pair|connect) (?:a|my|the) (?:display|device)[?!.]*",
+        " ".join(chat.prompt.lower().split()),
+    ):
+        return {
+            "message": "During setup, choose Display → Set up over USB. Otherwise open Displays → USB setup. Plug in the display with a USB data cable. In Safari, copy the one-time link into desktop Chrome or Edge and keep this tab open. Follow the flasher to set up Wi-Fi, then return here to confirm pairing.",
+            "spec": None,
+            "local": True,
+        }
+    if chat.tools:
+        from app import tess_agent
+
+        return tess_agent.start(chat)
     if chat.provider == "local":
         message, draft = _local(chat, choices)
     else:
@@ -247,7 +359,7 @@ def reply(body: Any) -> dict[str, Any]:
         }[chat.cat]
         instructions = voice + (
             "You help with setup or propose an e-paper dashboard in Tesserae. Avoid cat puns. "
-            "Displays > USB setup pairs a board. MCP connects external apps to Tesserae. Built-in chat uses local commands, OpenAI, Anthropic or a Home Assistant AI Task independently of MCP. "
+            "Displays > USB setup pairs a board. MCP connects external apps to Tesserae. MCP tools are off in this chat. An admin can select a token under MCP tools in Tess’s settings with OpenAI or Anthropic. "
             "You cannot inspect settings, read live data, save, send, or change devices. Never ask for credentials. "
             "For dashboard requests return the full updated draft with 1-6 distinct available keys. "
             "Focus enlarges the first widget. Grid gives equal weight. Default to focus, bento, light. "
@@ -264,7 +376,7 @@ def reply(body: Any) -> dict[str, Any]:
             }
         )
         if chat.provider == "openai":
-            result = _openai(instructions, context)
+            result = _openai(instructions, context, chat.model)
         elif chat.provider == "anthropic":
             result = _anthropic(instructions, context)
         elif chat.provider.startswith("ai_task."):

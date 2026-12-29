@@ -241,7 +241,7 @@ def test_chat_key_stays_server_side_and_no_provider_replay(app, monkeypatch):
     spec = reply.json["spec"]
     req = call.call_args.args[0]
     assert req.full_url == "https://api.openai.com/v1/responses"
-    assert req.headers["Authorization"] == "Bearer synthetic-secret"
+    assert req.get_header("Authorization") == "Bearer synthetic-secret"
     assert b"synthetic-secret" not in req.data and b"synthetic-secret" not in reply.data
     payload = json.loads(req.data)
     assert payload["store"] is False and "You are Ada" in payload["instructions"]
@@ -320,3 +320,119 @@ def test_anthropic_chat_uses_its_own_verified_secret_and_checks_drafts(app, monk
     removed = c.post(OPTIONS, json={"provider": "anthropic", "key": ""})
     assert not removed.json["anthropic"]["saved"] and removed.json["saved"]
     assert c.post(CHAT, json=args).status_code == 422
+
+
+@pytest.mark.parametrize("provider", ["openai", "anthropic", "ai_task.test", "local"])
+def test_pairing_prompt_works_locally_even_with_an_unavailable_provider(
+    app, ha, monkeypatch, provider
+):
+    from app import ada
+
+    c = app.test_client()
+    c.post("/agent/ada/toggle", data={"enabled": "1"})
+    external = Mock(side_effect=AssertionError("Pairing should not leave the server"))
+    monkeypatch.setattr(ada.urllib.request, "urlopen", external)
+    response = c.post(CHAT, json={"provider": provider, "prompt": "How do I pair a display?"})
+    assert response.status_code == 200 and response.json["local"]
+    assert "USB setup" in response.json["message"] and "Safari" in response.json["message"]
+    assert response.json["spec"] is None
+    external.assert_not_called()
+    ha.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("status", "code", "notice"),
+    [
+        (401, "invalid_api_key", "rejected the API key"),
+        (403, "insufficient_permissions", "write to Responses"),
+        (404, "model_not_found", "gpt-4.1-mini"),
+        (429, "insufficient_quota", "quota"),
+        (429, "credit_balance_exhausted", "credits"),
+        (429, "project_spend_limit_exceeded", "spending"),
+        (429, "rate_limit_exceeded", "rate limit"),
+        (503, "server_error", "temporarily unavailable"),
+    ],
+)
+def test_openai_test_diagnoses_failure_without_disclosing_details_or_saving(
+    app, monkeypatch, status, code, notice
+):
+    import io
+    import json
+    from urllib.error import HTTPError
+
+    from app import ada
+
+    c = app.test_client()
+    c.post("/agent/ada/toggle", data={"enabled": "1"})
+    monkeypatch.setattr(ada.openai_images, "resolve_key", lambda: "shared-key")
+
+    def fail(req, timeout):
+        assert req.full_url.endswith("/responses")
+        body = json.dumps({"error": {"code": code, "message": "sensitive upstream data"}}).encode()
+        raise HTTPError(req.full_url, status, "sensitive reason", {}, io.BytesIO(body))
+
+    monkeypatch.setattr(ada.urllib.request, "urlopen", fail)
+    for route, body in [
+        (OPTIONS, {"test": True, "key": "sk-fixture"}),
+        (OPTIONS, {"test": True}),
+        (CHAT, {"provider": "openai", "prompt": "Weather and clock"}),
+    ]:
+        reply = c.post(route, json=body)
+        assert reply.status_code == 422 and notice in reply.json["error"]
+        assert b"sensitive" not in reply.data and b"sk-fixture" not in reply.data
+    assert not c.get(OPTIONS).json["saved"]
+
+
+def test_openai_chat_probe_checks_structured_reply_with_no_personal_data(app, monkeypatch):
+    import io
+    import json
+
+    from app import ada
+
+    c = app.test_client()
+    c.post("/agent/ada/toggle", data={"enabled": "1"})
+    params = {"test": True, "key": "sk-test", "provider": "openai", "model": "gpt-5.4-mini"}
+    call = Mock()
+    monkeypatch.setattr(ada.urllib.request, "urlopen", call)
+    for bad in ({"model": "unlisted"}, {"model": None}, {"key": ""}, {"provider": "anthropic"}):
+        assert c.post(OPTIONS, json={**params, **bad}).status_code in (400, 422)
+    call.assert_not_called()
+    for raw in (
+        b"{}",
+        b"not json",
+        b'{"status":"incomplete"}',
+        b'{"output":[{"type":"message","content":[{"type":"refusal"}]}]}',
+    ):
+        call.return_value = io.BytesIO(raw)
+        assert c.post(OPTIONS, json=params).status_code == 422
+        assert not c.get(OPTIONS).json["saved"]
+    answer = {k: "" for k in ada.FIELDS}
+    answer["message"] = "OK"
+    call.return_value = io.BytesIO(
+        json.dumps(
+            {
+                "output": [
+                    {
+                        "type": "message",
+                        "content": [{"type": "output_text", "text": json.dumps(answer)}],
+                    }
+                ]
+            }
+        ).encode()
+    )
+    saved = c.post(OPTIONS, json=params)
+    assert saved.json["saved"] and b"sk-test" not in saved.data
+    req = call.call_args.args[0]
+    assert (
+        req.full_url == "https://api.openai.com/v1/responses"
+        and req.get_header("Authorization") == "Bearer sk-test"
+    )
+    payload = json.loads(req.data)
+    assert payload["model"] == params["model"] and payload["store"] is False
+    assert json.loads(payload["input"]) == {"request": "Connection test"}
+    assert payload["text"]["format"]["schema"] == ada._reply_schema()
+    assert b"sk-test" not in req.data
+    call.side_effect = TimeoutError()
+    assert c.post(OPTIONS, json={**params, "key": "replacement"}).status_code == 422
+    with app.app_context():
+        assert ada.saved_key() == "sk-test"

@@ -1502,3 +1502,95 @@ def test_companion_anthropic_setup_and_chat(server, pw, monkeypatch):
         expect(wizard.locator("[data-remove-key]")).to_be_hidden()
     finally:
         browser.close()
+
+
+def test_companion_openai_test_pair_and_mcp_confirmation(server, pw, monkeypatch):
+    import json
+
+    from playwright.sync_api import expect
+
+    from app import ada
+
+    base, app = server
+    app.config["SETTINGS_STORE"].patch_section("experiments", {"mcp": True})
+    monkeypatch.setattr(ada.openai_images, "resolve_key", lambda: "")
+    requests = []
+
+    def openai(payload, *, key=None):
+        requests.append(payload)
+        if "tools" not in payload:
+            assert json.loads(payload["input"]) == {"request": "Connection test"}
+            output = {k: "" for k in ada.FIELDS}
+            output["message"] = "OK"
+            return {
+                "output": [
+                    {
+                        "type": "message",
+                        "content": [{"type": "output_text", "text": json.dumps(output)}],
+                    }
+                ]
+            }
+        if payload["input"][-1].get("type") == "function_call_output":
+            assert json.loads(payload["input"][-1]["output"])["name"] == "Kitchen"
+            return {
+                "output": [
+                    {
+                        "type": "message",
+                        "content": [{"type": "output_text", "text": "Created Kitchen."}],
+                    }
+                ]
+            }
+        return {
+            "output": [
+                {
+                    "type": "function_call",
+                    "name": "create_canvas_page",
+                    "arguments": json.dumps({"name": "Kitchen"}),
+                    "call_id": "abc",
+                }
+            ]
+        }
+
+    monkeypatch.setattr(ada, "openai_request", openai)
+    browser = pw.chromium.launch(executable_path=_EXE) if _EXE else pw.chromium.launch()
+    try:
+        page = browser.new_page(viewport={"width": 390, "height": 844})
+        page.set_default_timeout(8000)
+        page.goto(base + "/onboarding/agent")
+        page.locator("[data-chat-toggle] button").click()
+        wizard = page.locator(".wizard")
+        wizard.locator("[data-provider]").select_option("openai")
+        wizard.get_by_label("OpenAI model").select_option("gpt-5.4-mini")
+        wizard.get_by_label("OpenAI API key").fill("sk-fixture")
+        wizard.get_by_role("button", name="Test chat and save").click()
+        status = wizard.locator("[data-settings-status]")
+        expect(status).to_contain_text("Key saved")
+        expect(wizard.locator("[data-tool-token]")).to_have_value("")
+        wizard.locator("[data-test-chat]").click()
+        expect(status).to_have_text("Tess received a reply from GPT-5.4 mini.")
+        assert len(requests) == 2
+        wizard.locator("[data-ada-open]").click()
+        page.get_by_role("button", name="How do I pair a display?").click()
+        expect(page.locator(".ada-assistant")).to_contain_text("USB setup")
+        assert len(requests) == 2
+        page.locator("#ada-config").click()
+        page.locator("#ada [data-tool-token]").select_option("new")
+        expect(page.locator("#ada-source")).to_have_text("OpenAI · MCP")
+        page.locator("#ada-return").click()
+        expect(page.locator(".ada-assistant")).to_have_count(0)
+        entry = page.locator("#ada-input")
+        for action in ("deny", "approve"):
+            entry.fill("Create a canvas named Kitchen")
+            entry.press("Enter")
+            expect(page.locator("#ada-review")).to_be_visible()
+            expect(page.locator("#ada-args")).to_contain_text("Kitchen")
+            assert len(app.config["PAGE_STORE"].list()) == 1
+            page.locator("#ada-" + action).click()
+            expect(page.locator("#ada-review")).to_be_hidden()
+            expect(page.locator("#ada-new")).to_be_enabled()
+        expect(page.locator(".ada-assistant")).to_have_text("Created Kitchen.")
+        assert len(app.config["PAGE_STORE"].list()) == 2
+        assert all(r["model"] == "gpt-5.4-mini" for r in requests)
+        assert "sk-fixture" not in page.evaluate("JSON.stringify(localStorage)")
+    finally:
+        browser.close()

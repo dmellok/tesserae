@@ -431,6 +431,7 @@ def login() -> None:
 
 def logout() -> None:
     session.pop(SESSION_KEY, None)
+    session.pop("tess_mcp", None)
 
 
 def shell_locked() -> bool:

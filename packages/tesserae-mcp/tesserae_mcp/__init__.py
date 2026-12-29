@@ -21,6 +21,7 @@ from __future__ import annotations
 import functools
 import json
 import os
+import sys
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -700,13 +701,8 @@ def _off_loop(fn: Any) -> Any:
     return run
 
 
-def build_server() -> Any:
-    """Construct the FastMCP server with all tools registered.
-
-    Tools are registered via ``add_tool`` (not the ``@tool`` decorator) so the
-    optional, untyped ``mcp`` SDK doesn't strip the type info off our functions.
-    """
-    from mcp.server.fastmcp import FastMCP, Image
+def tool_functions(transport: Any, Image: Any) -> tuple[Any, ...]:
+    """The same tools for stdio and built-in chat, with a caller-supplied transport."""
 
     def list_widgets(
         section: str = "",
@@ -749,7 +745,7 @@ def build_server() -> Any:
             # The catalog carries only counts for these (#257); the lists live
             # behind their own read so a build that never restyles never pays
             # for them.
-            return {"appearance": _json("GET", "/appearance")}
+            return {"appearance": transport._json("GET", "/appearance")}
         params: dict[str, str] = {}
         if q and q.strip():
             params["q"] = q.strip()
@@ -757,7 +753,7 @@ def build_server() -> Any:
         if wanted:
             params["fields"] = ",".join(wanted)
         path = "/catalog" + ("?" + urllib.parse.urlencode(params) if params else "")
-        out = _json("GET", path)
+        out = transport._json("GET", path)
         if full or not isinstance(out, dict):
             return out
         if section:
@@ -802,18 +798,18 @@ def build_server() -> Any:
                 body["styles"] = styles
             if subsets is not None:
                 body["subsets"] = subsets
-        return _json("POST", "/fonts", body)
+        return transport._json("POST", "/fonts", body)
 
     def list_fonts() -> Any:
         """The cached webfonts (id, name, weights, styles, subsets, bytes). Bundled
         families are in list_widgets(section="appearance").fonts, where cached ones
         also appear with "source": "cached"."""
-        return _json("GET", "/fonts")
+        return transport._json("GET", "/fonts")
 
     def delete_font(font: str) -> Any:
         """Remove a cached webfont by id or family name. Pages that named it fall back
         to the default font; code elements to their CSS fallback stack."""
-        return _json("DELETE", f"/fonts/{font}")
+        return transport._json("DELETE", f"/fonts/{font}")
 
     def list_icons(q: str = "", limit: int = 100) -> Any:
         """Search the vendored Phosphor icon set (all six weights) by case-insensitive
@@ -830,7 +826,7 @@ def build_server() -> Any:
         path = f"/icons?limit={limit}"
         if q:
             path += f"&q={q}"
-        return _json("GET", path)
+        return transport._json("GET", path)
 
     def list_services() -> Any:
         """List SERVICE data sources (kind "service") -- non-placeable plugins that
@@ -843,7 +839,7 @@ def build_server() -> Any:
         service returns a self-describing map of the scopes/endpoints it offers) ->
         probe_widget_data(key, {scope...}) to see a specific slice -> use it as a
         source. Returns {services: [{key, name, description, options}]}."""
-        return _json("GET", "/services")
+        return transport._json("GET", "/services")
 
     def get_widget_options(widget: str, include_choices: bool = False) -> Any:
         """Get the configurable options for one widget, so you can fill an element's
@@ -854,7 +850,7 @@ def build_server() -> Any:
         "choices_endpoint"); pass include_choices=True to inline them, or call
         get_widget_choices() to page."""
         suffix = "?include_choices=true" if include_choices else ""
-        return _json("GET", f"/widgets/{widget}/options{suffix}")
+        return transport._json("GET", f"/widgets/{widget}/options{suffix}")
 
     def get_widget_choices(
         widget: str, option: str, q: str = "", limit: int = 100, offset: int = 0
@@ -865,7 +861,7 @@ def build_server() -> Any:
         path = f"/widgets/{widget}/choices?option={option}&limit={limit}&offset={offset}"
         if q:
             path += f"&q={q}"
-        return _json("GET", path)
+        return transport._json("GET", path)
 
     def probe_widget_data(
         widget: str,
@@ -887,7 +883,7 @@ def build_server() -> Any:
         is never truncated: it is the reason to call this tool. Pass full=True for
         the whole payload, or raise max_items, when you genuinely need every row.
         """
-        out = _json("POST", f"/widgets/{widget}/data", {"options": options or {}})
+        out = transport._json("POST", f"/widgets/{widget}/data", {"options": options or {}})
         if full or not isinstance(out, dict):
             return out
         data = out.get("data")
@@ -948,11 +944,11 @@ def build_server() -> Any:
         design: {w, h}, lit, enabled, firmware?}: "design" is the glass in the design
         pixels a scene is written in (at "scale": 1; a portrait scene swaps w and h).
         A 1280x800 glass is 768x480 design pixels."""
-        return _json("GET", "/devices")
+        return transport._json("GET", "/devices")
 
     def list_pages() -> Any:
         """List existing canvas (freeform) dashboards."""
-        return _json("GET", "/pages")
+        return transport._json("GET", "/pages")
 
     def create_canvas_page(name: str, w: int = 800, h: int = 480) -> Any:
         """Create a new, empty canvas dashboard and return its id. Size it to your
@@ -960,7 +956,7 @@ def build_server() -> Any:
         RIGHT AWAY so the artboard and Send/schedule target the real hardware from the
         start. Then build the layout (add an empty code element + append_code, or
         set_canvas)."""
-        return _json("POST", "/pages", {"name": name, "w": w, "h": h})
+        return transport._json("POST", "/pages", {"name": name, "w": w, "h": h})
 
     def delete_canvas_page(page_id: str, remove_from_lineups: bool = False) -> Any:
         """Delete a canvas dashboard by id (e.g. a throwaway QA page). Returns
@@ -970,13 +966,13 @@ def build_server() -> Any:
         and take it out of those lineups (a lineup left with no other dashboard
         is deleted too)."""
         suffix = "?remove_from_lineups=true" if remove_from_lineups else ""
-        return _json("DELETE", f"/pages/{page_id}{suffix}")
+        return transport._json("DELETE", f"/pages/{page_id}{suffix}")
 
     def get_canvas(page_id: str) -> Any:
         """Get the full canvas document (size, appearance, and every element) for a
         page, plus "rev" / "updated_at" / "updated_by". Keep the "rev" and pass it as
         base_rev on your next write to be warned (HTTP 409) if the page drifted."""
-        return _json("GET", f"/pages/{page_id}/canvas")
+        return transport._json("GET", f"/pages/{page_id}/canvas")
 
     def _rev_suffix(base_rev: str) -> str:
         return f"?base_rev={base_rev}" if base_rev else ""
@@ -988,7 +984,7 @@ def build_server() -> Any:
         from get_canvas) to be warned with HTTP 409 if the page changed under you. For a
         one-field change prefer update_element / patch_canvas. After setting, call
         render_preview() (or render_report()) to check the result."""
-        return _json("PUT", f"/pages/{page_id}/canvas{_rev_suffix(base_rev)}", canvas)
+        return transport._json("PUT", f"/pages/{page_id}/canvas{_rev_suffix(base_rev)}", canvas)
 
     def set_canvas_background(
         page_id: str,
@@ -1015,7 +1011,7 @@ def build_server() -> Any:
             body["style"] = style
         if fit:
             body["fit"] = fit
-        return _json("POST", f"/pages/{page_id}/background", body)
+        return transport._json("POST", f"/pages/{page_id}/background", body)
 
     def add_element(page_id: str, element: dict[str, Any], base_rev: str = "") -> Any:
         """Append ONE element to a canvas and save (each call is a separate save, so an
@@ -1027,7 +1023,7 @@ def build_server() -> Any:
         The element's type goes in "kind", NOT "type": {"kind": "code", "x": 0,
         "y": 0, "w": 480, "h": 800, ...}. Unknown fields are refused with a 422
         naming them rather than silently ignored, so "type" fails outright."""
-        return _json("POST", f"/pages/{page_id}/elements{_rev_suffix(base_rev)}", element)
+        return transport._json("POST", f"/pages/{page_id}/elements{_rev_suffix(base_rev)}", element)
 
     def add_elements_bulk(page_id: str, elements: list[dict[str, Any]], base_rev: str = "") -> Any:
         """Append MANY elements to a canvas in one save (max 500). Built for a large
@@ -1036,7 +1032,7 @@ def build_server() -> Any:
         element is invalid (unknown field / schema error) nothing is appended and the
         offending index is named, so a bad chunk never half-lands. Returns the ack plus
         "element_ids" (in order) and "appended" (the count)."""
-        return _json(
+        return transport._json(
             "POST",
             f"/pages/{page_id}/elements/bulk{_rev_suffix(base_rev)}",
             {"elements": elements},
@@ -1049,7 +1045,7 @@ def build_server() -> Any:
         is a partial element ({field: value, ...}) merged over the existing one (a
         provided "options"/"parts" replaces wholesale). The cheap edit path for a big
         canvas: change a precision, a colour, a location, one box. Returns the ack."""
-        return _json(
+        return transport._json(
             "PATCH", f"/pages/{page_id}/elements/{element_id}{_rev_suffix(base_rev)}", patch
         )
 
@@ -1061,7 +1057,7 @@ def build_server() -> Any:
         add_element an empty code element (with its sources), then append_code repeatedly
         for html, then css, then js. Returns the ack plus the field's new "length".
         Don't thread base_rev while streaming (the rev changes every append)."""
-        return _json(
+        return transport._json(
             "POST",
             f"/pages/{page_id}/elements/{element_id}/append",
             {"field": field, "text": text},
@@ -1069,7 +1065,9 @@ def build_server() -> Any:
 
     def delete_element(page_id: str, element_id: str, base_rev: str = "") -> Any:
         """Remove ONE element from a canvas by id. Returns the compact ack."""
-        return _json("DELETE", f"/pages/{page_id}/elements/{element_id}{_rev_suffix(base_rev)}")
+        return transport._json(
+            "DELETE", f"/pages/{page_id}/elements/{element_id}{_rev_suffix(base_rev)}"
+        )
 
     def patch_canvas(page_id: str, patch: dict[str, Any], base_rev: str = "") -> Any:
         """Change document-level fields (any of name, w, h, theme, style, font, bg,
@@ -1077,7 +1075,7 @@ def build_server() -> Any:
         How often a display wakes is set on the display, not here: a
         "sleep_interval_s" in the patch is ignored. Use
         update_element / set_canvas for elements. Returns the ack."""
-        return _json("PATCH", f"/pages/{page_id}/canvas{_rev_suffix(base_rev)}", patch)
+        return transport._json("PATCH", f"/pages/{page_id}/canvas{_rev_suffix(base_rev)}", patch)
 
     def arrange(
         box: dict[str, int],
@@ -1093,7 +1091,7 @@ def build_server() -> Any:
         the box edge, "cols" forces a grid column count (default ~sqrt). Returns
         {boxes:[{x,y,w,h}, ...]}; spread them across your elements' geometry (bake
         them in as normal elements — they stay individually editable)."""
-        return _json(
+        return transport._json(
             "POST",
             "/layout",
             {"box": box, "count": count, "layout": layout, "gap": gap, "pad": pad, "cols": cols},
@@ -1105,7 +1103,7 @@ def build_server() -> Any:
         max_width?}. Returns {items:[{text,width,height,fits}]} where "fits" is whether
         the text is within max_width. Font names come from
         list_widgets(section="appearance").fonts."""
-        return _json("POST", "/measure-text", {"items": items})
+        return transport._json("POST", "/measure-text", {"items": items})
 
     def render_report(
         page_id: str, view: str = "", fields: str = "", debug: bool = False, fresh: bool = False
@@ -1167,7 +1165,7 @@ def build_server() -> Any:
         if fresh:
             params.append("fresh=1")
         suffix = ("?" + "&".join(params)) if params else ""
-        return _json("GET", f"/pages/{page_id}/render_report{suffix}")
+        return transport._json("GET", f"/pages/{page_id}/render_report{suffix}")
 
     def describe_actions() -> Any:
         """The authoritative touch-action vocabulary for canvas elements, so you don't
@@ -1177,7 +1175,7 @@ def build_server() -> Any:
         variation that normalises to it, the slider {value} placeholder, the provenance
         rule (webhook/HA fire only from config, not raw markup), and how to verify wiring.
         Element-level actions are NOT part of get_widget_options (that's cell data)."""
-        return _json("GET", "/actions/describe")
+        return transport._json("GET", "/actions/describe")
 
     def render_preview(page_id: str, fresh: bool = False) -> Any:
         """Render the canvas to a PNG at its authored size and return the image, so you
@@ -1187,7 +1185,7 @@ def build_server() -> Any:
         fresh=True re-fetches widget data (bypasses the last-good fallback and widget
         caches) -- use it while debugging so a stale cached result can't mislead you."""
         suffix = "?fresh=1" if fresh else ""
-        status, raw, ctype = _request("GET", f"/pages/{page_id}/preview.png{suffix}")
+        status, raw, ctype = transport._request("GET", f"/pages/{page_id}/preview.png{suffix}")
         if status >= 400 or not ctype.startswith("image/"):
             raise RuntimeError(
                 f"preview failed (HTTP {status}): {raw.decode('utf-8', 'replace')[:300]}"
@@ -1203,7 +1201,7 @@ def build_server() -> Any:
         each delivery entry says whether that device shows it now (mode "live")
         or only at its next check-in (a sleeping frame: mode "queued", with
         expected_at and a plain-words text to relay to the user)."""
-        return _json("POST", f"/pages/{page_id}/push", {"device_ids": device_ids})
+        return transport._json("POST", f"/pages/{page_id}/push", {"device_ids": device_ids})
 
     def bind_devices(page_id: str, device_ids: list[str]) -> Any:
         """Persistently bind a canvas to a set of devices (replaces the set; []
@@ -1213,7 +1211,7 @@ def build_server() -> Any:
         push_to_device (a one-off fan-out), it doesn't render. Ids not matching a
         registered device (list_devices) are dropped and returned under "unknown".
         Returns {bound, unknown}."""
-        return _json("POST", f"/pages/{page_id}/devices", {"device_ids": device_ids})
+        return transport._json("POST", f"/pages/{page_id}/devices", {"device_ids": device_ids})
 
     # -- rotations / schedules / decks -------------------------------------
 
@@ -1221,23 +1219,23 @@ def build_server() -> Any:
         """List rotations: ordered page cycles that advance on a wall-clock
         anchor (and via prev/next buttons). Each has steps [{page_id,
         dwell_minutes}] and device_ids."""
-        return _json("GET", "/rotations")
+        return transport._json("GET", "/rotations")
 
     def create_rotation(rotation: dict[str, Any]) -> Any:
         """Create or replace a rotation. 'rotation' is a full object:
         {id, name, device_ids, steps:[{page_id, dwell_minutes}], anchor?
         ("HH:MM"), days_of_week?}. Bind the step pages to the devices first
         (bind_devices). Returns {ok, id}, or 422 with "details" on a bad shape."""
-        return _json("POST", "/rotations", rotation)
+        return transport._json("POST", "/rotations", rotation)
 
     def delete_rotation(rotation_id: str) -> Any:
         """Delete a rotation by id."""
-        return _json("DELETE", f"/rotations/{rotation_id}")
+        return transport._json("DELETE", f"/rotations/{rotation_id}")
 
     def list_schedules() -> Any:
         """List schedules: time-driven pushes of a page to its devices (interval
         or daily, with day-of-week + time-window filters)."""
-        return _json("GET", "/schedules")
+        return transport._json("GET", "/schedules")
 
     def create_schedule(schedule: dict[str, Any]) -> Any:
         """Create or replace a schedule. 'schedule' is a full object:
@@ -1249,24 +1247,24 @@ def build_server() -> Any:
         422s. A daily schedule's 'fires_at' is a FULL datetime, not "HH:MM":
         only the time-of-day is used, so the date is a placeholder and
         "2000-01-01T06:00:00" is the conventional way to write 6am."""
-        return _json("POST", "/schedules", schedule)
+        return transport._json("POST", "/schedules", schedule)
 
     def delete_schedule(schedule_id: str) -> Any:
         """Delete a schedule by id."""
-        return _json("DELETE", f"/schedules/{schedule_id}")
+        return transport._json("DELETE", f"/schedules/{schedule_id}")
 
     def list_decks() -> Any:
         """List decks: groups of pages kept pre-rendered per device so a button
         press or touch that moves between them is instant. Each page links to
         others by a button name or a touch zone."""
-        return _json("GET", "/decks")
+        return transport._json("GET", "/decks")
 
     def suggest_decks() -> Any:
         """Suggest decks derived from the page:<id> tap/swipe links you set on
         page elements (on_tap / on_swipe): connected clusters of linked pages,
         each a ready-to-create Deck with its graph + touch zones filled in. Use
         this after wiring inter-page navigation to offer the user a deck."""
-        return _json("GET", "/decks/suggest")
+        return transport._json("GET", "/decks/suggest")
 
     def native_scene_guide() -> Any:
         """The scene format of a NATIVE SCREEN (experimental): a touch screen that
@@ -1274,7 +1272,7 @@ def build_server() -> Any:
         rendered dashboard. Read this before get_native_scene / set_native_scene: it
         lists the layout nodes, the parts a card is composed from, the whole cards,
         and how values, Home Assistant sources and actions are named."""
-        return _json("GET", "/native/guide")
+        return transport._json("GET", "/native/guide")
 
     def get_native_scene(device_id: str, panel: str = "", save_path: str = "") -> Any:
         """Read a device's native scene. Returns {scene, enabled, firmware, panel,
@@ -1293,7 +1291,7 @@ def build_server() -> Any:
         path = f"/native/{urllib.parse.quote(device_id, safe='')}/scene"
         if panel:
             path += "?panel=" + urllib.parse.quote(panel, safe="")
-        got = _json("GET", path)
+        got = transport._json("GET", path)
         if save_path and isinstance(got, dict) and isinstance(got.get("scene"), dict):
             target = Path(save_path).expanduser()
             text = json.dumps(got.pop("scene"), ensure_ascii=False, indent=2)
@@ -1353,7 +1351,9 @@ def build_server() -> Any:
             body["new_panel"] = new_panel
         elif panel:
             body["panel"] = panel
-        return _json("PUT", f"/native/{urllib.parse.quote(device_id, safe='')}/scene", body)
+        return transport._json(
+            "PUT", f"/native/{urllib.parse.quote(device_id, safe='')}/scene", body
+        )
 
     def say(text: str, asked: str = "") -> Any:
         """Keep a line in the log on Tesserae's Agent page. The server never sees your conversation with
@@ -1367,7 +1367,7 @@ def build_server() -> Any:
         body: dict[str, Any] = {"text": text}
         if asked:
             body["asked"] = asked
-        return _json("POST", "/say", body)
+        return transport._json("POST", "/say", body)
 
     def patch_native_scene(
         device_id: str,
@@ -1403,7 +1403,9 @@ def build_server() -> Any:
             body["panel"] = panel
         if enabled is not None:
             body["enabled"] = enabled
-        return _json("PATCH", f"/native/{urllib.parse.quote(device_id, safe='')}/scene", body)
+        return transport._json(
+            "PATCH", f"/native/{urllib.parse.quote(device_id, safe='')}/scene", body
+        )
 
     def render_native_preview(
         device_id: str,
@@ -1459,7 +1461,7 @@ def build_server() -> Any:
             body["animated"] = True
         if not mark:
             body["mark"] = False
-        status, raw, headers = _open(
+        status, raw, headers = transport._open(
             "POST", f"/native/{urllib.parse.quote(device_id, safe='')}/preview.png", body
         )
         ctype = headers.get("Content-Type", "") or ""
@@ -1484,22 +1486,13 @@ def build_server() -> Any:
         navigation on-device, so a plain {id, name, device_ids, pages:[{page_id}]}
         deck navigates out of the box. Returns {ok, id, links_derived}, or 422
         on a bad shape."""
-        return _json("POST", "/decks", deck)
+        return transport._json("POST", "/decks", deck)
 
     def delete_deck(deck_id: str) -> Any:
         """Delete a deck by id."""
-        return _json("DELETE", f"/decks/{deck_id}")
+        return transport._json("DELETE", f"/decks/{deck_id}")
 
-    # Prefer the running server's docs (so a Tesserae-side copy change needs no
-    # bridge republish); fall back to the embedded copy per key when it's
-    # unreachable, agent access is switched off, or the server predates the endpoint.
-    docs = _fetch_docs()
-    instructions = docs.get("instructions") or _INSTRUCTIONS
-    doc_shape = docs.get("doc_shape") or _DOC_SHAPE
-    tool_docs = docs.get("tool_docs") or {}
-
-    mcp = FastMCP("tesserae", instructions=instructions + _upgrade_note(docs.get("bridge")))
-    for fn in (
+    return (
         list_widgets,
         add_font,
         list_fonts,
@@ -1545,7 +1538,27 @@ def build_server() -> Any:
         patch_native_scene,
         render_native_preview,
         say,
-    ):
+    )
+
+
+def build_server() -> Any:
+    """Construct the FastMCP server with all tools registered.
+
+    Tools are registered via ``add_tool`` (not the ``@tool`` decorator) so the
+    optional, untyped ``mcp`` SDK doesn't strip the type info off our functions.
+    """
+    from mcp.server.fastmcp import FastMCP, Image
+
+    # Prefer the running server's docs (so a Tesserae-side copy change needs no
+    # bridge republish); fall back to the embedded copy per key when it's
+    # unreachable, agent access is switched off, or the server predates the endpoint.
+    docs = _fetch_docs()
+    instructions = docs.get("instructions") or _INSTRUCTIONS
+    doc_shape = docs.get("doc_shape") or _DOC_SHAPE
+    tool_docs = docs.get("tool_docs") or {}
+
+    mcp = FastMCP("tesserae", instructions=instructions + _upgrade_note(docs.get("bridge")))
+    for fn in tool_functions(sys.modules[__name__], Image):
         # The server's copy wins when it has one, so a description fix reaches an
         # installed bridge the same way an instructions fix already does; this
         # function's own docstring is the offline fallback. The two document-writing

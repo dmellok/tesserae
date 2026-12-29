@@ -1,0 +1,206 @@
+"""Use real MCP handlers and isolated state. Stub only the remote AI and renderer."""
+
+import io
+import json
+from unittest.mock import Mock
+
+import pytest
+from PIL import Image
+
+from app import ada, mcp_api, mcp_docs, mcp_tokens, tess_tools
+from app.main import REPO_ROOT, create_app
+
+ACCESS = "/agent/ada/access"
+CHAT = "/agent/ada/chat"
+STEP = "/agent/ada/step"
+OPTIONS = "/agent/ada/options"
+TOGGLE = "/agent/ada/toggle"
+
+
+@pytest.fixture
+def app(tmp_path):
+    app = create_app(testing=True, data_root=tmp_path, plugins_dir=REPO_ROOT / "plugins")
+    app.config["SETTINGS_STORE"].patch_section("experiments", {"mcp": True})
+    return app
+
+
+def connect(app, provider="openai"):
+    client = app.test_client()
+    client.post(TOGGLE, data={"enabled": "1"})
+    resp = client.post(ACCESS, json={"provider": provider, "token_id": "new"})
+    assert resp.status_code == 200 and resp.json["active"]
+    return client
+
+
+def function(tool_name, **args):
+    return {
+        "output": [
+            {
+                "type": "function_call",
+                "call_id": "abc",
+                "name": tool_name,
+                "arguments": json.dumps(args),
+            }
+        ]
+    }
+
+
+def propose(client, provider="openai"):
+    return client.post(CHAT, json={"tools": True, "provider": provider, "prompt": "Edit my canvas"})
+
+
+def step(client, prev, action):
+    return client.post(STEP, json={"ticket": prev.json["ticket"], "action": action})
+
+
+def test_all_tools_use_the_same_registry_with_no_server_file_arguments():
+    assert tess_tools.registry().keys() == mcp_docs.TOOL_DOCS.keys()
+    assert len(tess_tools.registry()) == 45
+    for tool in tess_tools.registry().values():
+        assert not set(tool.args.model_fields).intersection(("scene_path", "save_path"))
+
+
+def test_openai_reads_edits_and_verifies_actual_canvas(app, monkeypatch):
+    client = connect(app)
+    store = app.config["SETTINGS_STORE"]
+    token = mcp_tokens.list_tokens(store)[0]
+    assert token.token.encode() not in client.get(OPTIONS).data
+    pid = client.post("/api/mcp/pages", json={"name": "Kitchen", "w": 800}).json["id"]
+    ai = Mock(
+        side_effect=[
+            function("get_canvas", page_id=pid),
+            function("patch_canvas", page_id=pid, patch={"w": 610}),
+            function("get_canvas", page_id=pid),
+            {
+                "output": [
+                    {
+                        "type": "message",
+                        "content": [{"type": "output_text", "text": "Kitchen is 610 pixels wide."}],
+                    }
+                ]
+            },
+        ]
+    )
+    monkeypatch.setattr(ada, "openai_request", ai)
+    read = propose(client)
+    assert read.status_code == 200 and not read.json["review"]
+    assert {t["name"] for t in ai.call_args.args[0]["tools"]} == set(mcp_docs.TOOL_DOCS)
+    done = step(client, read, "read")
+    assert done.json["completed"] == "get_canvas" and not done.json["failed"]
+    edit = step(client, done, "next")
+    assert edit.json["review"] and edit.json["arguments"]["patch"] == {"w": 610}
+    assert client.get(f"/api/mcp/pages/{pid}/canvas").json["w"] == 800
+    assert (
+        client.post(
+            STEP, json={"ticket": edit.json["ticket"], "action": "approve", "args": {}}
+        ).status_code
+        == 400
+    )
+    approved = step(client, edit, "approve")
+    assert not approved.json["failed"]
+    assert step(client, edit, "approve").status_code == 422
+    verify = step(client, approved, "next")
+    finished = step(client, step(client, verify, "read"), "next")
+    assert "610" in finished.json["message"]
+    sent = ai.call_args.args[0]["input"]
+    assert json.loads(sent[-1]["output"])["w"] == 610
+    assert token.token not in json.dumps(sent)
+    assert mcp_tokens.get_token(store, token.id).last_used_at > 0
+
+
+@pytest.mark.parametrize(
+    "scenario", ["cancel", "auto", "other", "disabled", "revoked", "rotated", "expired", "logout"]
+)
+def test_pending_writes_cannot_be_forged_or_replayed(app, monkeypatch, scenario):
+    client = connect(app)
+    ai = Mock(return_value=function("create_canvas_page", name="Do not create"))
+    monkeypatch.setattr(ada, "openai_request", ai)
+    edit = propose(client)
+    store = app.config["SETTINGS_STORE"]
+    token = mcp_tokens.list_tokens(store)[0]
+    if scenario == "cancel":
+        assert step(client, edit, "cancel").json["cancelled"]
+    elif scenario == "auto":
+        assert step(client, edit, "read").status_code == 422
+    elif scenario == "other":
+        client = connect(app)
+    elif scenario == "disabled":
+        store.patch_section("experiments", {"mcp": False})
+    elif scenario == "revoked":
+        mcp_tokens.revoke_token(store, token.id)
+    elif scenario == "rotated":
+        mcp_tokens.replace_token(store, token.id)
+    elif scenario == "expired":
+        app.extensions["tess_runs"][edit.json["ticket"]].expires = 0
+    elif scenario == "logout":
+        client.post(TOGGLE, data={"enabled": "0"})
+        client.post(TOGGLE, data={"enabled": "1"})
+    assert step(client, edit, "approve").status_code == 422
+    assert not app.config["PAGE_STORE"].list()
+    ai.assert_called_once()
+
+
+def test_mcp_is_opt_in_and_scoped_to_chat_and_provider(app, monkeypatch):
+    client = app.test_client()
+    ai = Mock(side_effect=AssertionError("no provider call expected"))
+    monkeypatch.setattr(ada, "openai_request", ai)
+    assert client.post(ACCESS, json={"token_id": "new", "provider": "openai"}).status_code == 403
+    assert client.post(STEP, json={}).status_code == 403
+    client.post(TOGGLE, data={"enabled": "1"})
+    assert propose(client).status_code == 422
+    assert client.post(ACCESS, json={"provider": "anthropic", "token_id": "new"}).status_code == 200
+    assert propose(client).status_code == 422
+    app.config["SETTINGS_STORE"].patch_section("experiments", {"mcp": False})
+    assert client.post(ACCESS, json={"token_id": "new", "provider": "openai"}).status_code == 422
+    assert propose(client, "anthropic").status_code == 422
+
+
+@pytest.mark.parametrize(
+    ("name", "args"),
+    [
+        ("create_canvas_page", {"name": "x", "unexpected": True}),
+        ("get_native_scene", {"device_id": "x", "save_path": "x"}),
+        ("set_native_scene", {"device_id": "x", "scene_path": "x"}),
+        ("get_canvas", {"page_id": "x/../other"}),
+        ("unknown", {}),
+    ],
+)
+def test_tool_input_is_validated_before_review(app, monkeypatch, name, args):
+    client = connect(app)
+    monkeypatch.setattr(ada, "openai_request", Mock(return_value=function(name, **args)))
+    assert propose(client).status_code == 422
+
+
+def test_anthropic_sees_the_rendered_png(app, monkeypatch):
+    client = connect(app, "anthropic")
+    pid = client.post("/api/mcp/pages", json={"name": "Test"}).json["id"]
+    png = io.BytesIO()
+    Image.new("RGB", (20, 10), "red").save(png, "PNG")
+    monkeypatch.setattr(mcp_api, "_render_png", Mock(return_value=png.getvalue()))
+    monkeypatch.setattr(ada, "saved_key", lambda name: "fixture")
+    ai = Mock(
+        side_effect=[
+            {
+                "stop_reason": "tool_use",
+                "content": [
+                    {
+                        "type": "tool_use",
+                        "name": "render_preview",
+                        "id": "call1",
+                        "input": {"page_id": pid},
+                    }
+                ],
+            },
+            {"stop_reason": "end_turn", "content": [{"type": "text", "text": "Red."}]},
+        ]
+    )
+    monkeypatch.setattr(ada, "_anthropic_request", ai)
+    read = propose(client, "anthropic")
+    result = step(client, read, "read")
+    assert result.json["preview"].startswith("data:image/png;base64,")
+    assert step(client, result, "next").json["message"] == "Red."
+    payload = ai.call_args.args[1]
+    assert len(payload["tools"]) == 45
+    assert (
+        payload["messages"][-1]["content"][0]["content"][1]["source"]["media_type"] == "image/png"
+    )

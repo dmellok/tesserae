@@ -38,7 +38,9 @@
     busy = false,
     options,
     tasks;
+  let model = read("openai-model");
   const direct = () => provider === "openai" || provider === "anthropic";
+  const toolsOn = () => direct() && options?.mcp?.provider === provider && !!options.mcp.active;
   const keyState = () => (provider === "anthropic" ? options?.anthropic : options);
   const needsSetup = () =>
     provider === "ha" || (direct() && !keyState()?.saved && !keyState()?.shared);
@@ -204,7 +206,15 @@
       box.querySelector("[data-tess-cat-toggle]").setAttribute("aria-checked", String(on));
   }
   function updateSource() {
-    el("source").textContent = source();
+    el("source").textContent = source() + (toolsOn() ? " · MCP" : "");
+    if (toolsOn()) {
+      input.placeholder = "Ask Tess about your displays…";
+      el("disclosure").textContent = "Tool results go to " + source() + ". Changes need approval.";
+      el("greeting").textContent = "Hi, I’m Tess. What should we work on?";
+      return;
+    }
+    input.placeholder = "Describe your dashboard…";
+    el("greeting").textContent = "Hi, I’m Tess. What would you like on your dashboard?";
     el("disclosure").textContent =
       provider === "local"
         ? "Local commands · Chat clears when you leave this page."
@@ -232,6 +242,14 @@
   }
   const mode = () => (provider.startsWith("ai_task.") ? "ha" : provider);
   function reflect() {
+    updateSource();
+    const suggestions = root.querySelectorAll("[data-suggest]");
+    const prompts = toolsOn()
+      ? ["List my displays", "Show my canvas dashboards"]
+      : ["Weather, clock and agenda", "Show my week and tasks"];
+    prompts.forEach((prompt, index) => {
+      suggestions[index].lastChild.textContent = prompt;
+    });
     for (const box of settings) {
       const get = (k) => box.querySelector("[data-" + k + "]");
       get("provider").value = mode();
@@ -242,20 +260,55 @@
             " receives your messages, recent replies, widget names, display size and draft. Charges may apply. Switching providers clears this chat.";
       get("api").hidden = !direct();
       get("ha").hidden = mode() !== "ha";
+      const openai = provider === "openai";
+      get("openai").hidden = !openai;
+      if (openai && options) {
+        const select = get("openai-model");
+        if (!select.options.length) {
+          for (const [id, label] of Object.entries(options.models))
+            select.add(new Option(label, id));
+        }
+        if (!Object.hasOwn(options.models, model)) model = options.model;
+        select.value = model;
+      }
       if (direct()) {
         const state = keyState();
         const form = get("key-form");
         form.elements.provider.value = provider;
+        form.querySelector("button").textContent = openai
+          ? "Test chat and save"
+          : "Verify and save";
+        get("test-chat").hidden = !openai || !(state?.saved || state?.shared);
         get("key-label").textContent = source() + " API key";
         form.elements.key.placeholder = provider === "anthropic" ? "sk-ant-…" : "sk-…";
         get("key-status").textContent = state?.saved
           ? "Using the saved " + source() + " chat key."
           : state?.shared
-            ? "Using the server’s existing OpenAI key. Add a separate key below if you prefer."
+            ? "Using the server’s existing OpenAI key."
             : (provider === "anthropic" ? "Claude Haiku 5.5. " : "") +
               "Other admins on this server can use the saved chat key.";
         get("remove-key").hidden = !state?.saved;
-        form.hidden = !!state?.saved;
+        const separate = get("separate-key");
+        separate.hidden = !state?.shared || !!state?.saved;
+        if (separate.hidden) separate.setAttribute("aria-expanded", "false");
+        form.hidden =
+          !!state?.saved || (!separate.hidden && separate.getAttribute("aria-expanded") !== "true");
+        const mcp = options?.mcp;
+        get("tool-settings").hidden = !mcp || !(state?.saved || state?.shared);
+        if (mcp) {
+          const picker = get("tool-token");
+          picker.replaceChildren(new Option("Off · Drafts only", ""));
+          for (const [id, name] of Object.entries(mcp.tokens || {}))
+            picker.add(new Option("Use " + name, id));
+          picker.add(new Option("Create a token for Tess", "new"));
+          picker.value = toolsOn() ? mcp.active : "";
+          picker.disabled = !mcp.enabled;
+          get("tool-help").textContent = mcp.enabled
+            ? "Use a token to let " +
+              source() +
+              " read your dashboards, displays, live data and previews. You review changes before they run. Tool calls may increase API costs. Switching access clears this chat."
+            : "Enable MCP in Settings → System to use tools.";
+        }
       }
       if (tasks) {
         const select = get("task");
@@ -268,12 +321,18 @@
       }
     }
   }
+  let settingsRevision = 0;
   async function load(box) {
+    const revision = ++settingsRevision;
     const status = box.querySelector("[data-settings-status]");
     status.textContent = "";
     reflect();
     try {
-      if (direct()) options = await request("options");
+      if (direct()) {
+        const fresh = await request("options");
+        if (revision !== settingsRevision) return;
+        options = fresh;
+      }
       if (mode() === "ha") tasks = (await request("tasks")).tasks;
       reflect();
     } catch (e) {
@@ -299,17 +358,55 @@
       });
       load(box);
     };
+    get("separate-key").onclick = (event) => {
+      const button = event.currentTarget;
+      const expanded = button.getAttribute("aria-expanded") !== "true";
+      button.setAttribute("aria-expanded", String(expanded));
+      const form = get("key-form");
+      form.hidden = !expanded;
+      if (expanded) form.elements.key.focus();
+      else form.reset();
+    };
+    get("tool-token").onchange = async (event) => {
+      const status = get("settings-status");
+      const token_id = event.target.value;
+      for (const item of settings) item.inert = true;
+      try {
+        settingsRevision++;
+        const access = await request("access", { provider, token_id });
+        options.mcp = access;
+        clear();
+        status.textContent = toolsOn() ? "MCP tools enabled for this session." : "MCP tools off.";
+      } catch (error) {
+        status.textContent = error.message;
+      } finally {
+        reflect();
+        for (const item of settings) item.inert = false;
+      }
+    };
+    get("openai-model").onchange = (event) => {
+      model = event.target.value;
+      write("openai-model", model);
+      for (const item of settings) item.querySelector("[data-settings-status]").textContent = "";
+      reflect();
+    };
     get("task").onchange = (e) => {
       selectProvider(e.target.value || "ha");
       reflect();
     };
-    async function saveKey(key) {
+    async function updateKey(key) {
       const status = get("settings-status");
-      status.textContent = key ? "Verifying key…" : "Removing key…";
+      const test = provider === "openai" && key !== "";
+      status.textContent = test ? "Testing OpenAI chat…" : key ? "Verifying key…" : "Removing key…";
       for (const item of settings) item.inert = true;
       try {
-        options = await request("options", { key, provider });
-        status.textContent = key ? "Key verified and saved." : "Chat key removed.";
+        settingsRevision++;
+        options = await request("options", { key, provider, ...(test ? { test, model } : {}) });
+        status.textContent = test
+          ? "Tess received a reply from " + options.models[model] + "." + (key ? " Key saved." : "")
+          : key
+            ? "Key verified and saved."
+            : "Chat key removed.";
         reflect();
       } catch (error) {
         status.textContent = error.message;
@@ -321,9 +418,10 @@
     get("key-form").onsubmit = (e) => {
       e.preventDefault();
       const key = e.target.elements.key.value.trim();
-      if (key) saveKey(key);
+      if (key) updateKey(key);
     };
-    get("remove-key").onclick = () => saveKey("");
+    get("test-chat").onclick = () => updateKey();
+    get("remove-key").onclick = () => updateKey("");
     if (!panel.contains(box)) load(box);
   }
   document
@@ -417,20 +515,105 @@
     log.append(p);
     while (log.children.length > 32) log.firstChild.remove();
   }
+  const readable = (name) =>
+    name.replaceAll("_", " ").replace(/^./, (first) => first.toUpperCase());
+  function review(step) {
+    const consequences = {
+      create_canvas_page: "Create a new canvas dashboard on this server.",
+      push_to_device: "Send this dashboard to the listed displays now.",
+      bind_devices: "Replace the dashboard’s display assignments.",
+      delete_canvas_page: "Delete this dashboard. This can also affect its lineups.",
+      set_canvas: "Replace the canvas contents with the document below.",
+      set_canvas_background: "Generate a new background. Image generation charges may apply.",
+      add_font: "Download and store this font on the server.",
+      set_native_scene: "Save the scene and update the connected display.",
+      patch_native_scene: "Save these changes and update the connected display.",
+      say: "Post this message to the shared Agent activity log.",
+    };
+    el("operation").textContent = readable(step.tool);
+    el("impact").textContent =
+      consequences[step.tool] || "Review the proposed action and its target.";
+    el("args").textContent = JSON.stringify(step.arguments, null, 2);
+    el("args").scrollTop = 0;
+    el("review").hidden = false;
+    el("stop").hidden = true;
+    pending(true, "Tess needs your approval.", "curious");
+    el("deny").focus({ preventScroll: true });
+    return new Promise((resolve) => {
+      const decide = (action) => {
+        el("review").hidden = true;
+        el("approve").onclick = el("deny").onclick = null;
+        resolve(action);
+      };
+      el("approve").onclick = () => decide("approve");
+      el("deny").onclick = () => decide("cancel");
+    });
+  }
+
+  async function runTools(step) {
+    let stopped = false;
+    el("stop").onclick = () => {
+      stopped = true;
+      el("stop").hidden = true;
+    };
+    try {
+      while (step.ticket) {
+        let action = "next";
+        if (step.completed) {
+          line(
+            "step",
+            readable(step.completed) + (step.failed ? " · reported an issue" : " · done")
+          );
+          if (step.preview) {
+            const preview = new Image();
+            preview.alt = "Tesserae render preview";
+            preview.src = step.preview;
+            preview.onload = () => {
+              thread.scrollTop = thread.scrollHeight;
+            };
+            log.append(preview);
+          }
+        } else if (step.tool && !stopped) {
+          action = step.review ? await review(step) : "read";
+        }
+        if (stopped) action = "cancel";
+        el("stop").hidden = action === "cancel";
+        pending(
+          true,
+          action === "cancel"
+            ? "Stopping…"
+            : step.tool
+              ? readable(step.tool) + "…"
+              : "Tess is thinking…"
+        );
+        step = await request("step", { ticket: step.ticket, action });
+      }
+      return step;
+    } finally {
+      el("stop").hidden = true;
+      el("stop").onclick = null;
+    }
+  }
   async function send(prompt) {
     if (!prompt || busy) return;
     if (needsSetup()) {
       configure(true);
       return;
     }
-    const params = { prompt, provider, history, draft: spec?.draft };
+    const params = { prompt, provider, history, draft: spec?.draft, tools: toolsOn() };
+    if (provider === "openai") params.model = model;
     input.value = "";
     el("intro").hidden = true;
     line("user", prompt);
     pending(true, "Tess is thinking…");
     let status = "";
+    let failed = false;
     try {
-      const data = await request("chat", params);
+      const data = await runTools(await request("chat", params));
+      if (data.cancelled) {
+        status = data.message;
+        return;
+      }
       if (data.spec) {
         const preview = await request("preview", data.spec);
         spec = data.spec;
@@ -440,17 +623,21 @@
         el("edit").hidden = true;
         fit();
       }
-      history = [
-        ...history,
-        { role: "user", text: prompt },
-        { role: "assistant", text: data.message },
-      ].slice(-8);
+      if (data.local && provider !== "local") {
+        status = "Answered locally by Tess.";
+      } else
+        history = [
+          ...history,
+          { role: "user", text: prompt },
+          { role: "assistant", text: data.message },
+        ].slice(-8);
       line("assistant", data.message);
     } catch (error) {
+      failed = true;
       status = error.message;
-      if (!input.value) input.value = prompt;
+      if (!params.tools && !input.value) input.value = prompt;
     } finally {
-      pending(false, status, status ? "sad" : "happy");
+      pending(false, status, failed ? "sad" : "happy");
     }
   }
   el("compose").onsubmit = (e) => {

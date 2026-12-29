@@ -51,6 +51,8 @@ from app import (
     mcp_bridge,
     mcp_tokens,
     sketch,
+    tess_agent,
+    tess_tools,
 )
 from app.state.settings_store import SettingsStore
 
@@ -456,6 +458,7 @@ def chat_toggle() -> Response:
             "tesserae_chat", "1", max_age=365 * 86400, path=path, httponly=True, samesite="Lax"
         )
     else:
+        session.pop(tess_tools.GRANT, None)
         response.delete_cookie("tesserae_chat", path=path)
     return response
 
@@ -464,7 +467,13 @@ def chat_toggle() -> Response:
 def chat_gate() -> Response | None:
     if (
         request.endpoint
-        in {"agent_page.ada_options", "agent_page.ada_tasks", "agent_page.ada_chat"}
+        in {
+            "agent_page.ada_options",
+            "agent_page.ada_tasks",
+            "agent_page.ada_chat",
+            "agent_page.ada_access",
+            "agent_page.ada_step",
+        }
         and request.cookies.get("tesserae_chat") != "1"
     ):
         return current_app.make_response(
@@ -477,13 +486,56 @@ def chat_gate() -> Response | None:
 def ada_options() -> Response:
     if request.method == "POST":
         body = request.get_json(silent=True)
-        if not isinstance(body, dict) or not isinstance(body.get("key"), str):
+        if not isinstance(body, dict):
             return current_app.make_response((jsonify(error="Check the key."), 400))
+        provider = body.get("provider", "openai")
+        test = body.get("test") is True
+        model = body.get("model", ada.MODEL)
+        if test and (provider != "openai" or not isinstance(model, str)):
+            return current_app.make_response((jsonify(error="Check the OpenAI model."), 400))
         try:
-            ada.save_key(body["key"].strip(), body.get("provider", "openai"))
+            if test and "key" not in body:
+                ada.test_openai(model)
+            elif isinstance(body.get("key"), str) and (not test or body["key"].strip()):
+                ada.save_key(body["key"].strip(), provider, test_model=model if test else None)
+                if session.get(tess_tools.GRANT, {}).get("provider") == provider:
+                    session.pop(tess_tools.GRANT, None)
+            else:
+                return current_app.make_response((jsonify(error="Check the key."), 400))
         except sketch.SketchError as exc:
             return current_app.make_response((jsonify(error=str(exc)), 422))
-    response = jsonify(ada.options())
+    response = jsonify(**ada.options(), mcp=tess_tools.access())
+    response.cache_control.no_store = True
+    return response
+
+
+@bp.post("/ada/access")
+def ada_access() -> Response:
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict) or not isinstance(body.get("token_id"), str):
+        return current_app.make_response((jsonify(error="Choose an MCP token."), 400))
+    try:
+        tess_tools.grant(body.get("provider", ""), body["token_id"])
+    except sketch.SketchError as exc:
+        return current_app.make_response((jsonify(error=str(exc)), 422))
+    response = jsonify(tess_tools.access())
+    response.cache_control.no_store = True
+    return response
+
+
+@bp.post("/ada/step")
+def ada_step() -> Response:
+    body = request.get_json(silent=True)
+    if (
+        not isinstance(body, dict)
+        or set(body) != {"ticket", "action"}
+        or not all(isinstance(v, str) for v in body.values())
+    ):
+        return current_app.make_response((jsonify(error="Invalid tool confirmation."), 400))
+    try:
+        response = jsonify(tess_agent.resume(body["ticket"], body["action"]))
+    except sketch.SketchError as exc:
+        return current_app.make_response((jsonify(error=str(exc)), 422))
     response.cache_control.no_store = True
     return response
 
