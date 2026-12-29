@@ -6,6 +6,10 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+## [0.586.0], 2026-12-30
+
+### Native widgets
+
 - Browse can filter widgets by Native face. The badge also appears on installed
   widgets. If a face needs a newer Tesserae, the detail view explains which
   version it needs and you can still install the web widget.

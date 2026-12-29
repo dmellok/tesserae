@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300" width="480" height="300" role="img" aria-label="A control panel screen drawing a widget's native face">
+  <title>A control panel screen drawing a widget's native face</title>
+  <rect width="480" height="300" fill="#f1ece1"/>
+  <g font-family="Helvetica, Arial, sans-serif" font-weight="700" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="96" y="36" width="288" height="228" rx="20" fill="#101216"/>
+    <rect x="112" y="52" width="256" height="196" rx="8" fill="#16191f"/>
+    <text x="128" y="80" fill="#fffdf8" font-size="12" letter-spacing="2">OVERHEAD</text>
+    <path d="M128 92h224" stroke="#3a3f48" stroke-width="2"/>
+    <path d="M140 138h118c14 0 24 5 30 12h-148z" fill="#fffdf8"/>
+    <path d="M250 138l14-26h12l-6 26z" fill="#00de9d"/>
+    <path d="M186 150l-22 20h16l28-20z" fill="#d9d3c7"/>
+    <text x="296" y="128" fill="#f2b33d" font-size="10" letter-spacing="1.5">CLOSEST</text>
+    <text x="296" y="150" fill="#fffdf8" font-size="16">JST418</text>
+    <path d="M128 182h224" stroke="#3a3f48" stroke-width="2"/>
+    <path d="M136 210h62c8 0 13 3 16 7h-78z" fill="#fffdf8"/>
+    <path d="M192 210l8-14h7l-3 14z" fill="#e2543f"/>
+    <path d="M250 210h62c8 0 13 3 16 7h-78z" fill="#fffdf8"/>
+    <path d="M306 210l8-14h7l-3 14z" fill="#3d7be0"/>
+    <path d="M136 232h46m68 0h46" stroke="#9aa0aa" stroke-width="4"/>
+  </g>
+</svg>
