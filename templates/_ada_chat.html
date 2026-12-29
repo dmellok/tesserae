@@ -18,6 +18,17 @@
       <button type="button" class="ada-action" id="ada-return">Back to chat</button>
     </div>
     <div id="ada-conversation">
+      <div id="ada-approval" hidden>
+        <button type="button" id="ada-auto" role="switch" aria-checked="false" aria-controls="ada-consent" aria-expanded="false">
+          <span><i class="ph ph-lightning" aria-hidden="true"></i>Auto-approve all</span>
+          <span class="tess-switch" aria-hidden="true"></span>
+        </button>
+        <div id="ada-consent" hidden>
+          <p id="ada-warning">Tess can run pending and future MCP actions without asking, including deleting dashboards, sending to displays and incurring charges.</p>
+          <button type="button" class="ada-action" id="ada-allow" aria-describedby="ada-warning">Allow all for this chat</button>
+          <button type="button" id="ada-manual">Keep asking</button>
+        </div>
+      </div>
       <div id="ada-thread">
         <div id="ada-intro">
           <p id="ada-greeting">Hi, I’m Tess. What would you like on your dashboard?</p>

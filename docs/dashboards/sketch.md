@@ -29,7 +29,9 @@ To disable chat in this browser, select **Turn off chat** on the Agent page. To 
 2. Under **MCP tools**, select an existing token or **Create a token for Tess**. Tesserae stores the token on the server. Selecting it enables tools for this provider in this browser session. Changing tool access clears the conversation.
 3. Try “List my displays” or “Find my Kitchen canvas and show me a preview”. You can inspect and edit canvas dashboards, preview native screens, manage schedules and send dashboards to displays.
 
-With tools on, the provider can receive live data, device details, dashboard contents and preview images. Each step may require another API call. Tess runs reads automatically and asks you to review each write, including a send, deletion or paid background generation. **Approve once** applies only to the displayed arguments. Cancelling stops the request and leaves completed steps in place. Requests allow up to 12 tools. Pending steps expire after five minutes.
+With tools on, the provider can receive live data, device details, dashboard contents and preview images. Each step may require another API call. Tess runs reads automatically. By default you review each write, including a send, deletion or paid background generation. **Approve once** applies only to the displayed arguments. Cancelling stops the request and leaves completed steps in place. Requests allow up to 12 tools. Pending steps expire after five minutes.
+
+For hands-free work, turn on **Auto-approve all** at the top of chat and select **Allow all for this chat**. This includes pending and future actions, even deletes, sends and paid actions. The chat log marks automatic approvals. Switch it off to review the next change. An action already running can finish. Starting a new chat, closing the chat window or reloading resets auto-approve.
 
 Choose **Off · Drafts only** to return to the sample dashboard workflow. Revoke a dedicated token on the Agent page when you no longer need it. The external bridge’s local file shortcuts are unavailable in chat. Supply native scenes inline.
 

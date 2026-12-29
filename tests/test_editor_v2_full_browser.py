@@ -1594,3 +1594,91 @@ def test_companion_openai_test_pair_and_mcp_confirmation(server, pw, monkeypatch
         assert "sk-fixture" not in page.evaluate("JSON.stringify(localStorage)")
     finally:
         browser.close()
+
+
+def test_companion_auto_approve_is_scoped_to_one_open_chat(server, pw, monkeypatch):
+    import json
+
+    from playwright.sync_api import expect
+
+    from app import ada, tess_tools
+
+    base, app = server
+    app.config["SETTINGS_STORE"].patch_section("experiments", {"mcp": True})
+    monkeypatch.setattr(ada.openai_images, "resolve_key", lambda: "fake")
+    actions = [
+        ("set_canvas_background", {"page_id": "demo", "prompt": "Mountains"}),
+        ("push_to_device", {"page_id": "demo", "device_ids": ["hall"]}),
+        ("delete_canvas_page", {"page_id": "demo"}),
+        ("delete_canvas_page", {"page_id": "second"}),
+    ]
+    performed = []
+    release = threading.Event()
+
+    def openai(payload, **kwargs):
+        if len(performed) == 3:
+            assert release.wait(12)
+        name, args = actions[len(performed)]
+        return {
+            "output": [
+                {
+                    "type": "function_call",
+                    "call_id": str(len(performed)),
+                    "name": name,
+                    "arguments": json.dumps(args),
+                }
+            ]
+        }
+
+    def fake_tool(name, args):
+        performed.append((name, args))
+        return '{"ok":true}', ""
+
+    monkeypatch.setattr(ada, "openai_request", openai)
+    monkeypatch.setattr(tess_tools, "run", fake_tool)
+    browser = pw.chromium.launch(executable_path=_EXE) if _EXE else pw.chromium.launch()
+    try:
+        page = browser.new_page(viewport={"width": 375, "height": 750})
+        page.set_default_timeout(7000)
+        page.goto(base + "/onboarding/agent")
+        page.locator("[data-chat-toggle] button").click()
+        page.locator(".wizard [data-provider]").select_option("openai")
+        page.locator(".wizard [data-tool-token]").select_option("new")
+        expect(page.locator(".wizard [data-settings-status]")).to_contain_text("MCP tools enabled")
+        page.locator(".wizard [data-ada-open]").click()
+        switch = page.locator("#ada-auto")
+        expect(switch).to_have_attribute("aria-checked", "false")
+        page.locator("#ada-input").fill("Test the background, send and delete tools")
+        page.locator("#ada-input").press("Enter")
+        expect(page.locator("#ada-review")).to_be_visible()
+        switch.click()
+        expect(page.locator("#ada-warning")).to_contain_text("incurring charges")
+        page.locator("#ada-manual").click()
+        assert not performed
+        switch.click()
+        page.locator("#ada-allow").click()
+        expect(switch).to_have_attribute("aria-checked", "true")
+        expect(page.locator(".ada-step").filter(has_text="auto-approved")).to_have_count(3)
+        assert performed == actions[:3]
+        switch.click()
+        release.set()
+        expect(page.locator("#ada-args")).to_contain_text("second")
+        page.locator("#ada-deny").click()
+        expect(page.locator("#ada-new")).to_be_enabled()
+        assert performed == actions[:3]
+        for reset in ("new", "close", "reload"):
+            switch.click()
+            page.locator("#ada-allow").click()
+            expect(switch).to_have_attribute("aria-checked", "true")
+            if reset == "reload":
+                page.reload()
+                expect(page.locator("#ada-source")).to_have_text("OpenAI · MCP")
+                page.locator("#ada-launch").click()
+            else:
+                page.locator("#ada-" + reset).click()
+                if reset == "close":
+                    page.locator("#ada-launch").click()
+            expect(switch).to_have_attribute("aria-checked", "false")
+    finally:
+        release.set()
+        browser.close()
