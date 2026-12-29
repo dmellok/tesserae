@@ -257,6 +257,9 @@ def step(step: str) -> Response | str:
     elif step == "device":
         app_section = _settings().get_section("app")
         ctx["default_transport"] = str(app_section.get("default_transport") or "rest")
+        if request.args.get("usb") == "1":
+            ctx.update(usb_pairing=True, bridge_warning=docker_bridge_ip_warning())
+            return render_template("onboarding.html", **ctx)
         # When the user picked REST on the previous step, offer to
         # issue a pairing code right here so a freshly-flashed firmware
         # can register against this server without the user backtracking

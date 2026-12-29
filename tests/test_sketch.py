@@ -252,3 +252,71 @@ def test_chat_key_stays_server_side_and_no_provider_replay(app, monkeypatch):
     assert b"private upstream" not in c.post(CHAT, json=args).data
     assert not c.post(OPTIONS, json={"key": ""}).json["saved"]
     assert c.post(CHAT, json=args).status_code == 422
+
+
+def test_anthropic_chat_uses_its_own_verified_secret_and_checks_drafts(app, monkeypatch):
+    import io
+    import json
+
+    from app import ada
+
+    c = app.test_client()
+    c.post("/agent/ada/toggle", data={"enabled": "1"})
+    monkeypatch.setattr(ada.openai_images, "check_key", lambda key: (True, ""))
+    monkeypatch.setattr(ada.openai_images, "resolve_key", lambda: "shared-openai-key")
+    assert c.post(OPTIONS, json={"key": "openai-only"}).json["saved"]
+    call = Mock()
+    monkeypatch.setattr(ada.urllib.request, "urlopen", call)
+    args = {"provider": "anthropic", "prompt": "Design a clock"}
+    assert c.post(CHAT, json=args).status_code == 422
+    key = "sk-ant-test-key"
+    assert c.post(OPTIONS, json={"provider": "openai", "key": key}).status_code == 422
+    assert c.post(OPTIONS, json={"provider": "anthropic", "key": "sk-proj-test"}).status_code == 422
+    assert c.post(OPTIONS, json={"provider": [], "key": ""}).status_code == 422
+    call.assert_not_called()
+    call.return_value = io.BytesIO(json.dumps({"id": ada.ANTHROPIC_MODEL}).encode())
+    saved = c.post(OPTIONS, json={"provider": "anthropic", "key": key})
+    assert saved.json["anthropic"]["saved"] and saved.json["saved"]
+    assert saved.cache_control.no_store
+    assert key.encode() not in saved.data + c.get("/onboarding/agent").data
+    request = call.call_args.args[0]
+    assert request.full_url == "https://api.anthropic.com/v1/models/" + ada.ANTHROPIC_MODEL
+    assert request.get_method() == "GET" and request.data is None
+    assert request.get_header("Authorization") == "Bearer " + key
+    call.side_effect = TimeoutError("sensitive details")
+    failed = c.post(OPTIONS, json={"provider": "anthropic", "key": "sk-ant-replacement"})
+    assert failed.status_code == 422 and b"sensitive details" not in failed.data
+    assert b"sensitive details" not in c.post(CHAT, json=args).data
+    call.side_effect = None
+
+    def answer(widgets):
+        draft = {
+            "message": "Try this.",
+            "layout": "grid",
+            "widgets": widgets,
+            "theme": "light",
+            "style": "bento",
+        }
+        result = {
+            "content": [{"type": "text", "text": json.dumps(draft)}],
+            "stop_reason": "end_turn",
+        }
+        call.return_value = io.BytesIO(json.dumps(result).encode())
+        return c.post(CHAT, json=args)
+
+    reply = answer("clock_word")
+    assert c.post(PREVIEW, json=reply.json["spec"]).status_code == 200
+    request = call.call_args.args[0]
+    assert request.full_url == "https://api.anthropic.com/v1/messages"
+    assert request.get_header("Authorization") == "Bearer " + key
+    assert request.get_header("Anthropic-version")
+    payload = json.loads(request.data)
+    assert payload["model"] == ada.ANTHROPIC_MODEL
+    assert "You are Tess" in payload["system"]
+    assert json.loads(payload["messages"][0]["content"])["request"] == "Design a clock"
+    assert payload["output_config"]["format"]["schema"]["additionalProperties"] is False
+    assert key.encode() not in request.data + reply.data
+    assert answer("invalid-widget").status_code == 422
+    removed = c.post(OPTIONS, json={"provider": "anthropic", "key": ""})
+    assert not removed.json["anthropic"]["saved"] and removed.json["saved"]
+    assert c.post(CHAT, json=args).status_code == 422

@@ -18,7 +18,9 @@ from app import openai_images, sketch
 from app.panel import resolve_settings_panel
 
 MODEL = "gpt-4.1-mini"
-KEY_FIELDS = [{"name": "api_key", "secret": True}]
+ANTHROPIC_MODEL = "claude-haiku-5-5"
+KEY_NAMES = {"openai": "api_key", "anthropic": "anthropic_api_key"}
+KEY_FIELDS = [{"name": name, "secret": True} for name in KEY_NAMES.values()]
 FIELDS = {
     "message": "Brief plain text reply, no markdown. Explain what changed or answer the question.",
     "widgets": "Comma-separated available widget keys in display order. Empty string for conversation without a new draft.",
@@ -43,38 +45,96 @@ class Chat(BaseModel):
     draft: sketch.Draft | None = None
 
 
-def saved_key() -> str:
+def saved_key(provider: str = "openai") -> str:
     store = current_app.config["SETTINGS_STORE"]
-    return str(store.get_for_runtime("app", "ada", KEY_FIELDS).get("api_key") or "")
+    return str(store.get_for_runtime("app", "ada", KEY_FIELDS).get(KEY_NAMES[provider]) or "")
 
 
-def save_key(key: str) -> None:
+def _anthropic_request(key: str, payload: dict[str, Any] | None = None) -> Any:
+    # Verify access with a model lookup. Only chat requests generate tokens.
+    path = "/messages" if payload else "/models/" + ANTHROPIC_MODEL
+    req = urllib.request.Request(
+        "https://api.anthropic.com/v1" + path,
+        data=json.dumps(payload).encode() if payload else None,
+        headers={"anthropic-version": "2026-10-21", "Content-Type": "application/json"},
+    )
+    req.add_unredirected_header("Authorization", "Bearer " + key)
+    with urllib.request.urlopen(req, timeout=45 if payload else 10) as response:
+        return json.loads(response.read(1000000))
+
+
+def save_key(key: str, provider: str = "openai") -> None:
+    if provider not in ("openai", "anthropic"):
+        raise sketch.SketchError("Choose OpenAI or Anthropic.")
     if key:
-        if len(key) > 512 or not key.isascii() or not key.isprintable():
-            raise sketch.SketchError("Check your OpenAI API key.")
-        ok, _ = openai_images.check_key(key)
+        if len(key) > 512 or not key.isascii() or not key.isprintable() or " " in key:
+            raise sketch.SketchError("Check your API key.")
+        if provider == "anthropic":
+            if key.startswith("sk-") and not key.startswith("sk-ant-"):
+                raise sketch.SketchError("Check that this is an Anthropic API key.")
+            try:
+                ok = _anthropic_request(key)["id"] == ANTHROPIC_MODEL
+            except (OSError, ValueError, KeyError, TypeError):
+                ok = False
+        else:
+            if key.startswith("sk-ant-"):
+                raise sketch.SketchError("Select Anthropic to save a Claude API key.")
+            ok, _ = openai_images.check_key(key)
         if not ok:
-            raise sketch.SketchError("Couldn’t verify this key. Check the key and your connection.")
+            raise sketch.SketchError(
+                "Couldn’t verify this key. Check the key, model access and your connection."
+            )
     current_app.config["SETTINGS_STORE"].update_for_namespace(
-        "app", "ada", {"api_key": key}, KEY_FIELDS
+        "app", "ada", {KEY_NAMES[provider]: key}, KEY_FIELDS
     )
 
 
 def options() -> dict[str, Any]:
-    key = saved_key()
-    return {"saved": bool(key), "shared": bool(openai_images.resolve_key()), "model": MODEL}
+    return {
+        "saved": bool(saved_key()),
+        "shared": bool(openai_images.resolve_key()),
+        "model": MODEL,
+        "anthropic": {"saved": bool(saved_key("anthropic")), "model": ANTHROPIC_MODEL},
+    }
+
+
+def _reply_schema() -> dict[str, Any]:
+    return {
+        "type": "object",
+        "additionalProperties": False,
+        "required": list(FIELDS),
+        "properties": {k: {"type": "string", "description": v} for k, v in FIELDS.items()},
+    }
+
+
+def _anthropic(instructions: str, context: str) -> Any:
+    key = saved_key("anthropic")
+    if not key:
+        raise sketch.SketchError("Add an Anthropic API key or choose local commands.")
+    payload = {
+        "model": ANTHROPIC_MODEL,
+        "max_tokens": 1024,
+        "system": instructions,
+        "messages": [{"role": "user", "content": context}],
+        "output_config": {"format": {"type": "json_schema", "schema": _reply_schema()}},
+    }
+    try:
+        result = _anthropic_request(key, payload)
+        if result["stop_reason"] != "end_turn":
+            raise ValueError
+        return json.loads(
+            next(part["text"] for part in result["content"] if part["type"] == "text")
+        )
+    except (OSError, ValueError, KeyError, TypeError, StopIteration):
+        raise sketch.SketchError(
+            "Claude couldn’t answer. Check your Anthropic key, model access and usage limit, or try local commands."
+        ) from None
 
 
 def _openai(instructions: str, context: str) -> Any:
     key = saved_key() or openai_images.resolve_key()
     if not key:
         raise sketch.SketchError("Add an OpenAI key or choose local commands.")
-    schema = {
-        "type": "object",
-        "additionalProperties": False,
-        "required": list(FIELDS),
-        "properties": {k: {"type": "string", "description": v} for k, v in FIELDS.items()},
-    }
     payload = {
         "model": MODEL,
         "store": False,
@@ -86,7 +146,7 @@ def _openai(instructions: str, context: str) -> Any:
                 "type": "json_schema",
                 "name": "dashboard_reply",
                 "strict": True,
-                "schema": schema,
+                "schema": _reply_schema(),
             }
         },
     }
@@ -145,9 +205,9 @@ def _local(chat: Chat, choices: dict[str, str]) -> tuple[str, sketch.Draft | Non
             "Open Displays → USB setup. Use a USB data cable. In Safari, copy the one-time link into desktop Chrome or Edge and keep Tesserae open here.",
             None,
         )
-    if re.search(r"\b(mcp|claude|codex|agent)\b", text):
+    if re.search(r"\b(mcp|claude|anthropic|codex|agent)\b", text):
         return (
-            "MCP lets you use Tesserae from an external app. Open Agent, choose your app and run the test prompt there. To use AI in this chat, choose OpenAI or a Home Assistant AI Task in chat settings.",
+            "MCP lets you use Tesserae from an external app. Open Agent, choose your app and run the test prompt there. To use AI in this chat, choose OpenAI, Anthropic or a Home Assistant AI Task in chat settings.",
             None,
         )
     if re.fullmatch(r"(?:hi |hello )?tess[?!. ]*", text):
@@ -187,7 +247,7 @@ def reply(body: Any) -> dict[str, Any]:
         }[chat.cat]
         instructions = voice + (
             "You help with setup or propose an e-paper dashboard in Tesserae. Avoid cat puns. "
-            "Displays > USB setup pairs a board. MCP connects external apps to Tesserae. Built-in chat uses local commands, OpenAI or a Home Assistant AI Task independently of MCP. "
+            "Displays > USB setup pairs a board. MCP connects external apps to Tesserae. Built-in chat uses local commands, OpenAI, Anthropic or a Home Assistant AI Task independently of MCP. "
             "You cannot inspect settings, read live data, save, send, or change devices. Never ask for credentials. "
             "For dashboard requests return the full updated draft with 1-6 distinct available keys. "
             "Focus enlarges the first widget. Grid gives equal weight. Default to focus, bento, light. "
@@ -205,6 +265,8 @@ def reply(body: Any) -> dict[str, Any]:
         )
         if chat.provider == "openai":
             result = _openai(instructions, context)
+        elif chat.provider == "anthropic":
+            result = _anthropic(instructions, context)
         elif chat.provider.startswith("ai_task."):
             result = _task(chat.provider, instructions, context)
         else:

@@ -1,15 +1,15 @@
-{% from "_cats.html" import current_cat %}
+{% from "_agent_tile.html" import agent_tile %}
 <div id="ada" data-chat="{{ url_for('agent_page.ada_chat') }}"
      data-options="{{ url_for('agent_page.ada_options') }}" data-tasks="{{ url_for('agent_page.ada_tasks') }}"
      data-preview="{{ url_for('pages.sketch_dashboard',save=false) }}"
      data-create="{{ url_for('pages.sketch_dashboard',save=true) }}">
-  <button type="button" id="ada-launch" aria-label="Chat with Tess" aria-expanded="false" aria-controls="ada-window">{{ current_cat(animate=true) }}</button>
+  <button type="button" id="ada-launch" aria-label="Chat with Tess" aria-expanded="false" aria-controls="ada-window">{{ agent_tile(animate=true) }}</button>
   <section id="ada-window" role="dialog" aria-labelledby="ada-title" hidden>
     <header>
-      {{ current_cat() }}
-      <div><strong id="ada-title" data-cat-name>Tess</strong><small id="ada-source">Local commands</small></div>
+      {{ agent_tile() }}
+      <div><strong id="ada-title">Tess</strong><small id="ada-source">Local commands</small></div>
       <button type="button" id="ada-new" title="New chat" aria-label="New chat"><i class="ph ph-note-pencil" aria-hidden="true"></i></button>
-      <button type="button" id="ada-config" aria-expanded="false" aria-controls="ada-config-panel" aria-label="Change companion or provider" title="Change companion or provider"><i class="ph ph-sliders-horizontal" aria-hidden="true"></i></button>
+      <button type="button" id="ada-config" aria-expanded="false" aria-controls="ada-config-panel" aria-label="Tess appearance and chat provider" title="Tess appearance and chat provider"><i class="ph ph-sliders-horizontal" aria-hidden="true"></i></button>
       <button type="button" id="ada-close" aria-label="Close chat"><i class="ph ph-x" aria-hidden="true"></i></button>
     </header>
     <div id="ada-config-panel" hidden>
@@ -19,7 +19,7 @@
     <div id="ada-conversation">
       <div id="ada-thread">
         <div id="ada-intro">
-          <p id="ada-greeting"></p>
+          <p id="ada-greeting">Hi, I’m Tess. What would you like on your dashboard?</p>
           {% for prompt,icon in [('Weather, clock and agenda','sun-horizon'), ('Show my week and tasks','calendar-blank'), ('How do I pair a display?','usb')] %}
           <button type="button" data-suggest><i class="ph ph-{{ icon }}" aria-hidden="true"></i>{{ prompt }}</button>
           {% endfor %}

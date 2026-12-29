@@ -5,6 +5,10 @@
 
 {% block head_extra %}
 <link rel="stylesheet" href="{{ url_for('static', filename='style/first-run.css') }}">
+{% if usb_pairing %}
+<link rel="stylesheet" href="{{ url_for('static', filename='style/usb-setup.css') }}">
+<script defer src="{{ url_for('static', filename='usb-setup.js') }}"></script>
+{% endif %}
 {% if via_agent or step == 'agent' %}<link rel="stylesheet" href="{{ url_for('static', filename='style/agent-page.css') }}">{% endif %}
 {% endblock %}
 
@@ -165,10 +169,16 @@
 
     {# ---------- Device ---------- #}
     {% elif step == 'device' %}
-    {% if default_transport == 'rest' %}
+    {% if usb_pairing %}
+    {% with onboarding=true %}{% include "partials/_usb_setup.html" %}{% endwith %}
+    <div class="wizard-nav">
+      <a class="ghost" href="{{ url_for('onboarding.step', step='device') }}">Back to pairing</a>
+      <a class="ghost" href="{{ url_for('onboarding.step', step='agent') }}">Skip for now</a>
+    </div>
+    {% elif default_transport == 'rest' %}
     <h1>Pair a device</h1>
     <p class="lede">Plug in a supported ESP32 display with a USB data cable. Tesserae can install firmware, set up Wi-Fi and pair it for you.</p>
-    <a class="primary" href="{{ url_for('auth.usb_setup') }}?from=onboarding"><i class="ph ph-usb" aria-hidden="true"></i>Set up over USB</a>
+    <a class="primary" href="{{ url_for('onboarding.step', step='device', usb=1) }}"><i class="ph ph-usb" aria-hidden="true"></i>Set up over USB</a>
     <p class="lede">For manual setup, use the <a href="https://tesserae.ink/flash" target="_blank" rel="noopener">web flasher</a> if needed and point your display at this server. Look for it below and choose <strong>Register</strong>. If it asks for a code, open <strong>Pair with a code</strong>.</p>
     {# Live discovery, same as the MQTT branch: a panel on the Tesserae
        firmware announces over /api/v1/device/discover, so most devices never
@@ -198,7 +208,7 @@
     {# A client that can't announce (an e-reader plugin, a hand-rolled
        client) pairs with a code instead. Open by default only while a code
        is live, so a just-issued code stays in view. #}
-    <details class="wizard-manual"{% if pairing_reveal or pairing_codes %} open{% endif %}>
+    <details class="wizard-manual" id="pair-device"{% if pairing_reveal or pairing_codes %} open{% endif %}>
     <summary>Pair with a code instead</summary>
     <p class="field-help">Enter the code on your display. Each code works once and expires in 10 minutes. Generate another if it expires.</p>
 
@@ -218,6 +228,7 @@
     {% endif %}
 
     <form method="post" action="{{ url_for('auth.devices_pair_issue') }}" class="form">
+      <input type="hidden" name="wizard" value="1">
       {{ text_input('onboard-pair-note', 'note', 'Optional note', value='',
                     placeholder='e.g. for bedroom Pico',
                     help='Shown alongside the code so parallel codes are easy to tell apart.') }}
@@ -232,6 +243,7 @@
         <span><code>{{ p.code }}</code> · expires in {{ p.seconds_left // 60 }}m {{ '%02d' % (p.seconds_left % 60) }}s {% if p.note %} · {{ p.note }}{% endif %}</span>
         <form method="post" action="{{ url_for('auth.devices_pair_revoke', code=p.code) }}" class="form form--inline"
               onsubmit="return confirm('Revoke code {{ p.code }}?');">
+          <input type="hidden" name="wizard" value="1">
           <div class="actions">{{ button('Revoke', icon='trash', variant='ghost') }}</div>
         </form>
       </li>
@@ -343,7 +355,7 @@
     {# ---------- Dashboard ---------- #}
     {% elif step == 'dashboard' %}
     <h1>{{ 'Your dashboards' if pages else 'Your first dashboard' }}</h1>
-    {% if has_chat %}<button type="button" class="dx-btn" data-ada-open><i class="ph ph-chat-circle" aria-hidden="true"></i>Draft with <span data-cat-name>Tess</span></button>{% endif %}
+    {% if has_chat %}<button type="button" class="dx-btn" data-ada-open><i class="ph ph-chat-circle" aria-hidden="true"></i>Draft with Tess</button>{% endif %}
     {% if pages %}
     <p class="lede">Choose a dashboard to edit or send, or finish setup now.</p>
     <ul class="wizard-pages">

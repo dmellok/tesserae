@@ -1,5 +1,5 @@
 {# The two logo tiles become the eyes. Matching commands keep the morph continuous. #}
-{% macro agent_tile(animate=false, expressive=false) -%}
+{% macro agent_tile(animate=false) -%}
 {% set paper = 'M55 128h73q0 0 0 0v73q0 0 0 0h-46q-27 0 -27 -27v-46q0 0 0 0Z' %}
 {% set red = 'M128 55h46q27 0 27 27v46q0 0 0 0h-73q0 0 0 0v-73q0 0 0 0Z' %}
 <svg class="companion-agent" viewBox="-30 -30 316 316" width="44" height="44" aria-hidden="true" focusable="false">
@@ -9,6 +9,13 @@
            values="0 0 256 256;0 0 256 256;-30 -30 316 316"/>
   {% endif %}
   <g class="agent-head">
+    <g class="tess-cat" fill="var(--p-logo-tile)">
+      {% if animate %}
+      <animate attributeName="opacity" begin="indefinite" dur="1s" keyTimes="0;0.72;1" values="0;0;1"/>
+      {% endif %}
+      <path d="M12 105L6 -7Q6 -23 21 -15L103 29Z M244 105L250 -7Q250 -23 235 -15L153 29Z"/>
+      <path class="tess-tail" d="M182 207C275 253 291 194 279 161C265 122 269 96 293 77C310 63 331 87 313 102C296 117 303 133 311 160C337 251 241 284 174 234Z"/>
+    </g>
     <rect class="agent-shell" width="256" height="256" rx="128" fill="var(--p-logo-tile)">
       {% if animate %}
       <animate attributeName="rx" begin="indefinite" dur="0.85s" calcMode="spline"
@@ -32,24 +39,6 @@
         </path>
         {% endfor %}
       </g>
-      {% if expressive %}
-      <g class="agent-curious">
-        <rect x="62" y="87" width="40" height="78" rx="20" fill="var(--p-logo-b)"/>
-        <rect x="158" y="101" width="32" height="54" rx="16" fill="#ff5545"/>
-      </g>
-      <g class="agent-thinking">
-        <rect x="66" y="99" width="32" height="48" rx="16" fill="var(--p-logo-b)"/>
-        <rect x="158" y="99" width="32" height="48" rx="16" fill="#ff5545"/>
-      </g>
-      <g class="agent-happy">
-        <path d="M54 134Q82 88 110 134Q113 148 100 146Q82 123 64 146Q51 148 54 134Z" fill="var(--p-logo-b)"/>
-        <path d="M146 134Q174 88 202 134Q205 148 192 146Q174 123 156 146Q143 148 146 134Z" fill="#ff5545"/>
-      </g>
-      <g class="agent-concerned">
-        <rect x="66" y="112" width="32" height="49" rx="16" transform="rotate(26 82 136)" fill="var(--p-logo-b)"/>
-        <rect x="158" y="112" width="32" height="49" rx="16" transform="rotate(-26 174 136)" fill="#ff5545"/>
-      </g>
-      {% endif %}
     </g>
   </g>
 </svg>

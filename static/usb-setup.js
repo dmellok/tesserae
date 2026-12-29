@@ -131,8 +131,11 @@
         if (status.connected && ["sent", "off", "failed"].includes(status.frame)) {
           progress(status.frame === "failed" ? 3 : 4);
           el("title").textContent = "Display connected";
-          el("display").href = status.display;
-          el("display").hidden = el("done").hidden = false;
+          el("done").hidden = false;
+          if (el("display")) {
+            el("display").href = status.display;
+            el("display").hidden = false;
+          }
           if (status.preview && status.frame === "sent") {
             const result = el("result");
             result.onload = () => {
@@ -141,13 +144,15 @@
             };
             result.src = status.preview;
           }
-          if (status.dashboard) {
+          if (status.dashboard && el("edit")) {
             el("edit").href = status.dashboard;
             el("edit").hidden = false;
           }
           return stop(
             {
-              sent: "Your first dashboard is ready. Edit it here or send another from Displays.",
+              sent: root.hasAttribute("data-wizard")
+                ? "Your first dashboard is ready. Continue to the Assistant step."
+                : "Your first dashboard is ready. Edit it here or send another from Displays.",
               off: "Your display is paired and ready for its first dashboard.",
               failed:
                 "Your display is paired. The dashboard could not be sent. You can send a dashboard from Displays.",

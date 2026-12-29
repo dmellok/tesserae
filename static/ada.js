@@ -27,18 +27,26 @@
       /* This tab only. */
     }
   };
-  let cat = ["ada", "tux"].includes(read("cat")) ? read("cat") : "agent";
   let provider = read("provider") || "local";
-  if (!["local", "openai", "ha"].includes(provider) && !provider.startsWith("ai_task."))
+  if (
+    !["local", "openai", "anthropic", "ha"].includes(provider) &&
+    !provider.startsWith("ai_task.")
+  )
     provider = "local";
   let history = [],
     spec = null,
     busy = false,
     options,
     tasks;
-  const name = () => ({ ada: "Ada", tux: "Tux", agent: "Tess" })[cat];
-  const source = () =>
-    provider === "local" ? "Local commands" : provider === "openai" ? "OpenAI" : "Home Assistant";
+  const direct = () => provider === "openai" || provider === "anthropic";
+  const keyState = () => (provider === "anthropic" ? options?.anthropic : options);
+  const needsSetup = () =>
+    provider === "ha" || (direct() && !keyState()?.saved && !keyState()?.shared);
+  const source = () => {
+    if (provider === "anthropic") return "Anthropic";
+    if (provider === "openai") return "OpenAI";
+    return provider === "local" ? "Local commands" : "Home Assistant";
+  };
   async function request(key, body) {
     const response = await fetch(root.dataset[key], {
       redirect: "error",
@@ -57,23 +65,102 @@
     if (!response.ok) throw new Error(data.error || "Couldn’t complete that request.");
     return data;
   }
+  // Redraw the same two paths for every expression. Blink and gaze transforms
+  // operate on this pair, so an expression can never sit on top of open eyes.
+  const eye = (width, height, angle = 0, dy = 0) => ({ width, height, angle, dy });
+  const pair = (w, h, angle, dy) => [eye(w, h, angle, dy), eye(w, h, -angle, dy)];
+  const expressions = {
+    neutral: pair(34, 68),
+    attentive: pair(28, 78, 0, -7),
+    surprised: pair(60, 60, 0, -3),
+    excited: pair(49, 74, -9, 4),
+    happy: ["arc", "arc"],
+    laughing: ["chevron", "chevron"],
+    angry: pair(52, 22, 29, -2),
+    sad: pair(34, 52, 26, 12),
+    scared: ["ring", "ring"],
+    suspicious: [eye(36, 62, -5), eye(43, 16, -9)],
+    confused: [eye(29, 65, -10, -6), eye(40, 23, 22, 7)],
+    curious: [eye(40, 78, 0, -2), eye(32, 54)],
+    proud: pair(46, 24, -15, -15),
+    shy: pair(29, 45, 8, 16),
+    unimpressed: pair(49, 15, 0, 2),
+    sleepy: pair(36, 18, -7, 14),
+    thinking: pair(32, 48, 0, -5),
+    wink: [eye(36, 67), "arc"],
+  };
+  function express(svg, mood) {
+    if (svg.dataset.expression === mood) return;
+    svg.dataset.expression = mood;
+    const eyes = expressions[mood];
+    svg.toggleAttribute(
+      "data-squint",
+      eyes.some((e) => e === "arc" || e === "chevron" || e.height < 30)
+    );
+    svg.querySelectorAll(".agent-eyes path").forEach((path, i) => {
+      const x = i ? 174 : 82;
+      const shape = eyes[i];
+      if (typeof shape === "string") {
+        path.style.rotate = "0deg";
+        if (shape === "ring") {
+          path.setAttribute("d", `M${x} 97a25 36 0 1 0 .1 0Z M${x} 113a10 20 0 1 1 -.1 0Z`);
+          return;
+        }
+        if (shape === "chevron") {
+          const d = i ? -1 : 1;
+          path.setAttribute(
+            "d",
+            `M${x - d * 16} 95l${d * 42} 24q${d * 12} 9 0 18l${-d * 42} 24q${-d * 19} 4 ${-d * 13} -16l${d * 30} -17l${-d * 30} -17q${-d * 6} -20 ${d * 13} -16Z`
+          );
+          return;
+        }
+        path.setAttribute(
+          "d",
+          `M${x - 28} 134q28 -46 56 0q3 14 -10 12q-18 -23 -36 0q-13 2 -10 -12Z`
+        );
+        return;
+      }
+      const { width, height, angle, dy } = shape;
+      const r = Math.min(width, height) / 2;
+      const w = width - 2 * r,
+        h = height - 2 * r;
+      path.style.rotate = angle + "deg";
+      path.setAttribute(
+        "d",
+        `M${x - w / 2} ${128 + dy - height / 2}h${w}q${r} 0 ${r} ${r}v${h}q0 ${r} ${-r} ${r}` +
+          `h${-w}q${-r} 0 ${-r} ${-r}v${-h}q0 ${-r} ${r} ${-r}Z`
+      );
+    });
+  }
+  const avatar = launcher.querySelector(".companion-agent");
+  const portrait = panel.querySelector("header .companion-agent");
   const motion = matchMedia("(prefers-reduced-motion: no-preference)");
-  let gazeFrame, restTimer, introTimer;
+  let gazeFrame, restTimer, introTimer, sleepTimer;
+  function napLater() {
+    clearTimeout(sleepTimer);
+    if (!launcher.hidden && motion.matches)
+      sleepTimer = setTimeout(() => express(avatar, "sleepy"), 45000);
+  }
   let pointer;
   function rest() {
     cancelAnimationFrame(gazeFrame);
     clearTimeout(restTimer);
     gazeFrame = pointer = null;
     delete launcher.dataset.tracking;
+    express(avatar, "neutral");
+    napLater();
   }
   function look() {
     gazeFrame = null;
     if (!pointer || launcher.hidden) return;
+    clearTimeout(sleepTimer);
     const box = launcher.getBoundingClientRect();
     const dx = pointer.x - box.left - box.width / 2;
     const dy = pointer.y - box.top - box.height / 2;
     // Limit the turn near the rim while retaining fine movement up close.
     const distance = Math.hypot(dx, dy, 100);
+    const near = Math.hypot(dx, dy) / box.width;
+    express(avatar, near < 0.5 ? "wink" : near < 1.1 ? "surprised" : "neutral");
     const x = dx / distance,
       y = dy / distance;
     launcher.style.setProperty("--yaw", x * 37 + "deg");
@@ -93,7 +180,7 @@
     rest();
     clearTimeout(introTimer);
     introTimer = null;
-    const enabled = cat === "agent" && motion.matches;
+    const enabled = motion.matches;
     window.removeEventListener("pointermove", follow);
     if (enabled) window.addEventListener("pointermove", follow, { passive: true });
     launcher.querySelectorAll(".companion-agent [begin]").forEach((part) => {
@@ -111,21 +198,10 @@
   window.addEventListener("blur", rest);
   document.documentElement.addEventListener("pointerleave", rest);
   motion.addEventListener("change", animateAgent);
-  function updateCat() {
-    document.documentElement.dataset.companion = cat;
-    document.querySelectorAll("[data-cat-name]").forEach((t) => (t.textContent = name()));
-    document
-      .querySelectorAll("[data-cat]")
-      .forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.cat === cat)));
-    launcher.setAttribute("aria-label", "Chat with " + name());
-    launcher.title = "Chat with " + name();
-    animateAgent();
-    el("greeting").textContent =
-      cat === "ada"
-        ? "Hi, I’m Ada. What would you like to see on your display?"
-        : cat === "tux"
-          ? "Tux here. What goes on the screen?"
-          : "Hi, I’m Tess. What would you like on your dashboard?";
+  function catLook(on) {
+    document.documentElement.toggleAttribute("data-tess-cat", on);
+    for (const box of settings)
+      box.querySelector("[data-tess-cat-toggle]").setAttribute("aria-checked", String(on));
   }
   function updateSource() {
     el("source").textContent = source();
@@ -135,7 +211,7 @@
         : source() + " receives recent chat and layout details. Charges may apply.";
   }
   function clear() {
-    delete root.dataset.mood;
+    express(portrait, "neutral");
     history = [];
     spec = null;
     log.replaceChildren();
@@ -164,16 +240,22 @@
           ? "Try “Weather and clock”, then “Add a calendar”. Local commands run on this server without an AI account."
           : source() +
             " receives your messages, recent replies, widget names, display size and draft. Charges may apply. Switching providers clears this chat.";
-      get("api").hidden = provider !== "openai";
+      get("api").hidden = !direct();
       get("ha").hidden = mode() !== "ha";
-      if (options) {
-        get("key-status").textContent = options.saved
-          ? "Using your saved chat key."
-          : options.shared
+      if (direct()) {
+        const state = keyState();
+        const form = get("key-form");
+        form.elements.provider.value = provider;
+        get("key-label").textContent = source() + " API key";
+        form.elements.key.placeholder = provider === "anthropic" ? "sk-ant-…" : "sk-…";
+        get("key-status").textContent = state?.saved
+          ? "Using the saved " + source() + " chat key."
+          : state?.shared
             ? "Using the server’s existing OpenAI key. Add a separate key below if you prefer."
-            : "Save a key for chat on this server. Other admins can use it too. Image settings stay the same.";
-        get("remove-key").hidden = !options.saved;
-        get("key-form").hidden = options.saved;
+            : (provider === "anthropic" ? "Claude Haiku 5.5. " : "") +
+              "Other admins on this server can use the saved chat key.";
+        get("remove-key").hidden = !state?.saved;
+        form.hidden = !!state?.saved;
       }
       if (tasks) {
         const select = get("task");
@@ -191,7 +273,7 @@
     status.textContent = "";
     reflect();
     try {
-      if (provider === "openai") options = await request("options");
+      if (direct()) options = await request("options");
       if (mode() === "ha") tasks = (await request("tasks")).tasks;
       reflect();
     } catch (e) {
@@ -200,17 +282,21 @@
   }
   for (const box of settings) {
     const get = (k) => box.querySelector("[data-" + k + "]");
-    box.querySelectorAll("[data-cat]").forEach(
-      (button) =>
-        (button.onclick = () => {
-          cat = button.dataset.cat;
-          write("cat", cat);
-          updateCat();
-        })
-    );
+    const picker = get("expression-picker");
+    for (const mood of Object.keys(expressions))
+      picker.add(new Option(mood[0].toUpperCase() + mood.slice(1), mood));
+    picker.onchange = () => express(box.querySelector(".companion-agent"), picker.value);
+    get("tess-cat-toggle").onclick = () => {
+      const on = !document.documentElement.hasAttribute("data-tess-cat");
+      catLook(on);
+      write("cat-look", on ? "1" : "0");
+    };
     get("provider").onchange = (e) => {
       selectProvider(e.target.value);
-      settings.forEach((item) => item.querySelector("[data-key-form]").reset());
+      settings.forEach((item) => {
+        item.querySelector("[data-key-form]").reset();
+        item.querySelector("[data-settings-status]").textContent = "";
+      });
       load(box);
     };
     get("task").onchange = (e) => {
@@ -220,15 +306,15 @@
     async function saveKey(key) {
       const status = get("settings-status");
       status.textContent = key ? "Verifying key…" : "Removing key…";
-      box.inert = true;
+      for (const item of settings) item.inert = true;
       try {
-        options = await request("options", { key });
+        options = await request("options", { key, provider });
         status.textContent = key ? "Key verified and saved." : "Chat key removed.";
         reflect();
       } catch (error) {
         status.textContent = error.message;
       } finally {
-        box.inert = false;
+        for (const item of settings) item.inert = false;
         get("key-form").reset();
       }
     }
@@ -243,7 +329,10 @@
   document
     .querySelector("[data-chat-toggle]")
     ?.addEventListener("submit", () => write("provider", "local"));
-  updateCat();
+  if (direct() && settings.every((box) => panel.contains(box)))
+    load(panel.querySelector("[data-ada-settings]"));
+  catLook(read("cat-look") === "1");
+  animateAgent();
   updateSource();
   let opener;
   function configure(open) {
@@ -253,7 +342,7 @@
     if (open) {
       const box = panel.querySelector("[data-ada-settings]");
       load(box);
-      box.querySelector('[aria-pressed="true"]').focus();
+      box.querySelector("[data-expression-picker]").focus();
     } else {
       panel.querySelector("[data-key-form]").reset();
       input.focus();
@@ -261,18 +350,18 @@
   }
   function show(button) {
     opener = button;
-    rest();
     launcher.hidden = true;
+    rest();
+    if (!busy && !input.value && !log.children.length) express(portrait, "attentive");
     launcher.setAttribute("aria-expanded", "true");
     panel.hidden = false;
-    configure(
-      provider === "ha" || (provider === "openai" && options && !options.saved && !options.shared)
-    );
+    configure(needsSetup());
     fit();
   }
   function close() {
     panel.hidden = true;
     launcher.hidden = false;
+    napLater();
     launcher.setAttribute("aria-expanded", "false");
     panel.querySelector("[data-key-form]").reset();
     opener?.focus();
@@ -304,11 +393,16 @@
   new ResizeObserver(fit).observe(el("stage"));
   input.addEventListener("input", () => {
     if (busy) return;
-    if (input.value.trim()) root.dataset.mood = "curious";
-    else delete root.dataset.mood;
+    const text = input.value.trim();
+    let mood = text ? "curious" : "attentive";
+    if (text.endsWith("?")) mood = "confused";
+    if (text.endsWith("!")) mood = "excited";
+    if (/[😂🤣]$/u.test(text)) mood = "laughing";
+    if (/❤️?$/u.test(text)) mood = "shy";
+    express(portrait, mood);
   });
   function pending(value, status = "", mood = "thinking") {
-    root.dataset.mood = mood;
+    express(portrait, mood);
     busy = value;
     for (const item of [el("config"), el("new"), el("save"), el("compose").querySelector("button")])
       item.disabled = value;
@@ -325,18 +419,15 @@
   }
   async function send(prompt) {
     if (!prompt || busy) return;
-    if (
-      provider === "ha" ||
-      (provider === "openai" && options && !options.saved && !options.shared)
-    ) {
+    if (needsSetup()) {
       configure(true);
       return;
     }
-    const params = { prompt, provider, cat, history, draft: spec?.draft };
+    const params = { prompt, provider, history, draft: spec?.draft };
     input.value = "";
     el("intro").hidden = true;
     line("user", prompt);
-    pending(true, name() + " is thinking…");
+    pending(true, "Tess is thinking…");
     let status = "";
     try {
       const data = await request("chat", params);
@@ -359,7 +450,7 @@
       status = error.message;
       if (!input.value) input.value = prompt;
     } finally {
-      pending(false, status, status ? "concerned" : "happy");
+      pending(false, status, status ? "sad" : "happy");
     }
   }
   el("compose").onsubmit = (e) => {
@@ -383,9 +474,9 @@
       el("save").hidden = true;
       el("edit").href = saved.url;
       el("edit").hidden = false;
-      pending(false, "Dashboard saved. No displays changed.", "happy");
+      pending(false, "Dashboard saved. No displays changed.", "proud");
     } catch (e) {
-      pending(false, e.message, "concerned");
+      pending(false, e.message, "sad");
     }
   };
 })();

@@ -243,6 +243,32 @@ def test_broker_step_under_ha_ignores_stale_use_builtin_post(tmp_path: Path) -> 
     assert broker["host"] == "core-mosquitto"
 
 
+def test_display_pairing_stays_in_wizard(app: Flask) -> None:
+    client = app.test_client()
+    _sign_in(client)
+    device = "/onboarding/device"
+    assert b'href="/onboarding/device?usb=1"' in client.get(device).data
+    usb = client.get(device + "?usb=1").get_data(as_text=True)
+    assert 'aria-current="step"' in usb and "data-usb-setup data-wizard" in usb
+    assert 'href="/onboarding/device"' in usb and 'href="/onboarding/agent"' in usb
+    usb = usb.split("data-usb-setup data-wizard", 1)[1].split("</section>", 1)[0]
+    assert 'id="usb-display"' not in usb and 'id="usb-edit"' not in usb
+    assert 'href="/displays"' not in usb and 'href="/settings/devices' not in usb
+
+    issue = "/settings/devices/pair"
+    resp = client.post(issue, data={"wizard": "1"})
+    assert resp.location == device + "#pair-device"
+    store = app.config["PAIRING_STORE"]
+    code = store.list_pending()[0].code
+    reveal = client.get(device).get_data(as_text=True)
+    assert f"data-pair-code>{code}</code>" in reveal
+    assert reveal.count('name="wizard" value="1"') >= 2
+    resp = client.post(f"{issue}/{code}/revoke", data={"wizard": "1"})
+    assert resp.location == device + "#pair-device"
+    assert not store.list_pending()
+    assert client.post(issue).location.startswith("/settings/devices")
+
+
 def test_device_manual_add_via_wizard(app: Flask) -> None:
     client = app.test_client()
     _sign_in(client)
@@ -372,7 +398,8 @@ def test_both_transports_offer_agent_before_dashboard(app: Flask) -> None:
     )
     assert active.request.path == "/onboarding/agent" and b"data-ada-settings" in active.data
     assert b"ada-launch" in client.get("/displays").data
-    assert b'class="companion-agent"' in active.data and b'data-cat="agent"' in active.data
+    assert b'class="companion-agent"' in active.data and b"data-tess-cat-toggle" in active.data
+    assert b'data-cat="' not in active.data
     off = client.post("/agent/ada/toggle", data={"enabled": "0"}, follow_redirects=True)
     assert off.request.path == "/agent" and b"ada-launch" not in off.data
     assert client.get("/agent/ada/tasks").status_code == 403

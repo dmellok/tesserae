@@ -480,7 +480,7 @@ def ada_options() -> Response:
         if not isinstance(body, dict) or not isinstance(body.get("key"), str):
             return current_app.make_response((jsonify(error="Check the key."), 400))
         try:
-            ada.save_key(body["key"].strip())
+            ada.save_key(body["key"].strip(), body.get("provider", "openai"))
         except sketch.SketchError as exc:
             return current_app.make_response((jsonify(error=str(exc)), 422))
     response = jsonify(ada.options())

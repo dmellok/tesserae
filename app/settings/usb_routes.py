@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from urllib.parse import urlsplit
 
-from flask import current_app, jsonify, make_response, render_template, request, url_for
+from flask import current_app, jsonify, make_response, redirect, render_template, request, url_for
 from werkzeug.wrappers import Response
 
 from app import mac_claim
@@ -17,12 +17,14 @@ from ._shared import bp, devices
 
 
 @bp.get("/settings/devices/usb")
-def usb_setup() -> str:
+def usb_setup() -> Response | str:
+    if request.args.get("from") == "onboarding":
+        return redirect(url_for("onboarding.step", step="device", usb=1))
     return render_template(
         "usb_setup.html",
         bridge_warning=docker_bridge_ip_warning(),
         show_fuji=bool(current_app.config["PLUGIN_REGISTRY"].get("date_scenic")),
-        onboarding=request.args.get("from") == "onboarding",
+        onboarding=False,
     )
 
 

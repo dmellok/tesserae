@@ -87,7 +87,9 @@ def test_cancel_usb_setup_keeps_installer_open_and_revokes_code(tmp_path: Path) 
                 localStorage.setItem('tesserae-theme', 'dark');
             """)
             original = source.new_page()
-            original.goto(f"http://127.0.0.1:{server.server_port}/settings/devices/usb")
+            original.goto(f"http://127.0.0.1:{server.server_port}/onboarding/device")
+            original.get_by_role("link", name="Set up over USB").click()
+            assert original.locator(".wizard-steps [aria-current=step]").inner_text() == "Display"
             assert not original.locator("#usb-open").is_visible()
             assert "never shared" in original.locator(".usb-foot").inner_text()
             original.locator("#usb-copy").click()
@@ -119,6 +121,27 @@ def test_cancel_usb_setup_keeps_installer_open_and_revokes_code(tmp_path: Path) 
                 handoff_code, board=("esp32_client", "020000010203")
             )
             assert not popup.is_closed()
+            # Simulate the hardware check-in on the next attempt. The original
+            # browser must advance to Assistant without opening the app shell.
+            original.route(
+                "**/usb/status",
+                lambda route: route.fulfill(
+                    json={
+                        "registered": True,
+                        "connected": True,
+                        "frame": "sent",
+                        "display": "/displays",
+                        "dashboard": "/pages/example",
+                    }
+                ),
+            )
+            original.locator("#usb-copy").click()
+            original.locator("#usb-done").wait_for()
+            assert not original.locator(".wizard-nav").is_visible()
+            assert not original.locator("#usb-display, #usb-edit").count()
+            original.locator("#usb-done").click()
+            original.wait_for_load_state("networkidle")
+            assert original.url.endswith("/onboarding/agent")
             browser.close()
         finally:
             server.shutdown()

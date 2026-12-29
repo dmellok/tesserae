@@ -223,3 +223,13 @@ body.admin main.page.first-run {
     width: 100%;
   }
 }
+
+.first-run .usb .cx-heading {
+  margin: 0 0 18px;
+}
+.first-run .usb-body {
+  padding: 20px;
+}
+.first-run .wizard:has(#usb-done:not([hidden])) .wizard-nav {
+  display: none;
+}
