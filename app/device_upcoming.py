@@ -58,7 +58,7 @@ mypy --strict applies to this module, see pyproject.toml.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, time, timedelta, tzinfo
 
 from app.quiet_hours import QuietHoursWindow, is_in_window, quiet_ends_at
@@ -189,9 +189,9 @@ class _Candidate:
     """One record's projected fire, before coalescing."""
 
     at: datetime
-    # Tick landing order, ascending: the LAST to fire wins the panel. Mirrors
-    # ``Scheduler._tick_once``, where cycle records land before timed ones at
-    # equal priority, and Home Return runs after the whole fire pass.
+    # Which of two at the same tick and priority the panel is left showing: the
+    # higher. Mirrors ``Scheduler._tick_once``, where a timed record goes
+    # before a cycle, and Home Return runs after the whole fire pass.
     rank: int
     priority: int
     record_id: str
@@ -202,6 +202,9 @@ class _Candidate:
     page_id: str | None
 
 
+# A lineup coming back when a higher priority one ends lands after the tick's
+# own fires, which replace it.
+_RANK_RETURN = -1
 _RANK_CYCLE = 0
 _RANK_TIMED = 2
 _RANK_HOME_RETURN = 3
@@ -285,6 +288,126 @@ def _quiet_ends_after(inputs: ProjectionInputs, moment: datetime) -> datetime | 
     return resumed
 
 
+# -- priority ------------------------------------------------------------
+
+
+def _cycle_page_at(record: CycleRecord, inputs: ProjectionInputs, moment: datetime) -> str | None:
+    """The dashboard this cycle keeps on the display at ``moment``, or
+    ``None`` when it isn't running there or has nothing it can show."""
+    rotation = record.rotation
+    if not rotation.enabled or not rotation.steps:
+        return None
+    state = _cycle_step_state(record, moment, inputs.tz)
+    if state is None:
+        return None
+    picked = (inputs.pick_step or _default_pick)(rotation, state[1], moment)
+    if picked is None:
+        return None
+    page = rotation.steps[picked].page_id
+    if record.device_pages is not None and page not in record.device_pages:
+        return None
+    return page
+
+
+def _interval_owns(schedule: Schedule, inputs: ProjectionInputs, moment: datetime) -> bool:
+    """Whether an interval lineup's window is open at ``moment``. One whose
+    conditions can leave it with nothing to show is not counted on. The
+    window's last instant counts as closed: the next tick is past it."""
+    if not schedule.enabled or schedule.type != "interval":
+        return False
+    if schedule.conditions and not schedule.fallback_page_id:
+        return False
+    local = _local(moment, inputs.tz)
+    if local.weekday() not in schedule.days_of_week:
+        return False
+    end = schedule.time_of_day_end
+    if end is not None and local.time() == _parse_hhmm(end):
+        return False
+    return _window_contains(schedule.time_of_day_start, end, local.time())
+
+
+def _top_priority(inputs: ProjectionInputs, moment: datetime) -> int | None:
+    """The highest priority running on the display (the rule of
+    ``Scheduler._screen_owners``; a daily lineup is one moment and never
+    keeps others away)."""
+    running = [
+        c.rotation.priority for c in inputs.cycles if _cycle_page_at(c, inputs, moment) is not None
+    ]
+    running += [
+        t.schedule.priority for t in inputs.timed if _interval_owns(t.schedule, inputs, moment)
+    ]
+    return max(running, default=None)
+
+
+def _outranked(inputs: ProjectionInputs, priority: int, moment: datetime) -> bool:
+    if not _priorities_differ(inputs):
+        return False
+    top = _top_priority(inputs, moment)
+    return top is not None and top > priority
+
+
+def _priorities_differ(inputs: ProjectionInputs) -> bool:
+    found = {c.rotation.priority for c in inputs.cycles if c.rotation.enabled}
+    found |= {t.schedule.priority for t in inputs.timed if t.schedule.enabled}
+    return len(found) > 1
+
+
+def _releases(inputs: ProjectionInputs) -> list[tuple[datetime, int]]:
+    """``(moment, priority)`` for each time before the horizon when the
+    highest priority lineup on the display stops, soonest first."""
+    if not _priorities_differ(inputs):
+        return []
+    ends = {time(0, 0)}
+    ends |= {_parse_hhmm(c.rotation.end_at) for c in inputs.cycles if c.rotation.end_at}
+    ends |= {
+        _parse_hhmm(t.schedule.time_of_day_end)
+        for t in inputs.timed
+        if t.schedule.type == "interval" and t.schedule.time_of_day_end
+    }
+    out: list[tuple[datetime, int]] = []
+    for end in ends:
+        at = inputs.now
+        while (nxt := _next_local_time_on_days(at, end, range(7), inputs.tz)) is not None:
+            at = nxt
+            if at > inputs.through:
+                break
+            before = _top_priority(inputs, at - timedelta(seconds=1))
+            after = _top_priority(inputs, at)
+            if before is not None and (after is None or after < before):
+                out.append((at, before))
+    return sorted(out)
+
+
+def _project_returns(
+    releases: Sequence[tuple[datetime, int]], inputs: ProjectionInputs
+) -> list[_Candidate]:
+    """The cycle that comes back when a higher priority lineup stops: the
+    scheduler sends its current step then, not at its next boundary."""
+    out: list[_Candidate] = []
+    for released, top in releases:
+        at = released
+        if _is_quiet(inputs, at):
+            resumed = _quiet_ends_after(inputs, at)
+            if resumed is None or resumed > inputs.through:
+                continue
+            at = resumed
+        back: list[tuple[datetime, _Candidate]] = []
+        for record in inputs.cycles:
+            rotation = record.rotation
+            if rotation.priority >= top or _outranked(inputs, rotation.priority, at):
+                continue
+            page = _cycle_page_at(record, inputs, at)
+            state = _cycle_step_state(record, at, inputs.tz)
+            if page is None or state is None:
+                continue
+            back.append((state[0], _cycle_candidate(record, at, page, rank=_RANK_RETURN)))
+        if back:
+            # Several waiting: the one whose step began last, as in
+            # ``Scheduler._deliver_catchup``.
+            out.append(max(back, key=lambda b: (b[0], b[1].priority))[1])
+    return out
+
+
 # -- cycle records -------------------------------------------------------
 
 
@@ -343,11 +466,10 @@ def _default_pick(rotation: Rotation, time_step_index: int, _when: datetime) -> 
     return 0 if rotation.mode == "priority" else time_step_index
 
 
-def _project_cycle(record: CycleRecord, inputs: ProjectionInputs) -> list[_Candidate]:
-    """Replay ``find_due_rotations``' gates over this record's dwell grid."""
+def _cycle_candidate(
+    record: CycleRecord, at: datetime, page: str, *, rank: int = _RANK_CYCLE
+) -> _Candidate:
     rotation = record.rotation
-    if not rotation.enabled or not rotation.steps:
-        return []
     conditional = any(step.conditions for step in rotation.steps)
     if rotation.smart_sync:
         # The fire waits for a bound display to approach its predicted wake,
@@ -362,7 +484,24 @@ def _project_cycle(record: CycleRecord, inputs: ProjectionInputs) -> list[_Candi
     # they only skip a step, so the time-based one is the honest answer with
     # the conditional flag carrying the caveat.
     unknown_dashboard = conditional and rotation.mode == "priority"
+    return _Candidate(
+        at=at,
+        rank=rank,
+        priority=rotation.priority,
+        record_id=rotation.id,
+        cause="cycle",
+        certainty=certainty,
+        lineup_id=rotation.id,
+        lineup_name=rotation.name,
+        page_id=None if unknown_dashboard else page,
+    )
 
+
+def _project_cycle(record: CycleRecord, inputs: ProjectionInputs) -> list[_Candidate]:
+    """Replay ``find_due_rotations``' gates over this record's dwell grid."""
+    rotation = record.rotation
+    if not rotation.enabled or not rotation.steps:
+        return []
     min_hold_s = rotation.min_hold_minutes * 60
     prev_step = record.last_step
     prev_fire_ts = record.last_pushed_at
@@ -373,19 +512,6 @@ def _project_cycle(record: CycleRecord, inputs: ProjectionInputs) -> list[_Candi
         prev_fire_ts = max(prev_fire_ts, served_ahead)
     out: list[_Candidate] = []
 
-    def candidate(at: datetime, page: str) -> _Candidate:
-        return _Candidate(
-            at=at,
-            rank=_RANK_CYCLE,
-            priority=rotation.priority,
-            record_id=rotation.id,
-            cause="cycle",
-            certainty=certainty,
-            lineup_id=rotation.id,
-            lineup_name=rotation.name,
-            page_id=None if unknown_dashboard else page,
-        )
-
     caught_up: set[datetime] = set()
     pick = inputs.pick_step or _default_pick
     for window_start, clock_step in _cycle_windows(record, inputs):
@@ -395,6 +521,11 @@ def _project_cycle(record: CycleRecord, inputs: ProjectionInputs) -> list[_Candi
         if served_ahead is not None and window_start.timestamp() < served_ahead:
             # The window still open, whose successor is already on its way
             # to the display: nothing more goes out in it.
+            continue
+        if _outranked(inputs, rotation.priority, fire_at):
+            # Skipped: a higher priority lineup has the display, and what was
+            # up before it is gone when this one returns (_project_returns).
+            prev_step = prev_fire_ts = base_ts = None
             continue
         # The step the scheduler sends for this window: the clock's slot run
         # through its condition / priority picker. None holds the panel.
@@ -439,9 +570,9 @@ def _project_cycle(record: CycleRecord, inputs: ProjectionInputs) -> list[_Candi
             page = rotation.steps[state[1]].page_id
             if record.device_pages is None or page in record.device_pages:
                 caught_up.add(resumed)
-                out.append(candidate(resumed, page))
+                out.append(_cycle_candidate(record, resumed, page))
             continue
-        out.append(candidate(fire_at, step_page))
+        out.append(_cycle_candidate(record, fire_at, step_page))
     return out
 
 
@@ -467,7 +598,9 @@ def _timed_page(schedule: Schedule) -> str | None:
     return schedule.page_id
 
 
-def _project_interval(record: TimedRecord, inputs: ProjectionInputs) -> list[_Candidate]:
+def _project_interval(
+    record: TimedRecord, inputs: ProjectionInputs, releases: Sequence[tuple[datetime, int]] = ()
+) -> list[_Candidate]:
     schedule = record.schedule
     interval = schedule.interval_minutes
     if interval is None:
@@ -497,6 +630,14 @@ def _project_interval(record: TimedRecord, inputs: ProjectionInputs) -> list[_Ca
             if nxt is None or nxt <= cursor:
                 break
             cursor = nxt
+            continue
+        if _outranked(inputs, schedule.priority, cursor):
+            # Still due while a higher priority lineup has the display: it
+            # goes out when that one stops.
+            released = next((r for r, _ in releases if r > cursor), None)
+            if released is None:
+                break
+            cursor = released
             continue
         at: datetime | None = cursor
         if _is_quiet(inputs, cursor):
@@ -582,15 +723,19 @@ def _project_daily(record: TimedRecord, inputs: ProjectionInputs) -> list[_Candi
             page_id=_timed_page(schedule),
         )
         for moment in instants
-        if moment <= inputs.through and not _is_quiet(inputs, moment)
+        if moment <= inputs.through
+        and not _is_quiet(inputs, moment)
+        and not _outranked(inputs, schedule.priority, moment)
     ]
 
 
-def _project_timed(record: TimedRecord, inputs: ProjectionInputs) -> list[_Candidate]:
+def _project_timed(
+    record: TimedRecord, inputs: ProjectionInputs, releases: Sequence[tuple[datetime, int]] = ()
+) -> list[_Candidate]:
     if not record.schedule.enabled:
         return []
     if record.schedule.type == "interval":
-        return _project_interval(record, inputs)
+        return _project_interval(record, inputs, releases)
     return _project_daily(record, inputs)
 
 
@@ -638,9 +783,8 @@ def _coalesce(candidates: list[_Candidate], tick_seconds: int) -> list[_Candidat
     """Reduce candidates the same tick would fire together to the one the
     panel is left showing.
 
-    E-ink holds the most recent frame, and the tick fires its whole due list
-    in ascending ``(priority, kind, id)`` order, so the winner is the maximum
-    of that key. Reporting the losers would describe the scheduler's
+    The tick sends one frame per display, the maximum of ``(priority, kind,
+    id)``. Reporting the losers would describe the scheduler's
     internals rather than the display's behaviour. One record fires at most
     once per tick, so a record's own later candidate (the boundary just after
     the window it is catching up) starts a new bucket instead of being lost.
@@ -664,22 +808,85 @@ def _coalesce(candidates: list[_Candidate], tick_seconds: int) -> list[_Candidat
     return out
 
 
+def _apply_min_holds(events: list[_Candidate], inputs: ProjectionInputs) -> list[_Candidate]:
+    """Move an update that lands inside another lineup's minimum hold to the
+    hold's end (``Scheduler._wait_for_min_hold``). A daily lineup and a higher
+    priority don't wait, and a holder that stops running holds nothing."""
+    cycles = {c.rotation.id: c for c in inputs.cycles}
+    if len(cycles) + len(inputs.timed) < 2 or not any(
+        c.rotation.min_hold_minutes for c in inputs.cycles
+    ):
+        return events
+    queue = list(events)
+    out: list[_Candidate] = []
+    holder: _Candidate | None = None
+    until = inputs.now
+    for record in inputs.cycles:
+        step, sent = record.last_step, record.last_pushed_at
+        steps = record.rotation.steps
+        if step is None or sent is None or step >= len(steps):
+            continue
+        if steps[step].page_id == inputs.current_page_id:
+            base = datetime.fromtimestamp(record.last_window_start or sent, UTC)
+            ends = base + timedelta(minutes=record.rotation.min_hold_minutes)
+            if ends > until:
+                holder = _cycle_candidate(record, base, steps[step].page_id)
+                until = ends
+    waiting: _Candidate | None = None
+    while queue or waiting is not None:
+        if waiting is not None and (not queue or waiting.at <= queue[0].at):
+            event, waiting = waiting, None
+        else:
+            event = queue.pop(0)
+        cycle = cycles.get(event.record_id) if event.cause == "cycle" else None
+        if (
+            holder is not None
+            and event.cause in ("cycle", "interval")
+            and event.at < until
+            and event.record_id != holder.record_id
+            and event.priority <= holder.priority
+            and _cycle_step_state(cycles[holder.record_id], event.at, inputs.tz) is not None
+        ):
+            if until > inputs.through:
+                continue
+            page = _cycle_page_at(cycle, inputs, until) if cycle is not None else event.page_id
+            if cycle is None:
+                waiting = replace(event, at=until)
+            elif page is not None:
+                waiting = _cycle_candidate(cycle, until, page)
+            continue
+        out.append(event)
+        if cycle is None:
+            holder = None
+        elif (
+            holder is None
+            or holder.record_id != event.record_id
+            or (waiting is None and holder.page_id != event.page_id)
+        ):
+            # A refresh of the step already up doesn't renew the hold, nor
+            # does its own next step while another lineup waits.
+            holder = event
+            until = event.at + timedelta(minutes=cycle.rotation.min_hold_minutes)
+    return out
+
+
 def project_upcoming(
     inputs: ProjectionInputs, *, limit: int = DEFAULT_LIMIT
 ) -> list[UpcomingEvent]:
     """Every visible update expected on this display between now and the
     horizon, soonest first, at most ``limit`` of them."""
-    candidates: list[_Candidate] = []
+    releases = _releases(inputs)
+    candidates = _project_returns(releases, inputs)
     for cycle in inputs.cycles:
         candidates.extend(_project_cycle(cycle, inputs))
     for timed in inputs.timed:
-        candidates.extend(_project_timed(timed, inputs))
+        candidates.extend(_project_timed(timed, inputs, releases))
     for home in inputs.home_returns:
         candidates.extend(_project_home_return(home, inputs))
 
     showing = inputs.current_page_id
     events: list[UpcomingEvent] = []
-    for candidate in _coalesce(candidates, inputs.tick_seconds):
+    for candidate in _apply_min_holds(_coalesce(candidates, inputs.tick_seconds), inputs):
         # An update onto the dashboard already on the glass repaints it; one
         # onto a different dashboard replaces it. An unknown target is
         # reported as a change: it may well be, and a countdown that promises

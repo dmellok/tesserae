@@ -6,6 +6,8 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+- Lineups that share a display: the higher priority keeps it until it ends, Min hold holds off other lineups too, and the page warns when a dashboard can never show because the lineup ends first.
+
 ## [0.584.0], 2026-12-29
 
 ### Tess

@@ -1125,11 +1125,7 @@
       host
         .querySelectorAll(".lu-pz")
         .forEach((el) => el.classList.toggle("noicon", el.clientWidth < 24));
-      host.querySelectorAll(".lu-blk-side").forEach((el) => {
-        el.classList.remove("gone");
-        if (el.offsetLeft + el.offsetWidth > el.parentElement.clientWidth - 4)
-          el.classList.add("gone");
-      });
+      host.querySelectorAll(".lu-blk-side").forEach(R.fitSide);
       host.querySelectorAll(".lu-tlg-trk").forEach(fitWeekRow);
       host.querySelectorAll(".lu-blk").forEach(thinTicks);
       updateFlags();

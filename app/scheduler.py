@@ -3,10 +3,13 @@
 Runs as a daemon thread (default tick 30 s). Each tick collects everything
 due to fire, rotations (anchor-cycle step transitions), timer decks (the
 same engine through an in-memory Rotation adapter), and schedules, into
-ONE list sorted ascending by (priority, kind, id) and fires them in that
-order. E-ink panels show the most recent frame, so the highest-priority
-record fires last and wins the panel; equal priorities keep the historical
-landing order (rotation, then deck, then schedule).
+ONE list sorted by (priority, kind, id) and fires it from the top. Each
+display takes one frame per tick, so the highest-priority record wins the
+panel; on a tie a schedule goes before a cycle, then the higher id.
+
+While a lineup's window is open and it has something to show, lineups of a
+lower priority leave its displays alone (``_screen_owners``). Lineups of the
+same priority take turns, each kept up for its minimum hold.
 
 Schedule gating, by type:
    * **interval**, respects the day-of-week mask AND the time-of-day window
@@ -251,6 +254,20 @@ def _deck_to_rotation(deck: Deck) -> Rotation | None:
 # Quiet hours don't count as an attempt: the catch-up just waits them out.
 PAUSE_CATCHUP_RETRY_S = 300.0
 
+# Why a lineup leaves a display alone, for the log and the lineup's status.
+_MANUAL_HOLD = "manual hold"
+_OUTRANKED = "a higher-priority lineup is running"
+_MIN_HOLD = "another lineup's minimum hold"
+_SERVED = "another lineup updated it at the same time"
+
+
+def _all_held_reason(reasons: Iterable[str]) -> str:
+    """One line for a lineup none of whose displays took its step."""
+    found = set(reasons)
+    if len(found) == 1 and found <= {_OUTRANKED, _MIN_HOLD, _SERVED}:
+        return found.pop()
+    return "all devices manually held"
+
 
 @dataclass
 class _PendingFire:
@@ -282,6 +299,19 @@ class _PauseCatchup:
     # gets a fresh frame when they end even if it is on the same page, the way
     # a keep-fresh lineup re-fires every dwell window.
     after_quiet: bool = False
+    # Lineups that came due inside another lineup's minimum hold. The
+    # catch-up waits for the hold and then prefers one of these.
+    waited: set[str] = field(default_factory=set)
+
+
+@dataclass(frozen=True)
+class _Shown:
+    """The cycle lineup step on a display, for its minimum hold against other
+    lineups."""
+
+    record_id: str
+    priority: int
+    until: float
 
 
 @dataclass(frozen=True)
@@ -552,6 +582,12 @@ class Scheduler:
         # Per-display catch-ups after a per-display pause (device_id -> what
         # it missed); see ``_run_pause_catchups``.
         self._pause_catchups: dict[str, _PauseCatchup] = {}
+        # device_id -> the priority that kept lower lineups off it last tick.
+        self._screen_owner_last: dict[str, int] = {}
+        # device_id -> the cycle step last put on it, for its minimum hold.
+        self._shown_by: dict[str, _Shown] = {}
+        # Displays the running fire pass has already sent to, or None.
+        self._pass_served: set[str] | None = None
         # schedule_id -> first observed POSIX timestamp. Cleared when a
         # schedule gets disabled or removed, so re-enable starts a fresh
         # window. Used to suppress daily backfill (see find_due).
@@ -1028,6 +1064,7 @@ class Scheduler:
         pause_states = self._pause_states()
         self._release_lapsed_pauses(now, pause_states)
         paused = self._pause_ids(now, pause_states)
+        self._release_outranked(now)
         self._run_pause_catchups(now, paused)
         # Rejoin pass: devices manually paged away (physical button /
         # touch) whose hold has lapsed get the rotation's current page
@@ -1048,15 +1085,11 @@ class Scheduler:
         self._maybe_refresh_scheduled_widgets(now, paused)
         # Unified timed-content pass (#167 Phase 1): rotations, timer
         # decks, and schedules are collected together and fired in ONE
-        # ascending sort. E-ink shows the most recent frame, so firing
-        # lowest priority first makes the highest-priority record land
-        # last and win the panel. Equal priorities keep the historical
-        # landing order (rotation, then deck, then schedule), so a
-        # default-priority daily schedule still overrides a
-        # default-priority rotation on the same tick. Previously the
-        # three fired in hard-ordered passes, so a schedule always won
-        # the tick regardless of priority, despite the models
-        # documenting priority as cross-comparable.
+        # sort, highest priority first. A display takes one frame per pass:
+        # once a record has reached it, the records after it skip it, so a
+        # tie doesn't render and send frames nobody sees. Equal priorities
+        # go to a schedule over a cycle, then to the higher id. A record
+        # that fails to deliver leaves the display to the next one.
         fires: list[tuple[int, int, str, Callable[[], object]]] = []
         for rotation, step_index in self.find_due_rotations(now):
             fires.append(
@@ -1077,8 +1110,16 @@ class Scheduler:
                 )
             )
         fires.sort(key=lambda entry: (entry[0], entry[1], entry[2]))
-        for _priority, _rank, _record_id, fire in fires:
-            fire()
+        if self._device_ids_for_page is not None:
+            fires.reverse()
+            self._pass_served = set()
+        # else: nothing says which displays a page reaches, so none can be
+        # skipped. Lowest first then, since the last frame sent stays up.
+        try:
+            for _priority, _rank, _record_id, fire in fires:
+                fire()
+        finally:
+            self._pass_served = None
         # Deck pre-render refresh (silent, off the tick thread).
         self._maybe_warm_decks(now)
         # Warm-ahead of the next fires (silent, off the tick thread).
@@ -1393,9 +1434,12 @@ class Scheduler:
         newer than anything they missed, so their catch-up is done."""
         if not device_ids:
             return
+        if self._pass_served is not None:
+            self._pass_served |= device_ids
         with self._lock:
             for device_id in device_ids:
                 self._pause_catchups.pop(device_id, None)
+                self._shown_by.pop(device_id, None)
 
     def _run_pause_catchups(self, now: datetime, paused: set[str]) -> None:
         """Deliver each freed display what it missed while paused: the most
@@ -1423,6 +1467,8 @@ class Scheduler:
                 continue
             if callable(quiet) and quiet(device_id) is True:
                 continue  # respects quiet hours; lands when they end
+            if entry.waited and self._min_hold_until(device_id, now) is not None:
+                continue  # still inside another lineup's minimum hold
             outcome = self._deliver_catchup(device_id, entry, now)
             with self._lock:
                 if outcome is None or outcome:
@@ -1438,9 +1484,13 @@ class Scheduler:
         is nothing to catch up."""
         candidates: list[tuple[float, int, int, Callable[[], bool | None]]] = []
         selected = self._lineup_overrides().get(device_id)
+        owner = self._screen_owners(now).get(device_id)
+        waited: list[tuple[float, int, int, Callable[[], bool | None]]] = []
         if entry.cycles:
             for rotation in self._cycle_records():
                 if selected and rotation.id != selected:
+                    continue
+                if owner is not None and rotation.priority < owner:
                     continue
                 if not rotation.enabled or not self._cycle_reaches(rotation, device_id):
                     continue
@@ -1453,18 +1503,21 @@ class Scheduler:
                 page_id = rotation.steps[picked].page_id
                 if self._page_exists is not None and not self._page_exists(page_id):
                     continue
-                candidates.append(
-                    (
-                        state.step_started_at.timestamp(),
-                        rotation.priority,
-                        0,
-                        partial(
-                            self._catchup_cycle, device_id, rotation, picked, state, now, entry
-                        ),
-                    )
+                candidate = (
+                    state.step_started_at.timestamp(),
+                    rotation.priority,
+                    0,
+                    partial(self._catchup_cycle, device_id, rotation, picked, state, now, entry),
                 )
+                candidates.append(candidate)
+                if rotation.id in entry.waited:
+                    waited.append(candidate)
         for schedule_id, fire in list(entry.fires.items()):
             if selected and schedule_id != selected:
+                continue
+            if owner is not None and fire.priority < owner:
+                with self._lock:
+                    entry.fires.pop(schedule_id, None)
                 continue
             replay = self._missed_fire_to_replay(device_id, schedule_id, fire, now)
             if replay is None:
@@ -1487,7 +1540,10 @@ class Scheduler:
         # What the panel would show had it never been paused: the newest
         # event; on a tie the higher priority, then a schedule over a cycle
         # (the order the fire pass lands them in).
-        _when, _priority, _rank, deliver = max(candidates, key=lambda c: (c[0], c[1], c[2]))
+        # A lineup that waited out another's minimum hold goes first.
+        _when, _priority, _rank, deliver = max(
+            waited or candidates, key=lambda c: (c[0], c[1], c[2])
+        )
         return deliver()
 
     def _missed_fire_to_replay(
@@ -1573,7 +1629,7 @@ class Scheduler:
             # The same advance the fire pass makes, for this display only:
             # it skips a display inside a button hold (the rejoin pass
             # brings that one back) and keeps the lineup's own gates.
-            held = self._held_device_ids(rotation.id, now)
+            held = self._hold_reasons(rotation.id, now)
             return self._fire_deck_advance(
                 deck,
                 rotation,
@@ -1718,6 +1774,7 @@ class Scheduler:
             return
         rotations = {r.id: r for r in self._cycle_records()}
         selected = self._lineup_overrides(states)
+        owners = self._screen_owners(now)
         for state in lapsed:
             if state.device_id in paused:
                 continue  # rejoins once the display's own pause is over
@@ -1736,6 +1793,7 @@ class Scheduler:
                         r
                         for r in self._lineups_reaching(state.device_id)
                         if (not chosen or chosen == r.id)
+                        and r.priority >= owners.get(state.device_id, r.priority)
                         and self.compute_step_state(r, now) is not None
                     ),
                     None,
@@ -1746,6 +1804,11 @@ class Scheduler:
             if rotation is None or not rotation.enabled or not rotation.steps:
                 # Rotation gone or off: just drop the stale hold.
                 self._patch_state(state, {"override_until": None})
+                continue
+            if rotation.priority < owners.get(state.device_id, rotation.priority):
+                # A higher-priority lineup runs here now: that one comes back.
+                self._patch_state(state, {"override_until": None, "sent_hold": None})
+                self._queue_cycle_catchup(state.device_id, now)
                 continue
             step_state = self.compute_step_state(rotation, now)
             if step_state is None:
@@ -2410,8 +2473,12 @@ class Scheduler:
             retry_window, attempts = self._cycle_retry.get(rotation.id, (0.0, 0))
         if retry_window == state.step_started_at.timestamp() and attempts >= _CYCLE_SEND_ATTEMPTS:
             return
-        held = self._held_device_ids(rotation.id, now)
+        reasons = self._hold_reasons(rotation.id, now)
         on_pause = self._paused_or_read(now, paused) & set(deck.device_ids)
+        reasons |= self._wait_for_min_hold(
+            rotation, set(deck.device_ids) - on_pause - reasons.keys(), now
+        )
+        held = set(reasons)
         failed: set[str] = set()
         fired = self._fire_deck_advance(
             deck,
@@ -2419,7 +2486,7 @@ class Scheduler:
             rotation.steps[step_index].page_id,
             state,
             now,
-            held=held,
+            held=reasons,
             paused=on_pause,
             failed=failed,
             only_device=only_device,
@@ -2470,7 +2537,9 @@ class Scheduler:
                 # Every panel is mid-hold, so the lineup card should say
                 # "held" rather than keep showing the last successful send.
                 self._rotation_last_status[rotation.id] = "held"
-                self._rotation_last_reason[rotation.id] = "all devices manually held"
+                self._rotation_last_reason[rotation.id] = _all_held_reason(
+                    reasons[d] for d in deck.device_ids if d in reasons
+                )
 
     def _note_cycle_window_locked(
         self, rotation_id: str, prev_step: int | None, step_index: int, window_start: float
@@ -2512,14 +2581,43 @@ class Scheduler:
         overridden = {
             d for d, selected in self._lineup_overrides(states).items() if selected != schedule.id
         }
-        held = set(self._sent_held(now, states)) | overridden
+        outranked = self._outranked(schedule.priority, now, states)
+        served = set(self._pass_served or ())
+        held = set(self._sent_held(now, states)) | overridden | outranked | served
+        if schedule.type == "interval":
+            targets = (
+                device_filter if device_filter is not None else self._page_devices(schedule.page_id)
+            )
+            waiting = {
+                d
+                for d in targets - held
+                if (self._min_hold_until(d, now, against=(schedule.id, schedule.priority)))
+                is not None
+            }
+            if waiting and targets <= held | waiting:
+                return  # still due: it goes out when the minimum hold ends
+            if targets & outranked and targets <= held:
+                # Still due too: it goes out when the higher priority stops.
+                with self._lock:
+                    self._last_status[schedule.id] = "held"
+                    self._last_reason[schedule.id] = _OUTRANKED
+                return
+            held |= waiting
         exclude: set[str] | None = None
         if held:
             targets = (
                 device_filter if device_filter is not None else self._page_devices(schedule.page_id)
             )
             for device_id in sorted(targets & held):
-                reason = "lineup override" if device_id in overridden else "held by a send"
+                reason = (
+                    "lineup override"
+                    if device_id in overridden
+                    else _OUTRANKED
+                    if device_id in outranked
+                    else _SERVED
+                    if device_id in served
+                    else "held by a send"
+                )
                 self._log_deck_skip(device_id, schedule.id, schedule.page_id, reason)
             if targets and targets <= held:
                 # Every display is held: the slot counts, so it is not tried
@@ -2530,6 +2628,10 @@ class Scheduler:
                     self._last_reason[schedule.id] = (
                         "all displays held or following a lineup override"
                         if targets & overridden
+                        else _OUTRANKED
+                        if targets & outranked
+                        else _SERVED
+                        if targets & served
                         else "every display is held by a send"
                     )
                 return
@@ -2555,7 +2657,7 @@ class Scheduler:
         state: StepState,
         now: datetime,
         *,
-        held: set[str] | None = None,
+        held: dict[str, str] | None = None,
         paused: set[str] | None = None,
         only_device: str | None = None,
         failed: set[str] | None = None,
@@ -2589,7 +2691,7 @@ class Scheduler:
                 # A button / touch page-away still inside its hold. Say so:
                 # the tick records the window as handled either way, and a
                 # panel skipped in silence reads as a frozen display.
-                self._log_deck_skip(device_id, deck.id, target, "manual hold")
+                self._log_deck_skip(device_id, deck.id, target, held[device_id])
                 continue
             key = f"{deck.id}:{device_id}"
             with self._lock:
@@ -2715,7 +2817,15 @@ class Scheduler:
                     )
                 return False
         self._deck_nav_store.set(device_id, deck.id, target)
-        self._catchup_satisfied({device_id})
+        refreshed = self._deck_last_advance.get(key) == target
+        self._note_shown(
+            {device_id},
+            deck.id,
+            deck.advance_priority,
+            deck.advance_min_hold_minutes,
+            now,
+            refreshed=refreshed,
+        )
         with self._lock:
             # The window base moves only when the dashboard does: a re-fire
             # of the one already up is a refresh and must not restart the
@@ -3462,18 +3572,192 @@ class Scheduler:
             return {}
 
     def _held_device_ids(self, rotation_id: str, now: datetime) -> set[str]:
-        """Displays held by a manual send, a press or another lineup override."""
+        """Displays this lineup must leave alone now (:meth:`_hold_reasons`)."""
+        return set(self._hold_reasons(rotation_id, now))
+
+    def _hold_reasons(self, rotation_id: str, now: datetime) -> dict[str, str]:
+        """Displays this lineup must leave alone now, and why: a manual send,
+        a press, another lineup's override, a higher-priority lineup running
+        there, or a frame this fire pass already sent."""
         states = self._hold_states()
         # A hold set by a send keeps the display out of every lineup it is
         # in, not only the one recorded beside it: a display can sit in a
         # morning lineup and an evening one.
-        return {
-            s.device_id
+        out = dict.fromkeys(self._pass_served or (), _SERVED)
+        rotation = next((r for r in self._cycle_records() if r.id == rotation_id), None)
+        if rotation is not None:
+            out |= dict.fromkeys(self._outranked(rotation.priority, now, states), _OUTRANKED)
+        out |= {
+            d: "lineup override"
+            for d, selected in self._lineup_overrides(states).items()
+            if selected != rotation_id
+        }
+        out |= {
+            s.device_id: _MANUAL_HOLD
             for s in states.values()
             if s.override_until is not None
             and now < s.override_until
             and (s.rotation_id == rotation_id or _sent_hold(s) is not None)
-        } | {d for d, selected in self._lineup_overrides(states).items() if selected != rotation_id}
+        }
+        return out
+
+    # -- priority and minimum hold between lineups -----------------------
+
+    def _screen_owners(self, now: datetime, states: dict[str, Any] | None = None) -> dict[str, int]:
+        """The highest priority running on each display. A cycle lineup runs
+        while its window is open and one of its dashboards can show, an
+        interval lineup while its window is open and its conditions pass (or
+        it has a fallback). A daily lineup is one moment, so it never keeps
+        others away. Empty when every lineup has the same priority."""
+        cycles = [r for r in self._cycle_records() if r.enabled and r.steps]
+        timed = [s for s in self._timed_records() if s.enabled]
+        priorities = {r.priority for r in cycles} | {s.priority for s in timed}
+        if len(priorities) < 2:
+            return {}
+        overrides = self._lineup_overrides(states)
+        owners: dict[str, int] = {}
+
+        def claim(record_id: str, priority: int, devices: Iterable[str]) -> None:
+            for device_id in devices:
+                if overrides.get(device_id, record_id) == record_id:
+                    owners[device_id] = max(priority, owners.get(device_id, priority))
+
+        for rotation in cycles:
+            index = self.live_step_index(rotation, now)
+            if index is None:
+                continue
+            page_id = rotation.steps[index].page_id
+            if self._page_exists is not None and not self._page_exists(page_id):
+                continue
+            claim(rotation.id, rotation.priority, self._record_devices(rotation.id, page_id))
+        tz = self._tz_provider()
+        for schedule in timed:
+            if (
+                schedule.type != "interval"
+                or not _matches_dow(schedule, now, tz)
+                or not _matches_window(schedule, now, tz)
+                or (self._page_exists is not None and not self._page_exists(schedule.page_id))
+            ):
+                continue
+            if (
+                schedule.conditions
+                and not schedule.fallback_page_id
+                and self._condition_evaluator is not None
+                and not self._condition_evaluator.all_pass(schedule.conditions, when=now)
+            ):
+                continue
+            claim(
+                schedule.id, schedule.priority, self._record_devices(schedule.id, schedule.page_id)
+            )
+        return owners
+
+    def _record_devices(self, record_id: str, page_id: str) -> set[str]:
+        """The displays a record sends ``page_id`` to: its own, or the page's."""
+        deck = self._deck_store.get(record_id) if self._deck_store is not None else None
+        if deck is not None and deck.device_ids:
+            return set(deck.device_ids)
+        return self._page_devices(page_id)
+
+    def _outranked(
+        self, priority: int, now: datetime, states: dict[str, Any] | None = None
+    ) -> set[str]:
+        """Displays where a lineup of a higher priority is running."""
+        return {d for d, top in self._screen_owners(now, states).items() if top > priority}
+
+    def _release_outranked(self, now: datetime) -> None:
+        """When the lineup that kept others off a display stops, bring back
+        the one that waited now, not at its next step."""
+        owners = self._screen_owners(now)
+        before, self._screen_owner_last = self._screen_owner_last, owners
+        for device_id, top in before.items():
+            if owners.get(device_id, top - 1) >= top:
+                continue
+            with self._lock:
+                # The step it showed before was replaced, so its record of
+                # having sent that step no longer counts here.
+                for rotation in self._cycle_records():
+                    if rotation.priority < top:
+                        key = f"{rotation.id}:{device_id}"
+                        self._deck_last_advance.pop(key, None)
+                        self._deck_last_advance_at.pop(key, None)
+                        self._deck_last_advance_window.pop(key, None)
+            self._queue_cycle_catchup(device_id, now)
+
+    def _queue_cycle_catchup(
+        self, device_id: str, now: datetime, *, waited: str | None = None
+    ) -> None:
+        with self._lock:
+            entry = self._pause_catchups.setdefault(device_id, _PauseCatchup())
+            entry.cycles = True
+            entry.since = now.timestamp()
+            entry.retry_after = 0.0
+            if waited is not None:
+                entry.waited.add(waited)
+
+    def _note_shown(
+        self,
+        device_ids: set[str],
+        record_id: str,
+        priority: int,
+        min_hold_minutes: int,
+        now: datetime,
+        *,
+        refreshed: bool,
+    ) -> None:
+        """A cycle step reached these displays: their catch-up is done, and
+        the lineup's minimum hold starts. A refresh of the step already up
+        doesn't restart the hold (#632). Nor does the lineup's own next step
+        while another lineup waits, or that one would never get its turn."""
+        shown = _Shown(record_id, priority, now.timestamp() + min_hold_minutes * 60)
+        keep: dict[str, _Shown] = {}
+        waiting: dict[str, _PauseCatchup] = {}
+        with self._lock:
+            for device_id in device_ids:
+                prev = self._shown_by.get(device_id)
+                if prev is None or prev.record_id != record_id:
+                    continue
+                entry = self._pause_catchups.get(device_id)
+                if entry is not None and entry.waited - {record_id}:
+                    waiting[device_id] = entry
+                if refreshed or device_id in waiting:
+                    keep[device_id] = prev
+        self._catchup_satisfied(device_ids)
+        with self._lock:
+            self._pause_catchups |= waiting
+            for device_id in device_ids:
+                self._shown_by[device_id] = keep.get(device_id, shown)
+
+    def _min_hold_until(
+        self, device_id: str, now: datetime, *, against: tuple[str, int] | None = None
+    ) -> float | None:
+        """When the minimum hold of the lineup showing on ``device_id`` ends,
+        or None when nothing holds it. It lasts only while that lineup is
+        still running, and not against itself or a higher priority
+        (``against``: record id, priority)."""
+        with self._lock:
+            shown = self._shown_by.get(device_id)
+        if shown is None or now.timestamp() >= shown.until:
+            return None
+        if against is not None and (against[0] == shown.record_id or against[1] > shown.priority):
+            return None
+        holder = next((r for r in self._cycle_records() if r.id == shown.record_id), None)
+        if holder is None or not holder.enabled or self.live_step_index(holder, now) is None:
+            return None
+        return shown.until
+
+    def _wait_for_min_hold(
+        self, rotation: Rotation, device_ids: set[str], now: datetime
+    ) -> dict[str, str]:
+        """Of ``device_ids``, those inside another lineup's minimum hold.
+        This lineup takes them when the hold ends (the catch-up)."""
+        waiting = {
+            d
+            for d in device_ids
+            if self._min_hold_until(d, now, against=(rotation.id, rotation.priority)) is not None
+        }
+        for device_id in waiting:
+            self._queue_cycle_catchup(device_id, now, waited=rotation.id)
+        return dict.fromkeys(waiting, _MIN_HOLD)
 
     # -- holds set by a send (#663) --------------------------------------
 
@@ -3799,11 +4083,16 @@ class Scheduler:
         # legacy fire-to-all behaviour stands. ``bypass_holds`` (the
         # Play / Fire-now buttons) skips the exclusion entirely: an
         # explicit user click supersedes a button/touch page-away.
-        held = self._held_device_ids(rotation.id, now)
+        reasons = self._hold_reasons(rotation.id, now)
         # Displays whose automation is paused sit out every automated fire
         # too; Play / Fire now (``bypass_holds``) still reaches them. The
         # tick passes the set it read once; other callers get it read here.
         on_pause = set() if bypass_holds else self._paused_or_read(now, paused)
+        if not bypass_holds:
+            reasons |= self._wait_for_min_hold(
+                rotation, self._page_devices(step.page_id) - on_pause - reasons.keys(), now
+            )
+        held = set(reasons)
         excluded = held | on_pause
         device_filter: set[str] | None = None
         if excluded and not bypass_holds and self._device_ids_for_page is not None:
@@ -3811,16 +4100,13 @@ class Scheduler:
             targets = bound - excluded
             if bound and not targets:
                 # Every bound panel is mid-hold: nothing to paint now.
-                result = PushResult(
-                    status="held",
-                    page_id=step.page_id,
-                    error="all devices manually held",
-                )
+                why = _all_held_reason(reasons[d] for d in bound if d in reasons)
+                result = PushResult(status="held", page_id=step.page_id, error=why)
                 with self._lock:
                     self._rotation_last_step[rotation.id] = step_index
                     self._rotation_last_pushed_at[rotation.id] = now.timestamp()
                     self._rotation_last_status[rotation.id] = "held"
-                    self._rotation_last_reason[rotation.id] = "all devices manually held"
+                    self._rotation_last_reason[rotation.id] = why
                 return result
             if bound:
                 device_filter = targets
@@ -3857,7 +4143,14 @@ class Scheduler:
             reached = (
                 device_filter if device_filter is not None else self._page_devices(step.page_id)
             )
-            self._catchup_satisfied(reached - on_pause)
+            self._note_shown(
+                reached - on_pause,
+                rotation.id,
+                rotation.priority,
+                rotation.min_hold_minutes,
+                now,
+                refreshed=self._rotation_last_step.get(rotation.id) == step_index,
+            )
         if respect_quiet_hours and not bypass_holds:
             self._note_quiet_skip(
                 (device_filter if device_filter is not None else self._page_devices(step.page_id))
@@ -4238,7 +4531,7 @@ class Scheduler:
             # The fire counted: displays it left out for a pause get it later.
             self._note_missed_fire(paused_targets, schedule, target_page, nav_deck, now)
         if paused is not None and result.status in DELIVERED_STATUSES and known_targets:
-            self._catchup_satisfied(known_targets - paused_targets)
+            self._catchup_satisfied(known_targets - paused_targets - (exclude_device_ids or set()))
         if respect_quiet_hours and schedule.interval_minutes is not None:
             # An interval that came due in quiet hours is delivered when they
             # end. A daily fire isn't: it is for its moment, and is skipped.

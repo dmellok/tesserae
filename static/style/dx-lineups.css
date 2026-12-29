@@ -3215,6 +3215,37 @@ main.page.lu-page {
   bottom: auto;
   height: 20px;
 }
+/* Overlapping windows in the week: thin lanes in a closed row, as on the day
+   bar; in an open row each lineup gets a full row with its dashboards. */
+.lu .lu-trk.tl.xopen.laned {
+  --row-h: 62px;
+  height: calc(var(--row-h) * var(--lanes));
+}
+.lu .lu-trk.tl.xopen.laned.p {
+  --row-h: 76px;
+}
+.lu .lu-trk.tl.xopen.laned::before,
+.lu .lu-trk.tl.xopen.laned :is(.lu-blk.hold, .lu-pz) {
+  top: calc(var(--row-h) / 2 - var(--rod) / 2);
+}
+.lu .lu-trk.tl.xopen.laned .lu-pz-over {
+  top: calc(var(--row-h) - 8px);
+}
+.lu .lu-trk.tl.xopen.laned .lu-blk.open {
+  top: calc(var(--row-h) * var(--lane, 0) + 2px);
+  height: calc(var(--row-h) - 4px);
+  border-radius: var(--lu-r);
+}
+.lu .lu-trk.tl.xopen.laned .lu-blk.open.ln .lu-blk-l:not(.gone),
+.lu .lu-trk.tl.xopen.laned .lu-blk.open.ln :is(.lu-tick, .lu-h) {
+  display: block;
+}
+.lu .lu-trk.tl.laned :is(.lu-harrow, .lu-wb-hold) {
+  top: calc(var(--trk-h) / 2);
+}
+.lu .lu-trk.tl.xopen.laned :is(.lu-harrow, .lu-wb-hold) {
+  top: calc(var(--row-h) / 2);
+}
 /* A single push is a dot on the rod. */
 .lu .lu-trk.tl .lu-blk.push {
   min-width: 0;
@@ -3225,6 +3256,13 @@ main.page.lu-page {
   margin-left: -5px;
   padding: 0;
   border-radius: 50%;
+}
+.lu .lu-trk.tl.laned .lu-blk.push:not(.hold) {
+  top: calc(var(--trk-h) / 2 - 5px);
+  height: 10px;
+}
+.lu .lu-trk.tl.xopen.laned .lu-blk.push:not(.hold) {
+  top: calc(var(--row-h) / 2 - 5px);
 }
 /* Held frames: a quiet arrow from the previous block's last item; solid
    once under way, dashed ahead, the accent while it follows the live block. */
@@ -3511,6 +3549,18 @@ main.page.lu-page {
   .lu .lu-trk.tl:not(.xopen) .lu-blk:not(.hold):not(.push) {
     top: 0;
     bottom: 0;
+  }
+  .lu .lu-trk.tl.laned:not(.xopen) {
+    --trk-h: 44px;
+    height: calc(var(--trk-h) + (var(--lanes) - 1) * var(--lane-step));
+  }
+  .lu .lu-trk.tl.laned:not(.xopen) .lu-blk:not(.hold):not(.push) {
+    bottom: auto;
+    height: var(--trk-h);
+  }
+  .lu .lu-trk.tl.laned:not(.xopen) .lu-blk.ln:not(.hold):not(.push) {
+    top: calc(var(--trk-h) + (var(--lane) - 1) * var(--lane-step) + 2px);
+    height: var(--lane-h);
   }
   .lu .lu-tlg-lab {
     height: 44px;

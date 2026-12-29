@@ -242,9 +242,9 @@ def test_status_tags_ordering_and_day_sets() -> None:
     assert got == [
         ("dinner", "live", "Live"),
         ("night", "later_today", "Later today"),
-        ("breakfast", "not_today", "Tue–Fri"),
-        ("weekend", "not_today", "Weekends"),
-        ("monday", "not_today", "Mondays"),
+        ("breakfast", "not_today", "Done today"),
+        ("weekend", "not_today", "Not today"),
+        ("monday", "not_today", "Not today"),
     ]
     dinner = _lineup(frame, "dinner")
     assert dinner.days == [True, True, True, False, False, False, False]
@@ -736,7 +736,7 @@ def test_mixed_dwells_and_interval_steps() -> None:
     assert m.steps[0].next and m.steps[0].pill is not None
     assert m.steps[0].pill.label == "Next 19:00"
     i = _lineup(out, "i")
-    assert (i.step_label, i.status, i.status_label) == ("15m", "not_today", "Thursdays")
+    assert (i.step_label, i.status, i.status_label) == ("15m", "not_today", "Not today")
 
 
 # ---------------------------------------------------------------------------
@@ -3138,7 +3138,7 @@ def _live_progress(
 
 def test_an_all_day_block_has_no_end_and_says_when_quiet_hours_pause_it() -> None:
     lu = _live_progress()  # Wednesday 18:12, quiet hours 23:00-06:30
-    assert lu.status == "live" and lu.window is not None and lu.window.label == "00:00–24:00"
+    assert lu.status == "live" and lu.window is not None and lu.window.label == "All day"
     p = lu.progress
     assert p is not None and p.always_on
     assert p.window_pct is None and p.ends_in_label is None and p.ends_in_minutes is None

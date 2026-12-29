@@ -1407,6 +1407,10 @@ def _step_input(deck: Deck, p: DeckPage, kind: str, evaluator: Any) -> StepInput
         # shorter than the minimum hold stays up for the hold (#632).
         dwell_minutes=_paced_page_minutes(deck, p),
         conditional=bool(p.conditions),
+        conditions=tuple(
+            json.dumps([c.source_kind, c.source_id, c.operator, c.value], sort_keys=True)
+            for c in p.conditions
+        ),
         cond_label=(chip := _condition_chip(p.conditions, evaluator))[0],
         cond_title=chip[1],
         cond_ok=all(r.passed for r in results) if results is not None else None,

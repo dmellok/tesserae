@@ -44,6 +44,9 @@
     return `${h % 12 || 12}${m % 60 ? ":" + pad2(m % 60) : ""}\u202f${h < 12 ? "AM" : "PM"}`;
   };
   const clockRange = (s, e) => `${clock(s)}–${clock(e, true)}`;
+  // A window's label; "All day" for midnight to midnight. Mirrors window_label()
+  // in app/lineups_view.py.
+  const rangeLabel = (s, e) => (s === 0 && e === DAY_MIN ? "All day" : clockRange(s, e));
   const pct = (m) => Math.round((m / DAY_MIN) * 100 * 10000) / 10000;
 
   function thumb(name, url, aspect, orientation, cls, title, priority, display, extra) {
@@ -102,6 +105,13 @@
     const prev = segs[k - 1];
     return !!prev && prev.kind !== "hold" && prev.end_min >= segs[k].start_min;
   };
+
+  // A single push's name beside it, hidden where it would run off the bar.
+  function fitSide(el) {
+    el.classList.remove("gone");
+    const over = el.offsetLeft + el.offsetWidth > el.parentElement.clientWidth - 4;
+    el.classList.toggle("gone", over);
+  }
 
   function dayTrack(d, day, editableIds, tall, extraCls) {
     if (tall === undefined) tall = true;
@@ -484,6 +494,21 @@
     const first = always.indexOf(true);
     return always.map((_, i) => (first >= 0 && i > first ? first : -1));
   }
+  // Per dashboard of a lineup shown in turn, whether its turn comes only after
+  // the window (minutes) has ended. Mirrors out_of_time in app/lineup_reach.py:
+  // one whose conditions fail gives its turn to the next that passes, so a late
+  // one may still show unless one before it needs nothing the late one doesn't.
+  function outOfTime(minutes, window, conditions) {
+    let total = 0;
+    const starts = minutes.map((m) => (total += m) - m);
+    const last = Math.max(0, starts.filter((s) => s < window).length - 1);
+    return starts.map(
+      (s, i) =>
+        s >= window &&
+        conditions.slice(last, i).some((needs) => needs.every((c) => conditions[i].includes(c)))
+    );
+  }
+  const lateTitle = (end) => `The lineup ends at ${clock(end, true)}, before its turn.`;
   const ordinalOf = (n) =>
     n + (n % 100 >= 10 && n % 100 <= 20 ? "th" : { 1: "st", 2: "nd", 3: "rd" }[n % 10] || "th");
   function neverTitle(name, index, conditional) {
@@ -901,6 +926,8 @@
         push ? "push" : "",
         s.live ? "live" : "",
         s.planned ? "plan" : "",
+        s.lane ? "ln" : "",
+        s.state && !s.live ? "st-" + s.state : "",
         open && !push ? "open" : "",
         thin(s) ? "is-thin" : "",
         thin(s) && growsRight(day.segments, k) ? "grow-r" : "",
@@ -952,13 +979,14 @@
     if (nowAbs !== null)
       html += `<i class="lu-nowm" style="left:${day.now_pct}%" title="Now ${clock(nowAbs)}"></i>`;
     const xopen = open && day.segments.some((s) => s.kind === "window");
+    const lanes = day.lanes > 1 ? day.lanes : 0; // as in dayTrack
     const rid = `lu-tlr-${esc(d.id)}-${i}`;
     const notOn = d.lineups.filter((l) => l.window && !l.days[i]).map((l) => l.name);
     const labTitle = `${day.label}${day.is_today ? " (today)" : ""}${notOn.length ? ". Not running: " + notOn.join(", ") : ""}`;
     return (
       `<div class="lu-tlg-row${day.is_today ? " is-today" : ""}${open ? " is-open" : ""}${sel ? " is-sel" : ""}" data-day="${i}" data-display="${esc(d.id)}">` +
       `<button type="button" class="lu-tlg-lab" data-tl-row="${i}" data-display="${esc(d.id)}" aria-expanded="${open}" aria-controls="${rid}" title="${esc(labTitle)}">${day.label}</button>` +
-      `<div class="lu-trk tl lu-tlg-trk ${orient}${xopen ? " xopen" : ""}" id="${rid}" role="group" aria-label="${esc(day.aria_label)}" data-day="${i}">${html}</div></div>`
+      `<div class="lu-trk tl lu-tlg-trk ${orient}${xopen ? " xopen" : ""}${lanes ? " laned" : ""}"${lanes ? ` style="--lanes:${lanes}"` : ""} id="${rid}" role="group" aria-label="${esc(day.aria_label)}" data-day="${i}">${html}</div></div>`
     );
   }
 
@@ -1016,7 +1044,110 @@
     return pts;
   }
 
-  function blocksOf(lineups) {
+  // Twin of _apply_priority in app/lineups_view.py: what the scheduler skips
+  // while a higher priority lineup runs, and all but one of those due at the
+  // same minute. ``nowAbs`` is now in week minutes.
+  const shifts = [-WEEK_MIN, 0, WEEK_MIN];
+  const isReady = (l) => l.status !== "waiting" || l.status_label === "Scheduled";
+  const isRunning = (b, nowAbs) => shifts.some((off) => b.s + off <= nowAbs && nowAbs < b.e + off);
+  const tieKey = (l) => [l.priority || 0, l.kind === "cycle" ? 0 : 2, l.id];
+  const beats = (a, b) => {
+    const [x, y] = [tieKey(a), tieKey(b)];
+    const i = x.findIndex((v, k) => v !== y[k]);
+    return i >= 0 && x[i] > y[i];
+  };
+  function applyPriority(blocks, nowAbs) {
+    const sure = (l) => l.steps.some((x) => !x.conditional);
+    const counts = blocks.filter((b) => isReady(b.l) && (sure(b.l) || isRunning(b, nowAbs)));
+    const owners = counts.filter((b) => !b.push && b.pts.length);
+    blocks.forEach((b) => {
+      const end = Math.max(b.e, b.s + 1);
+      const spans = [];
+      owners.forEach((o) => {
+        if ((o.l.priority || 0) <= (b.l.priority || 0)) return;
+        shifts.forEach((off) => {
+          if (o.s + off < end && o.e + off > b.s)
+            spans.push([Math.max(o.s + off, b.s), Math.min(o.e + off, end)]);
+        });
+      });
+      spans.sort((p, q) => p[0] - q[0] || p[1] - q[1]);
+      const away = [];
+      spans.forEach(([s, e]) => {
+        const last = away[away.length - 1];
+        if (last && s <= last[1]) last[1] = Math.max(e, last[1]);
+        else away.push([s, e]);
+      });
+      b.away = away;
+    });
+    blocks.forEach((b) => {
+      if (!b.away.length || !b.pts.length) return;
+      if (b.push) {
+        b.pts = [];
+        return;
+      }
+      const grid = b.pts;
+      const within = (t) => b.away.find(([s, e]) => s <= t && t < e);
+      if (b.l.kind === "interval") {
+        const step = Math.max(1, b.l.step_minutes || 1);
+        b.pts = [];
+        for (let t = grid[0].t; t < b.e;) {
+          const out = within(t);
+          if (!out) b.pts.push({ t, i: 0 });
+          t = out ? out[1] : t + step;
+        }
+        return;
+      }
+      b.pts = grid.filter((p) => !within(p.t));
+      const due = new Set(b.pts.map((p) => p.t));
+      b.away.forEach(([, e]) => {
+        if (e < b.e && !due.has(e)) b.pts.push({ t: e, i: grid.filter((p) => p.t <= e).pop().i });
+      });
+      b.pts.sort((p, q) => p.t - q.t);
+    });
+    const best = new Map();
+    counts.forEach((b) =>
+      b.pts.forEach((p) => {
+        const t = p.t % WEEK_MIN;
+        if (!best.has(t) || beats(b.l, best.get(t))) best.set(t, b.l);
+      })
+    );
+    counts.forEach((b) => (b.pts = b.pts.filter((p) => best.get(p.t % WEEK_MIN) === b.l)));
+  }
+
+  // Twin of _holds_for in app/lineups_view.py: where a run ends with nothing else
+  // running, the panel keeps its last frame until the next one starts.
+  function holdsOf(blocks) {
+    const out = new Map();
+    const last = (b) => b.pts[b.pts.length - 1];
+    blocks.forEach((b) => {
+      const others = blocks
+        .filter((o) => o !== b || blocks.length === 1)
+        .flatMap((o) => shifts.map((off) => ({ o, s: o.s + off, e: o.e + off })));
+      if (others.some((x) => isReady(x.o.l) && x.s <= b.e && b.e < x.e)) return;
+      const ahead = others.filter((x) => x.s > b.e || (x.s === b.e && x.s > b.s));
+      if (!ahead.length) return;
+      const next = ahead.reduce((x, y) => (y.s < x.s ? y : x));
+      if (next.s <= b.e) return;
+      const at = b.e % WEEK_MIN;
+      const kept = out.get(at);
+      if (kept) {
+        const d = (last(b).t % WEEK_MIN) - (last(kept.after).t % WEEK_MIN);
+        if (d < 0 || (d === 0 && !beats(b.l, kept.l))) return;
+      }
+      out.set(at, {
+        l: b.l,
+        s: b.e,
+        e: next.s,
+        hold: true,
+        next: next.o,
+        after: b,
+        last: last(b).i,
+      });
+    });
+    return [...out.values()];
+  }
+
+  function blocksOf(lineups, nowAbs) {
     const blocks = [];
     lineups.forEach((l) => {
       const w = windowOf(l);
@@ -1029,20 +1160,8 @@
       });
     });
     blocks.sort((a, b) => a.s - b.s);
-    const holds = [];
-    blocks.forEach((b, i) => {
-      const nx = blocks[(i + 1) % blocks.length];
-      const ns = i + 1 < blocks.length ? nx.s : nx.s + WEEK_MIN;
-      if (ns > b.e)
-        holds.push({
-          l: b.l,
-          s: b.e,
-          e: ns,
-          hold: true,
-          next: nx,
-          last: b.pts.length ? b.pts[b.pts.length - 1].i : 0,
-        });
-    });
+    applyPriority(blocks, nowAbs);
+    const holds = holdsOf(blocks.filter((b) => b.pts.length));
     return { blocks, holds };
   }
 
@@ -1094,7 +1213,7 @@
         ? `${l.name}: keeps ${l.steps[p.x.last] ? l.steps[p.x.last].name : ""} on the panel until ${p.x.next ? p.x.next.l.name : ""}`
         : p.push
           ? `${l.name} at ${clock(p.s)}`
-          : `${l.name} ${clockRange(p.s, p.e)}`;
+          : `${l.name} ${rangeLabel(p.s, p.e)}`;
       const ticks = [];
       const pts = [];
       if (!hold) {
@@ -1198,7 +1317,7 @@
       w.end = w.is_point ? null : endHhmm(w.end_min);
       w.label = w.is_point
         ? `at ${clock(w.start_min)}`
-        : clockRange(w.start_min, w.end_min) +
+        : rangeLabel(w.start_min, w.end_min) +
           (w.wraps ? (l.kind === "cycle" ? " next day" : " overnight") : "");
       w.overlaps_pause = overlapsPause(d.pause, w.start_min, w.end_min);
       if (w.overlaps_pause && d.pause)
@@ -1222,7 +1341,7 @@
       d.day.is_today ? d.day : d.week.find((x) => x.is_today) || d.day
     ).segments.find((s) => s.live && s.kind !== "hold");
     const liveId = liveSeg ? liveSeg.lineup_id : null;
-    const model = blocksOf(copy.lineups);
+    const model = blocksOf(copy.lineups, nowWeekday * DAY_MIN + nowMin);
     copy.week = DAYS.map((_, i) => previewDay(copy, model, i, liveId, nowWeekday, nowMin));
     copy.day = copy.week[copy.selected_day];
     return copy;
@@ -1323,7 +1442,7 @@
   }
 
   const tipText = (l, p, grid) => {
-    const t = l.window.is_point ? `at ${clock(p.s)}` : clockRange(p.s, p.e);
+    const t = l.window.is_point ? `at ${clock(p.s)}` : rangeLabel(p.s, p.e);
     const days = l.days.map((on, i) => (on ? DAYS[i] : "")).filter(Boolean);
     const applies =
       grid && days.length > 1
@@ -1497,9 +1616,11 @@
     clock,
     updateInLabel,
     clockRange,
+    rangeLabel,
     setTimeCycle,
     thumb,
     dayTrack,
+    fitSide,
     scale,
     startLabels,
     dayScale,
@@ -1512,6 +1633,8 @@
     alwaysPasses,
     blockers,
     neverTitle,
+    outOfTime,
+    lateTitle,
     header,
     display,
     unassigned,
