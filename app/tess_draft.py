@@ -143,3 +143,45 @@ def build(req: Request) -> Page:
             w=req.width, h=req.height, style=draft.style, theme=draft.theme, els=elements
         ),
     )
+
+
+class Starter(BaseModel):
+    """Only fixed, bundled artwork can be copied by the starter picker."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    starter: Literal["fuji0", "fuji1", "peak0", "peak1", "garden0", "garden1", "solar0", "solar1"]
+
+
+def illustrated(starter: Starter, save: bool) -> Page:
+    import json
+    from pathlib import Path
+
+    from flask import url_for
+
+    from app import page_assets
+
+    key = starter.starter
+    directory = Path(__file__).resolve().parents[1] / "static" / "tess-starters"
+    layout = json.loads((directory / "layouts.json").read_text())[key]
+    name = layout.pop("title")
+    canvas = CanvasLayout.model_validate({**layout, "font": "outfit"})
+    page_id = uuid.uuid4().hex[:12]
+    if save:
+        # A real page asset keeps the copy portable across exports and upgrades.
+        asset = page_assets.save_bytes(
+            current_app.config["DATA_ROOT"],
+            page_id,
+            (directory / (key + ".png")).read_bytes(),
+            "image/png",
+        )
+        canvas.bg_image = str(asset["url"])
+    else:
+        canvas.bg_image = url_for("static", filename=f"tess-starters/{key}.png")
+    return Page(
+        id=page_id,
+        name=name,
+        test_display_w=canvas.w,
+        test_display_h=canvas.h,
+        layout_kind="canvas",
+        canvas=canvas,
+    )

@@ -1,8 +1,9 @@
 (() => {
-  const el = (id) => document.getElementById("ada-" + id);
+  const panel = document.getElementById("ada-window");
+  const el = (id) =>
+    document.getElementById("ada-" + id) || panel.ownerDocument.getElementById("ada-" + id);
   const root = document.getElementById("ada");
-  const panel = el("window"),
-    launcher = el("launch"),
+  const launcher = el("launch"),
     input = el("input"),
     thread = el("thread"),
     log = el("log"),
@@ -299,7 +300,10 @@
     el("auto").focus();
   };
   window.addEventListener("pagehide", () => setAuto(false));
+  const chatWindow = window.tessWindow({ panel, el, read, write });
+  const design = window.tessDesign({ el, source, direct, send, busy: () => busy });
   function updateSource() {
+    design.refresh();
     const label = direct()
       ? keyState()?.models?.[provider === "openai" ? model : selectedClaude()]
       : source();
@@ -308,6 +312,7 @@
       ? "Provider setup"
       : (label || source()) + (toolsOn() ? " · MCP" : " · Canvas drafts");
     el("return").hidden = needsSetup();
+    el("config-examples").hidden = !needsSetup();
     if (toolsOn()) {
       input.placeholder = "Ask Tess to build something…";
       el("disclosure").textContent =
@@ -322,8 +327,11 @@
     el("disclosure").textContent =
       source() + " receives recent chat and layout details. Charges may apply.";
   }
-  let toolPrompt = "";
+  let toolPrompt = "",
+    toolAnswers = [];
   function clear() {
+    design.reset();
+    toolAnswers = [];
     toolPrompt = "";
     el("setup-tools").hidden = true;
     setAuto(false);
@@ -354,7 +362,7 @@
       claudeModel = options.anthropic.model;
     if (!toolsOn() && autoApprove) setAuto(false);
     else updateSource();
-    const suggestions = root.querySelectorAll("[data-suggest]");
+    const suggestions = panel.querySelectorAll("[data-prompt]");
     const prompts = toolsOn()
       ? ["List my displays", "Show my canvas dashboards"]
       : ["Weather, clock and agenda", "Show my week and tasks"];
@@ -367,7 +375,9 @@
       get("privacy").textContent = !provider
         ? "Connect OpenAI or Anthropic for MCP tools, or choose a Home Assistant AI Task for Canvas drafts."
         : source() +
-          " receives your messages, recent replies, widget names, display size and draft. Charges may apply. Switching providers clears this chat.";
+          " receives your messages, " +
+          (direct() ? "attached images, " : "") +
+          "recent replies, widget names, display size and draft. Charges may apply. Switching providers clears this chat.";
       get("api").hidden = !direct();
       get("ha").hidden = mode() !== "ha";
       const openai = provider === "openai";
@@ -501,8 +511,13 @@
         // Only carry the unsent request back to this same provider. Changing
         // provider clears it. Enabling tools never submits a request.
         const retry = toolsOn() && !panel.hidden && panel.contains(box) ? toolPrompt : "";
+        const refs = design.images(),
+          answers = toolAnswers;
         clear();
         if (retry) {
+          design.reset(refs);
+          toolPrompt = retry;
+          toolAnswers = answers;
           input.value = retry;
           configure(false);
         }
@@ -602,6 +617,8 @@
   animateAgent();
   updateSource();
   function configure(open) {
+    el("gallery").hidden = true;
+    galleryRevision++;
     open = open || needsSetup();
     el("config-panel").hidden = !open;
     el("conversation").hidden = open;
@@ -618,6 +635,7 @@
   }
   let opener;
   function show(button) {
+    if (chatWindow.focus()) return;
     opener = button;
     launcher.hidden = true;
     rest();
@@ -625,10 +643,12 @@
     panel.hidden = false;
     if (!busy) react(input.value ? "curious" : "attentive");
     sizeChat();
+    if (!el("gallery").hidden) return;
     configure(needsSetup());
     fit();
   }
   function close() {
+    chatWindow.dock();
     setAuto(false);
     panel.hidden = true;
     clearTimeout(settleTimer);
@@ -664,6 +684,90 @@
       if (!picker.disabled) picker.focus({ preventScroll: true });
     } else box.querySelector("[data-provider]").focus();
   };
+  let variant = 0,
+    galleryRevision = 0;
+  const picker = el("example"),
+    art = el("art"),
+    variants = Array.from(el("variants").children);
+  function fitArt() {
+    const frame = art.firstElementChild;
+    if (el("gallery").hidden || !frame.width) return;
+    const scale = Math.min(art.clientWidth / frame.width, art.clientHeight / frame.height);
+    frame.style.transform = "translate(-50%,-50%) scale(" + scale + ")";
+  }
+  new ResizeObserver(fitArt).observe(art);
+  async function example(index) {
+    variant = index;
+    const revision = ++galleryRevision;
+    const option = picker.selectedOptions[0];
+    variants.forEach((button, i) => {
+      button.textContent = i ? option.dataset.second : option.dataset.first;
+      button.setAttribute("aria-pressed", String(i === index));
+    });
+    const frame = art.firstElementChild;
+    const status = el("gallery-status");
+    el("copy").disabled = true;
+    status.textContent = "Loading preview…";
+    try {
+      const data = await request("preview", { starter: picker.value + variant });
+      if (galleryRevision !== revision) return;
+      el("dimensions").textContent = data.width + " × " + data.height;
+      art.style.aspectRatio = data.width + "/" + data.height;
+      frame.width = data.width;
+      frame.height = data.height;
+      frame.srcdoc = data.html;
+      fitArt();
+      status.textContent = "";
+      el("copy").disabled = false;
+    } catch (error) {
+      if (galleryRevision !== revision) return;
+      frame.removeAttribute("srcdoc");
+      status.textContent = error.message;
+    }
+  }
+  el("examples").onclick = el("config-examples").onclick = () => {
+    el("conversation").hidden = el("config-panel").hidden = true;
+    el("config").setAttribute("aria-expanded", "false");
+    el("gallery").hidden = false;
+    picker.focus();
+    example(variant);
+  };
+  picker.onchange = () => example(0);
+  variants.forEach((button, index) => (button.onclick = () => example(index)));
+  el("gallery-back").onclick = () => configure(false);
+  el("copy").onclick = async () => {
+    if (busy) return;
+    const controls = [picker, ...variants, el("copy"), el("gallery-back")];
+    controls.forEach((b) => (b.disabled = true));
+    pending(true);
+    const title = picker.selectedOptions[0].textContent;
+    el("gallery-status").textContent = "Creating a copy…";
+    try {
+      const saved = await request("create", { starter: picker.value + variant });
+      configure(false);
+      el("intro").hidden = true;
+      const link = document.createElement("a");
+      link.dataset.editor = "";
+      link.href = saved.url;
+      link.textContent = "Open " + title + " in Canvas";
+      log.append(link);
+      pending(false, title + " saved with sample readings. No displays changed.", "proud");
+      if (needsSetup()) {
+        el("config-panel").hidden = true;
+        el("conversation").hidden = false;
+        el("config").setAttribute("aria-expanded", "false");
+      }
+      if (!toolsOn()) el("setup-tools").hidden = false;
+      thread.scrollTop = thread.scrollHeight;
+      root.dispatchEvent(new Event("tess:request"));
+      root.dispatchEvent(new CustomEvent("tess:editor", { detail: saved.url }));
+    } catch (error) {
+      el("gallery-status").textContent = error.message;
+      pending(false, "", "sad");
+    } finally {
+      controls.forEach((b) => (b.disabled = false));
+    }
+  };
   function fit() {
     if (!spec || draft.hidden) return;
     const stage = el("stage"),
@@ -692,8 +796,8 @@
     busy = value;
     react(mood);
     root.toggleAttribute("data-working", busy);
-    for (const item of [el("config"), el("new"), el("save"), el("compose").querySelector("button")])
-      item.disabled = value;
+    design.refresh();
+    for (const item of [el("config"), el("new"), el("save")]) item.disabled = value;
     for (const box of settings) box.inert = value;
     el("status").textContent = status;
     thread.scrollTop = thread.scrollHeight;
@@ -811,8 +915,25 @@
       el("stop").onclick = null;
     }
   }
-  async function send(prompt) {
-    if (!prompt || busy) return;
+  async function send(prompt, { guide, answers } = {}) {
+    if (busy || design.loading() || !el("brief").hidden) return;
+    const images = design.images();
+    if (!prompt && images.length) prompt = "Design a dashboard inspired by these references.";
+    if (!prompt) return;
+    const responding = answers !== undefined;
+    answers ??= prompt === toolPrompt ? toolAnswers : [];
+    // Start broad design requests with a short brief. Precise requests and
+    // follow-ups can still go straight to the editor.
+    guide ??=
+      !responding &&
+      !answers.length &&
+      (/\bask me (?:a few |some )?questions\b/i.test(prompt) ||
+        (!history.length &&
+          ((images.length > 0 &&
+            !/\b(?:skip questions|no questions|build directly)\b/i.test(prompt)) ||
+            /^(?:please )?(?:help me |can you )?(?:build|design|create|make)(?: me)? (?:a |an )?(?:new |beautiful )?(?:dashboard|control panel)[.!?]*$/i.test(
+              prompt
+            ))));
     if (!el("consent").hidden) setAuto(false);
     if (needsSetup()) {
       configure(true);
@@ -820,6 +941,14 @@
     }
     root.dispatchEvent(new Event("tess:request"));
     const params = { prompt, provider, history, draft: spec?.draft, tools: toolsOn() };
+    if (guide) params.guide = true;
+    else if (
+      responding ||
+      answers.length ||
+      /\b(?:skip questions|no questions|build directly)\b/i.test(prompt)
+    )
+      params.answers = answers;
+    if (images.length) params.images = images.map((src) => src.split(",")[1]);
     if (params.tools) {
       const frame = el("canvas");
       const editor = frame ? frame.contentDocument : document;
@@ -832,12 +961,39 @@
     const previousRequest = toolPrompt;
     toolPrompt = "";
     el("setup-tools").hidden = true;
-    line("user", prompt);
-    pending(true, "Tess is thinking…");
+    const summary = answers.map((a) => a.question + " " + a.answer).join("\n");
+    if (responding) {
+      line("user", summary ? "" : "Choose the details for me.");
+      for (const item of answers) {
+        const q = document.createElement("small");
+        q.textContent = item.question;
+        log.lastElementChild.append(q, item.answer);
+      }
+    } else {
+      line("user", prompt);
+      const strip = document.createElement("span");
+      if (images.length) log.lastElementChild.append(strip);
+      for (const src of images) {
+        const thumb = new Image();
+        thumb.alt = "Design reference";
+        thumb.src = src;
+        strip.append(thumb);
+      }
+    }
+    pending(true, guide ? "Picking design questions…" : "Tess is thinking…");
     let status = "";
     let outcome = "happy";
     try {
       const data = await runTools(await request("chat", params));
+      if (data.questions) {
+        outcome = "curious";
+        design.ask(prompt, data.questions);
+        return;
+      }
+      if (!data.setup_tools) {
+        toolAnswers = [];
+        design.reset();
+      }
       if (data.cancelled) {
         outcome = "neutral";
         status = data.message;
@@ -853,6 +1009,7 @@
         fit();
       }
       if (data.setup_tools) {
+        toolAnswers = answers;
         // Keep a follow-up like “build this with HTML” attached to the
         // request it clarifies. The user can edit the text before sending.
         const combined = previousRequest + "\n" + prompt;
@@ -869,7 +1026,7 @@
       } else
         history = [
           ...history,
-          { role: "user", text: prompt },
+          { role: "user", text: [prompt, summary].filter(Boolean).join("\n") },
           { role: "assistant", text: data.message },
         ].slice(-8);
       line("assistant", data.message);
@@ -877,9 +1034,14 @@
       outcome = "sad";
       status = error.message;
       if (params.tools) setAuto(false);
-      if (!params.tools && !input.value) input.value = prompt;
+      if ((!params.tools || guide) && !input.value) {
+        input.value = prompt;
+        toolPrompt = prompt;
+        toolAnswers = answers;
+      }
     } finally {
       pending(false, status, outcome);
+      if (!el("brief").hidden) design.reveal();
       // Long answers should start at their heading, not the last line of a diagram.
       const answer = log.lastElementChild;
       if (
@@ -903,7 +1065,7 @@
     }
   });
   root
-    .querySelectorAll("[data-suggest]")
+    .querySelectorAll("[data-prompt]")
     .forEach((b) => (b.onclick = () => send(b.textContent.trim())));
   el("save").onclick = async () => {
     if (!spec || busy) return;

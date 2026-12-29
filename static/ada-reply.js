@@ -70,7 +70,7 @@
         }, 1600);
       } catch {
         // Some self-hosted origins do not expose the Clipboard API.
-        window.getSelection().selectAllChildren(pre);
+        pre.ownerDocument.getSelection().selectAllChildren(pre);
       }
     });
     bar.append(node("span", label), copy);
@@ -81,7 +81,7 @@
       bar.append(
         control("arrows-out", "Expand preview", () => {
           const preview = snippet(token, true);
-          document.getElementById("ada").append(preview);
+          box.closest("#ada").append(preview);
           preview.showModal();
         })
       );

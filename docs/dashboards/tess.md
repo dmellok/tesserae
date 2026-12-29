@@ -20,6 +20,31 @@ AI requests include your message, up to eight recent messages and replies, the d
 
 To disable chat in this browser, select **Turn off chat** on the Agent page. To remove a dedicated chat key from the server, choose its provider and select **Remove chat key**. Other providers keep their keys.
 
+## Start from an illustrated dashboard
+
+Open Tess and choose **Explore e-ink designs**. You can also open the gallery from provider setup without adding an API key. Choose a design, compare both versions, then select **Open a copy in Canvas**. Each copy has its own background image, editable text and chart bars. The readings are samples. Nothing is sent to a display.
+
+| Design | Versions | Canvas |
+| --- | --- | --- |
+| Fuji light | Dawn and dusk | 800 × 480 |
+| Snow report | Morning and late run | 800 × 480 |
+| Citrus grove | Dry soil and watered | 800 × 480 |
+| Solar house | Charging and battery | 480 × 800 |
+
+To personalise a copy, enable MCP tools and keep the Canvas open. For example, ask “Keep the Fuji illustration. Replace the sample sunrise time with sunrise for my location. Check which weather data is available before changing the chart.”
+
+## Guide a design
+
+Type an idea and select **Guide my design**. Tess can also start with questions for a broad request or a first message with references. OpenAI and Anthropic can tailor up to three questions to the design. Home Assistant AI Tasks use a standard set of questions. Choose an option or type your own answer. You can go back to change a choice or skip a question. **Send answers** gives Tess the brief. Design choices do not approve tools.
+
+With OpenAI or Anthropic, use the image button, paste into the message field or drop up to three PNG, JPEG or WebP files into chat. Each file can be up to 12 MB. Remove a reference by selecting its thumbnail. Tess resizes images to at most 1280 pixels on the longest side and removes metadata. Visible details such as names and addresses are still in the image. Crop out anything private first.
+
+Sending the request shares the images with the selected provider. A guided request uses them again with the answers and during related tool calls, which can increase costs. Later chat messages include the text history only. References are design guidance and do not become dashboard assets.
+
+## Give Tess more room
+
+On desktop, drag the top left corner to resize Tess. Double-click to reset the size. You can also focus the handle and use the arrow keys or Enter. **Pop out Tess** moves the conversation to its own window. Keep the original tab open for Canvas and tool requests. Close the extra window to dock Tess again.
+
 ## Use MCP tools in chat
 
 1. Open Tess’s settings and connect **OpenAI** or **Anthropic (Claude)**. If **MCP tools** is disabled, enable MCP under **Settings → System**.

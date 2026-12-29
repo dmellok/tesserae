@@ -554,6 +554,9 @@ def ada_tasks() -> Response:
 
 @bp.post("/ada/chat")
 def ada_chat() -> Response:
+    # Three inline reference images plus the bounded text conversation.
+    if request.content_length and request.content_length > 5_000_000:
+        return current_app.make_response((jsonify(error="Use fewer or smaller references."), 413))
     try:
         response = jsonify(ada.reply(request.get_json(silent=True)))
     except tess_draft.DraftError as exc:
@@ -574,8 +577,11 @@ def ada_canvas(save: bool) -> Response:
             (jsonify(error="Enable Canvas in Settings → System."), 422)
         )
     try:
-        spec = tess_draft.Request.model_validate(request.get_json(silent=True))
-        page = tess_draft.build(spec)
+        body = request.get_json(silent=True)
+        if isinstance(body, dict) and "starter" in body:
+            page = tess_draft.illustrated(tess_draft.Starter.model_validate(body), save)
+        else:
+            page = tess_draft.build(tess_draft.Request.model_validate(body))
     except tess_draft.DraftError as exc:
         return current_app.make_response((jsonify(error=str(exc)), 422))
     except ValidationError:
@@ -585,10 +591,10 @@ def ada_canvas(save: bool) -> Response:
     if save:
         current_app.config["PAGE_STORE"].save(page)
         return jsonify(url=url_for("panels.editor", canvas_id=page.id))
-    html = _render_canvas(
-        page.canvas, target_w=spec.width, target_h=spec.height, sample_widgets=True
-    )
-    response = jsonify(html=html, name=page.name)
+    assert page.canvas is not None
+    width, height = page.canvas.w, page.canvas.h
+    html = _render_canvas(page.canvas, target_w=width, target_h=height, sample_widgets=True)
+    response = jsonify(html=html, name=page.name, width=width, height=height)
     response.cache_control.no_store = True
     return response
 

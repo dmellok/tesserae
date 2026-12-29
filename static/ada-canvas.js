@@ -34,7 +34,8 @@
     surface.close();
     markCurrent(location.pathname);
     document.title = homeTitle;
-    if (!chat.hidden) chat.querySelector("textarea").focus({ preventScroll: true });
+    if (!chat.hidden && chat.ownerDocument === document)
+      chat.querySelector("textarea").focus({ preventScroll: true });
   }
 
   function back() {
@@ -122,7 +123,8 @@
 
   surface.addEventListener("cancel", (event) => {
     event.preventDefault();
-    if (!chat.hidden) document.getElementById("ada-close").click();
+    if (!chat.hidden && chat.ownerDocument === document)
+      document.getElementById("ada-close").click();
     else back();
   });
   window.addEventListener("popstate", (event) => {
@@ -138,7 +140,7 @@
       removeEditor();
     }
   });
-  root.addEventListener("click", (e) => {
+  chat.addEventListener("click", (e) => {
     const link = e.target.closest("#ada-edit, [data-editor]");
     if (!link || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.button) return;
     e.preventDefault();

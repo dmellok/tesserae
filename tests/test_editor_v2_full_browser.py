@@ -1314,7 +1314,7 @@ def test_companion_draft_followup_and_save(server, pw, width, monkeypatch):
         entry = page.locator("#ada-input")
         entry.fill("Word clock and agenda")
         entry.press("Enter")
-        frame = page.frame_locator("#ada iframe")
+        frame = page.frame_locator("#ada-stage iframe")
         expect(frame.locator('[data-plugin="clock_word"]')).to_be_visible()
         expect(page.locator(".ada-assistant")).to_contain_text("The preview includes Word clock")
         page.locator("#ada-config").click()
@@ -1962,7 +1962,7 @@ def test_companion_phone_navigation_and_keyboard(
         }""",
             visible,
         )
-        for selector in ("#ada-close", "#ada-input", "#ada-compose button", "#ada-disclosure"):
+        for selector in ("#ada-close", "#ada-input", "#ada-send", "#ada-disclosure"):
             assert page.locator(selector).evaluate(
                 """(el,height)=>{
                 const r = el.getBoundingClientRect();
@@ -1971,7 +1971,7 @@ def test_companion_phone_navigation_and_keyboard(
             }""",
                 visible,
             ), selector
-        page.locator("#ada-compose button").tap()
+        page.locator("#ada-send").tap()
         expect(page.locator(".ada-assistant strong")).to_have_text("Done")
         page.evaluate("""() => {
             delete visualViewport.height;
@@ -1992,5 +1992,144 @@ def test_companion_phone_navigation_and_keyboard(
         expect(page.locator("#ada #ada-launch")).to_be_visible()
         expect(tabs).to_be_hidden()
         assert not errors
+    finally:
+        browser.close()
+
+
+def test_companion_guided_reference_design(phone_server, pw, monkeypatch):
+    import io
+    from unittest.mock import Mock
+
+    from PIL import Image
+    from playwright.sync_api import expect
+
+    from app import ada
+
+    base, app = phone_server
+    app.config["SETTINGS_STORE"].patch_section("app", {"whats_new_off": True})
+    monkeypatch.setattr(ada.openai_images, "resolve_key", lambda: "fake")
+    questions = {
+        "questions": [
+            {"question": "What do you like about this?", "choices": ["Layout", "Colour"]},
+            {"question": "What comes first?", "choices": ["Time", "Agenda"]},
+        ]
+    }
+    ai = Mock(
+        side_effect=[
+            questions,
+            {"message": "Ready.", "widgets": ""},
+            {"message": "Updated.", "widgets": ""},
+            questions,
+        ]
+    )
+    monkeypatch.setattr(ada, "_openai", ai)
+    browser = pw.chromium.launch(executable_path=_EXE) if _EXE else pw.chromium.launch()
+    try:
+        page = browser.new_page(viewport={"width": 320, "height": 568}, has_touch=True)
+        page.set_default_timeout(6000)
+        page.context.add_cookies([{"name": "tesserae_chat", "value": "1", "url": base}])
+        page.add_init_script(
+            "if (window === top) localStorage.setItem('tesserae-chat:/agent/ada/chat:provider','openai')"
+        )
+        page.goto(base + "/displays")
+        page.wait_for_function(
+            "document.querySelector('#ada-source').textContent.includes('Canvas drafts')"
+        )
+        page.locator("#ada-launch").tap()
+        png = io.BytesIO()
+        Image.new("RGB", (1600, 800), "red").save(png, "PNG")
+        ref = {"name": "sample.png", "mimeType": "image/png", "buffer": png.getvalue()}
+        file = page.locator("#ada-file")
+        file.set_input_files([ref] * 4)
+        expect(page.locator("#ada-status")).to_contain_text("up to three")
+        file.set_input_files([ref, ref])
+        refs = page.locator("#ada-refs button")
+        expect(refs).to_have_count(2)
+        refs.first.tap()
+        expect(refs).to_have_count(1)
+        ai.assert_not_called()
+        entry = page.locator("#ada-input")
+        entry.fill("Use the reference for my dashboard")
+        page.locator("#ada-send").tap()
+        expect(page.locator("#ada-question")).to_have_text("What do you like about this?")
+        assert ai.call_args.kwargs["guide"] and len(ai.call_args.kwargs["images"]) == 1
+        image = ai.call_args.kwargs["images"][0]
+        assert not page.evaluate("JSON.stringify(localStorage).includes('base64,')")
+        choice = page.locator("#ada-choices button").last
+        choice.tap()
+        page.locator("#ada-next").tap()
+        page.locator("#ada-custom").fill("Sunrise")
+        page.locator("#ada-back").tap()
+        expect(choice).to_have_attribute("aria-pressed", "true")
+        page.locator("#ada-next").tap()
+        expect(page.locator("#ada-custom")).to_have_value("Sunrise")
+        assert ai.call_count == 1
+        page.locator("#ada-next").tap()
+        expect(page.locator(".ada-assistant")).to_have_text("Ready.")
+        assert ai.call_args.kwargs["images"] == [image]
+        assert all(
+            word in ai.call_args.args[1] for word in ("Colour", "Sunrise", "Use the reference")
+        )
+        expect(refs).to_have_count(0)
+        entry.fill("Now move it left")
+        entry.press("Enter")
+        expect(page.locator(".ada-assistant").last).to_have_text("Updated.")
+        assert "images" not in ai.call_args.kwargs and image not in ai.call_args.args[1]
+        page.locator("#ada-new").tap()
+        page.locator("#ada-guide").tap()
+        expect(page.locator("#ada-brief")).to_be_visible()
+        page.locator("#ada-back").tap()
+        file.set_input_files(ref)
+        expect(refs).to_have_count(1)
+        page.locator("#ada-config").tap()
+        page.locator("#ada [data-provider]").select_option("anthropic")
+        expect(refs).to_have_count(0)
+        expect(page.locator("#ada-log img")).to_have_count(0)
+    finally:
+        browser.close()
+
+
+def test_companion_desktop_window_and_illustrated_copy(phone_server, pw, monkeypatch):
+    from playwright.sync_api import expect
+
+    from app import ada
+
+    base, app = phone_server
+    app.config["SETTINGS_STORE"].patch_section("app", {"whats_new_off": True})
+    monkeypatch.setattr(ada.openai_images, "resolve_key", lambda: "fake")
+    browser = pw.chromium.launch(executable_path=_EXE) if _EXE else pw.chromium.launch()
+    try:
+        page = browser.new_page(viewport={"width": 1300, "height": 870})
+        page.set_default_timeout(8000)
+        page.context.add_cookies([{"name": "tesserae_chat", "value": "1", "url": base}])
+        page.add_init_script(
+            "if(window === top) localStorage.setItem('tesserae-chat:/agent/ada/chat:provider','openai')"
+        )
+        page.goto(base + "/displays")
+        page.wait_for_function(
+            "document.querySelector('#ada-source').textContent.includes('Canvas drafts')"
+        )
+        page.locator("#ada-launch").click()
+        window = page.locator("#ada-window")
+        w = window.bounding_box()["width"]
+        page.locator("#ada-resize").press("ArrowLeft")
+        assert window.bounding_box()["width"] > w
+        page.locator("#ada-input").fill("Keep this draft")
+        with page.expect_popup() as popup:
+            page.locator("#ada-pop").click()
+        child = popup.value
+        expect(child.locator("#ada-window")).to_have_css("position", "fixed")
+        expect(child.locator("#ada-input")).to_have_value("Keep this draft")
+        child.locator("#ada-examples").click()
+        child.locator("#ada-variants button").last.click()
+        expect(child.frame_locator("#ada-art iframe").locator("body")).to_contain_text("17:48")
+        child.locator("#ada-copy").click()
+        expect(page.locator("#ada-canvas")).to_have_class("is-ready")
+        expect(child.locator("#ada-status")).to_contain_text("Fuji light saved")
+        child.close()
+        expect(window).to_be_visible()
+        expect(page.locator("#ada-input")).to_have_value("Keep this draft")
+        page.locator("#ada-resize").press("Enter")
+        expect(window).not_to_have_attribute("data-sized", "")
     finally:
         browser.close()

@@ -84,7 +84,9 @@ def test_openai_reads_edits_and_verifies_actual_canvas(app, monkeypatch):
     monkeypatch.setattr(ada, "openai_request", ai)
     read = propose(client)
     assert read.status_code == 200 and not read.json["review"]
-    assert {t["name"] for t in ai.call_args.args[0]["tools"]} == set(mcp_docs.TOOL_DOCS)
+    assert {t["name"] for t in ai.call_args.args[0]["tools"]} == set(mcp_docs.TOOL_DOCS) | {
+        "ask_design_questions"
+    }
     done = step(client, read, "read")
     assert done.json["completed"] == "get_canvas" and not done.json["failed"]
     assert "editor" not in done.json
@@ -364,3 +366,141 @@ def test_long_mcp_markdown_reply_reaches_the_next_turn(app, monkeypatch):
     )
     assert response.status_code == 200
     assert ai.call_args.args[0]["input"][-2]["content"] == message
+
+
+def _reference(width=48):
+    import base64
+
+    image = io.BytesIO()
+    Image.new("RGB", (width, 24), "red").save(image, "JPEG", comment=b"private metadata")
+    return base64.b64encode(image.getvalue()).decode()
+
+
+@pytest.mark.parametrize("provider", ["openai", "anthropic"])
+@pytest.mark.parametrize("tools", [False, True])
+def test_reference_questions_are_read_only_and_answers_reach_the_design(
+    app, monkeypatch, provider, tools
+):
+    import base64
+
+    client = connect(app, provider)
+    questions = {
+        "questions": [{"question": "What should stand out?", "choices": ["Schedule", "Weather"]}]
+    }
+    reply = {"message": "Design ready", "widgets": "", "layout": "", "theme": "", "style": ""}
+    requests = []
+
+    def remote(payload, **kwargs):
+        requests.append(payload)
+        text = (
+            json.dumps(questions)
+            if len(requests) == 1
+            else "Design ready"
+            if tools
+            else json.dumps(reply)
+        )
+        if provider == "openai":
+            return {
+                "output": [{"type": "message", "content": [{"type": "output_text", "text": text}]}]
+            }
+        return {"content": [{"type": "text", "text": text}], "stop_reason": "end_turn"}
+
+    monkeypatch.setattr(ada, "openai_request", remote)
+    monkeypatch.setattr(ada, "_anthropic_request", lambda key, payload: remote(payload))
+    monkeypatch.setattr(
+        ada,
+        "claude_access",
+        lambda model: ("fake", ada.ClaudeModel(label="Claude", structured=True, max_tokens=4096)),
+    )
+    body = {
+        "provider": provider,
+        "tools": tools,
+        "prompt": "Design a dashboard",
+        "images": [_reference()],
+    }
+    response = client.post(CHAT, json={**body, "guide": True})
+    assert response.json == questions
+    assert "tools" not in requests[0] and not app.extensions.get("tess_runs")
+    assert response.cache_control.no_store
+    result = client.post(
+        CHAT,
+        json={**body, "answers": [{"question": "What should stand out?", "answer": "Weather"}]},
+    )
+    assert result.json == {"message": "Design ready", "spec": None}
+    assert ("tools" in requests[1]) == tools
+    for i, payload in enumerate(requests):
+        content = payload["input" if provider == "openai" else "messages"][-1]["content"]
+        assert "Design a dashboard" in content[0]["text"]
+        if i:
+            assert "What should stand out? Weather" in content[0]["text"]
+        if provider == "openai":
+            assert content[1]["type"] == "input_image"
+            data = content[1]["image_url"].split(",")[1]
+        else:
+            assert content[1]["source"]["media_type"] == "image/jpeg"
+            data = content[1]["source"]["data"]
+        decoded = base64.b64decode(data)
+        assert b"private metadata" not in decoded
+        assert Image.open(io.BytesIO(decoded)).size == (48, 24)
+
+
+def test_reference_images_fail_closed_before_provider(app, monkeypatch):
+    client = connect(app)
+    contact = Mock(side_effect=AssertionError("unexpected call"))
+    monkeypatch.setattr(ada, "openai_request", contact)
+    for images in [
+        ["https://example.org/image.jpg"],
+        ["YWJj"],
+        [_reference(1281)],
+        [_reference()] * 4,
+    ]:
+        response = client.post(
+            CHAT, json={"provider": "openai", "prompt": "design", "images": images}
+        )
+        assert response.status_code in (400, 422)
+        assert images[0] not in response.text
+    assert (
+        client.post(
+            CHAT, json={"provider": "ai_task.test", "prompt": "design", "images": [_reference()]}
+        ).status_code
+        == 422
+    )
+    assert (
+        client.post(
+            CHAT,
+            json={
+                "provider": "openai",
+                "prompt": "design",
+                "answers": [{"question": "?", "answer": "x" * 241}],
+            },
+        ).status_code
+        == 400
+    )
+    contact.assert_not_called()
+
+
+def test_design_questions_require_real_choices(app, monkeypatch):
+    client = connect(app)
+    bad = {"questions": [{"question": "Pick one", "choices": ["A", " a "]}]}
+    monkeypatch.setattr(ada, "_openai", Mock(return_value=bad))
+    response = client.post(CHAT, json={"provider": "openai", "prompt": "design", "guide": True})
+    assert response.status_code == 422 and "questions" in response.json["error"]
+
+
+def test_tess_can_ask_before_mcp_even_without_explicit_guide(app, monkeypatch):
+    client = connect(app)
+    questions = {"questions": [{"question": "What comes first?", "choices": ["Clock", "Agenda"]}]}
+    ai = Mock(
+        side_effect=[
+            function("ask_design_questions", **questions),
+            function("create_canvas_page", name="Week"),
+        ]
+    )
+    monkeypatch.setattr(ada, "openai_request", ai)
+    body = dict(provider="openai", prompt="Something for my kitchen", tools=True)
+    assert client.post(CHAT, json=body).json == questions
+    assert not app.extensions.get("tess_runs")
+    # Skipping every question still ends the brief. Writes need ordinary approval.
+    result = client.post(CHAT, json={**body, "answers": []})
+    assert result.json["review"] and result.json["tool"] == "create_canvas_page"
+    assert all(t["name"] != "ask_design_questions" for t in ai.call_args.args[0]["tools"])
