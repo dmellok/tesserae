@@ -1293,7 +1293,11 @@ def test_companion_draft_followup_and_save(server, pw, width):
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         expect(page.locator("#ada-launch")).to_have_count(0)
         page.locator("[data-chat-toggle] button").click()
-        expect(page.locator("#ada-launch .ph-fill.ph-robot")).to_be_visible()
+        tile = page.locator("#ada-launch .companion-agent")
+        expect(tile).to_be_visible()
+        # Reduced motion should open on the face without starting the logo morph.
+        assert tile.evaluate("svg => svg.querySelector('.agent-eyes').getBBox().x") < 100
+        assert tile.evaluate("svg => getComputedStyle(svg).padding") == "0px"
         assert page.locator(".ada-cats svg [stroke], .ada-cats svg[stroke]").count() == 0
         page.locator(".wizard [data-cat=tux]").click()
         page.locator(".wizard [data-ada-open]").click()
@@ -1329,7 +1333,7 @@ def test_companion_draft_followup_and_save(server, pw, width):
         page.goto(base + "/displays")
         expect(page.locator("#ada-launch")).to_have_attribute("aria-label", "Chat with Tux")
         expect(page.locator("#ada-launch .cat-tux")).to_be_visible()
-        expect(page.locator("#ada-launch .ph-robot")).to_be_hidden()
+        expect(page.locator("#ada-launch .companion-agent")).to_be_hidden()
         assert (
             page.locator("#ada-launch .cat-tux .cat-eyes").evaluate(
                 "el=>getComputedStyle(el).animationName"

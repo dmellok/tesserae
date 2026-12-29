@@ -2,20 +2,23 @@
   display: grid;
   place-items: center;
 }
-.current-cat > svg,
-[data-companion="ada"] .current-cat i,
-[data-companion="tux"] .current-cat i {
+.current-cat .companion-cat,
+:is([data-companion="ada"], [data-companion="tux"]) .current-cat .companion-agent {
   display: none;
 }
 [data-companion="ada"] .current-cat .cat-ada,
 [data-companion="tux"] .current-cat .cat-tux {
   display: block;
 }
-.current-cat i.ph-robot {
-  font-size: 32px;
+.companion-agent {
+  display: block;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 28.125%;
 }
-.ada-cats i.ph-robot {
-  font-size: 38px;
+[data-theme="dark"] .companion-agent {
+  box-shadow: 0 0 0 1px #fff3;
 }
 .chat-choice {
   margin: 22px 0;
@@ -49,8 +52,10 @@ main:not(.first-run) .chat-choice {
 .chat-choice [data-ada-settings] {
   max-width: 720px;
 }
-.chat-choice .ada-cats i.ph-robot {
-  font-size: 48px;
+.chat-choice .ada-cats .companion-agent {
+  width: 50px;
+  height: 50px;
+  margin: 6px;
 }
 .chat-choice form {
   margin: 0;
@@ -72,7 +77,8 @@ main:not(.first-run) .chat-choice {
   width: 62px;
   height: 62px;
 }
-.cat-eyes {
+.cat-eyes,
+.agent-eyes {
   transform-box: fill-box;
   transform-origin: center;
 }
@@ -80,7 +86,8 @@ main:not(.first-run) .chat-choice {
   #ada-launch .cat-eyes {
     animation: cat-blink 8s infinite;
   }
-  .ada-cats button:hover .cat-eyes {
+  #ada-launch:is(:hover, :focus-visible) .agent-eyes,
+  .ada-cats button:hover :is(.agent-eyes, .cat-eyes) {
     animation: cat-blink 1.1s 1;
   }
 }
@@ -160,6 +167,17 @@ main:not(.first-run) .chat-choice {
 
 #ada #ada-launch:hover {
   background: var(--t-surface-sunk);
+}
+[data-companion="agent"] #ada #ada-launch {
+  width: 56px;
+  height: 56px;
+  border-radius: 28.125%;
+  background: transparent;
+}
+#ada-launch .companion-agent,
+#ada-launch .current-cat {
+  width: 100%;
+  height: 100%;
 }
 body:has(#job-tray:not([hidden]), #agent-follow.is-up) #ada #ada-launch {
   visibility: hidden;
@@ -363,16 +381,22 @@ body:has(#job-tray:not([hidden]), #agent-follow.is-up) #ada #ada-launch {
 :is(#ada, .chat-choice) .ada-cats [aria-pressed="true"] {
   background: var(--t-accent-soft);
 }
-:is(#ada, .chat-choice) .ada-cats button:hover {
+:is(#ada, .chat-choice) .ada-cats button[aria-pressed="false"]:hover {
   background: var(--t-surface-sunk);
 }
-.ada-cats [aria-pressed="true"]::after {
-  content: "";
+.ada-cats [aria-pressed="false"] .ph-check {
+  display: none;
+}
+.ada-cats [aria-pressed="true"] .ph-check {
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  color: var(--t-accent-fg);
   position: absolute;
-  top: 9px;
-  right: 9px;
-  width: 8px;
-  height: 8px;
+  top: 5px;
+  right: 5px;
+  width: 16px;
+  height: 16px;
   border-radius: 50%;
   background: var(--t-accent);
 }
@@ -467,17 +491,18 @@ body:has(#job-tray:not([hidden]), #agent-follow.is-up) #ada #ada-launch {
     height: 44px;
     width: 44px;
   }
-  .chat-choice .ada-cats i.ph-robot {
-    font-size: 40px;
-    line-height: 44px;
+  .chat-choice .ada-cats .companion-agent {
+    width: 36px;
+    height: 36px;
+    margin: 4px;
   }
   .ada-cats small {
     font-size: 11px;
   }
 }
 
-#ada .ada-cats i.ph-robot {
-  line-height: 44px;
+#ada .ada-cats .companion-agent {
+  margin: 4px;
 }
 #ada .ada-cats small {
   font-size: 11px;

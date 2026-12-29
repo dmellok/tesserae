@@ -372,7 +372,7 @@ def test_both_transports_offer_agent_before_dashboard(app: Flask) -> None:
     )
     assert active.request.path == "/onboarding/agent" and b"data-ada-settings" in active.data
     assert b"ada-launch" in client.get("/displays").data
-    assert b"ph-fill ph-robot" in active.data and b'data-cat="agent"' in active.data
+    assert b'class="companion-agent"' in active.data and b'data-cat="agent"' in active.data
     off = client.post("/agent/ada/toggle", data={"enabled": "0"}, follow_redirects=True)
     assert off.request.path == "/agent" and b"ada-launch" not in off.data
     assert client.get("/agent/ada/tasks").status_code == 403

@@ -33,4 +33,5 @@
   {% endif %}
 </svg>
 {%- endmacro %}
-{% macro current_cat() -%}<span class="current-cat">{{ cat() }}{{ cat('tux') }}<i class="ph-fill ph-robot" aria-hidden="true"></i></span>{%- endmacro %}
+{% from "_agent_tile.html" import agent_tile %}
+{% macro current_cat(animate=false) -%}<span class="current-cat">{{ cat() }}{{ cat('tux') }}{{ agent_tile(animate) }}</span>{%- endmacro %}

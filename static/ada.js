@@ -65,6 +65,11 @@
       .forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.cat === cat)));
     launcher.setAttribute("aria-label", "Chat with " + name());
     launcher.title = "Chat with " + name();
+    if (cat === "agent" && matchMedia("(prefers-reduced-motion: no-preference)").matches) {
+      launcher
+        .querySelectorAll(".companion-agent animate")
+        .forEach((part) => part.beginElement?.());
+    }
     el("greeting").textContent =
       cat === "ada"
         ? "Hi, I’m Ada. What would you like to see on your display?"

@@ -1,9 +1,11 @@
 {% from "_cats.html" import cat %}
+{% from "_agent_tile.html" import agent_tile %}
 <div class="ada-settings" data-ada-settings>
   <div class="ada-cats" role="group" aria-label="Chat companion">
     {% for name,desc in [('Ada','Warm and curious'), ('Tux','Brief and dry'), ('Agent','Neutral')] %}
     <button type="button" data-cat="{{ name|lower }}" aria-pressed="{{ 'true' if loop.last else 'false' }}">
-      {% if name == 'Agent' %}<i class="ph-fill ph-robot" aria-hidden="true"></i>{% else %}{{ cat(name|lower) }}{% endif %}<span><strong>{{ name }}</strong><small>{{ desc }}</small></span>
+      {% if name == 'Agent' %}{{ agent_tile() }}{% else %}{{ cat(name|lower) }}{% endif %}<span><strong>{{ name }}</strong><small>{{ desc }}</small></span>
+      <i class="ph-bold ph-check" aria-hidden="true"></i>
     </button>
     {% endfor %}
   </div>

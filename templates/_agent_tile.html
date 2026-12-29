@@ -1,0 +1,29 @@
+{# The two halves of the red logo tile meet at x=164. Keep matching path
+   commands so each corner flows into the face across the whole movement. #}
+{% macro agent_tile(animate=false) -%}
+{% set red = 'M128 55H164Q164 55 164 55V128Q164 128 164 128H128Q128 128 128 128V55Q128 55 128 55Z
+              M164 55H174Q201 55 201 82V128Q201 128 201 128H164Q164 128 164 128V55Q164 55 164 55Z' %}
+{% set blink = 'M71 98H86Q97 98 97 105V106Q97 113 86 113H71Q60 113 60 106V105Q60 98 71 98Z
+                M170 98H185Q196 98 196 105V106Q196 113 185 113H170Q159 113 159 106V105Q159 98 170 98Z' %}
+{% set eyes = 'M81 74H83Q97 74 97 88V110Q97 126 81 126H76Q60 126 60 110V95Q60 74 81 74Z
+               M173 74H175Q196 74 196 95V110Q196 126 180 126H175Q159 126 159 110V88Q159 74 173 74Z' %}
+{% set paper = 'M55 128Q91 128 128 128Q128 128 128 128C128 201 128 201 128 201H82C67 201 55 189 55 174Q55 128 55 128Z' %}
+{% set smile = 'M93 149Q128 154 163 149Q172 148 170 158C167 178 150 191 129 191H127C106 191 89 178 86 158Q84 148 93 149Z' %}
+<svg class="companion-agent" viewBox="0 0 256 256" width="44" height="44" aria-hidden="true" focusable="false">
+  <rect width="256" height="256" rx="72" fill="var(--p-logo-tile)"/>
+  <path class="agent-eyes" fill="#ff5948" d="{{ eyes }}">
+    {% if animate %}
+    <animate attributeName="d" begin="indefinite" dur="1s" calcMode="spline"
+             keyTimes="0;0.3;0.76;1" keySplines="0 0 1 1;0.55 0 0.24 1;0.28 0 0.15 1"
+             values="{{ red }};{{ red }};{{ blink }};{{ eyes }}"/>
+    <animate attributeName="fill" begin="indefinite" dur="1s" values="#d0493c;#d0493c;#ff5948"/>
+    {% endif %}
+  </path>
+  <path fill="var(--p-logo-b)" d="{{ smile }}">
+    {% if animate %}
+    <animate attributeName="d" begin="indefinite" dur="1s" calcMode="spline"
+             keyTimes="0;0.32;1" keySplines="0 0 1 1;0.52 0 0.15 1" values="{{ paper }};{{ paper }};{{ smile }}"/>
+    {% endif %}
+  </path>
+</svg>
+{%- endmacro %}
