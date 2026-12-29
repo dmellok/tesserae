@@ -23,7 +23,12 @@
   <div data-api hidden>
     <div data-openai hidden>
       <label>OpenAI model<select data-openai-model></select></label>
+      <small data-astra-cost hidden>Astra costs more per token than the mini models. Each MCP step can trigger another API call.</small>
       <small>Tests send a short sample to OpenAI and may incur a charge. They exclude your messages and dashboards.</small>
+    </div>
+    <div data-claude hidden>
+      <label>Claude model<select data-claude-model></select></label>
+      <small data-claude-help></small>
     </div>
     <p data-key-status></p>
     <button class="ada-action" type="button" data-test-chat hidden>Test OpenAI chat</button>

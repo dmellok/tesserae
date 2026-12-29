@@ -1426,7 +1426,7 @@ def test_companion_agent_expressions(server, pw, monkeypatch):
         expect(page.locator("#ada-source")).to_have_text("Provider setup")
         page.locator("#ada [data-provider]").select_option("openai")
         page.locator("#ada-return").click()
-        expect(page.locator("#ada-source")).to_have_text("OpenAI · Canvas drafts")
+        expect(page.locator("#ada-source")).to_have_text("GPT-4.1 mini · Canvas drafts")
         face = page.locator("#ada-window header .companion-agent")
         entry = page.locator("#ada-input")
         entry.fill("Weather")
@@ -1467,7 +1467,14 @@ def test_companion_anthropic_setup_and_chat(server, pw, monkeypatch):
     def claude(key, payload=None):
         assert key == "sk-ant-fixture"
         if payload is None:
-            return {"id": ada.ANTHROPIC_MODEL}
+            return {
+                "data": [
+                    {"id": "claude-fable-5-2", "display_name": "Claude Fable 5.2"},
+                    {"id": ada.ANTHROPIC_MODEL, "display_name": "Claude Haiku 5.5"},
+                    {"id": "claude-sonnet-4-6", "display_name": "Claude Sonnet 4.6"},
+                ]
+            }
+        assert payload["model"] == "claude-fable-5-2"
         assert json.loads(payload["messages"][0]["content"])["request"] == "Hello"
         return {
             "stop_reason": "end_turn",
@@ -1491,11 +1498,16 @@ def test_companion_anthropic_setup_and_chat(server, pw, monkeypatch):
         wizard.get_by_label("Anthropic API key").fill("sk-ant-fixture")
         wizard.get_by_role("button", name="Verify and save").click()
         expect(wizard.locator("[data-settings-status]")).to_have_text("Key verified and saved.")
+        picker = wizard.get_by_label("Claude model")
+        expect(picker).to_have_value(ada.ANTHROPIC_MODEL)
+        picker.select_option(label="Claude Fable 5.2")
+        expect(page.locator("#ada [data-claude-model]")).to_have_value("claude-fable-5-2")
         assert "sk-ant-fixture" not in page.evaluate("JSON.stringify(localStorage)")
         page.reload()
         expect(wizard.locator("[data-remove-key]")).to_be_visible()
         wizard.locator("[data-ada-open]").click()
-        expect(page.locator("#ada-source")).to_have_text("Anthropic · Canvas drafts")
+        expect(picker).to_have_value("claude-fable-5-2")
+        expect(page.locator("#ada-source")).to_have_text("Claude Fable 5.2 · Canvas drafts")
         page.locator("#ada-input").fill("Hello")
         page.locator("#ada-input").press("Enter")
         expect(page.locator(".ada-assistant")).to_have_text("Hello from Claude.")
@@ -1563,14 +1575,21 @@ def test_companion_openai_test_pair_and_mcp_confirmation(server, pw, monkeypatch
         page.locator("[data-chat-toggle] button").click()
         wizard = page.locator(".wizard")
         wizard.locator("[data-provider]").select_option("openai")
-        wizard.get_by_label("OpenAI model").select_option("gpt-5.4-mini")
+        picker = wizard.get_by_label("OpenAI model")
+        expect(picker).to_have_value("gpt-4.1-mini")
+        picker.select_option("gpt-5.4-mini")
+        expect(wizard.locator("[data-astra-cost]")).to_be_hidden()
+        picker.select_option(label="GPT-6.3 Astra")
+        expect(wizard.locator("[data-astra-cost]")).to_be_visible()
         wizard.get_by_label("OpenAI API key").fill("sk-fixture")
         wizard.get_by_role("button", name="Test chat and save").click()
         status = wizard.locator("[data-settings-status]")
         expect(status).to_contain_text("Key saved")
         expect(wizard.locator("[data-tool-token]")).to_have_value("")
         wizard.locator("[data-test-chat]").click()
-        expect(status).to_have_text("Tess received a reply from GPT-5.4 mini.")
+        expect(status).to_have_text("Tess received a reply from GPT-6.3 Astra.")
+        page.reload()
+        expect(picker).to_have_value("gpt-6.3-astra")
         assert len(requests) == 2
         wizard.locator("[data-ada-open]").click()
         page.get_by_role("button", name="How do I pair a display?").click()
@@ -1589,7 +1608,7 @@ def test_companion_openai_test_pair_and_mcp_confirmation(server, pw, monkeypatch
         expect(page.locator(".ada-assistant")).to_have_count(3)
         page.locator("#ada-setup-tools").click()
         page.locator("#ada [data-tool-token]").select_option("new")
-        expect(page.locator("#ada-source")).to_have_text("OpenAI · MCP")
+        expect(page.locator("#ada-source")).to_have_text("GPT-6.3 Astra · MCP")
         expect(page.locator(".ada-assistant")).to_have_count(0)
         expect(entry).to_have_value(prompt + "\n" + correction)
         assert len(requests) == 2
@@ -1607,7 +1626,7 @@ def test_companion_openai_test_pair_and_mcp_confirmation(server, pw, monkeypatch
         expect(link).to_have_text("Open in Canvas")
         assert "/canvas/c/" in link.get_attribute("href")
         assert len(app.config["PAGE_STORE"].list()) == 2
-        assert all(r["model"] == "gpt-5.4-mini" for r in requests)
+        assert all(r["model"] == "gpt-6.3-astra" for r in requests)
         assert "sk-fixture" not in page.evaluate("JSON.stringify(localStorage)")
     finally:
         browser.close()
@@ -1689,7 +1708,7 @@ def test_companion_auto_approve_is_scoped_to_one_open_chat(server, pw, monkeypat
             expect(switch).to_have_attribute("aria-checked", "true")
             if reset == "reload":
                 page.reload()
-                expect(page.locator("#ada-source")).to_have_text("OpenAI · MCP")
+                expect(page.locator("#ada-source")).to_have_text("GPT-4.1 mini · MCP")
                 page.locator("#ada-launch").click()
             else:
                 page.locator("#ada-" + reset).click()

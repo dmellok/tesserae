@@ -485,6 +485,7 @@ def chat_gate() -> Response | None:
 
 @bp.route("/ada/options", methods=["GET", "POST"])
 def ada_options() -> Response:
+    provider = request.args.get("provider", "")
     if request.method == "POST":
         body = request.get_json(silent=True)
         if not isinstance(body, dict):
@@ -505,7 +506,7 @@ def ada_options() -> Response:
                 return current_app.make_response((jsonify(error="Check the key."), 400))
         except tess_draft.DraftError as exc:
             return current_app.make_response((jsonify(error=str(exc)), 422))
-    response = jsonify(**ada.options(), mcp=tess_tools.access())
+    response = jsonify(**ada.options(load_claude=provider == "anthropic"), mcp=tess_tools.access())
     response.cache_control.no_store = True
     return response
 

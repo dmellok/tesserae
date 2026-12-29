@@ -180,6 +180,7 @@ def test_anthropic_sees_the_rendered_png(app, monkeypatch):
     monkeypatch.setattr(ada, "saved_key", lambda name: "fixture")
     ai = Mock(
         side_effect=[
+            {"data": [{"id": "claude-fable-5-2", "display_name": "Claude Fable 5.2"}]},
             {
                 "stop_reason": "tool_use",
                 "content": [
@@ -195,12 +196,21 @@ def test_anthropic_sees_the_rendered_png(app, monkeypatch):
         ]
     )
     monkeypatch.setattr(ada, "_anthropic_request", ai)
-    read = propose(client, "anthropic")
+    read = client.post(
+        CHAT,
+        json={
+            "tools": True,
+            "provider": "anthropic",
+            "model": "claude-fable-5-2",
+            "prompt": "Preview my canvas",
+        },
+    )
     result = step(client, read, "read")
     assert result.json["preview"].startswith("data:image/png;base64,")
     assert step(client, result, "next").json["message"] == "Red."
     payload = ai.call_args.args[1]
     assert len(payload["tools"]) == 45
+    assert all(c.args[1]["model"] == "claude-fable-5-2" for c in ai.call_args_list[1:])
     assert (
         payload["messages"][-1]["content"][0]["content"][1]["source"]["media_type"] == "image/png"
     )
@@ -268,3 +278,69 @@ def test_native_control_panel_uses_scene_guide(app, monkeypatch):
     assert pending.json["tool"] == "native_scene_guide" and not pending.json["review"]
     assert not step(client, pending, "read").json["failed"]
     assert not app.config["PAGE_STORE"].list()
+
+
+def test_astra_replays_opaque_items_only_to_openai(app, monkeypatch):
+    import io
+
+    client = connect(app)
+    opaque = {
+        "type": "reasoning",
+        "id": "rs_fixture",
+        "summary": [],
+        "encrypted_content": "opaque-fixture",
+    }
+    call = function("list_pages")["output"][0]
+    call["id"] = "fc_fixture"
+    reply = {"type": "message", "content": [{"type": "output_text", "text": "No canvases."}]}
+    fake = Mock(
+        side_effect=[
+            io.BytesIO(json.dumps({"output": [opaque, call]}).encode()),
+            io.BytesIO(json.dumps({"output": [reply]}).encode()),
+        ]
+    )
+    monkeypatch.setattr(ada.openai_images, "resolve_key", lambda: "sk-fixture")
+    monkeypatch.setattr(ada.urllib.request, "urlopen", fake)
+    pending = client.post(
+        CHAT,
+        json={
+            "provider": "openai",
+            "tools": True,
+            "model": "gpt-6.3-astra",
+            "prompt": "List my dashboards",
+        },
+    )
+    assert pending.json["tool"] == "list_pages"
+    read = step(client, pending, "read")
+    answer = step(client, read, "next")
+    assert answer.json["message"] == "No canvases."
+    assert all(b"opaque-fixture" not in r.data for r in (pending, read, answer))
+    assert fake.call_count == 2
+    for req in fake.call_args_list:
+        body = json.loads(req.args[0].data)
+        assert body["model"] == "gpt-6.3-astra" and body["store"] is False
+        assert body["reasoning"] == {"effort": "low"}
+    sent = json.loads(fake.call_args.args[0].data)["input"]
+    assert sent[1:3] == [opaque, call]
+    assert sent[-1]["type"] == "function_call_output" and sent[-1]["call_id"] == call["call_id"]
+
+
+def test_long_tool_run_can_reach_review_and_stop_after_twelve_calls(app, monkeypatch):
+    client = connect(app)
+    responses = []
+    for index in range(18):
+        read = function("list_pages")
+        read["output"][0]["call_id"] = f"read{index}"
+        responses.append(read)
+    ai = Mock(side_effect=[*responses, function("create_canvas_page", name="Stop here")])
+    monkeypatch.setattr(ada, "openai_request", ai)
+    pending = propose(client)
+    for _ in responses:
+        assert not pending.json["review"]
+        done = step(client, pending, "read")
+        assert done.json["completed"] == "list_pages" and not done.json["failed"]
+        pending = step(client, done, "next")
+    assert pending.json["review"] and pending.json["tool"] == "create_canvas_page"
+    assert step(client, pending, "cancel").json["cancelled"]
+    assert not app.config["PAGE_STORE"].list()
+    assert ai.call_count == 19

@@ -580,10 +580,12 @@ body:has(#job-tray:not([hidden]), #agent-follow.is-up) #ada #ada-launch {
   gap: 10px;
   justify-items: start;
 }
+.ada-settings [data-claude],
 .ada-settings [data-openai],
 .ada-settings [data-key-form] {
   width: 100%;
 }
+.ada-settings [data-claude] small,
 .ada-settings [data-openai] small {
   display: block;
   margin-top: 6px;
