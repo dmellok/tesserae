@@ -227,7 +227,7 @@
                       visible=option_visible(opt, cell.options, cell_opts)) }}
       {% endfor %}
       {% if opt_sections.advanced %}{{ options_more_close() }}{% endif %}
-      {{ query_preview_button(plugin, cell.w, cell.h) }}
+      {{ query_preview_button(plugin, cell.w, cell.h, cell.id) }}
       {% if cell.plugin == 'ha_dashboard' %}
       <p class="field-help capture-status" data-capture-status role="status">Checking capture status...</p>
       {% endif %}

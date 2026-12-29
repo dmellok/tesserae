@@ -212,7 +212,7 @@
       declares ``query_preview``) is their last row. The manifest's
       ``advanced`` options go inside "More <widget> settings", whose count is
       what is showing now (components.js keeps it current with show_if). -#}
-  {% set qp = query_preview_button(plugin, cell.w, cell.h) | trim %}
+  {% set qp = query_preview_button(plugin, cell.w, cell.h, cell.id) | trim %}
   {% if secs.basic or qp %}
   <div class="ev2-opts">
     {{ ev2_opt_blocks(cell, secs.basic, cell_opts) }}
