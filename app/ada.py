@@ -11,12 +11,12 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from flask import current_app
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from app import openai_images, tess_draft
+from app import openai_images, tess_brief, tess_draft
 from app.panel import resolve_settings_panel
 
 MODEL = "gpt-4.1-mini"
@@ -53,6 +53,11 @@ class Chat(BaseModel):
     canvas_id: str = Field(default="", pattern=r"^[a-zA-Z0-9_-]{1,128}$")
     model: str = Field(default="", max_length=160)
     prompt: str = Field(min_length=1, max_length=600)
+    guide: bool = False
+    answers: list[tess_brief.Answer] | None = Field(default=None, max_length=3)
+    images: list[Annotated[str, Field(min_length=1, max_length=1_400_000)]] = Field(
+        default_factory=list, max_length=3, repr=False
+    )
     history: list[Turn] = Field(default_factory=list, max_length=8)
     draft: tess_draft.Draft | None = None
 
@@ -187,16 +192,34 @@ def _reply_schema() -> dict[str, Any]:
     }
 
 
-def _anthropic(instructions: str, context: str, model: str) -> Any:
+def _anthropic(
+    instructions: str,
+    context: str,
+    model: str,
+    *,
+    images: list[str] | None = None,
+    guide: bool = False,
+) -> Any:
     key, info = claude_access(model)
     payload: dict[str, Any] = {
         "model": model,
         "max_tokens": min(info.max_tokens, 4096),
         "system": instructions,
-        "messages": [{"role": "user", "content": context}],
+        "messages": [
+            {"role": "user", "content": tess_brief.content("anthropic", context, images or [])}
+        ],
     }
     if info.structured:
-        payload["output_config"] = {"format": {"type": "json_schema", "schema": _reply_schema()}}
+        payload["output_config"] = {
+            "format": {
+                "type": "json_schema",
+                "schema": tess_brief.SCHEMA if guide else _reply_schema(),
+            }
+        }
+    elif guide:
+        payload["system"] += "\nReturn only JSON matching this schema: " + json.dumps(
+            tess_brief.SCHEMA
+        )
     else:
         # Older models can return JSON as text. Validate it like a structured reply.
         payload["system"] += "\nReturn only a JSON object with these string fields: " + json.dumps(
@@ -259,20 +282,30 @@ def test_openai(model: str, key: str | None = None) -> None:
     )
 
 
-def _openai(instructions: str, context: str, model: str, *, key: str | None = None) -> Any:
+def _openai(
+    instructions: str,
+    context: str,
+    model: str,
+    *,
+    key: str | None = None,
+    images: list[str] | None = None,
+    guide: bool = False,
+) -> Any:
     payload: dict[str, Any] = {
         "model": model,
         "store": False,
         # Reasoning shares the output budget with the structured reply.
         "max_output_tokens": 2048 if model == ASTRA else 700,
         "instructions": instructions,
-        "input": context,
+        "input": [{"role": "user", "content": tess_brief.content("openai", context, images)}]
+        if images
+        else context,
         "text": {
             "format": {
                 "type": "json_schema",
-                "name": "dashboard_reply",
+                "name": "design_questions" if guide else "dashboard_reply",
                 "strict": True,
-                "schema": _reply_schema(),
+                "schema": tess_brief.SCHEMA if guide else _reply_schema(),
             }
         },
     }
@@ -286,6 +319,8 @@ def _openai(instructions: str, context: str, model: str, *, key: str | None = No
                     raise tess_draft.DraftError("OpenAI declined this request. Try rephrasing it.")
                 if part["type"] == "output_text":
                     data = json.loads(part["text"])
+                    if guide:
+                        return data
                     if (
                         not isinstance(data, dict)
                         or not all(isinstance(data.get(k), str) for k in FIELDS)
@@ -407,11 +442,61 @@ def reply(body: Any) -> dict[str, Any]:
             "spec": None,
             "pairing_help": True,
         }
+    if chat.images:
+        if chat.provider not in KEY_NAMES:
+            raise tess_draft.DraftError("Reference images need OpenAI or Anthropic.")
+        chat.images = [tess_brief.clean_image(image) for image in chat.images]
+    if chat.guide:
+        if chat.answers is not None:
+            raise tess_draft.DraftError("Send your answers separately from a new design request.")
+        if chat.provider not in KEY_NAMES:
+            # AI Task integrations support text selectors, not nested arrays.
+            return tess_brief.questions(
+                {
+                    "questions": [
+                        {
+                            "question": "What should stand out?",
+                            "choices": ["Time and weather", "Today’s schedule", "Home status"],
+                        },
+                        {
+                            "question": "How should it feel?",
+                            "choices": [
+                                "Minimal and spacious",
+                                "Bold and graphic",
+                                "Dense and practical",
+                            ],
+                        },
+                        {
+                            "question": "How should I arrange it?",
+                            "choices": ["One large feature", "An even grid"],
+                        },
+                    ]
+                }
+            )
+        ask = _openai if chat.provider == "openai" else _anthropic
+        context = json.dumps(
+            {
+                "request": chat.prompt,
+                "size": [panel.w, panel.h],
+                "tools_available": chat.tools,
+                "history": [turn.model_dump() for turn in chat.history],
+            }
+        )
+        return tess_brief.questions(
+            ask(tess_brief.GUIDE, context, chat.model, images=chat.images, guide=True)
+        )
+    # Match capabilities against the user's words, not provider-authored questions.
+    prompt = " ".join(chat.prompt.split())
+    if chat.answers is not None:
+        prompt += " " + " ".join(item.answer for item in chat.answers)
+        chat.prompt += (
+            "\nDesign questions complete. Proceed with these preferences. Choose sensible defaults for skipped details.\n"
+            + "\n".join(f"{item.question} {item.answer}" for item in chat.answers)
+        )
     if chat.tools:
         from app import tess_agent
 
         return tess_agent.start(chat)
-    prompt = " ".join(chat.prompt.split())
     native = re.search(
         r"\b(?:lvgl|control[ -]?panels?|native (?:screens?|scenes?|panels?))\b", prompt, re.I
     )
@@ -461,10 +546,14 @@ def reply(body: Any) -> dict[str, Any]:
             "request": chat.prompt,
         }
     )
-    if chat.provider == "openai":
-        result = _openai(instructions, context, chat.model)
-    elif chat.provider == "anthropic":
-        result = _anthropic(instructions, context, chat.model)
+    if chat.provider in KEY_NAMES:
+        ask = _openai if chat.provider == "openai" else _anthropic
+        if chat.images:
+            result = ask(
+                instructions + tess_brief.REFERENCE_RULES, context, chat.model, images=chat.images
+            )
+        else:
+            result = ask(instructions, context, chat.model)
     else:
         result = _task(chat.provider, instructions, context)
     try:

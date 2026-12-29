@@ -520,3 +520,28 @@ def test_claude_discovery_paginates_and_rechecks_on_key_change(app, monkeypatch)
     )
     assert client.post(CHAT, json=args).status_code == 422
     assert ai.call_count == 4
+
+
+def test_illustrated_starters_create_editable_copies_without_ai(app):
+    from app import page_assets
+
+    c = app.test_client()
+    c.post("/agent/ada/toggle", data={"enabled": "1"})
+    pages = app.config["PAGE_STORE"]
+    assert c.post(CREATE, json={"starter": "../fuji0"}).status_code == 400
+    for key in ("fuji", "peak", "garden", "solar"):
+        for variant in (0, 1):
+            body = {"starter": key + str(variant)}
+            before = len(pages.list())
+            preview = c.post(PREVIEW, json=body).json
+            assert len(pages.list()) == before
+            assert (preview["width"], preview["height"]) == (
+                (480, 800) if key == "solar" else (800, 480)
+            )
+            page = pages.get(c.post(CREATE, json=body).json["url"].split("/")[-1])
+            assert page and not page.device_ids and page.layout_kind == "canvas"
+            assert page.canvas.bg_image.startswith("/page-assets/" + page.id + "/")
+            assert page_assets.list_assets(app.config["DATA_ROOT"], page.id)
+            assert {el.kind for el in page.canvas.els} == {"text", "rect"}
+            assert len({el.id for el in page.canvas.els}) == len(page.canvas.els)
+            assert len(pages.list()) == before + 1
