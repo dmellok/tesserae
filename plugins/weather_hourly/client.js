@@ -155,13 +155,14 @@ function nightBandsPlugin(nightFlags, color) {
 
 export default function render(shadow, ctx) {
   const data = ctx?.data ?? {};
+  const bento = ctx?.cell?.style === "bento";
   const t = ctx?.t || ((key, fallback) => fallback ?? key);
   const css = `<link rel="stylesheet" href="/static/style/spectra-widgets.css">`;
 
   if (data.error) {
     shadow.innerHTML = `
       ${css}
-      <div class="w" data-widget="weather_hourly">
+      <div class="w${bento ? " bento" : ""}" data-widget="weather_hourly">
         <div class="w-title"><i class="ph-bold ph-warning-circle"></i><h3>${escapeHtml(t("hourly", "Hourly"))}</h3></div>
         <div class="w-body"><p class="u-muted">${escapeHtml(data.error)}</p></div>
       </div>`;
@@ -329,7 +330,7 @@ export default function render(shadow, ctx) {
     shadow.innerHTML = `
       ${css}
       <style>.w-body{height:100%;display:flex;align-items:center;justify-content:center}.hr-sum{display:flex;align-items:baseline;gap:var(--space-2);font-weight:var(--fw-bold)}.hr-sum .now{font-size:clamp(2em,26cqmin,6em)}.hr-sum .hi{color:var(--accent-1)}.hr-sum .lo{color:var(--accent-5)}.hr-sum .sep{color:var(--text-muted);opacity:.5}</style>
-      <div class="w" data-widget="weather_hourly"><div class="w-body"><span class="hr-sum">
+      <div class="w${bento ? " bento" : ""}" data-widget="weather_hourly"><div class="w-body"><span class="hr-sum">
         ${now != null ? `<span class="now">${escapeHtml(fmtTemp(now))}</span>` : ""}
         ${hi != null && lo != null ? `<span class="sep">·</span><span class="hi">${escapeHtml(fmtTemp(hi))}</span><span class="sep">/</span><span class="lo">${escapeHtml(fmtTemp(lo))}</span>` : ""}
       </span></div></div>`;
@@ -339,14 +340,14 @@ export default function render(shadow, ctx) {
     shadow.innerHTML = `
       ${css}
       <style>${layout}.hr-body{padding:var(--space-2)}.hr-chart{flex:1;min-height:0;height:100%;position:relative}</style>
-      <div class="w" data-widget="weather_hourly"><div class="w-body hr-body">
+      <div class="w${bento ? " bento" : ""}" data-widget="weather_hourly"><div class="w-body hr-body">
         <div class="hr-chart">${hasData ? '<canvas></canvas>' : `<p class="u-muted">${escapeHtml(t("no_hourly_data", "No hourly data."))}</p>`}</div>
       </div></div>`;
   } else {
     shadow.innerHTML = `
       ${css}
       <style>${layout}</style>
-      <div class="w" data-widget="weather_hourly">
+      <div class="w${bento ? " bento" : ""}" data-widget="weather_hourly">
         <div class="w-title">
           <i class="ph-bold ph-clock" style="color:var(--accent-4)"></i>
           <h3>${escapeHtml(label || t("hourly", "Hourly"))}</h3>
@@ -392,10 +393,10 @@ export default function render(shadow, ctx) {
       type: "bar",
       label: "Rain",
       data: rainValues,
-      backgroundColor: withAlpha(tok.accent4, 0.35),
+      backgroundColor: bento ? tok.accent4 : withAlpha(tok.accent4, 0.35),
       borderWidth: 0,
       borderRadius: 0,
-      categoryPercentage: 0.95,
+      categoryPercentage: bento ? 0.32 : 0.95,
       barPercentage: 0.9,
       yAxisID: "yRain",
       order: 2,
@@ -405,12 +406,12 @@ export default function render(shadow, ctx) {
     type: "line",
     label: "Temp",
     data: values,
-    borderColor: tempGradient(1),
-    backgroundColor: tempGradient(0.22),
+    borderColor: bento ? tok.accent1 : tempGradient(1),
+    backgroundColor: bento ? tok.accent1 : tempGradient(0.22),
     borderWidth: 3,
     tension: 0.3,
     pointRadius: 0,
-    fill: "origin",
+    fill: bento ? false : "origin",
     yAxisID: "yTemp",
     order: 1,
   });

@@ -783,6 +783,7 @@
         w: e.w,
         h: e.h,
         size: resolveSize(e.w, e.h),
+        style: S.doc.style || "bento",
         plugin: e.widget,
         plugin_id: e.widget,
         options: e.options || {},
@@ -2037,7 +2038,7 @@
   function applyAppearance() {
     if (!artboard || !S.doc) return;
     artboard.setAttribute("data-theme", S.doc.theme || "light");
-    artboard.setAttribute("data-style", S.doc.style || "standard");
+    artboard.setAttribute("data-style", S.doc.style || "bento");
     var fam = fontFamily(S.doc.font);
     artboard.style.setProperty("--font-family", fam);
     artboard.style.fontFamily = fam;
@@ -4671,6 +4672,13 @@
   }
 
   function initLiveSync() {
+    // Tess may finish a write between the initial GET and the stream opening.
+    document.addEventListener("tess:refresh", function () {
+      onExternalChange();
+    });
+    document.addEventListener("tess:leave", function (event) {
+      if (S.dirty || S.saving) event.preventDefault();
+    });
     if (!S.cfg.streamUrl || typeof EventSource === "undefined") return;
     var es;
     try {
@@ -4744,6 +4752,7 @@
   }
   function offerFollow(pageId, pageName) {
     if (!pageId || !canvasHref(pageId)) return;
+    if (document.querySelector("#ada[data-working], #ada-surface[open]")) return;
     var auto = followEnabled() && !S.dirty;
     var name = pageName || "another dashboard";
     var b = $("panels-agent-move");
@@ -4780,7 +4789,7 @@
         clearInterval(S.followT);
         S.followT = null;
         // A local edit that raced in cancels the jump.
-        if (S.dirty) {
+        if (S.dirty || document.querySelector("#ada[data-working], #ada-surface[open]")) {
           draw();
           return;
         }
@@ -5336,6 +5345,12 @@
     return b;
   }
 
+  function navigateCanvas(href) {
+    if (window.frameElement && window.frameElement.id === "ada-canvas") {
+      document.dispatchEvent(new CustomEvent("tess:switch", { detail: href }));
+    } else location.href = href;
+  }
+
   function loadCanvasList(list) {
     fetch(S.cfg.compBase + "/canvases.json")
       .then(function (r) {
@@ -5364,7 +5379,7 @@
           open.querySelector(".cm-name").textContent = c.name;
           open.addEventListener("click", function () {
             if (c.id === S.cfg.canvasId) closeCanvasMenu();
-            else location.href = editorUrl(c.id);
+            else navigateCanvas(editorUrl(c.id));
           });
           var acts = el("div", "cm-acts");
           acts.appendChild(
@@ -5395,7 +5410,7 @@
   function createCanvas() {
     fetch(S.cfg.compBase + "/new", { method: "POST" })
       .then(function (r) {
-        location.href = r.url;
+        navigateCanvas(r.url);
       })
       .catch(function () {});
   }
@@ -5426,7 +5441,7 @@
         return r.json();
       })
       .then(function (p) {
-        if (p && p.id) location.href = editorUrl(p.id);
+        if (p && p.id) navigateCanvas(editorUrl(p.id));
       });
   }
 
@@ -5434,7 +5449,9 @@
     if (!window.confirm('Delete "' + c.name + '"? This cannot be undone.')) return;
     function done() {
       if (c.id === S.cfg.canvasId) {
-        location.href = S.cfg.compBase + "/";
+        if (window.frameElement && window.frameElement.id === "ada-canvas") {
+          window.parent.location.assign(S.cfg.compBase + "/");
+        } else location.href = S.cfg.compBase + "/";
         return;
       }
       var m = document.querySelector(".canvas-menu");
@@ -6244,6 +6261,7 @@
     initDevices();
 
     document.addEventListener("keydown", function (ev) {
+      if (ev.target.closest && ev.target.closest("#ada, #ada-surface")) return;
       var t = document.activeElement;
       var typing =
         t && (t.tagName === "INPUT" || t.tagName === "SELECT" || t.tagName === "TEXTAREA");
@@ -6377,10 +6395,14 @@
         if (widget && widget.kind === "widget") select(requested);
         initLiveSync();
         initAgentRail();
+        root.dataset.ready = "true";
+        document.dispatchEvent(new Event("panels:ready"));
       })
       .catch(function () {
         var s = $("panels-status");
         if (s) s.textContent = "load failed";
+        root.dataset.ready = "false";
+        document.dispatchEvent(new Event("panels:ready"));
       });
   }
 

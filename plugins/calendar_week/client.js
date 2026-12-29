@@ -477,7 +477,7 @@ export default function render(shadow, ctx) {
   shadow.innerHTML = `
     ${css}
     <style>${layout}</style>
-    <div class="w" data-widget="calendar_week" data-hide-labels="${hideLabels}" style="${styleAttr}">
+    <div class="w${ctx?.cell?.style === "bento" ? " bento" : ""}" data-widget="calendar_week" data-hide-labels="${hideLabels}" style="${styleAttr}">
       <div class="w-body" style="gap:var(--space-3)">
         <div class="cal-head">
           <div class="cal-head-row">

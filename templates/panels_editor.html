@@ -10,6 +10,9 @@
 <html lang="en"{% if _paper %} data-ui="paper"{% endif %}{{ server_mark.html_attr(_si) }}>
 <head>
   <meta charset="utf-8">
+  {% set with_tess = request.args.get('tess') == '1' %}
+  {% if with_tess %}<base target="_parent">{% endif %}
+  {% if chat_enabled and not with_tess %}<link rel="stylesheet" href="{{ url_for('static', filename='style/ada.css') }}">{% endif %}
   {% if app_settings is defined and app_settings.get('mobile_zoom_lock', False) %}
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   {% else %}
@@ -94,7 +97,7 @@
   <script src="{{ url_for('static', filename='vendor/chart.umd.min.js') }}"></script>
   {{ server_mark.head_style(_si) }}
 </head>
-<body class="ed-body">
+<body class="ed-body"{% if chat_enabled %} data-tess-launcher{% endif %}>
   <h1 class="sr-only">Canvas editor</h1>
   {{ server_mark.strip(_si) }}
   {# Canvas (freeform) dashboard editor (issue #60). editor.js drives the
@@ -121,7 +124,7 @@
        data-touch-regions-url="{{ url_for('panels.touch_regions', canvas_id=canvas_id) }}"
        data-configure-form-url="{{ url_for('panels.configure_form', canvas_id=canvas_id) }}"
        data-configure-url="{{ url_for('panels.configure', canvas_id=canvas_id) }}"
-       data-agent-stream-url="{{ agent_stream_url }}"
+       data-agent-stream-url="{{ agent_stream_url if not with_tess else '' }}"
        data-agent-note-url="{{ agent_note_url }}"
        data-canvas-url="{{ url_for('panels.editor', canvas_id='__ID__') }}">
 
@@ -216,7 +219,7 @@
         <div class="sidebar-resize" id="panels-resize-right" title="Drag to resize" style="right:0"></div>
         <div class="cv-scroll" id="panels-scroll">
           <div class="cv-scaler" id="panels-scaler">
-            <div class="cv-panel eink" id="panels-artboard" data-theme="light" data-style="standard" style="width:600px;height:400px"></div>
+            <div class="cv-panel eink" id="panels-artboard" data-theme="light" data-style="bento" style="width:600px;height:400px"></div>
           </div>
         </div>
       </div>
@@ -351,5 +354,6 @@
   {% if templates_enabled %}
   <script src="{{ url_for('static', filename='template_share.js') }}"></script>
   {% endif %}
+  {% if chat_enabled and not with_tess %}{% include "_ada_chat.html" %}{% endif %}
 </body>
 </html>

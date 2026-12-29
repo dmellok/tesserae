@@ -1,8 +1,14 @@
 Mastering Scheduling
 ====================
 
-This howto is about how the server knows when to wake up the client
-for the next dashboard.
+This guide covers battery displays that connect directly to Tesserae over REST.
+It describes the scheduling controls in Tesserae 0.582.0. The examples use
+a display with buttons. Touch controls are optional.
+
+A relay frame uses its configured sleep interval. Quiet hours still hold
+back automatic pictures, but **Sleep through** and **Wake on the clock**
+do not change when a relay frame checks in. Always-on displays use their
+own polling interval.
 
 To start, recall the basic flow: the client powers on (or wakes up),
 asks the server for a new dashboard, downloads it if available and
@@ -21,10 +27,9 @@ sections take a look at the details.
 Hardware Based Scheduling
 -------------------------
 
-Every device (also called display or panel) has a "Sleep interval"
-setting.
+Open **Schedule** on the display page and find **Sleep interval**.
 
-![](../screenshots/howtos/device-sleep-interval.png)
+![Sleep interval and update delivery on the Schedule tab](../screenshots/howtos/device-sleep-interval.png)
 
 This setting is a ceiling, i.e. it is the *maximum sleep time* of the
 display. Without any other settings, this is the basic recurring wake up
@@ -45,15 +50,15 @@ that are rendered in order.
 
 Lineup configuration is very powerful. It supports a time-table,
 intervals and how long each dashboard is active in case there are more
-than one dashboard. A priority setting allows to activate multiple
-lineups and prioritize one over the other.
+than one dashboard. If two lineups send at the same time, the higher priority wins.
+A later send can still replace that picture.
 
 Tesserae's scheduler takes the active lineups and the configured sleep
 interval of the device into account and calculates the next wake
 up. Next wake up is about a minute after the scheduled change to make
-sure the dashboard is ready. Since the sleep interval is a ceiling,
-the device never sleeps longer even if the content doesn't change
-(with one exception, see the section about quiet hours below).
+sure the dashboard is ready. In the default mode, the sleep interval sets the
+longest gap between check-ins. Quiet hours and synchronized wake can
+change that limit, as described below.
 
 As an example, the device uses a sleep-interval of six hours and a lineup
 interval of four hours. In this case, the device wakes up every four hours.
@@ -66,7 +71,7 @@ the sleep-interval), at 6 (content change), at 10 (sleep interval), at
 The takeaway here is: the sleep-interval should normally be longer
 than the content update interval. There is one exception to this rule:
 if you have content updates that are not part of a lineup (random
-pushes from user side or HA, so not planable), make sure that the
+pushes from user side or HA, so unpredictable), make sure that the
 panel picks them up in a timely fashion.
 
 Another source of content driven updates are widgets that declare when
@@ -84,7 +89,7 @@ panel sends the button (or tap coordinates) to the server and Tesserae
 decides what to do. This is configurable in the "Controls" section of
 the device:
 
-![](../screenshots/howtos/device-controls-buttons.png)
+![Button map for the previous and next dashboard](../screenshots/howtos/device-controls-buttons.png)
 
 One option is to link the buttons directly to a dashboard. In this
 case the server renders the dashboard on the fly and sends it to the
@@ -96,14 +101,14 @@ If you have a lineup and link buttons to "left" or "right", Tesserae
 will cycle the list of dashboards backward or forward. This normally
 does not trigger a render, since the (pre) rendering interval is
 defined as part of the lineup configuration ("Ready for button
-presses" with a default of every 15 minutes). The content the dashboard
-receives is at most that old.
+presses" with a default of every 15 minutes). A missed or failed render can leave
+an older picture in the cache.
 
 For truly current content set the update policy to "when requested".
 Combined with the lineup configuration "by-hand", the lineup serves
 as a collection of dashboards fully under user control.
 
-![](../screenshots/howtos/lineups-by_hand-when_requested.png)
+![By hand lineup set to render when requested](../screenshots/howtos/lineups-by_hand-when_requested.png)
 
 Note that user driven updates can be used independently from hardware
 and content driven updates.
@@ -123,9 +128,10 @@ additional gate, so a render and push only takes place if the lineup
 is running *and* the timepoint is not within the quiet hours.
 
 During quiet hours, the display checks in on its normal
-schedule. Activating the switch "sleep through quiet hours" prevents
-the wake up and the sleep time is stretched to the end of the quiet
-hours (plus 30s, capped at 6 days). Activating this switch makes sense
+schedule. With **Sleep through quiet hours**, a planned wake inside the
+window usually moves to 30 seconds after the window ends, up to six days
+from now. A panel can still wake once to collect a last-minute change
+or to turn touch off for the night. Activating this switch makes sense
 for fully automated panels that don't expect any manual sends.
 
 A cycle step or interval send is delivered once when quiet hours
@@ -140,12 +146,11 @@ Tesserae offers a number of tweaks to fine-tune scheduling. Most
 importantly is the "Smart Sync (JIT)"-switch ("just in time") which
 you will find in Dashboards->Dashboard->"Edit lineup":
 
-![](../screenshots/howtos/dashboard-lineup-edit.png)
+![Smart sync enabled with a ten-second render lead](../screenshots/howtos/dashboard-lineup-edit.png)
 
 If JIT is active, the server renders content as the name says just in
-time for the next client wake up. This only applies to interval
-lineups and is on by default for new lineups for displays that
-actually sleep.  Sends at fixed time-points are not affected by the
+time for the next client wake up. Smart sync works with interval lineups
+and scheduled rotations on sleeping displays.  Sends at fixed time-points are not affected by the
 switch. Smart sync might not be important for content that changes
 once a day, but e.g. weather data or calendar entries are volatile and
 this switch helps in sending current data to the panel.
@@ -162,10 +167,9 @@ clock intervals (e.g. a one hour interval will then trigger wake ups
 at full hours). The dialog also has an option for an offset (called
 anchor).
 
-![](../screenshots/howtos/device-sleep-interval-grid.png)
+![Wake on the clock with midnight as the anchor](../screenshots/howtos/device-sleep-interval-grid.png)
 
 Alternatively, you can define explicit time points. In this mode, the
 sleep interval for the device is completely ignored.
 
 Grid points that fall within the quiet hours are skipped.
-

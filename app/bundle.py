@@ -466,7 +466,7 @@ def apply_bundle(
         doc["updated_at"] = datetime.now(UTC).isoformat(timespec="seconds")
         doc["updated_by"] = "import"
         try:
-            page = Page.model_validate(doc)
+            page = Page.from_saved(doc)
         except ValidationError as err:
             first = err.errors()[0]
             where = ".".join(str(p) for p in first.get("loc", ()))

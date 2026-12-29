@@ -70,7 +70,7 @@
           }
         ],
         "theme": "ink-primary",
-        "style": "standard",
+        "style": "bento",
         "gap": 3,
         "corner_radius": 8,
         "custom_css": "",

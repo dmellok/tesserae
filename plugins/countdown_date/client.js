@@ -268,7 +268,7 @@ export default function render(shadow, ctx) {
   shadow.innerHTML = `
     <link rel="stylesheet" href="/static/style/spectra-widgets.css">
     <style>${layout}</style>
-    <div class="w" data-widget="countdown_date">
+    <div class="w${ctx?.cell?.style === "bento" ? " bento" : ""}" data-widget="countdown_date">
       <div class="w-body">
         ${kickerEl}
         ${heroEl}

@@ -73,7 +73,7 @@ def test_share_opt_out_disables_and_advances_to_timezone(app: Flask) -> None:
 def test_wizard_steps_render(app: Flask) -> None:
     client = app.test_client()
     _sign_in(client)
-    for step in ("welcome", "share", "timezone", "broker", "device", "dashboard"):
+    for step in ("welcome", "share", "timezone", "broker", "device", "agent", "dashboard"):
         resp = client.get(f"/onboarding/{step}")
         assert resp.status_code == 200, step
     # Unknown step falls back to welcome.
@@ -243,6 +243,32 @@ def test_broker_step_under_ha_ignores_stale_use_builtin_post(tmp_path: Path) -> 
     assert broker["host"] == "core-mosquitto"
 
 
+def test_display_pairing_stays_in_wizard(app: Flask) -> None:
+    client = app.test_client()
+    _sign_in(client)
+    device = "/onboarding/device"
+    assert b'href="/onboarding/device?usb=1"' in client.get(device).data
+    usb = client.get(device + "?usb=1").get_data(as_text=True)
+    assert 'aria-current="step"' in usb and "data-usb-setup data-wizard" in usb
+    assert 'href="/onboarding/device"' in usb and 'href="/onboarding/agent"' in usb
+    usb = usb.split("data-usb-setup data-wizard", 1)[1].split("</section>", 1)[0]
+    assert 'id="usb-display"' not in usb and 'id="usb-edit"' not in usb
+    assert 'href="/displays"' not in usb and 'href="/settings/devices' not in usb
+
+    issue = "/settings/devices/pair"
+    resp = client.post(issue, data={"wizard": "1"})
+    assert resp.location == device + "#pair-device"
+    store = app.config["PAIRING_STORE"]
+    code = store.list_pending()[0].code
+    reveal = client.get(device).get_data(as_text=True)
+    assert f"data-pair-code>{code}</code>" in reveal
+    assert reveal.count('name="wizard" value="1"') >= 2
+    resp = client.post(f"{issue}/{code}/revoke", data={"wizard": "1"})
+    assert resp.location == device + "#pair-device"
+    assert not store.list_pending()
+    assert client.post(issue).location.startswith("/settings/devices")
+
+
 def test_device_manual_add_via_wizard(app: Flask) -> None:
     client = app.test_client()
     _sign_in(client)
@@ -313,7 +339,7 @@ def test_starter_dashboard_created_and_bound(app: Flask) -> None:
     assert len(pages) == 1
     page = pages[0]
     assert page.device_ids == ["esp32_hallway"]  # bound to the registered device
-    assert page.cells and page.cells[0].plugin == "clock_analog"
+    assert page.cells and any(cell.plugin == "date_scenic" for cell in page.cells)
 
 
 def test_starter_dashboard_without_device_uses_virtual_panel(app: Flask) -> None:
@@ -355,10 +381,48 @@ def test_wizard_links_only_move_forward(app: Flask, transport: str) -> None:
             assert STEPS.index(target) > i, f"{step} links back to {target}"
 
 
-def test_welcome_leads_to_share_and_device_leads_to_dashboard(app: Flask) -> None:
+def test_both_transports_offer_agent_before_dashboard(app: Flask) -> None:
     client = app.test_client()
     _sign_in(client)
     welcome = client.get("/onboarding/welcome").get_data(as_text=True)
     assert "share" in _step_links(welcome)
     device = client.get("/onboarding/device").get_data(as_text=True)
-    assert _step_links(device) == ["dashboard"]
+    assert _step_links(device) == ["agent"]
+    agent = client.get("/onboarding/agent").get_data(as_text=True)
+    assert "Enable chat" in agent and "data-agent-connect" in agent
+    assert "data-ada-settings" not in agent and "ada-launch" not in agent
+    assert client.get("/agent/ada/options").status_code == 403
+    assert client.post("/agent/ada/chat", json={"prompt": "hello"}).status_code == 403
+    active = client.post(
+        "/agent/ada/toggle", data={"enabled": "1", "wizard": "1"}, follow_redirects=True
+    )
+    assert active.request.path == "/onboarding/agent" and b"data-ada-settings" in active.data
+    assert b"ada-launch" in client.get("/displays").data
+    assert b'class="companion-agent"' in active.data and b"data-tess-cat-toggle" in active.data
+    assert b'data-cat="' not in active.data
+    off = client.post("/agent/ada/toggle", data={"enabled": "0"}, follow_redirects=True)
+    assert off.request.path == "/agent" and b"ada-launch" not in off.data
+    assert client.get("/agent/ada/tasks").status_code == 403
+    assert "dashboard" in _step_links(agent)
+
+
+@pytest.mark.parametrize("w,h", [(800, 480), (480, 800), (296, 128), (400, 300)])
+def test_welcome_layout_fits_panel(app, monkeypatch, w, h):
+    from app import welcome
+    from app.state.page_store import Panel
+
+    monkeypatch.setattr(welcome, "resolve_settings_panel", lambda _: Panel(w=w, h=h, gamut="mono"))
+    page = welcome.welcome_page(
+        "new",
+        None,
+        app.config["DEVICE_REGISTRY"],
+        app.config["SETTINGS_STORE"],
+        app.config["PLUGIN_REGISTRY"],
+    )
+    assert page.refresh_minutes == 360
+    art, date = page.cells
+    assert art.options["view"] == "print" and date.options["view"] == "date"
+    assert art.w == date.w == w and art.y == 0 and date.y == art.h
+    assert art.h + date.h == h
+    if (w, h) == (800, 480):
+        assert (art.h, date.h) == (310, 170)

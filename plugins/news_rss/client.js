@@ -140,7 +140,7 @@ export default function render(shadow, ctx) {
     .rss-excerpt {
       margin: 0;
       padding-left: calc(var(--space-2) * 2 + 2.1em);
-      font-size: calc(var(--fs-caption) * 0.95);
+      font-size: var(--fs-caption);
       line-height: 1.32;
       color: var(--text-secondary);
       display: -webkit-box;
@@ -169,9 +169,9 @@ export default function render(shadow, ctx) {
       width: 1.4em;
       height: 1.4em;
       border-radius: 4px;
-      color: var(--surface);
+      color: var(--on-accent);
       font-weight: var(--fw-black);
-      font-size: .8em;
+      font-size: var(--fs-label);
       letter-spacing: 0;
       flex: 0 0 auto;
     }
@@ -180,7 +180,7 @@ export default function render(shadow, ctx) {
       flex: 0 0 auto;
     }
     .rss-ago {
-      color: var(--text-muted);
+      color: var(--text-secondary);
       font-weight: var(--fw-bold);
       font-size: var(--fs-caption);
       font-variant-numeric: tabular-nums;
@@ -195,7 +195,7 @@ export default function render(shadow, ctx) {
   shadow.innerHTML = `
     ${css}
     <style>${layout}</style>
-    <div class="w" data-widget="news_rss">
+    <div class="w${ctx?.cell?.style === "bento" ? " bento stories" : ""}" data-widget="news_rss">
       <div class="w-title">
         <i class="ph-bold ph-rss" style="color:var(--accent-2)"></i>
         <h3>${escapeHtml(title)}</h3>

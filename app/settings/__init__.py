@@ -62,6 +62,7 @@ def register(app: Flask) -> None:
         rooms_routes,
         system_routes,
         update_routes,
+        usb_routes,
         visionect_routes,
     )
 

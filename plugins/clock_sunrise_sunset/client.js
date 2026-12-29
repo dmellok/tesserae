@@ -269,7 +269,7 @@ export default function render(shadow, ctx) {
   shadow.innerHTML = `
     ${css}
     <style>${layout}</style>
-    <div class="w" data-widget="clock_sunrise_sunset">
+    <div class="w${ctx?.cell?.style === "bento" ? " bento" : ""}" data-widget="clock_sunrise_sunset">
       <div class="w-title">
         <i class="ph-bold ph-sun-horizon" style="color:var(--accent-2)"></i>
         <h3>${escapeHtml(label)}</h3>

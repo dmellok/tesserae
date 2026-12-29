@@ -77,7 +77,7 @@ export default function render(shadow, ctx) {
   if (data.error) {
     shadow.innerHTML = `
       ${css}
-      <div class="w" data-widget="ha_camera">
+      <div class="w${ctx?.cell?.style === "bento" ? " bento" : ""}" data-widget="ha_camera">
         <div class="w-title"><i class="ph-bold ph-warning-circle"></i><h3>${escapeHtml(t("camera", "Camera"))}</h3></div>
         <div class="w-body"><p class="u-muted">${escapeHtml(data.error)}</p></div>
       </div>`;
@@ -200,7 +200,7 @@ export default function render(shadow, ctx) {
       shadow.innerHTML = `
         ${css}
         <style>${layout}</style>
-        <div class="w is-bleed" data-widget="ha_camera">
+        <div class="w is-bleed${ctx?.cell?.style === "bento" ? " bento" : ""}" data-widget="ha_camera">
           <img src="${escapeHtml(cam.image_url)}" alt="${escapeHtml(name)}">
           ${ago ? `<span class="cam-ts" title="${escapeHtml(cam.last_updated || "")}"><i class="ph-bold ph-clock" style="font-size:.85em"></i>${escapeHtml(ago)}</span>` : ""}
           ${motion ? `<span class="cam-motion-pip"><i class="ph-bold ph-circle-notch"></i>${escapeHtml(t("motion_upper", "MOTION"))}</span>` : ""}
@@ -212,7 +212,7 @@ export default function render(shadow, ctx) {
     } else {
       shadow.innerHTML = `
         ${css}
-        <div class="w is-bleed" data-widget="ha_camera">
+        <div class="w is-bleed${ctx?.cell?.style === "bento" ? " bento" : ""}" data-widget="ha_camera">
           <div class="bleed-empty">
             <i class="ph-bold ph-video-camera-slash" style="font-size:2em;margin-bottom:0.3em"></i>
             ${escapeHtml(name)}
@@ -235,7 +235,7 @@ export default function render(shadow, ctx) {
     shadow.innerHTML = `
       ${css}
       <style>${layout}</style>
-      <div class="w" data-widget="ha_camera">
+      <div class="w${ctx?.cell?.style === "bento" ? " bento" : ""}" data-widget="ha_camera">
         <div class="w-title">
           <i class="ph-bold ph-video-camera" style="color:var(--accent-4)"></i>
           <h3>${escapeHtml(title)}</h3>
@@ -268,7 +268,7 @@ export default function render(shadow, ctx) {
   shadow.innerHTML = `
     ${css}
     <style>${layout}</style>
-    <div class="w" data-widget="ha_camera">
+    <div class="w${ctx?.cell?.style === "bento" ? " bento" : ""}" data-widget="ha_camera">
       <div class="w-title">
         <i class="ph-bold ph-video-camera" style="color:${accent}"></i>
         <h3>${escapeHtml(name)}</h3>

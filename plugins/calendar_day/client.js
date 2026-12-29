@@ -423,6 +423,7 @@ export default function render(shadow, ctx) {
   const endHour = clampScale(options.day_end_hour, -1, -1, 24);
   const range = computeRange(timed, startHour, endHour);
   const span = Math.max(1, range.end - range.start);
+  const bento = ctx?.cell?.style === "bento";
   const showLocations = options.show_location !== false;
 
   // Events that overlap in time sit side by side rather than on top of
@@ -492,10 +493,11 @@ export default function render(shadow, ctx) {
     const location = ev.location || "";
     const hover = `title="${escapeHtml(time)} ${escapeHtml(ev.summary || "")}${location ? ` · ${escapeHtml(location)}` : ""}"`;
     const body = (height) => {
-      const showSub = height > 5;
-      const showLocation = showLocations && location && height > 8;
+      const inline = bento && height * laneH / 100 < 2 * minBlockPx;
+      const showSub = bento || height > 5;
+      const showLocation = showLocations && location && (bento || height > 8);
       return `
-        <span class="tt-name">${escapeHtml(ev.summary || "")}</span>
+        <span class="tt-name${inline ? " tt-inline" : ""}">${escapeHtml(ev.summary || "")}</span>
         ${showSub ? `<span class="tt-sub">${escapeHtml(time)}</span>` : ""}
         ${showLocation ? `<span class="tt-loc"><i class="ph-bold ph-map-pin"></i>${escapeHtml(location)}</span>` : ""}`;
     };
@@ -689,7 +691,7 @@ export default function render(shadow, ctx) {
   const paint = (blocks) => { shadow.innerHTML = `
     ${css}
     <style>${layout}</style>
-    <div class="w" data-widget="calendar_day" style="${styleAttr}">
+    <div class="w${bento ? " bento" : ""}" data-widget="calendar_day" style="${styleAttr}">
       <div class="w-body" style="gap:var(--space-3)">
         <div class="cal-head">
           <div class="cal-head-row">
@@ -741,7 +743,27 @@ export default function render(shadow, ctx) {
       }
     }
     const moved = Math.abs(r.width - laneW0) > 3 || Math.abs(r.height - laneH0) > 3;
-    if (moved || minBlockPx !== MIN_BLOCK_PX || linePx !== CALLOUT_LINE_PX) paint(laneBlocks(r.width, r.height, minBlockPx, linePx));
+    if (moved || minBlockPx !== MIN_BLOCK_PX || linePx !== CALLOUT_LINE_PX) {
+      const blocks = laneBlocks(r.width, r.height, minBlockPx, linePx);
+      // Keep the loaded stylesheet in place for the final line measurements.
+      if (bento) lane.innerHTML = blocks + nowLine + emptyHint;
+      else paint(blocks);
+    }
+    if (!bento) return;
+
+    // A percentage of the day says nothing about how many lines fit at
+    // the chosen type scale. Keep whole lines in order, and leave the full
+    // details in the event tooltip. Batch reads before hiding any lines.
+    const overflow = [];
+    const scale = r.height / lane.offsetHeight;
+    for (const block of lane.querySelectorAll(".tt-event:not(.tt-bar)")) {
+      const padding = px(getComputedStyle(block).paddingBottom) * scale;
+      const bottom = Math.min(r.bottom, block.getBoundingClientRect().bottom - padding);
+      for (const line of block.children) {
+        if (line.getBoundingClientRect().bottom > bottom) overflow.push(line);
+      }
+    }
+    for (const line of overflow) line.style.visibility = "hidden";
   };
   const link = shadow.querySelector('link[rel="stylesheet"]');
   if (link && link.sheet) settle();

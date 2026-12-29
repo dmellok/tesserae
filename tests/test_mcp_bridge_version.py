@@ -220,22 +220,11 @@ def test_settings_points_at_the_agent_page(app: Flask) -> None:
 
 
 def _bridge_tool_names() -> set[str]:
-    """The tools the bridge registers, read from its source (importing would
-    need the mcp SDK, which the app's env doesn't carry)."""
-    import ast
+    """The stdio and built-in clients use the same registration factory."""
+    import importlib
 
-    source = (REPO_ROOT / "packages" / "tesserae-mcp" / "tesserae_mcp" / "__init__.py").read_text(
-        encoding="utf-8"
-    )
-    build_server = next(
-        n
-        for n in ast.parse(source).body
-        if isinstance(n, ast.FunctionDef) and n.name == "build_server"
-    )
-    for node in ast.walk(build_server):
-        if isinstance(node, ast.For) and isinstance(node.iter, ast.Tuple):
-            return {e.id for e in node.iter.elts if isinstance(e, ast.Name)}
-    raise AssertionError("couldn't find the bridge's tool registration loop")
+    bridge = importlib.import_module("packages.tesserae-mcp.tesserae_mcp")
+    return {fn.__name__ for fn in bridge.tool_functions(None, None)}
 
 
 def test_instructions_serves_a_description_for_every_tool() -> None:

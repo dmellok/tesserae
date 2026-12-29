@@ -142,8 +142,7 @@
 :root[data-ui="paper"] .topnav > a.is-active .ph,
 :root[data-ui="paper"] .topnav .nav-dropdown.is-active > summary,
 :root[data-ui="paper"] .topnav .nav-dropdown.is-active > summary .ph,
-:root[data-ui="paper"] .topnav .nav-dropdown-link.is-active,
-:root[data-ui="paper"] .tabbar > a.is-active {
+:root[data-ui="paper"] .topnav .nav-dropdown-link.is-active {
   color: var(--p-red);
 }
 @media (min-width: 901px) {

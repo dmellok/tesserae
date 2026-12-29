@@ -15,7 +15,7 @@ The switch, the token and the bridge's version live here too. The routes that
 change them stay where they were (``app/settings/system_routes.py``), and
 send the browser back here.
 
-``connect_context`` is shared with the setup wizard, whose last step offers
+``connect_context`` is shared with the setup wizard, whose Assistant step offers
 the same three steps (``templates/partials/_agent_connect.html``).
 
 mypy --strict applies to this module, see pyproject.toml.
@@ -31,6 +31,7 @@ from flask import (
     Blueprint,
     Flask,
     current_app,
+    has_request_context,
     jsonify,
     redirect,
     render_template,
@@ -38,9 +39,21 @@ from flask import (
     session,
     url_for,
 )
+from pydantic import ValidationError
 from werkzeug.wrappers import Response
 
-from app import agent_activity, agent_clients, agent_log, experiments, mcp_bridge, mcp_tokens
+from app import (
+    ada,
+    agent_activity,
+    agent_clients,
+    agent_log,
+    experiments,
+    mcp_bridge,
+    mcp_tokens,
+    tess_agent,
+    tess_draft,
+    tess_tools,
+)
 from app.state.settings_store import SettingsStore
 
 # Same prefix as the activity feed (``/agent/activity.json``): one place in
@@ -370,7 +383,7 @@ def _state_key(seen: bool, working: dict[str, Any] | None, pages: int) -> str:
 
 def poll_state() -> str:
     """The state key as it stands now, for a page that is not this one (the
-    wizard's last step) to carry and compare against ``/agent/status.json``."""
+    wizard’s Assistant step) to carry and compare against ``/agent/status.json``."""
     bridge = mcp_bridge.status(_settings())
     return _state_key(bool(bridge["seen"]), _working(), len(_agent_pages()))
 
@@ -410,7 +423,7 @@ def log_clear() -> Response:
 @bp.get("/status.json")
 def status() -> Response:
     """The page's own state key, and whether an agent has connected. Polled by
-    the Agent page and the wizard's last step. Cheap: a settings read, the
+    the Agent page and the wizard’s Assistant step. Cheap: a settings read, the
     in-memory activity bus and the page list."""
     bridge = mcp_bridge.status(_settings())
     working = _working()
@@ -423,6 +436,167 @@ def status() -> Response:
             "state": _state_key(bool(bridge["seen"]), working, len(pages)),
         }
     )
+
+
+@bp.app_context_processor
+def chat_context() -> dict[str, bool]:
+    return {"chat_enabled": has_request_context() and request.cookies.get("tesserae_chat") == "1"}
+
+
+@bp.post("/ada/toggle")
+def chat_toggle() -> Response:
+    target = (
+        url_for("onboarding.step", step="agent")
+        if request.form.get("wizard") == "1"
+        else url_for("agent_page.index")
+    )
+    response = redirect(target)
+    # This is a browser preference, independent of permission to use MCP.
+    path = request.script_root or "/"
+    if request.form.get("enabled") == "1":
+        response.set_cookie(
+            "tesserae_chat", "1", max_age=365 * 86400, path=path, httponly=True, samesite="Lax"
+        )
+    else:
+        session.pop(tess_tools.GRANT, None)
+        response.delete_cookie("tesserae_chat", path=path)
+    return response
+
+
+@bp.before_request
+def chat_gate() -> Response | None:
+    if (
+        request.endpoint
+        in {
+            "agent_page.ada_options",
+            "agent_page.ada_canvas",
+            "agent_page.ada_tasks",
+            "agent_page.ada_chat",
+            "agent_page.ada_access",
+            "agent_page.ada_step",
+        }
+        and request.cookies.get("tesserae_chat") != "1"
+    ):
+        return current_app.make_response(
+            (jsonify(error="Enable floating chat on the Agent page first."), 403)
+        )
+    return None
+
+
+@bp.route("/ada/options", methods=["GET", "POST"])
+def ada_options() -> Response:
+    provider = request.args.get("provider", "")
+    if request.method == "POST":
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict):
+            return current_app.make_response((jsonify(error="Check the key."), 400))
+        provider = body.get("provider", "openai")
+        test = body.get("test") is True
+        model = body.get("model", ada.MODEL)
+        if test and (provider != "openai" or not isinstance(model, str)):
+            return current_app.make_response((jsonify(error="Check the OpenAI model."), 400))
+        try:
+            if test and "key" not in body:
+                ada.test_openai(model)
+            elif isinstance(body.get("key"), str) and (not test or body["key"].strip()):
+                ada.save_key(body["key"].strip(), provider, test_model=model if test else None)
+                if session.get(tess_tools.GRANT, {}).get("provider") == provider:
+                    session.pop(tess_tools.GRANT, None)
+            else:
+                return current_app.make_response((jsonify(error="Check the key."), 400))
+        except tess_draft.DraftError as exc:
+            return current_app.make_response((jsonify(error=str(exc)), 422))
+    response = jsonify(**ada.options(load_claude=provider == "anthropic"), mcp=tess_tools.access())
+    response.cache_control.no_store = True
+    return response
+
+
+@bp.post("/ada/access")
+def ada_access() -> Response:
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict) or not isinstance(body.get("token_id"), str):
+        return current_app.make_response((jsonify(error="Choose an MCP token."), 400))
+    try:
+        tess_tools.grant(body.get("provider", ""), body["token_id"])
+    except tess_draft.DraftError as exc:
+        return current_app.make_response((jsonify(error=str(exc)), 422))
+    response = jsonify(tess_tools.access())
+    response.cache_control.no_store = True
+    return response
+
+
+@bp.post("/ada/step")
+def ada_step() -> Response:
+    body = request.get_json(silent=True)
+    if (
+        not isinstance(body, dict)
+        or set(body) != {"ticket", "action"}
+        or not all(isinstance(v, str) for v in body.values())
+    ):
+        return current_app.make_response((jsonify(error="Invalid tool confirmation."), 400))
+    try:
+        response = jsonify(tess_agent.resume(body["ticket"], body["action"]))
+    except tess_draft.DraftError as exc:
+        return current_app.make_response((jsonify(error=str(exc)), 422))
+    response.cache_control.no_store = True
+    return response
+
+
+@bp.get("/ada/tasks")
+def ada_tasks() -> Response:
+    try:
+        response = jsonify(tasks=tess_draft.home()[1])
+    except tess_draft.DraftError as exc:
+        return current_app.make_response((jsonify(error=str(exc)), 503))
+    response.cache_control.no_store = True
+    return response
+
+
+@bp.post("/ada/chat")
+def ada_chat() -> Response:
+    # Three inline reference images plus the bounded text conversation.
+    if request.content_length and request.content_length > 5_000_000:
+        return current_app.make_response((jsonify(error="Use fewer or smaller references."), 413))
+    try:
+        response = jsonify(ada.reply(request.get_json(silent=True)))
+    except tess_draft.DraftError as exc:
+        return current_app.make_response((jsonify(error=str(exc)), 422))
+    except ValidationError:
+        return current_app.make_response((jsonify(error="Check the message and draft."), 400))
+    response.cache_control.no_store = True
+    return response
+
+
+@bp.post("/ada/canvas/preview", defaults={"save": False})
+@bp.post("/ada/canvas/create", defaults={"save": True})
+def ada_canvas(save: bool) -> Response:
+    from app.composer import _render_canvas
+
+    if not experiments.is_enabled("composer"):
+        return current_app.make_response(
+            (jsonify(error="Enable Canvas in Settings → System."), 422)
+        )
+    try:
+        body = request.get_json(silent=True)
+        if isinstance(body, dict) and "starter" in body:
+            page = tess_draft.illustrated(tess_draft.Starter.model_validate(body), save)
+        else:
+            page = tess_draft.build(tess_draft.Request.model_validate(body))
+    except tess_draft.DraftError as exc:
+        return current_app.make_response((jsonify(error=str(exc)), 422))
+    except ValidationError:
+        return current_app.make_response(
+            (jsonify(error="Check the display size and widgets."), 400)
+        )
+    if save:
+        current_app.config["PAGE_STORE"].save(page)
+        return jsonify(url=url_for("panels.editor", canvas_id=page.id))
+    assert page.canvas is not None
+    width, height = page.canvas.w, page.canvas.h
+    html = _render_canvas(page.canvas, target_w=width, target_h=height, sample_widgets=True)
+    response = jsonify(html=html, name=page.name, width=width, height=height)
+    response.cache_control.no_store = True
+    return response
 
 
 def register(app: Flask) -> None:

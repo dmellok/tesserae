@@ -1,0 +1,9 @@
+{% extends "_base.html" %}
+{% block title %}USB setup, Tesserae{% endblock %}
+{% block head_extra %}
+<link rel="stylesheet" href="{{ url_for('static', filename='style/usb-setup.css') }}">
+<script defer src="{{ url_for('static', filename='usb-setup.js') }}"></script>
+{% endblock %}
+{% block main %}
+{% include "partials/_usb_setup.html" %}
+{% endblock %}

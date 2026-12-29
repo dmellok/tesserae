@@ -55,6 +55,10 @@
 
 <p align="center">Tap to pause a track or change the lighting.<br>Compatible LCDs draw these <a href="https://docs.tesserae.ink/install/control-panels/">experimental controls</a> on the device (sample data shown).</p>
 <br>
+<h3 align="center">Build with Tess</h3>
+
+<p align="center">Enable <a href="docs/dashboards/tess.md">chat with Tess</a> on the Agent page and choose OpenAI, Anthropic or a Home Assistant AI Task.<br>With OpenAI or Anthropic, select an MCP token for custom HTML, live data and native LVGL control panels.</p>
+<br>
 <h3 align="center">Build with MCP</h3>
 
 <p align="center"><em>“Show me the weather. Put the sun above the hills.”</em></p>

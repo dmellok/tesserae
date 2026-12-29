@@ -42,6 +42,7 @@ export default function render(shadow, ctx) {
   // t / locale ride on state so the update-check repaint (applyUpdateResult)
   // paints with the same strings as the first pass.
   const state = {
+    bento: ctx?.cell?.style === "bento",
     latestVersion: null,
     latestUrl: null,
     updateAvailable: false,
@@ -54,7 +55,8 @@ export default function render(shadow, ctx) {
 }
 
 function paint(shadow, data, state) {
-  const bg = normaliseHex(data.panelBg) || INK;
+  const customBg = normaliseHex(data.panelBg);
+  const bg = customBg || INK;
   const isLight = luminance(bg) > LUM_THRESHOLD;
   const fg = isLight ? INK : PAPER;
   const red = isLight ? RED_LIGHT_BG : RED_DARK_BG;
@@ -82,7 +84,8 @@ function paint(shadow, data, state) {
   shadow.innerHTML = `
     <link rel="stylesheet" href="/static/style/spectra-widgets.css">
     ${styles(bg, fg, red, look)}
-    <div class="frame" data-mode="${mode}" data-chipmode="${chipMode}"
+    <div class="frame${state.bento ? " bento" : ""}" data-mode="${mode}" data-chipmode="${chipMode}"
+         ${state.bento && customBg ? `style="--identity-bg:${bg};--identity-ink:${fg}"` : ""}
          data-orient="${vertical ? "vertical" : "horizontal"}"${vertical ? ` data-side="${side}"` : ""}${overlay ? " data-overlay" : ""}>
       ${identity}
       ${identity ? `<span class="rule" aria-hidden="true"></span>` : ""}

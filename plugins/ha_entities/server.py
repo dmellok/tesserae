@@ -344,6 +344,11 @@ def fetch(
     return {
         "title": options.get("title") or "Entities",
         "items": items,
+        # A stable selection survives a list reorder. The client promotes it
+        # only in Bento, so changing style restores the original order.
+        "hero_index": wanted.index(options["hero_entity"])
+        if options.get("hero_entity") in wanted
+        else 0,
         # Visibility toggles ride along so the client doesn't need the raw
         # cell options. All default on; ``is not False`` keeps cells saved
         # before the option existed rendering unchanged.

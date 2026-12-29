@@ -1,0 +1,1426 @@
+.companion-agent {
+  display: block;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  overflow: visible;
+}
+[data-theme="dark"] .companion-agent {
+  filter: drop-shadow(0 0 1px #fff9);
+}
+.agent-eyes,
+.agent-eyes path {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.agent-head,
+.tess-pose,
+.tess-cat {
+  transform-origin: center;
+}
+.tess-cat,
+.tess-whiskers {
+  visibility: hidden;
+  transform: scale(0.52);
+}
+:root[data-tess-cat] :is(.tess-cat, .tess-whiskers) {
+  visibility: visible;
+  transform: scale(1);
+}
+:root[data-tess-cat] .agent-eyes path {
+  fill: #ff5545;
+}
+.tess-whiskers {
+  transform-origin: center;
+  transform-box: fill-box;
+}
+:root[data-tess-cat] .agent-head {
+  transform: translateY(7px) scale(0.97);
+}
+.tess-ear-left {
+  transform-box: fill-box;
+  transform-origin: 38% 72%;
+}
+.tess-ear-right {
+  transform-box: fill-box;
+  transform-origin: 62% 72%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .agent-head,
+  .tess-pose,
+  .tess-ear-left,
+  .tess-ear-right {
+    transition: transform 280ms cubic-bezier(0.2, 0.85, 0.35, 1.25);
+  }
+  :is(.tess-cat, .tess-whiskers) {
+    transition:
+      transform 260ms ease-in,
+      visibility 0s 260ms;
+  }
+  :root[data-tess-cat] :is(.tess-cat, .tess-whiskers) {
+    transition: transform 400ms cubic-bezier(0.22, 1.35, 0.36, 1);
+  }
+  :root[data-tess-cat] .companion-agent {
+    --ear-fold: 0deg;
+    --ear-height: 1;
+    --tilt: 0deg;
+    --nod: 0px;
+  }
+  :root[data-tess-cat] .tess-pose {
+    transform: translateY(var(--nod)) rotate(var(--tilt));
+  }
+  .tess-ear-left {
+    transform: rotate(calc(-1 * var(--ear-fold, 0deg))) scaleY(var(--ear-height, 1));
+  }
+  .tess-ear-right {
+    transform: rotate(var(--right-fold, var(--ear-fold, 0deg))) scaleY(var(--ear-height, 1));
+  }
+  :root[data-tess-cat]
+    :is(
+      [data-expression="curious"],
+      [data-expression="confused"],
+      [data-expression="wink"],
+      [data-expression="suspicious"]
+    ) {
+    --tilt: -7deg;
+    --ear-height: 1.08;
+    --right-fold: 25deg;
+  }
+  :root[data-tess-cat]
+    :is(
+      [data-expression="attentive"],
+      [data-expression="surprised"],
+      [data-expression="excited"],
+      [data-expression="proud"]
+    ) {
+    --ear-height: 1.2;
+    --ear-fold: -7deg;
+    --nod: -5px;
+  }
+  :root[data-tess-cat]
+    :is(
+      [data-expression="sleepy"],
+      [data-expression="sad"],
+      [data-expression="shy"],
+      [data-expression="unimpressed"]
+    ) {
+    --ear-height: 0.8;
+    --ear-fold: 33deg;
+    --tilt: 6deg;
+    --nod: 10px;
+  }
+  :root[data-tess-cat] :is([data-expression="angry"], [data-expression="scared"]) {
+    --ear-height: 0.92;
+    --ear-fold: 47deg;
+  }
+  :root[data-tess-cat] :is([data-expression="happy"], [data-expression="laughing"]) .tess-pose {
+    animation: agent-hop 470ms ease-out;
+  }
+}
+/* Rotate around the same centre. Eyes travel farther than the ears. */
+.agent-gaze {
+  --depth: 80px;
+  --follow: 1;
+}
+:root[data-tess-cat] .agent-gaze {
+  --depth: 51px;
+  --follow: 0.85;
+}
+.tess-ears {
+  --depth: 36px;
+  --follow: 0.6;
+}
+:is(.agent-gaze, .tess-ears) {
+  transform-origin: center;
+  --turn: perspective(500px) translateZ(calc(-1 * var(--depth)));
+}
+/* Orthographic turns keep the whisker tips inside the face at any angle. */
+:root[data-tess-cat] :is(.agent-gaze, .tess-ears) {
+  --turn: translateZ(calc(-1 * var(--depth)));
+}
+@media (prefers-reduced-motion: no-preference) {
+  :is(.agent-gaze, .tess-ears) {
+    transition: transform 180ms ease-out;
+  }
+  #ada-launch:not([data-tracking])
+    .companion-agent:not([data-expression="sleepy"])
+    :is(.agent-gaze, .tess-ears) {
+    animation: agent-idle 8s ease-in-out 0.4s infinite;
+  }
+  #ada-launch[data-tracking] :is(.agent-gaze, .tess-ears) {
+    transform: var(--turn) rotateZ(calc(var(--roll) * var(--follow)))
+      rotateY(calc(var(--yaw) * var(--follow))) rotateX(calc(var(--pitch) * var(--follow)))
+      translateZ(var(--depth));
+  }
+  #ada-launch .agent-eyes path {
+    transition: transform 180ms ease-out;
+  }
+  #ada-launch[data-tracking] .agent-eyes path:first-child {
+    transform: scaleX(min(1, calc(1 + var(--foreshorten))));
+  }
+  #ada-launch[data-tracking] .agent-eyes path:last-child {
+    transform: scaleX(min(1, calc(1 - var(--foreshorten))));
+  }
+  :is(#ada-launch, #ada header, .tess-appearance) .companion-agent:not([data-squint]) .agent-eyes {
+    animation: agent-blink 9s infinite;
+  }
+  .companion-agent[data-expression="curious"] :is(.agent-gaze, .tess-ears) {
+    transform: var(--turn) rotateZ(calc(-9deg * var(--follow))) rotateY(calc(16deg * var(--follow)))
+      rotateX(calc(-14deg * var(--follow))) translateZ(var(--depth));
+  }
+  .companion-agent[data-expression="thinking"] :is(.agent-gaze, .tess-ears) {
+    animation: agent-look 2.4s ease-in-out infinite;
+  }
+  .companion-agent[data-expression="sad"] :is(.agent-gaze, .tess-ears) {
+    transform: var(--turn) rotateX(calc(-12deg * var(--follow))) translateZ(var(--depth));
+  }
+  :root:not([data-tess-cat]) .companion-agent[data-expression="happy"] .agent-eyes {
+    animation: agent-hop 470ms ease-out;
+  }
+}
+@keyframes agent-blink {
+  0%,
+  20%,
+  22%,
+  55%,
+  57%,
+  58.5%,
+  60.5%,
+  87%,
+  89%,
+  100% {
+    transform: scaleY(1);
+  }
+  21%,
+  56%,
+  59.5%,
+  88% {
+    transform: scaleY(0.11);
+  }
+}
+@keyframes agent-idle {
+  0%,
+  19%,
+  48%,
+  71%,
+  100% {
+    transform: var(--turn) rotateZ(0deg) rotateY(0deg) rotateX(0deg) translateZ(var(--depth));
+  }
+  27%,
+  39% {
+    transform: var(--turn) rotateZ(calc(14deg * var(--follow)))
+      rotateY(calc(-33deg * var(--follow))) rotateX(calc(18deg * var(--follow)))
+      translateZ(var(--depth));
+  }
+  79%,
+  87% {
+    transform: var(--turn) rotateZ(calc(-10deg * var(--follow)))
+      rotateY(calc(26deg * var(--follow))) rotateX(calc(9deg * var(--follow)))
+      translateZ(var(--depth));
+  }
+}
+@keyframes agent-look {
+  0%,
+  12%,
+  88%,
+  100% {
+    transform: var(--turn) rotateZ(calc(13deg * var(--follow)))
+      rotateY(calc(-29deg * var(--follow))) rotateX(calc(22deg * var(--follow)))
+      translateZ(var(--depth));
+  }
+  38%,
+  62% {
+    transform: var(--turn) rotateZ(calc(-13deg * var(--follow)))
+      rotateY(calc(29deg * var(--follow))) rotateX(calc(22deg * var(--follow)))
+      translateZ(var(--depth));
+  }
+}
+@keyframes agent-hop {
+  0%,
+  100% {
+    transform: none;
+  }
+  18% {
+    transform: translateY(8px);
+  }
+  52% {
+    transform: translateY(-20px);
+  }
+  82% {
+    transform: translateY(4px);
+  }
+}
+.chat-choice {
+  margin: 22px 0;
+}
+main:not(.first-run) .chat-choice {
+  padding: 20px;
+  border-radius: 14px;
+  border: 1px solid var(--t-border);
+  background: var(--t-surface);
+}
+.chat-switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.chat-switch div {
+  flex: 1 1 240px;
+}
+.chat-switch h2 {
+  font: 700 17px var(--t-font);
+  margin: 0 0 6px;
+}
+.chat-switch p {
+  margin: 0;
+  max-width: 65ch;
+  font-size: 14px;
+  color: var(--t-fg-soft);
+}
+.chat-choice [data-ada-settings] {
+  max-width: 720px;
+}
+.chat-choice form {
+  margin: 0;
+}
+.chat-choice [data-ada-open] {
+  gap: 6px;
+}
+#ada,
+[data-ada-settings] {
+  font: 14px/1.5 var(--t-font);
+  color: var(--t-fg);
+}
+#ada *,
+[data-ada-settings] * {
+  box-sizing: border-box;
+}
+#ada [hidden],
+[data-ada-settings] [hidden] {
+  display: none !important;
+}
+#ada button,
+[data-ada-settings] button {
+  cursor: pointer;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  min-width: 0;
+  min-height: 0;
+  height: auto;
+  padding: 0;
+  box-shadow: none;
+  font: inherit;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+#ada button:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
+#ada button:focus-visible,
+[data-ada-settings] button:focus-visible {
+  outline: 3px solid var(--t-accent);
+  outline-offset: 2px;
+}
+#ada #ada-launch,
+#ada-window {
+  position: fixed;
+  z-index: 210;
+  right: 22px;
+  bottom: 22px;
+  background: var(--t-surface);
+  color: var(--t-fg);
+  box-shadow:
+    0 8px 34px #121a1621,
+    0 2px 6px #121a160e;
+  border: 1px solid var(--t-border);
+}
+#ada #ada-launch {
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  filter: drop-shadow(0 3px 6px #10181226);
+}
+#ada-launch .companion-agent {
+  width: 100%;
+  height: 100%;
+}
+body:has(#job-tray:not([hidden]), #agent-follow.is-up) #ada #ada-launch {
+  visibility: hidden;
+}
+#ada-window {
+  width: min(395px, calc(100vw - 36px));
+  height: min(580px, calc(100dvh - 44px));
+  border-radius: 20px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  z-index: 265;
+}
+#ada header {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 13px 14px 13px 18px;
+  border-bottom: 1px solid var(--t-border);
+}
+
+#ada header strong {
+  font-size: 17px;
+  display: block;
+  line-height: 1.25;
+}
+#ada small,
+[data-ada-settings] small {
+  font-size: 12px;
+  color: var(--t-muted);
+  line-height: 1.45;
+}
+#ada header button {
+  border-radius: 9px;
+  width: 32px;
+  height: 34px;
+  font-size: 19px;
+}
+#ada #ada-new {
+  margin-left: auto;
+}
+#ada header button:is(:hover, [aria-expanded="true"]) {
+  background: var(--t-surface-sunk);
+}
+#ada p,
+.ada-settings p {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+#ada-config-panel,
+#ada-thread {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 18px;
+  flex: 1;
+}
+#ada-conversation {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+}
+#ada-intro {
+  padding: 8px 0;
+}
+#ada #ada-greeting {
+  font-size: 18px;
+  line-height: 1.45;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  margin: 0 0 18px;
+  max-width: 29ch;
+}
+#ada [data-suggest] {
+  display: flex;
+  gap: 9px;
+  border: 1px solid var(--t-border);
+  border-radius: 12px;
+  padding: 9px 12px;
+  margin-bottom: 9px;
+  font-size: 13px;
+}
+#ada [data-suggest]:hover {
+  background: var(--t-bg);
+}
+#ada [data-suggest] i {
+  font-size: 18px;
+  color: var(--t-accent);
+}
+#ada #ada-setup-tools {
+  margin-top: 12px;
+}
+#ada-log {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+#ada-log .ada-user {
+  align-self: end;
+  max-width: 88%;
+  padding: 9px 14px;
+  border-radius: 16px 16px 4px;
+  background: var(--t-surface-sunk);
+}
+#ada #ada-status:not(:empty) {
+  margin-top: 10px;
+  color: var(--t-fg-soft);
+  font-size: 13px;
+}
+#ada-compose {
+  border-radius: 15px;
+  border: 1px solid var(--t-border-strong);
+  margin: 0 15px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  padding: 8px;
+}
+#ada #ada-guide {
+  background: var(--t-surface-sunk);
+  font-weight: 600;
+}
+#ada-attach {
+  display: grid;
+  place-items: center;
+  position: relative;
+  width: 44px;
+  height: 44px;
+  font-size: 22px;
+  color: var(--t-fg-soft);
+  border-radius: 50%;
+  overflow: hidden;
+}
+#ada-attach:is(:hover, :focus-within) {
+  background: var(--t-surface-sunk);
+  color: var(--t-fg);
+}
+#ada-file {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+#ada-refs {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-basis: 100%;
+  padding: 2px 4px;
+}
+#ada #ada-refs button {
+  position: relative;
+  width: 48px;
+  height: 48px;
+  flex: none;
+}
+#ada #ada-refs button::after {
+  content: "×";
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  background: var(--t-fg);
+  color: var(--t-surface);
+  border-radius: 50%;
+  width: 19px;
+  line-height: 19px;
+}
+#ada-refs img,
+#ada-log .ada-user img {
+  width: 48px;
+  height: 48px;
+  object-fit: cover;
+  border-radius: 9px;
+}
+#ada-log .ada-user img {
+  margin: 6px 4px 0 0;
+  vertical-align: bottom;
+}
+#ada-log .ada-user span {
+  display: flex;
+  flex-wrap: wrap;
+}
+#ada-log .ada-user small {
+  display: block;
+  margin-bottom: 1px;
+}
+#ada-log .ada-user small:not(:first-child) {
+  margin-top: 9px;
+}
+#ada-brief {
+  margin-top: 18px;
+  scroll-margin-top: 12px;
+}
+#ada-progress,
+#ada-brief-actions {
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+  align-items: center;
+}
+#ada-progress span {
+  height: 3px;
+  border-radius: 2px;
+  flex: 1;
+  background: linear-gradient(
+    to right,
+    var(--t-accent) var(--answered),
+    var(--t-border) var(--answered)
+  );
+}
+#ada-question {
+  margin: 9px 0 15px;
+  text-wrap: pretty;
+  font: 700 19px/1.25 var(--t-font);
+  letter-spacing: -0.025em;
+  outline: none;
+}
+#ada-choices {
+  display: grid;
+  gap: 7px;
+}
+#ada #ada-choices button,
+#ada #ada-custom {
+  width: 100%;
+  border: 1px solid var(--t-border);
+  border-radius: 11px;
+  padding: 10px 12px;
+  min-height: 44px;
+  font: inherit;
+  text-align: left;
+  color: inherit;
+  background: transparent;
+  justify-content: flex-start;
+  gap: 10px;
+}
+#ada-question,
+#ada #ada-choices button {
+  overflow-wrap: anywhere;
+}
+#ada #ada-choices button::before {
+  content: "";
+  width: 15px;
+  height: 15px;
+  flex: none;
+  box-sizing: border-box;
+  border: 1px solid var(--t-border-strong);
+  border-radius: 50%;
+}
+#ada #ada-choices button:is(:hover, [aria-pressed="true"]) {
+  background: var(--t-surface-sunk);
+}
+#ada #ada-choices button[aria-pressed="true"],
+#ada #ada-custom:focus {
+  border-color: var(--t-accent);
+}
+#ada #ada-choices button[aria-pressed="true"]::before {
+  border: 5px solid var(--t-accent);
+}
+#ada #ada-custom {
+  margin-top: 8px;
+  font-size: 16px;
+}
+#ada-brief-actions {
+  padding: 10px 18px 2px;
+  border-top: 1px solid var(--t-border);
+}
+#ada #ada-brief-actions button {
+  min-height: 44px;
+  padding-inline: 14px;
+}
+#ada-compose:focus-within {
+  border-color: var(--t-fg-soft);
+}
+#ada #ada-input {
+  resize: none;
+  border: 0;
+  padding: 2px 4px;
+  outline: none;
+  box-shadow: none;
+  font: inherit;
+  color: inherit;
+  background: none;
+  flex: 1;
+  min-width: 0;
+  min-height: 46px;
+}
+#ada #ada-disclosure {
+  display: block;
+  padding: 9px 18px 14px;
+  text-align: center;
+  font-size: 11.5px;
+}
+#ada #ada-send,
+#ada .ada-action,
+[data-ada-settings] button.ada-action {
+  background: var(--t-accent);
+  color: var(--t-accent-fg, white);
+  font-size: 14px;
+  padding: 9px 13px;
+  border-radius: 10px;
+  font-weight: 600;
+}
+#ada #ada-send {
+  width: 36px;
+  height: 36px;
+  font-size: 18px;
+  border-radius: 50%;
+}
+#ada-draft {
+  margin-top: 12px;
+  display: grid;
+  gap: 8px;
+  text-align: center;
+}
+#ada-stage {
+  background: var(--t-surface-sunk);
+  width: 100%;
+  height: 192px;
+  position: relative;
+  overflow: hidden;
+  border-radius: 10px;
+  border: 1px solid var(--t-border);
+}
+#ada-stage iframe {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform-origin: center;
+  max-width: none;
+  pointer-events: none;
+  border: 0;
+  background: white;
+}
+[data-ada-settings] {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  margin: 16px 0;
+}
+.tess-appearance {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+  background: var(--t-surface-soft);
+  border-radius: 14px;
+  padding: 14px;
+}
+.tess-appearance .companion-agent {
+  width: 56px;
+  height: 56px;
+}
+:is(#ada, .chat-choice) .tess-appearance button {
+  justify-content: space-between;
+  gap: 10px;
+  font-weight: 600;
+  min-height: 44px;
+  text-align: left;
+}
+.tess-switch {
+  flex: none;
+  width: 36px;
+  height: 22px;
+  padding: 3px;
+  border-radius: 20px;
+  background: var(--t-muted);
+}
+.tess-switch::before {
+  content: "";
+  display: block;
+  background: white;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+}
+[aria-checked="true"] .tess-switch {
+  background: var(--t-accent);
+}
+[aria-checked="true"] .tess-switch::before {
+  transform: translateX(14px);
+}
+#ada .ada-settings {
+  margin: 0 0 14px;
+}
+.ada-settings label {
+  min-width: 0;
+  display: grid;
+  gap: 6px;
+  font: inherit;
+  font-weight: 600;
+}
+.ada-settings :is(input, select) {
+  width: 100%;
+  min-width: 0;
+  min-height: 39px;
+  font: inherit;
+  font-weight: 400;
+}
+.ada-settings p,
+.ada-settings small {
+  color: var(--t-fg-soft);
+  font-size: 13px;
+}
+.ada-settings p:empty {
+  display: none;
+}
+.ada-settings [data-key-form] {
+  display: grid;
+  gap: 9px;
+  margin-top: 10px;
+  justify-items: start;
+}
+.ada-settings [data-key-form] label {
+  width: 100%;
+}
+.ada-settings [data-api] {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+}
+.ada-settings [data-claude],
+.ada-settings [data-openai],
+.ada-settings [data-key-form] {
+  width: 100%;
+}
+.ada-settings [data-claude] small,
+.ada-settings [data-openai] small {
+  display: block;
+  margin-top: 6px;
+}
+.ada-settings [data-separate-key],
+.ada-settings [data-remove-key] {
+  text-decoration: underline;
+}
+@media (max-width: 900px) {
+  .topbar > #ada-launch:not([hidden]) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    margin: 0 0 0 auto;
+    padding: 0;
+    width: 44px;
+    height: 44px;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    box-shadow: none;
+    cursor: pointer;
+  }
+  .topbar > #ada-launch[hidden] {
+    display: none;
+  }
+  #ada #ada-launch {
+    right: 14px;
+    bottom: calc(14px + env(safe-area-inset-bottom));
+    width: 58px;
+    height: 58px;
+  }
+  #ada-window {
+    z-index: 520;
+    container: tess-chat / size;
+    bottom: calc(var(--chat-bottom, 0px) + 8px);
+    right: max(12px, env(safe-area-inset-right));
+    height: min(620px, calc(var(--chat-height, 100dvh) - 16px));
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  #ada header {
+    padding: 8px 10px;
+    gap: 4px;
+  }
+  #ada header button {
+    flex: none;
+    width: 44px;
+    height: 44px;
+  }
+  #ada header > div {
+    min-width: 0;
+  }
+  #ada #ada-source {
+    display: block;
+    font-size: clamp(11px, 3vw, 12px);
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+  }
+  #ada #ada-input,
+  #ada .ada-settings :is(input, select) {
+    font-size: 16px;
+  }
+  #ada-compose {
+    padding: 6px;
+    align-items: center;
+  }
+  #ada #ada-input {
+    padding: 4px 8px;
+    min-height: 42px;
+    line-height: 1.3;
+  }
+  #ada #ada-send {
+    width: 44px;
+    height: 44px;
+  }
+  #ada #ada-disclosure {
+    flex: none;
+    padding: 7px 16px 10px;
+    text-wrap: balance;
+  }
+  #ada-approval {
+    max-height: 50%;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    flex-shrink: 0;
+  }
+  #ada [data-suggest] {
+    min-height: 46px;
+    align-items: center;
+    text-align: left;
+    font-size: 14px;
+  }
+}
+@media (max-width: 540px) {
+  body:has(> #ada > #ada-window:not([hidden])) {
+    overflow: hidden;
+  }
+  #ada-window {
+    left: 0;
+    right: 0;
+    bottom: var(--chat-bottom, 0px);
+    width: auto;
+    height: var(--chat-height, 100dvh);
+    padding-top: env(safe-area-inset-top);
+    border-radius: 0;
+    border: 0;
+    box-shadow: none;
+  }
+  #ada-thread:has(#ada-intro:not([hidden])) {
+    display: flex;
+    flex-direction: column;
+  }
+  #ada-intro {
+    margin-block: auto;
+    padding-bottom: clamp(10px, 10dvh, 92px);
+  }
+  #ada #ada-greeting {
+    font: 800 clamp(21px, 6vw, 25px)/1.25 var(--cx-title, var(--t-font));
+    text-wrap: balance;
+  }
+  #ada [data-suggest] {
+    justify-content: flex-start;
+    width: 100%;
+    padding: 12px 14px;
+  }
+}
+:is(#ada, .chat-choice) .ada-settings :is(select, input) {
+  background: var(--t-surface);
+  color: var(--t-fg);
+  border: 1px solid var(--t-border-strong);
+  border-radius: 9px;
+  padding: 8px 12px;
+}
+#ada header button i {
+  font-size: 19px;
+}
+.tess-tools {
+  width: 100%;
+  border-top: 1px solid var(--t-border);
+  padding-top: 12px;
+}
+.tess-tools small {
+  display: block;
+  margin-top: 6px;
+}
+#ada .ada-step {
+  color: var(--t-fg-soft);
+  font-size: 13px;
+}
+#ada-log img {
+  max-width: 100%;
+  border-radius: 10px;
+}
+#ada-review {
+  padding: 14px;
+  margin-top: 10px;
+  background: var(--t-surface-soft);
+  border: 1px solid var(--t-border);
+  border-radius: 14px;
+}
+#ada-review strong {
+  font-size: 16px;
+}
+#ada-review p {
+  margin-top: 4px;
+  color: var(--t-fg-soft);
+}
+#ada-args {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: min(170px, 22dvh);
+  overflow: auto;
+  font-size: 12px;
+  padding: 10px;
+  background: var(--t-surface);
+  border-radius: 8px;
+}
+#ada #ada-deny {
+  padding: 0 10px;
+  border-radius: 8px;
+  margin-left: 12px;
+  font-weight: 600;
+  min-height: 40px;
+}
+#ada #ada-stop {
+  text-decoration: underline;
+  font-size: 13px;
+  margin-top: 6px;
+}
+#ada-approval {
+  background: var(--t-surface-soft);
+  border-bottom: 1px solid var(--t-border);
+  padding: 0 18px;
+  font-size: 13px;
+}
+#ada #ada-auto {
+  justify-content: space-between;
+  min-height: 44px;
+  width: 100%;
+  font-weight: 600;
+}
+#ada-auto > span:first-child {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+#ada-auto i {
+  font-size: 16px;
+}
+#ada-approval:has([aria-checked="true"]) {
+  background: var(--t-accent-soft);
+}
+#ada-consent {
+  padding-bottom: 12px;
+}
+#ada-consent p {
+  margin-bottom: 10px;
+}
+#ada #ada-manual {
+  padding: 10px;
+  margin-left: 4px;
+  border-radius: 8px;
+}
+#ada-conversation:has(#ada-review:not([hidden])) #ada-compose {
+  display: none;
+}
+#ada-conversation:has(#ada-consent:not([hidden])) #ada-args {
+  max-height: 92px;
+}
+
+/* The original page stays mounted beneath the live editor and conversation. */
+html:has(#ada-surface[open]) {
+  overflow: hidden;
+}
+#ada-surface[open] {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100dvh;
+  margin: 0;
+  max-width: none;
+  max-height: none;
+  border: 0;
+  padding: 0;
+  overflow: hidden;
+  background: transparent;
+}
+#ada-surface::backdrop {
+  background: transparent;
+}
+#ada-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  border: 0;
+  opacity: 0;
+}
+#ada-canvas.is-ready {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #ada-canvas {
+    transition: opacity 160ms ease;
+  }
+}
+:is(#ada-surface, .ed-body) #ada #ada-launch {
+  visibility: visible;
+  right: 14px;
+  bottom: calc(14px + env(safe-area-inset-bottom));
+}
+@media (min-width: 901px) {
+  :is(#ada-surface, .ed-body) #ada-window {
+    width: 320px;
+    right: 10px;
+    bottom: 10px;
+    height: min(620px, calc(100dvh - 76px));
+  }
+}
+@media (max-width: 900px) and (orientation: portrait) {
+  :is(#ada-surface, .ed-body) #ada-window:not(:has(#ada-config-panel:not([hidden]))) {
+    height: min(clamp(348px, 54dvh, 464px), var(--chat-height, 100dvh));
+    border-radius: 18px 18px 0 0;
+    border: 1px solid var(--t-border);
+    padding-top: 0;
+    box-shadow: 0 -4px 18px #121a1612;
+  }
+}
+@media (max-width: 900px) {
+  :is(#ada-surface, .ed-body) #ada #ada-launch {
+    width: 46px;
+    height: 46px;
+    right: calc(8px + env(safe-area-inset-right));
+    bottom: calc(9px + env(safe-area-inset-bottom));
+    filter: none;
+  }
+}
+
+/* In landscape, let the editor re-fit the artboard alongside the chat. */
+@media (min-width: 541px) and (max-width: 900px) and (orientation: landscape) {
+  :is(.ed-body, #ada-surface) {
+    --tess-side: min(46vw, 395px);
+  }
+  :is(.ed-body, #ada-surface) #ada-window {
+    right: 0;
+    bottom: var(--chat-bottom, 0px);
+    width: var(--tess-side);
+    height: var(--chat-height, 100dvh);
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .ed-body:has(> #ada #ada-window:not([hidden])) > .ed,
+  #ada-surface:has(#ada-window:not([hidden])) #ada-canvas {
+    width: calc(100% - var(--tess-side));
+  }
+}
+
+/* Replies share the editor's paper, type and ink palette. */
+#ada .ada-assistant {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.8em;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+#ada .ada-assistant :is(h2, h3, h4, h5, h6) {
+  margin: 0.35em 0 0;
+  font: 680 16px/1.3 var(--t-font);
+  letter-spacing: -0.022em;
+}
+#ada .ada-assistant :is(h2, h3) {
+  font-size: 19px;
+}
+#ada .ada-assistant :is(ul, ol) {
+  padding: 0 0 0 1.4em;
+  margin: 0;
+  list-style: revert;
+}
+#ada .ada-assistant li + li {
+  margin-top: 0.32em;
+}
+#ada .ada-assistant li::marker {
+  color: var(--t-muted);
+}
+#ada .ada-assistant blockquote {
+  border-left: 3px solid var(--t-accent);
+  color: var(--t-fg-soft);
+  padding-left: 12px;
+  margin: 0;
+}
+#ada .ada-assistant hr {
+  margin: 4px 0;
+  border: 0;
+  border-bottom: 1px solid var(--t-border);
+}
+#ada .ada-assistant code {
+  background: var(--t-surface-sunk);
+  color: inherit;
+  font: 500 0.9em var(--t-font-mono);
+  border-radius: 5px;
+  padding: 1px 4px;
+}
+#ada .ada-table,
+#ada .ada-snippet {
+  border: 1px solid var(--t-border);
+  border-radius: 12px;
+  overflow: auto;
+  background: var(--t-surface-soft);
+  color: var(--t-fg);
+  padding: 0;
+}
+#ada .ada-table table {
+  font-size: 13px;
+  width: 100%;
+  border-collapse: collapse;
+}
+#ada .ada-table :is(th, td) {
+  padding: 7px 9px;
+  text-align: left;
+  min-width: 7em;
+}
+#ada .ada-table tr + tr {
+  border-top: 1px solid var(--t-border);
+}
+#ada .ada-snippet > div {
+  display: flex;
+  align-items: center;
+  color: var(--t-fg-soft);
+  padding: 3px 4px 3px 13px;
+  background: var(--t-surface);
+  border-bottom: 1px solid var(--t-border);
+}
+#ada .ada-snippet > div span {
+  font: 600 12px var(--t-font);
+  margin-right: auto;
+}
+#ada .ada-snippet button {
+  width: 32px;
+  height: 32px;
+  font-size: 16px;
+  border-radius: 8px;
+}
+#ada .ada-snippet button:hover {
+  background: var(--t-surface-sunk);
+}
+#ada .ada-snippet pre {
+  margin: 0;
+  padding: 12px;
+  overflow: auto;
+  white-space: pre;
+  overflow-wrap: normal;
+  word-break: normal;
+  font: 400 12px/1.55 var(--t-font-mono);
+  letter-spacing: 0;
+  font-variant-ligatures: none;
+  color: inherit;
+  background: none;
+  tab-size: 2;
+}
+#ada .ada-snippet .ada-diagram {
+  font-family: Menlo, Consolas, monospace;
+  line-height: 1.2;
+}
+#ada .ada-diagram span {
+  display: inline-block;
+  width: 1ch;
+  text-align: center;
+}
+#ada dialog.ada-snippet {
+  margin: auto;
+  max-width: calc(100vw - 24px);
+  box-shadow: 0 12px 60px #0003;
+}
+#ada dialog.ada-snippet::backdrop {
+  background: #10141266;
+}
+#ada dialog.ada-snippet pre {
+  font-size: clamp(13px, 3.9vw, 16px);
+  max-height: calc(90dvh - 54px);
+  padding: 16px;
+}
+#ada [data-editor][aria-current],
+#ada-draft:has(#ada-edit[aria-current]:not([hidden])) {
+  display: none;
+}
+#ada .ada-assistant a {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--t-accent);
+  text-underline-offset: 3px;
+}
+@media (min-width: 901px) {
+  :is(#ada-surface, .ed-body) #ada header {
+    gap: 4px;
+    padding-inline: 12px 8px;
+  }
+  :is(#ada-surface, .ed-body) #ada-source {
+    font-size: 11px;
+  }
+  :is(#ada-surface, .ed-body) #ada div.ada-snippet .ada-diagram {
+    font-size: 11.5px;
+  }
+}
+
+/* Keep conversations usable in the space left by a landscape keyboard. */
+@container tess-chat (height < 380px) {
+  #ada header {
+    padding-block: 2px;
+  }
+  #ada-intro {
+    padding: 0;
+  }
+  #ada #ada-greeting {
+    font-size: 16px;
+    margin-bottom: 10px;
+  }
+  #ada-thread {
+    padding: 10px 14px;
+  }
+  #ada #ada-disclosure {
+    padding-block: 4px;
+  }
+}
+@container tess-chat (height < 290px) {
+  #ada-conversation {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  #ada-thread {
+    flex: 1 0 44px;
+    padding-block: 4px;
+  }
+  #ada #ada-compose {
+    position: sticky;
+    bottom: 0;
+    background: var(--t-surface);
+    padding: 0 4px;
+  }
+  #ada #ada-disclosure {
+    padding: 3px 8px;
+    line-height: 1.2;
+  }
+  #ada #ada-input {
+    height: 40px;
+    min-height: 0;
+  }
+}
+
+#ada #ada-resize {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 24px;
+  height: 24px;
+  touch-action: none;
+  cursor: nwse-resize;
+  z-index: 1;
+}
+#ada #ada-resize::before {
+  content: "";
+  width: 12px;
+  height: 5px;
+  border-block: 1.5px solid var(--t-border-strong);
+  transform: translate(2px, 2px) rotate(-45deg);
+}
+#ada #ada-resize:is(:hover, :focus-visible)::before {
+  border-color: var(--t-accent);
+}
+@media (min-width: 901px) {
+  #ada #ada-window[data-sized] {
+    width: min(var(--tess-width), calc(100vw - 44px));
+    height: min(var(--tess-height), calc(100dvh - 44px));
+  }
+  #ada header > div {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  #ada header button {
+    flex: none;
+  }
+}
+@media (max-width: 900px) {
+  body:not(.tess-detached) #ada #ada-pop,
+  #ada #ada-resize {
+    display: none;
+  }
+}
+body.tess-detached {
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+}
+.tess-detached #ada #ada-window {
+  inset: 0;
+  height: 100dvh;
+  width: 100%;
+  border-radius: 0;
+  border: 0;
+  box-shadow: none;
+  container: tess-chat / size;
+}
+.tess-detached #ada #ada-resize {
+  display: none;
+}
+#ada-thread:has(#ada-brief:not([hidden])) {
+  padding-bottom: 8px;
+}
+#ada-brief:not([hidden]) ~ #ada-draft {
+  display: none;
+}
+#ada #ada-brief-actions #ada-back {
+  padding-left: 0;
+}
+
+#ada-gallery {
+  padding: 10px 18px 18px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+#ada #ada-gallery-back {
+  gap: 4px;
+  min-height: 36px;
+}
+#ada-gallery-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 3px 0 12px;
+}
+#ada #ada-example {
+  font: 700 18px/1.3 var(--t-font);
+  color: var(--t-fg);
+  background: var(--t-surface);
+  padding: 6px 2px;
+  border: 0;
+  width: auto;
+  min-width: 0;
+}
+#ada-art {
+  margin-inline: auto;
+  position: relative;
+  width: 100%;
+  max-height: min(43dvh, 300px);
+  background: var(--t-surface-sunk);
+  overflow: hidden;
+  border-radius: 9px;
+  border: 1px solid var(--t-border);
+}
+#ada-art iframe {
+  pointer-events: none;
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  max-width: none;
+  border: 0;
+}
+#ada-variants {
+  display: flex;
+  background: var(--t-surface-sunk);
+  border-radius: 10px;
+  padding: 3px;
+  margin: 10px 0;
+}
+#ada #ada-variants button {
+  flex: 1;
+  border-radius: 8px;
+  min-height: 40px;
+}
+#ada #ada-variants [aria-pressed="true"] {
+  background: var(--t-surface);
+  box-shadow: 0 1px 4px #121a1621;
+  font-weight: 700;
+}
+#ada #ada-gallery p {
+  color: var(--t-fg-soft);
+  font-size: 13px;
+}
+#ada #ada-copy {
+  width: 100%;
+  margin: 12px 0 4px;
+  min-height: 44px;
+}

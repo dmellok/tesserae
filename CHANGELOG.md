@@ -6,7 +6,31 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ## [Unreleased]
 
-- Documentation: Add 'Mastering Scheduling' HOWTO
+### Displays
+
+- **USB setup** installs firmware, sets up Wi-Fi and pairs a supported ESP32 display from the browser. Start in Safari or Firefox and use a one-time link to finish in desktop Chrome or Edge. Skip installation on a board already running Tesserae 1.43 or later. Choose whether to send a welcome dashboard when the display first checks in.
+
+### Dashboards
+
+- **Tess** accepts visual references with OpenAI and Anthropic and can ask multiple-choice questions before building. On desktop, resize chat or pop it out beside Canvas.
+- **Explore e-ink designs** in Tess to open an editable copy of Fuji light, Snow report, Citrus grove or Solar house. Each comes with two sets of sample readings and its own illustration.
+
+- **Floating chat** is optional in setup and on the Agent page. Tess can draft and refine dashboards with OpenAI, Anthropic (Claude) or a Home Assistant AI Task. Tess reacts automatically. Optional cat mode adds red eyes, animated ears and white whiskers. On phones, Tess sits in the header and the bottom navigation steps aside during chat. OpenAI chat offers GPT-6.3 Astra alongside the two mini models. Choose from the Claude models your Anthropic key can access, including Fable. Tess can continue past 12 tool calls. Use **Stop after this step** to end a run. OpenAI and Anthropic can use Tesserae’s MCP tools when you select a token. Review changes individually or turn on **Auto-approve all** for the current chat, including deletes, sends and paid actions.
+
+- **Tess** creates Canvas dashboards with individually editable elements. The editor opens under the chat as Tess works. Replies support Markdown with expandable diagrams and code blocks. Connect MCP tools for custom HTML, live Code elements and native LVGL control panels. The standalone Sketch dialog has been removed. Existing grid dashboards remain editable.
+
+### Widgets
+
+- **Fuji Light** pairs the Mount Fuji prints from the website with the current week. The welcome dashboard switches between dawn and dusk at 06:00 and 18:00 in your server’s time zone.
+
+- **Bento** is the default style for new dashboards. Existing dashboards keep their current look. Choose **Bento** in the style picker to switch a dashboard or a single cell. Bento uses flat fills and readable type in six inks and mono, principles shared with the planned Phoenix engine, which is still in design.
+- **Home Assistant, Media** keeps the cover art and playback progress. The decorative waveform and its switch are gone. Saved dashboards can keep the old setting.
+- **Home Assistant, Energy** can **Lead with solar production**. The flow diagram remains the default.
+- Home Assistant and news widgets use stronger contrast for readings and metadata, with more room for long labels.
+
+### Documentation
+
+- Bernhard Bablok’s **Mastering Scheduling** guide explains how lineups, sleep intervals and quiet hours work together (#845).
 
 ## [0.582.0], 2026-12-28
 

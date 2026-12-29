@@ -165,7 +165,7 @@ export default function render(shadow, ctx) {
   shadow.innerHTML = `
     ${css}
     <style>${layout}</style>
-    <div class="w" data-widget="device_battery">
+    <div class="w${ctx?.cell?.style === "bento" ? " bento" : ""}" data-widget="device_battery">
       <div class="w-title">
         <i class="ph-bold ph-battery-charging" style="color:var(--accent-2)"></i>
         <h3>${escapeHtml(t("device_batteries", "Device Batteries"))}</h3>

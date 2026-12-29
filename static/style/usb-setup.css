@@ -1,0 +1,225 @@
+.usb.cx {
+  max-width: 940px;
+  margin: 0 auto;
+}
+.usb [hidden] {
+  display: none !important;
+}
+.usb-back,
+.usb-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  color: var(--t-fg-soft);
+}
+.usb .cx-heading {
+  margin: 18px 0 24px;
+}
+.usb-panel {
+  display: grid;
+  grid-template-columns: 41% 1fr;
+  border: 1px solid var(--t-border);
+  background: var(--t-surface);
+  border-radius: 18px;
+  overflow: hidden;
+}
+.usb-preview {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 36px 12px;
+  background-color: var(--t-surface-soft);
+  background-image: radial-gradient(
+    color-mix(in srgb, currentColor 12%, transparent) 0.8px,
+    transparent 0.9px
+  );
+  background-size: 16px 16px;
+}
+.usb-preview svg {
+  width: min(94%, 315px);
+}
+.usb-case {
+  fill: var(--t-surface);
+}
+.usb-pin,
+.usb summary {
+  color: var(--t-accent);
+}
+#usb-model {
+  font-size: 18px;
+  font-weight: 650;
+  margin: 24px 0 4px;
+}
+.usb-body {
+  padding: clamp(22px, 4vw, 42px);
+  min-width: 0;
+}
+.usb ol {
+  display: grid;
+  gap: 14px;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.usb li {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  color: var(--t-fg-soft);
+  font-weight: 550;
+}
+.usb li span {
+  font-size: 13px;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--t-border);
+  border-radius: 50%;
+}
+.usb li[aria-current],
+.usb li.done {
+  color: var(--t-fg);
+}
+.usb li[aria-current] span,
+.usb li.done span {
+  background: var(--t-accent);
+  color: var(--t-accent-fg, white);
+  border-color: transparent;
+}
+.usb li.done span {
+  background: #28604b;
+  color: white;
+}
+#usb-message {
+  margin: 22px 0;
+  font-size: 15px;
+  line-height: 1.55;
+}
+.usb summary {
+  cursor: pointer;
+  width: fit-content;
+  margin: 14px 0;
+}
+.usb label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+#usb-welcome {
+  accent-color: var(--t-accent);
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
+#usb-server {
+  width: 100%;
+  margin: 0 0 6px;
+}
+#usb-options {
+  font-size: 14px;
+}
+.usb small,
+.usb-foot {
+  font-size: 13px;
+  color: var(--t-fg-soft);
+}
+.usb .cx-actions {
+  flex-wrap: wrap;
+  margin-top: 22px;
+}
+.usb-foot {
+  margin: 16px 0;
+}
+@media (max-width: 760px) {
+  .usb-panel {
+    grid-template-columns: 1fr;
+  }
+  .usb-preview {
+    padding: 10px;
+  }
+  .usb-preview svg {
+    width: 132px;
+  }
+  #usb-model {
+    margin-top: 6px;
+    font-size: 15px;
+  }
+  .usb ol {
+    gap: 8px;
+  }
+}
+
+#usb-result {
+  max-width: 94%;
+  max-height: 320px;
+  border: 9px solid #262626;
+  border-radius: 10px;
+  box-shadow: 0 6px 12px #0002;
+}
+@media (max-width: 760px) {
+  #usb-result {
+    max-height: 145px;
+  }
+}
+#usb-link {
+  width: 100%;
+  box-sizing: border-box;
+}
+#usb-switch {
+  font-size: 22px;
+  margin: 0;
+}
+#usb-switch:not([hidden]) ~ #usb-message {
+  margin-top: 10px;
+}
+#usb-other {
+  border-top: 1px solid var(--t-border);
+  margin-top: 24px;
+  padding-top: 16px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+#usb-other summary {
+  margin: 0 0 10px;
+}
+#usb-address {
+  overflow-wrap: anywhere;
+}
+.usb-relay {
+  margin: 0;
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  background: var(--t-bg);
+  color: var(--t-fg);
+  font-family: var(--t-font);
+}
+.usb-relay main {
+  max-width: 410px;
+  margin: 24px;
+  padding: clamp(20px, 5vw, 42px);
+  border-radius: 18px;
+  background: var(--t-surface);
+  border: 1px solid var(--t-border);
+}
+.usb-relay h1 {
+  font-size: 26px;
+  letter-spacing: -0.6px;
+}
+.usb-relay button {
+  cursor: pointer;
+  background: var(--t-accent);
+  color: var(--t-accent-fg);
+  font: inherit;
+  font-weight: 600;
+  padding: 12px 18px;
+  border: 0;
+  border-radius: 10px;
+}
+.usb-relay #usb-model:empty {
+  display: none;
+}

@@ -6,7 +6,7 @@ import { withPluralForms } from "../../static/widget-i18n.js";
 // genuinely changes:
 //
 //   xs  .stat-body , minutes to the next vehicle. Nothing else fits.
-//   sm  .stat-body , same hero plus the route badge + where it's going.
+//   sm  .stat-body , same hero plus route and destination, or three rows in Bento.
 //   md  .list-body , 3 upcoming arrivals.
 //   lg  .list-body , 6 upcoming arrivals, bigger type.
 //
@@ -28,8 +28,7 @@ const MODE_PH = {
   monorail: "ph-train-simple",
 };
 
-// How many arrivals each size shows. xs/sm are hero-only by definition;
-// md and lg are the list sizes.
+// How many arrivals each size shows outside the compact Bento board.
 // Floors, not caps: the list grows past these when the cell has the height
 // for more rows (see rowsThatFit), so a cell zoomed out to 0.25 fills with
 // departures instead of stretching six rows across the gaps.
@@ -178,11 +177,11 @@ function noteText(note, t) {
 
 // The size class rides on ``.w`` itself: ``.w-body`` has to stay a direct
 // flex child of the shell or it stops filling the cell's height.
-function shell(body, size = "md") {
+function shell(body, size = "md", bento = false) {
   return `
     <link rel="stylesheet" href="/static/style/spectra-widgets.css">
     <style>${STYLE}</style>
-    <div class="w size-${escapeHtml(size)}" data-widget="gtfs">${body}</div>`;
+    <div class="w size-${escapeHtml(size)}${bento ? " bento" : ""}" data-widget="gtfs">${body}</div>`;
 }
 
 const STYLE = `
@@ -546,13 +545,46 @@ function rowsThatFit(shadow, ctx, size, { title = true, alert = false, colHead =
   return Math.max(0, Math.floor((available + gap) / (rowH + gap)));
 }
 
+// Keep the next running trip visible even after a run of cancellations,
+// as the small hero does. Keep the other departures in timetable order.
+export function compactBoard(arrivals) {
+  const rows = arrivals.slice(0, 3);
+  const next = arrivals.find((a) => !a.canceled);
+  if (next && !rows.includes(next)) rows[2] = next;
+  return rows;
+}
+
+// Only the small Bento board replaces the walk-aware hero. Its pill
+// shows when to leave, with the actual service time alongside the route.
+export function rowTiming(a, opts, t) {
+  const walk = opts.compact ? (a.walk_minutes ?? opts.walk) : 0;
+  const time = clockTime(a);
+  const basis = opts.compact && (walk > 0 || opts.clock)
+    ? (opts.departure ? t("departs", "departs") : t("arrives", "arrives"))
+    : "";
+  const scheduled = walk > 0 ? `${basis} ${time}` : "";
+  if (opts.clock) {
+    return {
+      value: walk > 0 ? leaveTime(time, walk) : time,
+      unit: walk > 0 ? t("leave_by", "leave by") : basis,
+      scheduled,
+    };
+  }
+  const minutes = walk > 0 ? Math.max(0, Number(a.minutes) - walk) : a.minutes;
+  return {
+    value: walk > 0 && minutes <= 0 ? t("leave_now", "leave now") : fmtMinutes(minutes, t),
+    unit: minutes > 0 ? (walk > 0 ? t("min_to_leave", "min to leave") : t("min", "min")) : "",
+    scheduled: scheduled || time,
+    slot: urgency(minutes),
+  };
+}
+
 function rowsBlock(arrivals, opts) {
   const t = opts.t || ((key, fallback) => fallback ?? key);
   // No per-row mode glyph: every row at a given stop is the same vehicle
   // type, so it repeats without saying anything. The mode still reads from
   // the title bar's lead icon (and the hero at xs/sm).
   return arrivals.map((a) => {
-    const slot = urgency(a.minutes);
     // A cancelled trip keeps its slot on the board — "the 14:05 isn't coming"
     // is the useful statement — but drops the countdown, which would read as
     // a train you could still catch.
@@ -569,30 +601,20 @@ function rowsBlock(arrivals, opts) {
           </div>
         </div>`;
     }
-    // With the clock time in the pill, the lead would only say it twice.
-    if (opts.clock) {
-      return `
-      <div class="list-row gt-row">
-        ${routeBadge(a)}
-        <div class="gt-lead">
-          <span class="gt-sign">${escapeHtml(a.headsign || a.route || "")}</span>
-          <span class="gt-when">${liveDot(a, t)} ${originChip(a, opts.showOrigin)} ${delayChip(a, t, opts.showOrigin)} ${stopsChip(a, opts.showStops, opts.distanceUnits, t)} ${trackChip(a, opts.showTrack, t)}</span>
-        </div>
-        <div class="gt-min" style="background:var(--surface-sunken);color:var(--text-primary)">
-          <span class="v">${escapeHtml(clockTime(a))}</span>
-        </div>
-      </div>`;
-    }
+    const { value, unit, scheduled, slot } = rowTiming(a, opts, t);
+    const pill = opts.clock
+      ? "background:var(--surface-sunken);color:var(--text-primary)"
+      : `background:var(--accent-${slot}-soft);color:var(--accent-${slot})`;
     return `
       <div class="list-row gt-row">
         ${routeBadge(a)}
         <div class="gt-lead">
           <span class="gt-sign">${escapeHtml(a.headsign || a.route || "")}</span>
-          <span class="gt-when">${escapeHtml(a.time || "")} ${liveDot(a, t)} ${originChip(a, opts.showOrigin)} ${delayChip(a, t, opts.showOrigin)} ${stopsChip(a, opts.showStops, opts.distanceUnits, t)} ${trackChip(a, opts.showTrack, t)}</span>
+          <span class="gt-when">${escapeHtml(scheduled)} ${liveDot(a, t)} ${originChip(a, opts.showOrigin)} ${delayChip(a, t, opts.showOrigin)} ${stopsChip(a, opts.showStops, opts.distanceUnits, t)} ${trackChip(a, opts.showTrack, t)}</span>
         </div>
-        <div class="gt-min" style="background:var(--accent-${slot}-soft);color:var(--accent-${slot})">
-          <span class="v">${escapeHtml(fmtMinutes(a.minutes, t))}</span>
-          ${a.minutes > 0 ? `<span class="u">${t("min", "min")}</span>` : ""}
+        <div class="gt-min" style="${pill}">
+          <span class="v">${escapeHtml(value)}</span>
+          ${unit ? `<span class="u">${escapeHtml(unit)}</span>` : ""}
         </div>
       </div>`;
   }).join("");
@@ -707,9 +729,10 @@ export default function render(shadow, ctx) {
   );
   const split = wantSplit ? splitBlock(all, opts, perColumn) : "";
 
-  const body = (size === "xs" || size === "sm")
+  const compact = size === "sm" && ctx?.cell?.style === "bento";
+  const body = size === "xs" || (size === "sm" && !compact)
     ? `<div class="w-body stat-body">${heroBlock(arrivals, size, walk, opts)}</div>`
-    : split || `<div class="w-body list-body gt-rows">${rowsBlock(arrivals, opts)}</div>`;
+    : split || `<div class="w-body list-body gt-rows">${rowsBlock(compact ? compactBoard(all) : arrivals, { ...opts, compact, walk })}</div>`;
 
   // At lg an alert has room to be read in full rather than truncated into
   // the title bar, which is where it goes at every other size.
@@ -720,5 +743,5 @@ export default function render(shadow, ctx) {
   shadow.innerHTML = shell(`
     ${size === "xs" ? "" : titleBar(data, size, Boolean(alert), t)}
     ${body}
-    ${alert}`, size);
+    ${alert}`, size, ctx?.cell?.style === "bento");
 }

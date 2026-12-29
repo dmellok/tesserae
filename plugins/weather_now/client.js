@@ -279,6 +279,124 @@ export default function render(shadow, ctx) {
     return;
   }
 
+  if (ctx?.cell?.style === "bento" && frag === "full") {
+    shadow.innerHTML = `
+      <link rel="stylesheet" href="/static/style/spectra-widgets.css">
+      <style>
+        .conditions {
+          flex: 1 1 0;
+          min-height: 0;
+          display: grid;
+          grid-template-columns: ${arcBlock ? "minmax(0, 1.2fr) minmax(0, 1fr)" : "1fr"};
+          gap: var(--bento-gap);
+        }
+        .current, .wx-sun {
+          container-type: size;
+          display: flex;
+          flex-direction: column;
+          justify-content: space-evenly;
+        }
+        .current { min-width: 0; padding-inline: var(--bento-gap); }
+        .current .w-title { font-size: clamp(12px, 9cqmin, 42px); }
+        .temperature {
+          display: flex;
+          align-items: center;
+          font-size: min(${temp.length > 3 ? 26 : 34}cqw, 45cqh);
+          font-weight: var(--fw-bold);
+          line-height: 1;
+          letter-spacing: -0.06em;
+        }
+        .temperature i { font-size: 0.7em; margin-inline-end: 0.12em; }
+        .condition { font-weight: var(--fw-bold); font-size: min(12cqw, 14cqh); }
+        .apparent { font-size: min(11cqw, 11cqh); color: var(--text-secondary); }
+        .wx-sun {
+          border-radius: var(--bento-radius);
+          background: var(--accent-5);
+          color: var(--on-accent);
+          --text-muted: currentColor;
+          --text-secondary: currentColor;
+          --accent-2: currentColor;
+          padding: var(--bento-gap);
+          justify-content: center;
+        }
+        .wx-sun svg { width: 100%; height: 60%; }
+        .wx-sun line, .wx-sun path { opacity: 1; }
+        .wx-sun-meta {
+          display: grid;
+          grid-template-columns: auto auto;
+          justify-content: space-between;
+          align-items: center;
+          font-size: min(10.5cqw, 13cqh);
+          font-weight: var(--fw-bold);
+        }
+        .wx-sun-end { white-space: nowrap; }
+        .wx-sun-day {
+          grid-column: 1 / -1;
+          grid-row: 2;
+          text-align: center;
+          margin-top: 0.45em;
+          font-size: 0.85em;
+        }
+        .observations {
+          flex: 0 0 32%;
+          display: grid;
+          grid-auto-flow: column;
+          grid-auto-columns: minmax(0, 1fr);
+          gap: var(--bento-gap);
+        }
+        .observations .wx-cell {
+          display: grid;
+          grid-template-columns: auto minmax(0, 1fr);
+          grid-template-rows: auto auto;
+          align-content: center;
+          gap: var(--bento-gap);
+          padding: var(--bento-gap);
+          border-radius: var(--bento-radius);
+          background: var(--surface-sunken);
+        }
+        .observations .ph-bold { grid-area: 1 / 1; font-size: 28cqmin; }
+        .observations .d {
+          color: var(--text-primary);
+          font-size: min(11cqw, 14cqh);
+          white-space: normal;
+          text-overflow: clip;
+          overflow-wrap: anywhere;
+        }
+        .observations .t {
+          grid-column: 1 / -1;
+          font-size: min(23cqw, 36cqh);
+          white-space: normal;
+          text-align: center;
+          text-overflow: clip;
+        }
+        @container bento (max-width: 440px) {
+          .observations .wx-cell { display: flex; justify-content: center; }
+          .observations .d { display: none; }
+          .observations .ph-bold { font-size: 39cqmin; }
+        }
+        @container bento (max-width: 280px) {
+          .wx-sun-end i { display: none; }
+          .wx-sun-meta { font-size: 14cqw; }
+          .observations .wx-cell { display: flex; gap: 0; padding: 1px; }
+          .observations .ph-bold { font-size: 54cqmin; }
+          .observations .t { font-size: 24cqw; }
+        }
+      </style>
+      <div class="w bento" data-widget="weather_now">
+        <div class="conditions">
+          <div class="current">
+            ${titleBar}
+            <div class="temperature"><i class="ph-bold ${icon}" style="color:${heroAccent}"></i>${escapeHtml(temp)}</div>
+            ${cond ? `<div class="condition">${escapeHtml(cond)}</div>` : ""}
+            ${feels ? `<div class="apparent">${escapeHtml(feels)}</div>` : ""}
+          </div>
+          ${arcBlock}
+        </div>
+        ${cells ? `<div class="observations">${cells}</div>` : ""}
+      </div>`;
+    return;
+  }
+
   // Size-tiered layout. The base (.wx-body) is the md case: hero +
   // 4-cell metric strip. Container queries adjust either end:
   //

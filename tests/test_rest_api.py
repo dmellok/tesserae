@@ -3672,3 +3672,197 @@ def test_a_button_frame_request_marks_the_wake_for_smart_sync(app: Flask) -> Non
     )
     stamped = telemetry.get("bedroom_pico").button_wake_at
     assert stamped is not None and before <= stamped <= time.time()
+
+
+_USB = "/settings/devices/usb"
+_BOARD = {"kind": "seeed_reterminal_e1002", "mac": "02:11:22:bb:cc:ee"}
+
+
+def _usb_register(client, code, **fields):
+    return client.post(
+        "/api/v1/device/register",
+        headers={"X-Pairing-Code": code},
+        json={
+            **_BOARD,
+            "device_id": "reTerminal_E1002_bbccee",
+            "panel_w": 800,
+            "panel_h": 480,
+            **fields,
+        },
+    )
+
+
+@pytest.mark.parametrize("welcome,success", [(True, True), (True, False), (False, True)])
+def test_usb_first_wake(app, monkeypatch, welcome, success):
+    from types import SimpleNamespace
+
+    client = app.test_client()
+    _sign_in(client)
+    app.config["BASE_URL_FN"] = lambda: "http://192.168.1.22:8765"
+    html = client.get(_USB + "?from=onboarding", follow_redirects=True).get_data(as_text=True)
+    assert "192.168.1.22:8765" in html and "onboarding/agent" in html
+    calls = []
+
+    def send(page_id, *, device_ids):
+        calls.append((page_id, device_ids))
+        if not success:
+            raise RuntimeError("render failure")
+        return SimpleNamespace(status="sent", composition_digest="a" * 64)
+
+    monkeypatch.setattr(app.config["PUSH_MANAGER"], "push", send)
+    issued = client.post(_USB + "/pair", json={**_BOARD, "welcome": welcome})
+    assert issued.status_code == 200, issued.json
+    assert issued.cache_control.no_store
+    code = issued.json["code"]
+    ticket = issued.json["ticket"]
+
+    def status():
+        response = client.post(_USB + "/status", json={"ticket": ticket})
+        assert response.status_code == 200
+        assert "code" not in response.json and "ticket" not in response.json
+        return response.json
+
+    assert not status()["registered"]
+    assert not app.config["PAIRING_STORE"].list_pending()
+    assert _usb_register(client, code, mac="021122bbccef").status_code == 403
+    assert _usb_register(client, code, kind="esp32_client").status_code == 403
+    response = _usb_register(client, code, mac="021122BBCCEE")
+    assert response.status_code == 201, response.json
+    assert status()["registered"] and not status()["connected"]
+    assert _usb_register(client, code).status_code == 403
+    assert client.post(_USB + "/pair", json=_BOARD).status_code == 409
+    device = response.json["device_id"]
+    url = f"/api/v1/device/{device}/frame"
+    assert client.get(url).status_code == 401
+    assert not calls
+    for _ in range(2):
+        assert (
+            client.get(
+                url, headers={"Authorization": "Bearer " + response.json["device_token"]}
+            ).status_code
+            == 204
+        )
+    state = status()
+    assert state["connected"] and state["display"]
+    assert state["frame"] == ("off" if not welcome else "sent" if success else "failed")
+    assert len(calls) == int(welcome)
+    if welcome:
+        page_id, targets = calls[0]
+        assert targets == {device}
+        assert page_id in state["dashboard"]
+        page = app.config["PAGE_STORE"].get(page_id)
+        assert page.device_ids == [device] and any(
+            cell.plugin == "date_scenic" for cell in page.cells
+        )
+    else:
+        assert state["dashboard"] is None
+
+
+def test_usb_setup_guardrails(app):
+    client = app.test_client()
+    _sign_in(client)
+    other = app.test_client()
+    assert other.post(_USB + "/pair", json=_BOARD).status_code in (302, 401, 403)
+    for body in [
+        {**_BOARD, "kind": "pico_bin_client"},
+        {**_BOARD, "mac": "00:00:00:00:00:00"},
+        {},
+        None,
+    ]:
+        assert client.post(_USB + "/pair", json=body).status_code in (400, 422)
+    pair = client.post(_USB + "/pair", json=_BOARD).json
+    newer = client.post(_USB + "/pair", json=_BOARD).json
+    assert client.post(_USB + "/status", json={"ticket": pair["ticket"]}).status_code == 410
+    assert _usb_register(client, pair["code"]).status_code == 403
+    assert (
+        client.post(_USB + "/status", json={"ticket": newer["ticket"], "cancel": True}).status_code
+        == 410
+    )
+    assert _usb_register(client, newer["code"]).status_code == 403
+    pair = client.post(_USB + "/pair", json=_BOARD).json
+    assert (
+        _register_via_api(client, code=_issue_pairing(app), device_id="kitchen").status_code == 201
+    )
+    assert _usb_register(client, pair["code"], device_id="kitchen").status_code == 409
+    assert (
+        client.post(_USB + "/status", json={"ticket": pair["ticket"]}).json["frame"] == "conflict"
+    )
+
+
+_CONTINUE = "/api/v1/usb/continue"
+_LAN = "http://192.168.1.23:8765"
+
+
+def test_usb_link_pairs_one_display_without_sharing_admin_session(app):
+    admin = app.test_client()
+    _sign_in(admin)
+    guest = app.test_client()
+    assert guest.post(_USB + "/link", json={"server": _LAN}).status_code in (302, 401, 403)
+    for server in (
+        "http://a b",
+        "http://user@host",
+        _LAN + "/other",
+        "ftp://host",
+        "http://host:99999",
+        None,
+    ):
+        assert admin.post(_USB + "/link", json={"server": server}).status_code == 400
+    landing = guest.get(_CONTINUE)
+    assert landing.status_code == 200 and landing.cache_control.no_store
+    issued = admin.post(_USB + "/link", json={"server": _LAN, "welcome": False})
+    assert issued.cache_control.no_store and issued.json["path"] == _CONTINUE
+    ticket = {"ticket": issued.json["ticket"]}
+    assert guest.post(_USB + "/status", json=ticket).status_code in (302, 401, 403)
+
+    def progress():
+        return admin.post(_USB + "/status", json=ticket).json
+
+    assert progress()["frame"] == "link"
+    claim = {"key": issued.json["token"], "action": "claim"}
+    assert (
+        guest.post(_CONTINUE, json=claim, headers={"Origin": "https://elsewhere.test"}).status_code
+        == 403
+    )
+    assert guest.post(_CONTINUE, json={**claim, "action": "pair", **_BOARD}).status_code == 410
+    result = guest.post(_CONTINUE, json=claim)
+    assert result.cache_control.no_store
+    assert set(result.json) == {"grant", "server"} and result.json["server"] == _LAN
+    assert progress()["frame"] == "claimed"
+    assert guest.post(_CONTINUE, json=claim).status_code == 410
+    pair = {"action": "pair", "key": result.json["grant"], "welcome": True, **_BOARD}
+    assert guest.post(_CONTINUE, json={**pair, "kind": "missing"}).status_code == 422
+    paired = guest.post(_CONTINUE, json=pair)
+    assert set(paired.json) == {"name", "code"}
+    assert guest.post(_CONTINUE, json=pair).status_code == 410
+    assert progress()["mac"] == "021122bbccee"
+    assert _usb_register(guest, paired.json["code"], kind="esp32_client").status_code == 403
+    assert _usb_register(guest, paired.json["code"]).status_code == 201
+    assert progress()["registered"] and progress()["frame"] == "off"
+
+
+def test_usb_link_ingress_and_cancellation(app):
+    client = app.test_client()
+    _sign_in(client)
+    app.config["BASE_URL_FN"] = lambda: _LAN
+    for claimed in (True, False):
+        link = client.post(
+            _USB + "/link",
+            json={"server": "http://board.local"},
+            environ_overrides={"SCRIPT_NAME": "/api/hassio_ingress/private"},
+        ).json
+        assert link["path"] == _LAN + _CONTINUE
+        key = link["token"]
+        if claimed:
+            key = client.post(_CONTINUE, json={"key": key, "action": "claim"}).json["grant"]
+        assert (
+            client.post(
+                _USB + "/status", json={"ticket": link["ticket"], "cancel": True}
+            ).status_code
+            == 410
+        )
+        assert (
+            client.post(
+                _CONTINUE, json={"key": key, "action": "pair" if claimed else "claim", **_BOARD}
+            ).status_code
+            == 410
+        )

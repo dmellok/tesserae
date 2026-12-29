@@ -87,7 +87,7 @@
           }
         ],
         "theme": "ink-primary",
-        "style": "standard",
+        "style": "bento",
         "gap": 0,
         "corner_radius": 0,
         "custom_css": "",

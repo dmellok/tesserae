@@ -88,10 +88,9 @@ const FACE_CONFIGS = {
 // 9 forest. Reads as a primary-triad nod.
 const BAUHAUS_ACCENTS = ["var(--accent-1)", "var(--accent-2)", "var(--accent-5)", "var(--accent-3)"];
 
-function clockSvg(opts) {
+function clockSvg(opts, now) {
   const { showSeconds, numerals, showDate, showAmPm, face } = opts;
   const cfg = FACE_CONFIGS[face] || FACE_CONFIGS.minimalist;
-  const now = new Date();
   const h = now.getHours() % 12;
   const m = now.getMinutes();
   const s = now.getSeconds();
@@ -252,11 +251,20 @@ export default function render(shadow, ctx) {
   const numerals = ["arabic", "roman", "dots"].includes(opts.numerals) ? opts.numerals : "arabic";
   const showDate = opts.show_date !== false;
   const showAmPm = opts.show_am_pm !== false;
+  const now = new Date();
+  const bento = ctx?.cell?.style === "bento";
+  const dateTile = bento && showDate
+    ? `<div class="clock-date">
+        <span>${now.toLocaleDateString(ctx?.locale || "en", { weekday: "long" })}</span>
+        <strong>${now.getDate()}</strong>
+        <span>${now.toLocaleDateString(ctx?.locale || "en", { month: "long" })}</span>
+      </div>` : "";
   shadow.innerHTML = `
     <link rel="stylesheet" href="/static/style/spectra-widgets.css">
-    <div class="w" data-widget="clock_analog">
+    <div class="w${bento ? " bento" : ""}" data-widget="clock_analog">
       <div class="w-body" style="justify-content:center;align-items:center;padding:0">
-        ${clockSvg({ showSeconds, numerals, showDate, showAmPm, face })}
+        ${clockSvg({ showSeconds, numerals, showDate, showAmPm, face }, now)}
       </div>
+      ${dateTile}
     </div>`;
 }

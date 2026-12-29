@@ -188,7 +188,14 @@ def fetch(
 
     flow = _dominant_flow(solar, grid, battery, house)
 
-    flow = _dominant_flow(solar, grid, battery, house)
+    # The diagram treats an absent sensor as zero flow. The optional
+    # readout must distinguish that from a measured zero, e.g. at night.
+    missing = []
+    if options.get("solar_first") is True:
+        for role in ("solar", "house", "battery", "grid"):
+            state = _state(states, options.get(f"{role}_entity") or "")
+            if not state or _f_or_none(state.get("state")) is None:
+                missing.append(role)
 
     return {
         "label": options.get("label", "Home"),
@@ -203,6 +210,7 @@ def fetch(
         "solar_today_kwh": round(solar_today_kwh, 2) if solar_today_kwh is not None else None,
         "solar_yesterday_kwh": solar_yesterday_kwh,
         "flow": flow,
+        **({"missing_power": missing} if missing else {}),
         # Backwards-compat: `sparkline` mirrors today's series without the
         # trailing gap, for anything that still reads the old key.
         "sparkline": [v for v in sparkline_today if v is not None],

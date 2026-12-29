@@ -25,6 +25,19 @@ After installing, [set up the device](devices.md).
 See [Screens & compatibility](../compatibility.md) for which renderer feeds each
 client and what's been tested on real hardware.
 
+## Set up an ESP32 display over USB
+
+1. Open **Displays → USB setup**. Plug in the display with a USB data cable.
+2. Check **Server address** if the display reaches Tesserae through a different address, for example when running Docker with a published port. Use the LAN address the display can reach.
+3. In desktop Chrome or Edge, select **Open USB flasher**. In Safari or Firefox, select **Copy setup link**, paste it into desktop Chrome or Edge within ten minutes, then select **Open USB flasher**. Keep your original tab open to follow progress or cancel. Choose the exact model and install the firmware, or choose **Connect without flashing** for a display already running Tesserae firmware 1.43 or later.
+4. Check the server shown in the flasher, enter the Wi-Fi details and select **Connect and pair**. Your browser sends the Wi-Fi details and local server address to the display over USB. They’re never shared with us or third parties. Once the display joins Wi-Fi it registers itself and requests its first frame.
+
+Keep the setup link private. It includes the address of your Tesserae instance and lets one browser pair one display without signing in. If the board already runs Tesserae, you can also select **Already flashed? Use Wi-Fi** and register it under **Discovered displays**.
+
+The optional **Fuji Light** welcome dashboard pairs the dawn and dusk prints with a weekly calendar. Only this display receives it. It uses the server time zone and needs no accounts or calendar feeds. You can edit it as soon as the display connects. On a slow server the dashboard may appear on the next wake.
+
+The pairing code expires after ten minutes. If setup times out, check the Wi-Fi and server address and reconnect without flashing. For a board already paired, open its existing display settings. If your browser blocks the flasher window or your firmware lacks USB setup, use **Add display** for manual pairing.
+
 ## Netgear Meural
 
 Open **Settings → Devices → Add device → Netgear Meural**. Enter a device id and display name, sign in to Netgear, choose a frame, then add the device. Sign-in expires after 15 minutes if you do not finish adding it. Use HTTPS or a trusted local connection. Tesserae stores encrypted tokens; your password and verification code go directly from your browser to Netgear.

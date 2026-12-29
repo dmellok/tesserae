@@ -1694,6 +1694,7 @@ def create() -> Response:
     # Chosen on the create form when the install has no panel yet: the size to
     # design at until the dashboard is bound to a device.
     design = parse_design_size(form.get("design_size"))
+    style = form.get("style") or "bento"
 
     taken = {p.id for p in _store().list()}
     page_id = _random_page_id(taken)
@@ -1713,10 +1714,12 @@ def create() -> Response:
             name=name,
             layout_kind="canvas",
             theme=(form.get("theme") or "light"),
-            style=(form.get("style") or "standard"),
+            style=style,
             font=(form.get("font") or None),
             custom_css=(form.get("custom_css") or ""),
-            canvas=CanvasLayout(w=design[0], h=design[1]) if design else CanvasLayout(),
+            canvas=CanvasLayout(w=design[0], h=design[1], style=style)
+            if design
+            else CanvasLayout(style=style),
         )
         _store().save(page)
         return redirect(url_for("panels.editor", canvas_id=page.id))
@@ -1746,7 +1749,7 @@ def create() -> Response:
             cells=initial_cells,
             font=(form.get("font") or None),
             theme=(form.get("theme") or "light"),
-            style=(form.get("style") or "standard"),
+            style=style,
             gap=_coerce_int(form.get("gap"), 0, lo=0),
             corner_radius=_coerce_int(form.get("corner_radius"), 0, lo=0),
             bleed_color=(form.get("bleed_color") or ""),
@@ -1946,7 +1949,7 @@ def update(page_id: str) -> Response:
     if "theme" in form:
         updates["theme"] = form.get("theme") or "light"
     if "style" in form:
-        updates["style"] = form.get("style") or "standard"
+        updates["style"] = form.get("style") or page.style
     if "font" in form:
         updates["font"] = form.get("font") or None
     if "refresh_minutes" in form:

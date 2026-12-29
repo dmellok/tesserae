@@ -367,7 +367,7 @@ class CanvasLayout(BaseModel):
     # style = typographic axis (data-style), font = font plugin id (blank =
     # default), bg = background colour override (blank = the theme's --bg).
     theme: str = "light"
-    style: str = "standard"
+    style: str = "bento"
     font: str = ""
     bg: str = ""
     # Optional background image (URL) behind all elements, and how it fits.

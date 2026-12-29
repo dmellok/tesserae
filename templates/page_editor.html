@@ -64,6 +64,7 @@
        /themes and with the page-level picker further down. #}
     {% set cell_theme_options = theme_options %}
     {% set cell_style_options = [
+      {'value': 'bento', 'label': 'Bento', 'group': 'Neutral styles'},
       {'value': 'standard', 'label': 'Standard', 'group': 'Neutral styles'},
       {'value': 'display', 'label': 'Display', 'group': 'Neutral styles'},
       {'value': 'editorial', 'label': 'Editorial', 'group': 'Neutral styles'},
@@ -490,6 +491,7 @@
            compose with any theme. The three movement styles pair with the
            matching movement themes above for the full look. #}
         {% set style_options = [
+          {'value': 'bento', 'label': 'Bento', 'group': 'Neutral styles'},
           {'value': 'standard', 'label': 'Standard · Helvetica baseline', 'group': 'Neutral styles'},
           {'value': 'display', 'label': 'Display · Space Grotesk poster', 'group': 'Neutral styles'},
           {'value': 'editorial', 'label': 'Editorial · IBM Plex, soft + airy', 'group': 'Neutral styles'},
@@ -502,7 +504,7 @@
         ] %}
         <div class="field-grid">
           {{ select_field('page-theme', 'theme', 'Theme', value=page.theme or 'light', options=theme_options) }}
-          {{ select_field('page-style', 'style', 'Style', value=page.style or 'standard', options=style_options) }}
+          {{ select_field('page-style', 'style', 'Style', value=page.style or 'bento', options=style_options) }}
           {{ select_field('page-font', 'font', 'Font', value=page.font or '', options=font_options, blank_label='(default)') }}
           {{ color_input('page-bleed', 'bleed_color', 'Matting colour', value=page.bleed_color or '#ffffff') }}
         </div>

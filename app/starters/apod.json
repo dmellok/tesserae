@@ -70,7 +70,7 @@
           }
         ],
         "theme": "light",
-        "style": "standard",
+        "style": "bento",
         "gap": 4,
         "corner_radius": 13,
         "custom_css": "",

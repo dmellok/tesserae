@@ -1,0 +1,110 @@
+{% from "_agent_tile.html" import agent_tile %}
+<dialog id="ada-surface" aria-label="Canvas editor with Tess"></dialog>
+<div id="ada" data-canvas-url="{{ url_for('panels.editor', canvas_id='__ID__') }}" data-chat="{{ url_for('agent_page.ada_chat') }}"
+     data-access="{{ url_for('agent_page.ada_access') }}" data-step="{{ url_for('agent_page.ada_step') }}"
+     data-options="{{ url_for('agent_page.ada_options') }}" data-tasks="{{ url_for('agent_page.ada_tasks') }}"
+     data-preview="{{ url_for('agent_page.ada_canvas',save=false) }}"
+     data-create="{{ url_for('agent_page.ada_canvas',save=true) }}">
+  <button type="button" id="ada-launch" aria-label="Chat with Tess" aria-expanded="false" aria-controls="ada-window">{{ agent_tile(animate=true) }}</button>
+  <section id="ada-window" role="dialog" aria-labelledby="ada-title" hidden>
+    <button type="button" id="ada-resize" aria-label="Resize Tess with arrow keys. Enter resets the size." title="Drag to resize · Double-click to reset"></button>
+    <header>
+      {{ agent_tile() }}
+      <div><strong id="ada-title">Tess</strong><small id="ada-source">Choose a provider</small></div>
+      <button type="button" id="ada-new" title="New chat" aria-label="New chat"><i class="ph ph-note-pencil" aria-hidden="true"></i></button>
+      <button type="button" id="ada-pop" aria-label="Pop out Tess" title="Pop out Tess"><i class="ph ph-arrow-square-out" aria-hidden="true"></i></button>
+      <button type="button" id="ada-config" aria-expanded="false" aria-controls="ada-config-panel" aria-label="Tess appearance and chat provider" title="Tess appearance and chat provider"><i class="ph ph-sliders-horizontal" aria-hidden="true"></i></button>
+      <button type="button" id="ada-close" aria-label="Close chat"><i class="ph ph-x" aria-hidden="true"></i></button>
+    </header>
+    <div id="ada-config-panel" hidden>
+      <button type="button" id="ada-config-examples" data-suggest hidden><i class="ph ph-mountains" aria-hidden="true"></i>Explore e-ink designs</button>
+      {% include "_ada_settings.html" %}
+      <button type="button" class="ada-action" id="ada-return">Back to chat</button>
+    </div>
+    <div id="ada-gallery" hidden>
+      <button type="button" id="ada-gallery-back"><i class="ph ph-caret-left" aria-hidden="true"></i>Back</button>
+      <div id="ada-gallery-title">
+        <select id="ada-example" aria-label="Illustrated dashboard">
+          {% for key,title,a,b in [('fuji','Fuji light','Dawn','Dusk'),('peak','Snow report','Morning','Late run'),('garden','Citrus grove','Dry soil','Watered'),('solar','Solar house','Charging','Battery')] %}
+          <option value="{{ key }}" data-first="{{ a }}" data-second="{{ b }}">{{ title }}</option>
+          {% endfor %}
+        </select>
+        <small id="ada-dimensions"></small>
+      </div>
+      <div id="ada-art"><iframe title="Illustrated dashboard preview" tabindex="-1"></iframe></div>
+      <div id="ada-variants" role="group" aria-label="Sample reading">
+        <button type="button" aria-pressed="true">Dawn</button>
+        <button type="button" aria-pressed="false">Dusk</button>
+      </div>
+      <p>Sample readings. Edit the text and chart bars in Canvas, or ask Tess to connect your data with MCP.</p>
+      <button type="button" class="ada-action" id="ada-copy">Open a copy in Canvas</button>
+      <small role="status" id="ada-gallery-status"></small>
+    </div>
+    <div id="ada-conversation">
+      <div id="ada-approval" hidden>
+        <button type="button" id="ada-auto" role="switch" aria-checked="false" aria-controls="ada-consent" aria-expanded="false">
+          <span><i class="ph ph-lightning" aria-hidden="true"></i>Auto-approve all</span>
+          <span class="tess-switch" aria-hidden="true"></span>
+        </button>
+        <div id="ada-consent" hidden>
+          <p id="ada-warning">Tess can run pending and future MCP actions without asking, including deleting dashboards, sending to displays and incurring charges.</p>
+          <button type="button" class="ada-action" id="ada-allow" aria-describedby="ada-warning">Allow all for this chat</button>
+          <button type="button" id="ada-manual">Keep asking</button>
+        </div>
+      </div>
+      <div id="ada-thread">
+        <div id="ada-intro">
+          <p id="ada-greeting">Hi, I’m Tess. What would you like on your dashboard?</p>
+          <button type="button" id="ada-guide" data-suggest><i class="ph ph-chat-circle-dots" aria-hidden="true"></i>Guide my design</button>
+          <button type="button" id="ada-examples" data-suggest><i class="ph ph-mountains" aria-hidden="true"></i>Explore e-ink designs</button>
+          {% for prompt,icon in [('Weather, clock and agenda','sun-horizon'), ('Show my week and tasks','calendar-blank'), ('How do I pair a display?','usb')] %}
+          <button type="button" data-suggest data-prompt><i class="ph ph-{{ icon }}" aria-hidden="true"></i>{{ prompt }}</button>
+          {% endfor %}
+        </div>
+        <div id="ada-log" role="log" aria-label="Conversation"></div>
+        <form id="ada-brief" aria-labelledby="ada-question" hidden>
+          <div id="ada-progress"><small></small><span aria-hidden="true"></span></div>
+          <h3 id="ada-question" tabindex="-1"></h3>
+          <div id="ada-choices" role="group" aria-labelledby="ada-question"></div>
+          <input id="ada-custom" type="text" maxlength="240" placeholder="Or write your own answer" aria-label="Your own answer">
+        </form>
+        <button type="button" id="ada-setup-tools" class="ada-action" hidden>Set up MCP tools</button>
+        <div id="ada-draft" hidden>
+          <div id="ada-stage"><iframe title="Dashboard preview" tabindex="-1"></iframe></div>
+          <small>Preview with sample data</small>
+          <button type="button" id="ada-save" class="ada-action">Save to Canvas</button>
+          <a id="ada-edit" hidden>Open in Canvas</a>
+        </div>
+        <p role="status" id="ada-status"></p>
+        <section id="ada-review" aria-labelledby="ada-operation" hidden>
+          <strong id="ada-operation"></strong>
+          <p id="ada-impact"></p>
+          <pre id="ada-args"></pre>
+          <div><button type="button" class="ada-action" id="ada-approve">Approve once</button>
+          <button type="button" id="ada-deny">Cancel</button></div>
+        </section>
+        <button type="button" id="ada-stop" hidden>Stop after this step</button>
+      </div>
+      <div id="ada-brief-actions" hidden>
+        <button type="button" id="ada-back">Back</button>
+        <button type="submit" class="ada-action" id="ada-next" form="ada-brief">Next</button>
+      </div>
+      <form id="ada-compose">
+        <div id="ada-refs" hidden></div>
+        <label id="ada-attach" title="Add reference images" hidden>
+          <i class="ph ph-image-square" aria-hidden="true"></i>
+          <input type="file" id="ada-file" accept="image/jpeg,image/png,image/webp" multiple aria-label="Add reference images">
+        </label>
+        <textarea rows="2" id="ada-input" maxlength="600" placeholder="Describe your dashboard…" aria-label="Message"></textarea>
+        <button type="submit" id="ada-send" aria-label="Send message"><i class="ph-bold ph-arrow-up" aria-hidden="true"></i></button>
+      </form>
+      <small id="ada-disclosure"></small>
+    </div>
+  </section>
+</div>
+<script defer src="{{ url_for('static', filename='vendor/marked/marked.min.js') }}"></script>
+<script defer src="{{ url_for('static', filename='ada-reply.js') }}"></script>
+<script defer src="{{ url_for('static', filename='ada-canvas.js') }}"></script>
+<script defer src="{{ url_for('static', filename='ada-window.js') }}"></script>
+<script defer src="{{ url_for('static', filename='ada-design.js') }}"></script>
+<script defer src="{{ url_for('static', filename='ada.js') }}"></script>

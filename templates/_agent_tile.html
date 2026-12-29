@@ -1,0 +1,61 @@
+{# The two logo tiles become the eyes. Matching commands keep the morph continuous. #}
+{% macro agent_tile(animate=false) -%}
+{% set paper = 'M55 128h73q0 0 0 0v73q0 0 0 0h-46q-27 0 -27 -27v-46q0 0 0 0Z' %}
+{% set red = 'M128 55h46q27 0 27 27v46q0 0 0 0h-73q0 0 0 0v-73q0 0 0 0Z' %}
+<svg class="companion-agent" viewBox="-30 -30 316 316" width="44" height="44" aria-hidden="true" focusable="false">
+  {% if animate %}
+  <animate attributeName="viewBox" begin="indefinite" dur="1s" calcMode="spline"
+           keyTimes="0;0.3;1" keySplines="0 0 1 1;0.55 0 0.2 1"
+           values="0 0 256 256;0 0 256 256;-30 -30 316 316"/>
+  {% endif %}
+  <g class="agent-head">
+    <g class="tess-pose">
+      <g class="tess-cat" fill="var(--p-logo-tile)">
+        <g class="tess-ears">
+          <path class="tess-ear-left" d="M43 119L6 -7Q6 -23 21 -15L92 56Z">
+            {% if animate %}
+            <animate attributeName="d" begin="indefinite" dur="1s" keyTimes="0;0.48;0.86;1"
+                     values="M43 119L55 65Q55 65 55 65L92 56Z;M43 119L55 65Q55 65 55 65L92 56Z;M43 119L4 -12Q4 -30 21 -21L92 56Z;M43 119L6 -7Q6 -23 21 -15L92 56Z"/>
+            {% endif %}
+          </path>
+          <path class="tess-ear-right" d="M213 119L250 -7Q250 -23 235 -15L164 56Z">
+            {% if animate %}
+            <animate attributeName="d" begin="indefinite" dur="1s" keyTimes="0;0.48;0.86;1"
+                     values="M213 119L201 65Q201 65 201 65L164 56Z;M213 119L201 65Q201 65 201 65L164 56Z;M213 119L252 -12Q252 -30 235 -21L164 56Z;M213 119L250 -7Q250 -23 235 -15L164 56Z"/>
+            {% endif %}
+          </path>
+        </g>
+      </g>
+      <rect class="agent-shell" width="256" height="256" rx="128" fill="var(--p-logo-tile)">
+        {% if animate %}
+        <animate attributeName="rx" begin="indefinite" dur="0.85s" calcMode="spline"
+                 keyTimes="0;0.35;1" keySplines="0 0 1 1;0.5 0 0.2 1" values="72;72;128"/>
+        {% endif %}
+      </rect>
+      <g class="agent-gaze">
+        <g class="agent-eyes">
+          {% for x, tile, colour in [(82, paper, 'var(--p-logo-b)'), (174, red, '#ff5545')] %}
+          {% set eye = 'M%d 94h0q17 0 17 17v34q0 17 -17 17h0q-17 0 -17 -17v-34q0 -17 17 -17Z'|format(x) %}
+          {% set blink = 'M%d 121h20q7 0 7 7v0q0 7 -7 7h-20q-7 0 -7 -7v0q0 -7 7 -7Z'|format(x-10) %}
+          <path fill="{{ colour }}" d="{{ eye }}">
+            {% if animate %}
+            <animate attributeName="d" begin="indefinite" dur="1s" calcMode="spline"
+                     keyTimes="0;0.3;0.74;1" keySplines="0 0 1 1;0.55 0 0.24 1;0.28 0 0.15 1"
+                     values="{{ tile }};{{ tile }};{{ blink }};{{ eye }}"/>
+            {# Keep the logo colours until the eyes open. #}
+            <set attributeName="fill" begin="indefinite" dur="0.74s" to="{{ '#d0493c' if loop.last else '#fffdf8' }}"/>
+            {% endif %}
+          </path>
+          {% endfor %}
+        </g>
+        <path class="tess-whiskers" fill="none" stroke="var(--p-logo-b)" stroke-width="10"
+              stroke-linecap="round" d="M66 174l-25 -4 M73 192l-21 8 M190 174l25 -4 M183 192l21 8">
+          {% if animate %}
+          <animate attributeName="opacity" begin="indefinite" dur="1s" keyTimes="0;0.74;1" values="0;0;1"/>
+          {% endif %}
+        </path>
+      </g>
+    </g>
+  </g>
+</svg>
+{%- endmacro %}

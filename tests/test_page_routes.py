@@ -174,6 +174,7 @@ def test_create_page_with_default_layout(app: Flask, tmp_path: Path) -> None:
     pid = _new(client, name="Home", layout="1_cell")
     page = _store(tmp_path).get(pid)
     assert page is not None
+    assert page.style == "bento" and page.cells[0].style is None
     assert page.panel is None  # derived from settings
     assert len(page.cells) == 1
     assert page.cells[0].plugin is None
@@ -1887,6 +1888,7 @@ def test_create_freeform_dashboard_redirects_to_composer(app: Flask) -> None:
     pid = resp.location.rsplit("/", 1)[1]
     page = app.config["PAGE_STORE"].get(pid)
     assert page is not None and page.layout_kind == "canvas" and page.canvas is not None
+    assert page.style == page.canvas.style == "bento"
 
 
 def test_edit_canvas_page_redirects_to_composer(app: Flask) -> None:

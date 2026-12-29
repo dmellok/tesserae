@@ -1281,6 +1281,10 @@ body.dragging-palette .pi {
     border-top: 1px solid var(--ed-line);
     background: var(--ed-sheet);
   }
+  /* The launcher lives in the parent document during a Tess build. */
+  [data-tess-launcher] .ed-ptabs {
+    padding-right: calc(62px + env(safe-area-inset-right));
+  }
   .ed-ptab {
     flex: 1;
     min-height: 48px;

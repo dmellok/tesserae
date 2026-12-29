@@ -195,7 +195,8 @@ export default function render(shadow, ctx) {
     .bat-pill {
       display: inline-flex;
       align-items: center;
-      gap: 3px;
+      gap: var(--space-1);
+      color: var(--text-primary);
       padding: 1px var(--space-1);
       border-radius: 999px;
       font-size: var(--fs-caption);
@@ -204,12 +205,10 @@ export default function render(shadow, ctx) {
       flex: 0 0 auto;
     }
     .bat-pill.bat-critical {
-      color: var(--accent-1);
-      background: color-mix(in oklab, var(--accent-1) 14%, var(--surface));
+      background: var(--accent-1-soft);
     }
     .bat-pill.bat-low {
-      color: var(--accent-2);
-      background: color-mix(in oklab, var(--accent-2) 14%, var(--surface));
+      background: var(--accent-2-soft);
     }
     @container (max-width: 320px) {
       .bat-pill { display: none; }
@@ -220,7 +219,7 @@ export default function render(shadow, ctx) {
   shadow.innerHTML = `
     ${css}
     <style>${layout}</style>
-    <div class="w" data-widget="ha_battery">
+    <div class="w${ctx?.cell?.style === "bento" ? " bento readings" : ""}" data-widget="ha_battery">
       <div class="w-title">
         <i class="ph-bold ph-battery-medium" style="color:${titleColor}"></i>
         <h3>${escapeHtml(title)}</h3>

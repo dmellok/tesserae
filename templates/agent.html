@@ -10,10 +10,10 @@
 <header class="page-head">
   <h1><i class="ph ph-robot"></i> Agent</h1>
   <p class="lede">
-    Describe a dashboard to Claude or another AI agent and it builds it for you: it reads your
-    widgets, lays out a canvas, checks its own preview and sends the result to a panel.
+    Use built-in chat, connect an external agent, or both. Choose a provider for Tess, then enable MCP tools if you want Tess to work on your dashboards and displays.
   </p>
 </header>
+{% include "_chat_choice.html" %}
 
 {# ``data-agent-poll`` asks /agent/status.json for the state this page was
    drawn from and reloads when it changes: the first connection, a run

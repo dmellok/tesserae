@@ -154,9 +154,11 @@
 }
 
 /* ----------------------------------------------------------------------------
-   STANDARD (default), Helvetica, sharp, even density.
+   STANDARD (legacy baseline), Helvetica, sharp, even density.
    The neutral baseline; tracked uppercase labels, solid zebra rows.
 ---------------------------------------------------------------------------- */
+[data-style="bento"],
+.w[data-style="bento"],
 [data-style="standard"],
 .w[data-style="standard"] {
   --font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
@@ -168,6 +170,22 @@
   --zebra-bg: var(--surface-sunken);
   --title-marker: none;
   --pill-radius: 0px;
+}
+
+/* Bento shares Standard's font baseline. The planned Phoenix engine is
+   being designed around the same flat fills and legibility in six inks and mono. */
+/* Reset at every theme boundary so a cell can override a Paper page. */
+[data-theme] {
+  --bento-outline: none;
+}
+[data-theme="paper"] {
+  --bento-outline: 1px solid var(--edge);
+}
+[data-style="bento"] {
+  --bento-gap: clamp(4px, 1.8cqmin, 20px);
+  --bento-inset: clamp(5px, 3cqmin, 32px);
+  --bento-radius: clamp(6px, 2.6cqmin, 26px);
+  --bento-type: clamp(12px, 4cqmin, 34px);
 }
 
 /* ----------------------------------------------------------------------------

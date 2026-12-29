@@ -1,0 +1,47 @@
+{% from "_agent_tile.html" import agent_tile %}
+<div class="ada-settings" data-ada-settings>
+  <div class="tess-appearance">
+    {{ agent_tile() }}
+    <button type="button" role="switch" aria-checked="false" data-tess-cat-toggle>
+      <span>Cat ears and whiskers</span><span class="tess-switch" aria-hidden="true"></span>
+    </button>
+  </div>
+  <label>Chat provider
+    <select data-provider>
+      <option value="" disabled>Choose a provider</option>
+      <option value="openai">OpenAI</option>
+      <option value="anthropic">Anthropic (Claude)</option>
+      <option value="ha">Home Assistant AI Task</option>
+    </select>
+  </label>
+  <p data-privacy>Connect OpenAI or Anthropic for MCP tools, or choose a Home Assistant AI Task for Canvas drafts.</p>
+  <div data-ha hidden>
+    <label>AI Task<select data-task aria-label="AI Task"></select></label>
+    <small data-task-help></small>
+  </div>
+  <div data-api hidden>
+    <div data-openai hidden>
+      <label>OpenAI model<select data-openai-model></select></label>
+      <small data-astra-cost hidden>Astra costs more per token than the mini models. Each MCP step can trigger another API call.</small>
+      <small>Tests send a short sample to OpenAI and may incur a charge. They exclude your messages and dashboards.</small>
+    </div>
+    <div data-claude hidden>
+      <label>Claude model<select data-claude-model></select></label>
+      <small data-claude-help></small>
+    </div>
+    <p data-key-status></p>
+    <button class="ada-action" type="button" data-test-chat hidden>Test OpenAI chat</button>
+    <button type="button" data-separate-key aria-expanded="false" hidden>Use a separate key for chat</button>
+    <form method="post" action="{{ url_for('agent_page.ada_options') }}" data-key-form>
+      <input type="hidden" name="provider" value="openai">
+      <label><span data-key-label>OpenAI API key</span><input type="password" name="key" autocomplete="off" placeholder="sk-…" required maxlength="512" spellcheck="false"></label>
+      <button class="ada-action" type="submit">Verify and save</button>
+    </form>
+    <button type="button" data-remove-key hidden>Remove chat key</button>
+    <div class="tess-tools" data-tool-settings hidden>
+      <label>MCP tools<select data-tool-token><option value="">Off · Canvas drafts</option></select></label>
+      <small data-tool-help></small>
+    </div>
+  </div>
+  <p data-settings-status role="status"></p>
+</div>

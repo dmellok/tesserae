@@ -1,0 +1,70 @@
+{% set back = url_for('onboarding.step', step='device') if onboarding else url_for('auth.displays') %}
+<section class="cx usb" data-usb-setup{% if onboarding %} data-wizard{% endif %} data-link="{{ url_for('auth.usb_link') }}" data-pair="{{ url_for('auth.usb_pair') }}" data-status="{{ url_for('auth.usb_status') }}">
+  {% if not onboarding %}<a class="usb-back" href="{{ back }}"><i class="ph ph-arrow-left" aria-hidden="true"></i>Displays</a>{% endif %}
+  <header class="cx-heading"><h1 id="usb-title">Set up a display</h1></header>
+  <div class="usb-panel">
+    <div class="usb-preview">
+      <svg viewBox="0 0 330 235" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+        <path d="M269 116h16q20 0 20 20v48q0 22-22 22H166" stroke-width="5"/>
+        <rect x="122" y="199" width="18" height="14" rx="2" class="usb-case"/>
+        <rect x="136" y="196" width="34" height="20" rx="5" fill="currentColor"/>
+        <rect x="260" y="109" width="18" height="14" rx="3" fill="currentColor"/>
+        <rect x="31" y="43" width="233" height="154" rx="12" fill="currentColor" opacity=".1" stroke="none"/>
+        <rect x="31" y="37" width="233" height="154" rx="12" class="usb-case"/>
+        <rect x="44" y="50" width="207" height="128" rx="2" fill="#efefe8" stroke="#35352f"/>
+        {% if show_fuji %}
+        <image x="45" y="51" width="205" height="126" preserveAspectRatio="none" href="{{ url_for('plugins.plugin_asset', plugin_id='date_scenic', asset='static/dawn.png') }}"/>
+        <g stroke="none" fill="#1c1b19">
+          <text x="53" y="145" font-size="5" font-weight="700" letter-spacing="1">WELCOME TO</text>
+          <text x="52" y="164" font-size="19" font-weight="800" letter-spacing="-.7">Tesserae</text>
+          <rect x="141" y="138" width="1" height="34"/>
+          {% for i in range(7) %}
+          <rect x="{{ 151 + 13*i }}" y="145" width="8" height="3"/>
+          <circle cx="{{ 155 + 13*i }}" cy="160" r="{{ 5 if i == 2 else 3 }}" {% if i == 2 %}class="usb-pin" fill="currentColor"{% endif %}/>
+          {% endfor %}
+        </g>
+        {% endif %}
+      </svg>
+      <img id="usb-result" alt="First dashboard sent to the display" hidden>
+      <div id="usb-model">ESP32 display</div>
+      <small id="usb-board">USB data cable required</small>
+    </div>
+    <div class="usb-body">
+      <h2 id="usb-switch" hidden>Continue in Chrome or Edge</h2>
+      <ol id="usb-steps">
+        {% for label in ['Connect over USB', 'Set up Wi-Fi', 'Pair with Tesserae', 'Send welcome dashboard'] %}
+        <li><span>{{ loop.index }}</span>{{ label }}</li>
+        {% endfor %}
+      </ol>
+      <p id="usb-message" role="status">Plug in your display, then open the flasher in desktop Chrome or Edge. Choose your model to install firmware, or skip installation if Tesserae 1.43 or later is already on it.</p>
+      <div id="usb-options">
+        <label><input id="usb-welcome" type="checkbox" checked> Create a welcome dashboard for this display</label>
+        <details id="usb-advanced"{% if bridge_warning %} open{% endif %}>
+          <summary>Server address</summary>
+          <input id="usb-server" type="url" aria-label="Server address" placeholder="http://192.168.1.25:8765" value="{{ '' if bridge_warning else device_base_url() }}" spellcheck="false" required>
+          <small>{% if bridge_warning %}Enter the Docker host’s LAN address and published port.{% else %}Use an address the display can reach over Wi-Fi.{% endif %}</small>
+        </details>
+      </div>
+      <input id="usb-link" aria-label="One-time setup link" readonly hidden spellcheck="false" autocomplete="off">
+      <div class="cx-actions">
+        <button class="cx-btn cx-primary" type="button" id="usb-copy" hidden><i class="ph ph-copy" aria-hidden="true"></i><span>Copy setup link</span></button>
+        <button class="cx-btn cx-primary" type="button" id="usb-open"><i class="ph ph-usb" aria-hidden="true"></i>Open USB flasher</button>
+        <button class="cx-btn" type="button" id="usb-cancel" hidden>Cancel setup</button>
+        {% if not onboarding %}
+        <a class="cx-btn cx-primary" id="usb-edit" hidden>Edit dashboard</a>
+        <a class="cx-btn" id="usb-display" hidden>Manage display</a>
+        {% endif %}
+        <a class="cx-btn{% if onboarding %} cx-primary{% endif %}" id="usb-done" hidden href="{{ url_for('onboarding.step', step='agent') if onboarding else back }}">{{ 'Continue' if onboarding else 'Done' }}</a>
+      </div>
+      <div id="usb-other">
+        <details>
+          <summary>Already flashed? Use Wi-Fi</summary>
+          <p>On your phone, join <strong>Tesserae-Setup</strong>. Use the password on the display if prompted. If setup doesn’t open, visit <strong>192.168.4.1</strong>.</p>
+          <p>Choose your home Wi-Fi and enter the local server address<strong id="usb-address"></strong>. Once the display connects, choose <strong>Register</strong> in <a href="{{ back if onboarding else url_for('auth.settings_area', area='devices', discovered=1) }}">Discovered displays</a>.</p>
+        </details>
+        <a href="{{ back if onboarding else url_for('auth.settings_area', area='devices', add=1) ~ '#add-device-panel' }}">Manual setup</a>
+      </div>
+    </div>
+  </div>
+  <p class="usb-foot"><i class="ph ph-lock-simple" aria-hidden="true"></i> Your Wi-Fi details and local server address go to your display over USB. They’re never shared with us or third parties.</p>
+</section>

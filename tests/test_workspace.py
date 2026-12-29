@@ -38,7 +38,13 @@ def test_empty_home_and_management_links_under_ingress(app: Flask) -> None:
     for path, links in [
         (
             "/displays",
-            ["/settings/devices?add=1#add-device-panel", "/pages/library/", "/history", "/decks"],
+            [
+                "/settings/devices?add=1#add-device-panel",
+                "/settings/devices/usb",
+                "/pages/library/",
+                "/history",
+                "/decks",
+            ],
         ),
         ("/pages/library/", ["/pages?create=1", "/pages?tab=archived", "/pages"]),
         ("/settings/find", ["/settings/system#backups", "/settings/system#authentication"]),

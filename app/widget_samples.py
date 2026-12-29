@@ -3,15 +3,13 @@
 The ``/_test/widgets`` gallery passes ``?sample=1`` through to
 ``/_test/render`` so a reviewer can scan every variant of every widget
 without configuring HA, Spotify, or whatever upstream a given widget
-talks to. When the flag is set, ``_fetch_plugin_data`` looks the
-plugin id up in ``SAMPLES`` first and returns that frozen payload
-instead of calling the widget's own ``fetch()``.
+talks to. In sample mode the composer asks get_sample(..., gallery=True)
+before calling the widget's own fetch(). Webpage has no fetch payload,
+so the single-widget route supplies its snippet as cell options.
 
-Widgets that already talk to a public API in their default config
-(weather → Open-Meteo, news → reddit/HN, F1 → Ergast, etc.) don't
-need an entry here, their normal ``fetch()`` produces useful output
-in the gallery already. Only add a sample when the widget would
-otherwise be blank or error-stating in the gallery.
+Add a gallery fixture when a live fetch would leave the widget empty,
+show an error or include personal data. Keep gallery-only examples
+out of the editor's fallback data.
 
 The payload shape must match the widget's ``fetch()`` return, same
 keys, same nesting. If you change a widget's data contract, update
@@ -21,8 +19,11 @@ the regression.
 
 from __future__ import annotations
 
+import base64
 import copy
+from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 
 def _ha_energy() -> dict[str, Any]:
@@ -131,25 +132,178 @@ def _ha_battery() -> dict[str, Any]:
     }
 
 
-_CAMERA_SAMPLE_DATA_URL = (
-    "data:image/svg+xml;utf8,"
-    "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 320 180'>"
-    "<rect width='320' height='180' fill='%231f2933'/>"
-    "<rect x='30' y='110' width='90' height='40' fill='%23556070'/>"
-    "<polygon points='30,110 75,80 120,110' fill='%23394353'/>"
-    "<rect x='160' y='90' width='130' height='60' fill='%23485061'/>"
-    "<polygon points='160,90 225,55 290,90' fill='%23394353'/>"
-    "<circle cx='250' cy='40' r='12' fill='%23e8c98a'/>"
-    "<text x='10' y='20' font-family='monospace' font-size='10' fill='%23e8c98a'>FRONT DOOR · LIVE</text>"
-    "</svg>"
-)
+def _picture_apod() -> dict[str, Any]:
+    # Local artwork, explicitly credited as a sample, never as a NASA photo.
+    eclipse = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 800">
+      <defs>
+        <radialGradient id="corona">
+          <stop offset=".38" stop-color="#fff4ca"/>
+          <stop offset=".42" stop-color="#ffa244"/>
+          <stop offset=".54" stop-color="#a7432e"/>
+          <stop offset=".75" stop-color="#362135"/>
+          <stop offset="1" stop-color="#101425"/>
+        </radialGradient>
+      </defs>
+      <rect width="1200" height="800" fill="#101425"/>
+      <circle cx="600" cy="355" r="540" fill="url(#corona)"/>
+      <circle cx="600" cy="355" r="222" fill="#fff4ca"/>
+      <circle cx="597" cy="350" r="210" fill="#101425"/>
+      <path stroke="#fff4ca" stroke-width="4" stroke-linecap="round"
+            d="M117 256h0 M268 96h0 M965 167h0 M1073 439h0 M245 538h0 M921 597h0"/>
+    </svg>"""
+    return {
+        "title": "Annular solar eclipse",
+        "copyright": "Sample illustration",
+        "alt": "A thin ring of sunlight around the Moon",
+        "url": "data:image/svg+xml," + quote(eclipse),
+    }
+
+
+def _calendar_month() -> dict[str, Any]:
+    """A public programme on a fixed six-week grid, independent of live feeds."""
+    from datetime import date, timedelta
+
+    today = date(2026, 10, 14)
+    first = today.replace(day=1)
+    start = first - timedelta(days=first.weekday())
+    programme = {
+        2: [("Open studio", 1)],
+        4: [("Market", 3)],
+        8: [("Choir", 5)],
+        10: [("Seed swap", 3), ("Print fair", 1)],
+        11: [("Market", 3)],
+        14: [("Sketch club", 1), ("Jazz night", 5)],
+        17: [("Film forum", 5)],
+        18: [("Market", 3)],
+        22: [("Choir", 5)],
+        24: [("Plant sale", 3), ("Art walk", 1)],
+        25: [("Market", 3)],
+        30: [("Open studio", 1)],
+    }
+    days = []
+    for offset in range(42):
+        day = start + timedelta(days=offset)
+        in_month = day.month == today.month
+        events = [
+            {
+                "summary": title,
+                "colour": f"var(--accent-{ink})",
+                "start": day.isoformat(),
+                "end": (day + timedelta(days=1)).isoformat(),
+                "all_day": True,
+                "location": "Arts centre",
+                "continued": False,
+            }
+            for title, ink in programme.get(day.day, [])
+            if in_month
+        ]
+        days.append(
+            {
+                "date": day.isoformat(),
+                "day": day.day,
+                "month": day.month,
+                "in_month": in_month,
+                "is_today": day == today,
+                "events": events,
+                "total": len(events),
+                "extra": 0,
+            }
+        )
+    return {
+        "month": today.month,
+        "year": today.year,
+        "month_name": "October",
+        "week_start": "monday",
+        "rolling": False,
+        "days": days,
+    }
+
+
+def _gallery_news(plugin_id: str) -> dict[str, Any]:
+    """Keep live usernames and unpredictable headlines out of published shots."""
+    from datetime import UTC, datetime, timedelta
+
+    feeds: dict[str, list[tuple[str, int | None, int | None]]] = {
+        "news_hacker_news": [
+            ("Building a solar-powered weather station", 181, 32),
+            ("How an e-paper display holds a picture", 65, 14),
+            ("A debugger for tiny virtual machines", 92, 8),
+            ("Show HN: A pocket tide clock", 48, 17),
+            ("Indexing a million maps on a laptop", 120, 21),
+            ("What changes when a screen has only six colours?", 39, 5),
+        ],
+        "news_rss": [
+            ("The first shorebirds return to the estuary", None, None),
+            ("A field guide to reading contour lines", None, None),
+            ("After the rain, a desert in bloom", None, None),
+            ("Mapping the night sky with a small telescope", None, None),
+            ("How sand dunes move through winter", None, None),
+            ("On the trail of the blue-banded bee", None, None),
+        ],
+        "news_reddit": [
+            ("First harvest from my balcony garden!", 824, 46),
+            ("What do you grow in afternoon shade?", 317, 88),
+            ("Six months of turning lawn into a meadow", 286, 21),
+            ("My lemon tree finally flowered", 172, 12),
+            ("How do you keep basil going through winter?", 129, 37),
+            ("Built a potting bench from old fence boards", 86, 9),
+        ],
+    }
+    handles = ("mint_on_the_sill", "loamy", "cloverplot", "zestquest", "pestoPlease", "shedcraft")
+    now = datetime.now(UTC)
+    items: list[dict[str, Any]] = []
+    for i, (title, score, comments) in enumerate(feeds[plugin_id]):
+        when = now - timedelta(minutes=20 + 45 * i)
+        item: dict[str, Any] = {"title": title, "url": f"https://notes.example/{i}"}
+        if plugin_id == "news_rss":
+            item["published"] = when.isoformat()
+        elif plugin_id == "news_reddit":
+            item.update(
+                time=when.timestamp(),
+                author=handles[i],
+                score=score,
+                comments=comments,
+                is_self=True,
+            )
+        else:
+            item.update(time=when.timestamp(), score=score, comments=comments)
+        items.append(item)
+    if plugin_id == "news_rss":
+        return {"feed_title": "Field notes", "items": items}
+    if plugin_id == "news_reddit":
+        return {"subreddit": "gardening", "sort": "top", "posts": items}
+    return {"feed": "top", "stories": items}
+
+
+def webpage_sample_options() -> dict[str, str]:
+    # Webpage takes cell options, not a fetch payload. Exercise the same
+    # sandboxed snippet path as a pasted departure board, with no network.
+    return {
+        "source": "html",
+        "html": """
+        <style>
+          body { background:#faf8ef; color:#172d37; font:600 4vw system-ui,sans-serif }
+          header, article { display:flex; justify-content:space-between; align-items:center;
+                            height:16.666vh; box-sizing:border-box; padding:0 5vw }
+          header { background:#123f46; color:#faf8ef; font-size:5vw }
+          small { font-size:2.6vw; font-weight:500 }
+          article { border-bottom:.2vw solid #a7bbb4; font-variant-numeric:tabular-nums }
+          b { color:#006458 }
+        </style>
+        <header>Ferry departures <small>Sample timetable</small></header>
+        <article>North Pier <b>09:15</b></article>
+        <article>Harbour Loop <b>09:30</b></article>
+        <article>Island Wharf <b>09:45</b></article>
+        <article>North Pier <b>10:00</b></article>
+        <article>Harbour Loop <b>10:15</b></article>
+        """,
+    }
 
 
 def _ha_dashboard() -> dict[str, Any]:
     # Matches ha_dashboard.server's frame shape. The frame is drawn here
     # rather than captured, since the gallery has no Home Assistant to open:
     # a light dashboard of tiles with the header already cropped away.
-    import base64
     import io
 
     from PIL import Image, ImageDraw
@@ -174,8 +328,8 @@ def _ha_dashboard() -> dict[str, Any]:
         draw.rounded_rectangle(
             (x, y, x + tw, y + th), radius=12, fill=(255, 255, 255), outline=(224, 224, 224)
         )
-        draw.text((x + 16, y + 16), name, fill=(96, 96, 96))
-        draw.text((x + 16, y + th // 2), value, fill=(33, 33, 33))
+        draw.text((x + 16, y + 16), name, fill=(65, 65, 65), font_size=18)
+        draw.text((x + 16, y + th // 2), value, fill=(33, 33, 33), font_size=28)
     out = io.BytesIO()
     im.save(out, format="PNG", optimize=True)
     return {
@@ -189,20 +343,14 @@ def _ha_dashboard() -> dict[str, Any]:
 
 
 def _ha_camera() -> dict[str, Any]:
-    # Matches the server shape: ``{label, items: [{...}, ...]}``. The
-    # client unwraps ``items[0]`` to drive the hero, multi-camera
-    # rendering is a future iteration.
     return {
-        "label": "Cameras",
+        "label": "Camera",
         "items": [
             {
-                "entity_id": "camera.front_door",
-                "name": "Front Door",
-                "image_url": _CAMERA_SAMPLE_DATA_URL,
-                "last_updated": "2026-06-03T14:30:12+00:00",
-                "last_changed": "2026-06-03T14:30:12+00:00",
-                "state": "recording",
-                "motion": True,
+                "name": "Coast lookout",
+                "image_url": _GALLERY_SAMPLE_DATA_URL,
+                "state": "streaming",
+                "motion": False,
             },
         ],
     }
@@ -259,40 +407,32 @@ def _ha_entities() -> dict[str, Any]:
 
 
 def _ha_history() -> dict[str, Any]:
-    def _curve(base: float, amp: float, phase: float, n: int = 48) -> list[float]:
-        import math
-
-        return [round(base + amp * math.sin(phase + i / n * math.pi * 2), 2) for i in range(n)]
-
-    # Clock labels matching the curve length: the chart's x-axis plots
-    # these, so a sample without them would preview an axis the real
-    # widget no longer draws.
-    times = [f"{(i // 2) % 24:02d}:{(i % 2) * 30:02d}" for i in range(48)]
-
+    # A single sensor selects the chart. Two or more select the summary
+    # list, which leaves most of a large gallery cell unused.
+    # fmt: off
+    values = [
+        18.4, 18.2, 18.0, 17.9, 17.8, 17.6, 17.3, 17.2, 17.1, 16.9, 16.8, 17.0,
+        17.4, 18.2, 19.1, 19.6, 19.9, 20.1, 20.2, 20.4, 20.8, 21.1, 21.4, 21.5,
+        21.6, 21.4, 21.3, 21.6, 21.8, 22.2, 22.4, 22.3, 22.1, 21.9, 21.7, 21.4,
+        21.0, 20.8, 20.4, 20.1, 20.0, 19.9, 19.7, 19.4, 19.2, 19.0, 18.8, 18.6,
+    ]
+    # fmt: on
+    title = "Studio temperature"
     return {
-        "title": "History",
+        "title": title,
         "hours": 24,
         "items": [
             {
-                "name": "Living Room Temp",
+                "name": title,
                 "unit": "°C",
-                "current": "20.5",
-                "values": _curve(20.4, 0.9, 0.4),
-                "times": times,
-                "min": "19.5",
-                "max": "21.3",
-                "trend": "up",
-                "sparse": False,
-            },
-            {
-                "name": "Humidity",
-                "unit": "%",
-                "current": "48",
-                "values": _curve(48, 4.0, 1.8),
-                "times": times,
-                "min": "44",
-                "max": "52",
-                "trend": "flat",
+                "current": str(values[-1]),
+                "values": values,
+                "times": [f"{i // 2:02d}:{i % 2 * 30:02d}" for i in range(len(values))],
+                "min": str(min(values)),
+                "max": str(max(values)),
+                "min_idx": values.index(min(values)),
+                "max_idx": values.index(max(values)),
+                "trend": "down",
                 "sparse": False,
             },
         ],
@@ -340,18 +480,16 @@ def _ha_locks() -> dict[str, Any]:
 
 def _ha_media() -> dict[str, Any]:
     return {
-        "entity_id": "media_player.living_room",
-        "name": "Living Room",
+        "name": "Studio speaker",
         "state": "playing",
-        "source": "Spotify",
-        "title": "Light Years",
-        "artist": "The National",
-        "album": "Sleep Well Beast",
-        "art_url": "",
+        "source": "Local library",
+        "title": "Across the Tide",
+        "artist": "Sample Sessions",
+        "album": "Shorelines",
+        "art_url": _GALLERY_SAMPLE_DATA_URL,
         "media_duration": 248,
         "media_position": 92,
-        "position_pct": 37,
-        "show_progress": True,
+        "position_pct": 37.1,
         "volume_pct": 64,
     }
 
@@ -388,89 +526,41 @@ def _ha_sensor() -> dict[str, Any]:
 
 def _ha_zones() -> dict[str, Any]:
     return {
-        "label": "Family",
+        "label": "Trackers",
         "time": "14:32",
         "summary": {"home": 2, "away": 2, "total": 4},
         "items": [
             {
-                "entity_id": "person.alex",
-                "name": "Alex",
-                "state": "home",
+                "entity_id": f"device_tracker.demo_{i}",
+                "name": name,
+                "state": state,
                 "entity_picture": "",
-                "last_changed": "2026-06-03T08:12:00+00:00",
-                "history": ["home"] * 16 + ["not_home"] * 8,
-            },
-            {
-                "entity_id": "person.jordan",
-                "name": "Jordan",
-                "state": "Work",
-                "entity_picture": "",
-                "last_changed": "2026-06-03T09:04:00+00:00",
-                "history": ["home"] * 9 + ["Work"] * 15,
-            },
-            {
-                "entity_id": "person.sam",
-                "name": "Sam",
-                "state": "home",
-                "entity_picture": "",
-                "last_changed": "2026-06-03T13:51:00+00:00",
-                "history": ["School"] * 9 + ["home"] * 15,
-            },
-            {
-                "entity_id": "person.casey",
-                "name": "Casey",
-                "state": "not_home",
-                "entity_picture": "",
-                "last_changed": "2026-06-03T11:22:00+00:00",
-                "history": ["home"] * 6 + ["not_home"] * 18,
-            },
+                "history": [state] * 24,
+            }
+            for i, (name, state) in enumerate(
+                [
+                    ("City bike", "home"),
+                    ("Cargo bike", "Depot"),
+                    ("Scooter", "home"),
+                    ("Van", "not_home"),
+                ]
+            )
         ],
     }
 
 
 def _ha_todo() -> dict[str, Any]:
-    # Mix of needs-action and completed items + a couple of due dates
-    # so all four variants have something to render in the gallery.
-    # Dates are seeded relative to a fixed near-term so OVERDUE / TODAY /
-    # TOMORROW labels render in the sample even though the gallery
-    # snapshot is taken at one moment in time.
+    from datetime import date, timedelta
+
     items: list[dict[str, Any]] = [
-        {"uid": "1", "summary": "Milk", "status": "needs_action", "due": None, "description": ""},
         {
-            "uid": "2",
-            "summary": "Pay the electric bill",
-            "status": "needs_action",
-            "due": "2026-06-04",
+            "uid": str(i),
+            "summary": name,
+            "status": "completed" if i == 5 else "needs_action",
+            "due": (date.today() + timedelta(days=i - 1)).isoformat() if i < 3 else None,
             "description": "",
-        },
-        {
-            "uid": "3",
-            "summary": "Vacuum the rug",
-            "status": "needs_action",
-            "due": "2026-06-03",
-            "description": "",
-        },
-        {
-            "uid": "4",
-            "summary": "Refill prescription",
-            "status": "needs_action",
-            "due": "2026-06-10",
-            "description": "",
-        },
-        {
-            "uid": "5",
-            "summary": "Order birthday card",
-            "status": "needs_action",
-            "due": None,
-            "description": "",
-        },
-        {
-            "uid": "6",
-            "summary": "Replace smoke-alarm battery",
-            "status": "completed",
-            "due": None,
-            "description": "",
-        },
+        }
+        for i, name in enumerate(["Oats", "Apples", "Bread", "Coffee", "Lemons", "Olive oil"])
     ]
     return {
         "title": "Shopping list",
@@ -487,9 +577,9 @@ def _todo() -> dict[str, Any]:
         "list_name": "Today",
         "items": [
             {"text": "Walk the dog", "completed_at": "2026-06-05T07:42:00"},
-            {"text": "Review the v0.20 plan", "completed_at": None},
-            {"text": "Order new MicroSD for the dev panel", "completed_at": None},
-            {"text": "Reply to home insurance email", "completed_at": None},
+            {"text": "Check seedlings", "completed_at": None},
+            {"text": "Order compost", "completed_at": None},
+            {"text": "Return books", "completed_at": None},
             {"text": "Pick up dry-cleaning", "completed_at": "2026-06-05T11:18:00"},
         ],
     }
@@ -944,6 +1034,164 @@ def _gtfs() -> dict[str, Any]:
     }
 
 
+def _gallery_calendar(plugin_id: str) -> dict[str, Any]:
+    from datetime import date, timedelta
+
+    start = date(2026, 10, 12)
+    programme = [
+        [("Yoga", 9, 2)],
+        [("Choir", 16, 2)],
+        [("Sketch", 9, 2), ("Lunch", 12, 1), ("Ceramics", 14, 2), ("Jazz", 17, 2)],
+        [("Film", 15, 2)],
+        [("Walk", 10, 2)],
+        [("Fair", 10, 4)],
+        [("Talk", 13, 2)],
+    ]
+    days = []
+    for i, sessions in enumerate(programme):
+        day = start + timedelta(days=i)
+        events = [
+            {
+                "summary": name,
+                "location": "Arts centre",
+                "all_day": False,
+                "start": f"{day}T{hour:02}:00:00",
+                "end": f"{day}T{hour + length:02}:00:00",
+                "colour": f"var(--accent-{(1, 4, 5)[hour % 3]})",
+            }
+            for name, hour, length in sessions
+        ]
+        days.append(
+            {
+                "date": day.isoformat(),
+                "day": day.day,
+                "weekday": i,
+                "is_today": i == 2,
+                "events": events,
+            }
+        )
+    if plugin_id == "calendar_day":
+        return days[2]
+    return {"start": days[0]["date"], "end": days[-1]["date"], "days": days}
+
+
+def _gallery_weather(plugin_id: str) -> dict[str, Any]:
+    if plugin_id == "weather_hourly":
+        temps = [19, 20, 21, 22, 22, 21, 20, 19, 18, 17, 16, 16]
+        icons = [
+            "partly",
+            "sun",
+            "sun",
+            "partly",
+            "cloud",
+            "rain",
+            "cloud",
+            "partly",
+            "partly-night",
+            "moon",
+            "moon",
+            "moon",
+        ]
+        return {
+            "label": "Melbourne",
+            "now": temps[0],
+            "hi": max(temps),
+            "lo": min(temps),
+            "hoursArr": [{"t": f"{i + 11}:00", "icon": icon} for i, icon in enumerate(icons)],
+            "temps": temps,
+            "rain": [10, 5, 0, 10, 35, 65, 40, 25, 10, 5, 5, 0],
+        }
+    days = [
+        {
+            "day": day,
+            "date": f"2026-10-{14 + i}",
+            "today": i == 0,
+            "hi": hi,
+            "lo": lo,
+            "icon": icon,
+            "rain": rain,
+        }
+        for i, (day, hi, lo, icon, rain) in enumerate(
+            [
+                ("Wed", 22, 13, "partly", 20),
+                ("Thu", 25, 15, "sun", 5),
+                ("Fri", 18, 12, "rain", 80),
+                ("Sat", 20, 10, "cloud", 35),
+                ("Sun", 24, 14, "sun", 0),
+            ]
+        )
+    ]
+    return {"label": "Melbourne", "rangeHi": 25, "rangeLo": 10, "days": days}
+
+
+def _gallery_automations() -> dict[str, Any]:
+    rules = [
+        {"eid": f"automation.demo_{i}", "name": name, "c7": count, "on": True}
+        for i, (name, count) in enumerate(
+            [("Path lights", 14), ("Air vent", 9), ("Plant lights", 7), ("Watering", 3)]
+        )
+    ]
+    return {
+        "window_days": 7,
+        "total_1h": 2,
+        "total_24h": 5,
+        "total_7d": 33,
+        "automations": rules,
+        "most_fired": rules[0],
+        "least_fired": rules[-1],
+        "recent": [
+            {**rule, "ago_s": seconds}
+            for rule, seconds in zip(rules, [240, 1200, 4500, 9600], strict=True)
+        ],
+    }
+
+
+# Gallery-only examples must never stand in for a failed live fetch.
+_GALLERY_DATA: dict[str, dict[str, Any]] = {
+    "clock_sunrise_sunset": {
+        "label": "Melbourne",
+        "tz": "Australia/Melbourne",
+        "sunrise": "2026-10-14T06:34:00",
+        "sunset": "2026-10-14T19:36:00",
+        "daylight_seconds": 46920,
+    },
+    "device_battery": {
+        "total_devices": 3,
+        "devices": [
+            {"name": "Studio", "pct": 84, "days_to_empty": 92, "seconds_ago": 120},
+            {"name": "Hall", "pct": 53, "days_to_empty": 49, "seconds_ago": 630},
+            {"name": "Workshop", "pct": 16, "days_to_empty": 12, "seconds_ago": 1800},
+        ],
+    },
+    "tesserae_status": {
+        "mode": "block",
+        "dashboardName": "Studio",
+        "show_time": True,
+        "show_battery": True,
+        "battery_pct": 82,
+        "show_wifi": True,
+        "wifi_label": "Strong",
+        "show_temperature": True,
+        "temperature_c": 21,
+        "show_humidity": True,
+        "humidity_pct": 48,
+        "check_for_updates": False,
+    },
+    "news_wikipedia_otd": {
+        "date": "20 July",
+        "kind": "events",
+        "items": [
+            {"year": 1969, "text": "Apollo 11 lands on the Moon", "page": "Sea of Tranquility"},
+            {"year": 1976, "text": "Viking 1 lands on Mars", "page": "Chryse Planitia"},
+        ],
+    },
+    # Client clocks use the panel's current time. Countdown takes cell options.
+    "clock_word": {},
+    "clock_analog": {},
+    "countdown_date": {},
+}
+
+
 SAMPLES: dict[str, Any] = {
     "gtfs": _gtfs,
     "weather_now": _weather_now,
@@ -974,14 +1222,40 @@ SAMPLES: dict[str, Any] = {
 }
 
 
-def get_sample(plugin_id: str) -> dict[str, Any] | None:
+def get_sample(plugin_id: str, *, gallery: bool = False) -> dict[str, Any] | None:
     """Return a deep-copied sample payload for ``plugin_id`` or None.
 
     Deep-copy so the cell hydration pipeline can mutate the dict
     (it sometimes adds ``_fetched_at``-style fields) without leaking
     between gallery rows."""
+    # A live feed failure outside explicit sample mode must stay an error.
+    if gallery and plugin_id in _GALLERY_DATA:
+        return copy.deepcopy(_GALLERY_DATA[plugin_id])
+    if gallery and plugin_id in ("calendar_day", "calendar_week"):
+        return _gallery_calendar(plugin_id)
+    if gallery and plugin_id in ("weather_forecast", "weather_hourly"):
+        return _gallery_weather(plugin_id)
+    if gallery and plugin_id == "ha_automation_history":
+        return _gallery_automations()
+    if gallery and plugin_id == "calendar_month":
+        return _calendar_month()
+    if gallery and plugin_id == "picture_apod":
+        return _picture_apod()
+    if gallery and plugin_id in ("news_hacker_news", "news_reddit", "news_rss"):
+        return _gallery_news(plugin_id)
     builder = SAMPLES.get(plugin_id)
     if builder is None:
         return None
     payload: dict[str, Any] = copy.deepcopy(builder())
+    # Use the tour assets for explicit gallery shots only. The editor sends
+    # every sample in one response, and packaged installs omit docs/ entirely.
+    if gallery and plugin_id in ("ha_camera", "ha_media"):
+        name = "coast.jpg" if plugin_id == "ha_camera" else "cranes.jpg"
+        photo = Path(__file__).resolve().parents[1] / "docs" / "screenshots" / "tour" / name
+        if photo.is_file():
+            url = "data:image/jpeg;base64," + base64.b64encode(photo.read_bytes()).decode("ascii")
+            if plugin_id == "ha_camera":
+                payload["items"][0]["image_url"] = url
+            else:
+                payload["art_url"] = url
     return payload
