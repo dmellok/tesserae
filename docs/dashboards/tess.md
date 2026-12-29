@@ -1,0 +1,42 @@
+# Build with Tess
+
+Tess creates **Canvas dashboards** for displays and **native LVGL scenes** for control panels.
+
+## Enable chat
+
+Choose **Enable chat** in the setup wizard’s **Assistant** step or on the **Agent** page. Chat starts off in every browser. Connecting Claude, Codex or another app through MCP lets that app use Tesserae. It does not enable chat or provide a model for it.
+
+**Tess** is the default companion. Use **Preview expression** to try Tess’s reactions. Turn on **Cat ears and tail** for this browser. Both options leave the chat provider and replies unchanged. With tools off, select **Open chat** and try “Weather and clock”, followed by “Add my calendar”. The preview uses sample data. **Save to Canvas** creates a new dashboard with separately editable elements. Choose **Open in Canvas** to move or configure them. Saving leaves your displays unchanged.
+
+- **Local commands** match English widget names and layout instructions on your server.
+- **OpenAI** starts with GPT-4.1 mini. You can also choose GPT-5.4 mini in this browser. Select **Test OpenAI chat** to check a saved or shared key. For a dedicated key, choose **Test chat and save**. Each test sends a short sample to the Responses API and may incur a charge. It excludes chat history and dashboard data. Other admins on the same server can use the saved key.
+- **Anthropic (Claude)** uses Claude Haiku 5.5. Enter your Anthropic API key and select **Verify and save**. Tesserae checks model access before saving the key for admins on this server. This works independently of Claude’s MCP connection.
+- **Home Assistant AI Task** lets you choose a text task from your connected Home Assistant instance.
+
+Tess answers “How do I pair a display?” locally with any provider.
+
+AI requests include your message, up to eight recent messages and replies, the draft, display dimensions and available widget names. Provider charges may apply. Keep credentials and private details out of chat. Switching providers, starting a new chat or leaving the page clears the conversation.
+
+To disable chat in this browser, select **Turn off chat** on the Agent page. To remove a dedicated chat key from the server, choose its provider and select **Remove chat key**. Other providers keep their keys.
+
+## Use MCP tools in chat
+
+1. Open Tess’s settings and connect **OpenAI** or **Anthropic (Claude)**. If **MCP tools** is disabled, enable MCP under **Settings → System**.
+2. Under **MCP tools**, select an existing token or **Create a token for Tess**. Tesserae stores the token on the server. Selecting it enables tools for this provider in this browser session. Changing tool access clears the conversation.
+3. Try “List my displays” or “Find my Kitchen canvas and show me a preview”. You can inspect and edit canvas dashboards, preview native screens, manage schedules and send dashboards to displays.
+
+With tools on, the provider can receive live data, device details, dashboard contents and preview images. Each step may require another API call. Tess runs reads automatically. By default you review each write, including a send, deletion or paid background generation. **Approve once** applies only to the displayed arguments. Cancelling stops the request and leaves completed steps in place. Requests allow up to 12 tools. Pending steps expire after five minutes.
+
+For hands-free work, turn on **Auto-approve all** at the top of chat and select **Allow all for this chat**. This includes pending and future actions, even deletes, sends and paid actions. The chat log marks automatic approvals. Switch it off to review the next change. An action already running can finish. Starting a new chat, closing the chat window or reloading resets auto-approve.
+
+Choose **Off · Canvas drafts** to return to the sample dashboard workflow. Revoke a dedicated token on the Agent page when you no longer need it. The external bridge’s local file shortcuts are unavailable in chat. Supply native scenes inline.
+
+## Custom dashboards
+
+For a layout such as “On my E1002, draw a horizon with the sun following the time of day on the left. Put the weather at top right and today’s agenda below it”, connect MCP tools. Tess can check the panel dimensions, inspect data sources and render a preview. **Open in Canvas** opens a newly created dashboard in another tab while Tess works.
+
+The **HTML** element displays static HTML and CSS. For a scene that changes with live data, Tess can use the **Code** element with HTML, CSS, JavaScript and named data sources. It updates when the display refreshes. If chat says **Canvas drafts**, select **Set up MCP tools** when prompted. After choosing a token for the same provider, review the restored request and send it.
+
+## Control panels
+
+Try “Preview a living room control panel with a light switch and a dimmer”. Tess needs a compatible native display and MCP tools. It can preview an LVGL scene before applying it. Saving a native scene can immediately update a connected screen.

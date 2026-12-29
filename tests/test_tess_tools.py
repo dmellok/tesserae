@@ -204,3 +204,67 @@ def test_anthropic_sees_the_rendered_png(app, monkeypatch):
     assert (
         payload["messages"][-1]["content"][0]["content"][1]["source"]["media_type"] == "image/png"
     )
+
+
+def test_canvas_elements_are_available_to_tess(app, monkeypatch):
+    client = connect(app)
+    pid = client.post("/api/mcp/pages", json={"name": "Sample"}).json["id"]
+    els = [
+        {
+            "id": "label",
+            "kind": "html",
+            "x": 0,
+            "y": 0,
+            "w": 200,
+            "h": 480,
+            "html": "<h1>Weather</h1>",
+            "css": "h1{color:black}",
+        },
+        {
+            "id": "live",
+            "kind": "code",
+            "x": 200,
+            "y": 0,
+            "w": 600,
+            "h": 480,
+            "html": "<main></main>",
+            "sources": [{"name": "weather", "key": "weather_now", "options": {}}],
+            "js": "document.querySelector('main').textContent = JSON.stringify(ctx.data.weather)",
+        },
+    ]
+    ai = Mock(
+        return_value=function("set_canvas", page_id=pid, canvas={"w": 800, "h": 480, "els": els})
+    )
+    monkeypatch.setattr(ada, "openai_request", ai)
+    pending = client.post(
+        CHAT,
+        json={
+            "provider": "openai",
+            "tools": True,
+            "prompt": "Build a dashboard with HTML and live weather on my E1002",
+        },
+    )
+    instructions = ai.call_args.args[0]["instructions"]
+    assert '"kind":"code"' in instructions and '"kind":"html"' in instructions
+    assert "ctx.data" in instructions and "probe_widget_data" in instructions
+    assert pending.json["review"] and not app.config["PAGE_STORE"].get(pid).canvas.els
+    saved = step(client, pending, "approve")
+    assert not saved.json["failed"]
+    html, code = app.config["PAGE_STORE"].get(pid).canvas.els
+    assert html.html == els[0]["html"] and code.sources[0].name == "weather"
+    assert code.js == els[1]["js"]
+
+
+def test_native_control_panel_uses_scene_guide(app, monkeypatch):
+    client = connect(app)
+    ai = Mock(return_value=function("native_scene_guide"))
+    monkeypatch.setattr(ada, "openai_request", ai)
+    pending = client.post(
+        CHAT,
+        json={"provider": "openai", "tools": True, "prompt": "Design a lighting control panel"},
+    )
+    instructions = ai.call_args.args[0]["instructions"]
+    assert "LVGL" in instructions and "render_native_preview" in instructions
+    assert pending.json["tool"] == "native_scene_guide" and not pending.json["review"]
+    assert not step(client, pending, "read").json["failed"]
+    assert not app.config["PAGE_STORE"].list()

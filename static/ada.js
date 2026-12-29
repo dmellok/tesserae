@@ -238,9 +238,9 @@
   window.addEventListener("pagehide", () => setAuto(false));
   function updateSource() {
     el("approval").hidden = !toolsOn();
-    el("source").textContent = source() + (toolsOn() ? " · MCP" : "");
+    el("source").textContent = source() + (toolsOn() ? " · MCP" : " · Canvas drafts");
     if (toolsOn()) {
-      input.placeholder = "Ask Tess about your displays…";
+      input.placeholder = "Ask Tess to build something…";
       el("disclosure").textContent =
         "Tool results go to " +
         source() +
@@ -248,14 +248,17 @@
       el("greeting").textContent = "Hi, I’m Tess. What should we work on?";
       return;
     }
-    input.placeholder = "Describe your dashboard…";
+    input.placeholder = "Describe a dashboard…";
     el("greeting").textContent = "Hi, I’m Tess. What would you like on your dashboard?";
     el("disclosure").textContent =
       provider === "local"
         ? "Local commands · Chat clears when you leave this page."
         : source() + " receives recent chat and layout details. Charges may apply.";
   }
+  let toolPrompt = "";
   function clear() {
+    toolPrompt = "";
+    el("setup-tools").hidden = true;
     setAuto(false);
     express(portrait, "neutral");
     history = [];
@@ -334,7 +337,7 @@
         get("tool-settings").hidden = !mcp || !(state?.saved || state?.shared);
         if (mcp) {
           const picker = get("tool-token");
-          picker.replaceChildren(new Option("Off · Drafts only", ""));
+          picker.replaceChildren(new Option("Off · Canvas drafts", ""));
           for (const [id, name] of Object.entries(mcp.tokens || {}))
             picker.add(new Option("Use " + name, id));
           picker.add(new Option("Create a token for Tess", "new"));
@@ -343,7 +346,7 @@
           get("tool-help").textContent = mcp.enabled
             ? "Use a token to let " +
               source() +
-              " read dashboards, displays, live data and previews. Changes need review unless you enable auto-approve in chat. Tool calls may increase API costs. Switching access clears this chat."
+              " build Canvas dashboards and LVGL control panels. It can read displays, dashboards, live data and previews. Changes need review unless you enable auto-approve in chat. Tool calls may increase API costs. Switching access clears this chat."
             : "Enable MCP in Settings → System to use tools.";
         }
       }
@@ -413,7 +416,14 @@
         settingsRevision++;
         const access = await request("access", { provider, token_id });
         options.mcp = access;
+        // Only carry the unsent request back to this same provider. Changing
+        // provider clears it. Enabling tools never submits a request.
+        const retry = toolsOn() && !panel.hidden && panel.contains(box) ? toolPrompt : "";
         clear();
+        if (retry) {
+          input.value = retry;
+          configure(false);
+        }
         status.textContent = toolsOn() ? "MCP tools enabled for this session." : "MCP tools off.";
       } catch (error) {
         status.textContent = error.message;
@@ -520,6 +530,15 @@
   };
   el("config").onclick = () => configure(el("config-panel").hidden);
   el("return").onclick = () => configure(false);
+  el("setup-tools").onclick = () => {
+    configure(true);
+    const box = el("config-panel");
+    const picker = box.querySelector("[data-tool-token]");
+    if (direct() && !needsSetup() && options?.mcp) {
+      picker.closest("[data-tool-settings]").scrollIntoView({ block: "nearest" });
+      if (!picker.disabled) picker.focus({ preventScroll: true });
+    } else box.querySelector("[data-provider]").focus();
+  };
   function fit() {
     if (!spec || draft.hidden) return;
     const stage = el("stage"),
@@ -612,6 +631,14 @@
               (automatic ? " · auto-approved" : "") +
               (step.failed ? " · reported an issue" : " · done")
           );
+          if (step.editor) {
+            const link = document.createElement("a");
+            link.href = step.editor;
+            link.target = "_blank";
+            link.rel = "noopener";
+            link.textContent = "Open in Canvas";
+            log.append(link);
+          }
           if (step.preview) {
             const preview = new Image();
             preview.alt = "Tesserae render preview";
@@ -659,6 +686,9 @@
     if (provider === "openai") params.model = model;
     input.value = "";
     el("intro").hidden = true;
+    const previousRequest = toolPrompt;
+    toolPrompt = "";
+    el("setup-tools").hidden = true;
     line("user", prompt);
     pending(true, "Tess is thinking…");
     let status = "";
@@ -678,7 +708,19 @@
         el("edit").hidden = true;
         fit();
       }
-      if (data.local && provider !== "local") {
+      if (data.setup_tools) {
+        // Keep a follow-up like “build this with HTML” attached to the
+        // request it clarifies. The user can edit the text before sending.
+        const combined = previousRequest + "\n" + prompt;
+        toolPrompt =
+          previousRequest &&
+          /\b(this|it|that)\b/i.test(prompt) &&
+          combined.length <= input.maxLength
+            ? combined
+            : prompt;
+        el("setup-tools").hidden = false;
+        draft.hidden = true;
+      } else if (data.local && provider !== "local") {
         status = "Answered locally by Tess.";
       } else
         history = [
@@ -717,7 +759,7 @@
       el("save").hidden = true;
       el("edit").href = saved.url;
       el("edit").hidden = false;
-      pending(false, "Dashboard saved. No displays changed.", "proud");
+      pending(false, "Canvas saved. No displays changed.", "proud");
     } catch (e) {
       pending(false, e.message, "sad");
     }

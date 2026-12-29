@@ -2,8 +2,8 @@
 <div id="ada" data-chat="{{ url_for('agent_page.ada_chat') }}"
      data-access="{{ url_for('agent_page.ada_access') }}" data-step="{{ url_for('agent_page.ada_step') }}"
      data-options="{{ url_for('agent_page.ada_options') }}" data-tasks="{{ url_for('agent_page.ada_tasks') }}"
-     data-preview="{{ url_for('pages.sketch_dashboard',save=false) }}"
-     data-create="{{ url_for('pages.sketch_dashboard',save=true) }}">
+     data-preview="{{ url_for('agent_page.ada_canvas',save=false) }}"
+     data-create="{{ url_for('agent_page.ada_canvas',save=true) }}">
   <button type="button" id="ada-launch" aria-label="Chat with Tess" aria-expanded="false" aria-controls="ada-window">{{ agent_tile(animate=true) }}</button>
   <section id="ada-window" role="dialog" aria-labelledby="ada-title" hidden>
     <header>
@@ -37,11 +37,12 @@
           {% endfor %}
         </div>
         <div id="ada-log" role="log" aria-label="Conversation"></div>
+        <button type="button" id="ada-setup-tools" class="ada-action" hidden>Set up MCP tools</button>
         <div id="ada-draft" hidden>
           <div id="ada-stage"><iframe title="Dashboard preview" tabindex="-1"></iframe></div>
           <small>Preview with sample data</small>
-          <button type="button" id="ada-save" class="ada-action">Save new dashboard</button>
-          <a id="ada-edit" hidden>Open saved dashboard</a>
+          <button type="button" id="ada-save" class="ada-action">Save to Canvas</button>
+          <a id="ada-edit" hidden>Open in Canvas</a>
         </div>
         <p role="status" id="ada-status"></p>
         <section id="ada-review" aria-labelledby="ada-operation" hidden>

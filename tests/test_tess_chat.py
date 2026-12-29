@@ -1,16 +1,16 @@
-"""The only durable operation in Sketch should be creating an unbound dashboard."""
+"""Tess drafts preview sample data and save as independent Canvas dashboards."""
 
 from itertools import combinations
 from unittest.mock import Mock
 
 import pytest
 
-from app import sketch
+from app import tess_draft
 from app.main import REPO_ROOT, create_app
 from app.state.page_store import Page
 
-PREVIEW = "/pages/sketch/preview"
-CREATE = "/pages/sketch/create"
+PREVIEW = "/agent/ada/canvas/preview"
+CREATE = "/agent/ada/canvas/create"
 
 
 @pytest.fixture
@@ -61,7 +61,7 @@ def ha(app, monkeypatch):
 @pytest.mark.parametrize("focus", [False, True])
 def test_tiling(size, count, focus):
     w, h = size
-    cells = sketch.boxes(w, h, count, focus)
+    cells = tess_draft.boxes(w, h, count, focus)
     assert len(cells) == count
     assert sum(a * b for _, _, a, b in cells) == w * h
     for x, y, a, b in cells:
@@ -70,66 +70,80 @@ def test_tiling(size, count, focus):
         assert x + a <= p or p + c <= x or y + b <= q or q + d <= y
 
 
-def test_local_revision_and_save(app):
+def test_local_revision_and_save(app, monkeypatch):
     c = app.test_client()
     store = app.config["PAGE_STORE"]
-    draft = c.post(PREVIEW, json={"prompt": "word clock, weather forecast and agenda"}).json[
+    assert c.post(PREVIEW, json={}).status_code == 403
+    c.post("/agent/ada/toggle", data={"enabled": "1"})
+    draft = c.post(CHAT, json={"prompt": "word clock, weather forecast and agenda"}).json["spec"][
         "draft"
     ]
     assert draft["widgets"] == ["clock_word", "weather_forecast", "calendar_day"]
-    r = c.post(
-        PREVIEW,
+    spec = c.post(
+        CHAT,
         json={
             "draft": draft,
             "prompt": "remove agenda and add sunrise then make sunrise larger, dark mono",
         },
+    ).json["spec"]
+    from app import composer
+
+    monkeypatch.setattr(
+        composer, "_resolved_options", Mock(side_effect=AssertionError("live lookup"))
     )
+    r = c.post(PREVIEW, json=spec)
     assert r.status_code == 200 and r.cache_control.no_store
     assert 'data-plugin="clock_sunrise_sunset"' in r.json["html"]
-    draft = r.json["draft"]
-    assert draft["widgets"] == ["clock_sunrise_sunset", "clock_word", "weather_forecast"]
     assert len(store.list()) == 1
-    r = c.post(CREATE, json={"name": "Morning", "draft": draft, "width": 480, "height": 800})
-    assert r.status_code == 200
+    r = c.post(CREATE, json={**spec, "name": "Morning", "width": 480, "height": 800})
+    assert r.status_code == 200 and "/canvas/c/" in r.json["url"]
     p = store.get(r.json["url"].split("/")[-1])
-    assert p.name == "Morning" and p.theme == "dark" and p.style == "mono"
-    assert p.test_display_w == 480 and p.test_display_h == 800
-    assert p.device_ids == [] and p.refresh_minutes == 0 and len(p.cells) == 3
+    assert p.name == "Morning" and p.canvas.theme == "dark" and p.canvas.style == "mono"
+    assert (p.canvas.w, p.canvas.h) == (480, 800)
+    assert p.layout_kind == "canvas" and not p.cells
+    assert [e.widget for e in p.canvas.els] == [
+        "clock_sunrise_sunset",
+        "clock_word",
+        "weather_forecast",
+    ]
+    assert p.device_ids == [] and p.refresh_minutes == 0
     assert store.get("old").name == "Keep me"
+    app.config["SETTINGS_STORE"].patch_section("experiments", {"composer": False})
+    assert c.post(CREATE, json=spec).status_code == 422
+    assert len(store.list()) == 2
 
 
-def test_ai_private_context_and_no_replay(app, ha):
+@pytest.mark.parametrize(
+    "prompt,reason",
+    [
+        (
+            "Build my E1002 a dynamic horizon on the left, weather top right and schedule bottom right",
+            "Code element",
+        ),
+        ("No I want you to build this via the canvas editor using a html element", "static"),
+        ("Create a control panel for my lights", "LVGL"),
+        ("Make my native scene dark", "LVGL"),
+    ],
+)
+def test_custom_layout_needs_tools_without_provider_or_grid_fallback(
+    app, monkeypatch, prompt, reason
+):
+    from app import ada
+
     c = app.test_client()
-    assert list(c.get("/pages/sketch/home").json["tasks"]) == ["ai_task.test"]
-    req = {"prompt": "a bedtime dashboard", "task": "ai_task.test", "entities": ["sensor.oven"]}
-    result = c.post(PREVIEW, json=req)
-    assert result.status_code == 200
-    assert ha.call_args.args == ("ai_task", "generate_data")
-    assert "sensor.oven" not in str(ha.call_args)
-    assert "Oven temperature" not in str(ha.call_args)
-    assert ha.call_args.kwargs["data"]["entity_id"] == "ai_task.test"
-    r = c.post(CREATE, json={**req, "draft": result.json["draft"]})
-    ha.assert_called_once()
-    page = app.config["PAGE_STORE"].get(r.json["url"].split("/")[-1])
-    assert page.cells[0].options == {"entities": ["sensor.oven"]}
-
-
-def test_ai_unavailable_and_bad_output(app, ha):
-    c = app.test_client()
-    req = {"prompt": "a clock", "task": "ai_task.image"}
-    assert c.post(PREVIEW, json=req).status_code == 422
-    ha.assert_not_called()
-    req["task"] = "ai_task.test"
-    ha.return_value["service_response"]["data"]["widgets"] = "webpage"
-    assert c.post(PREVIEW, json=req).status_code == 422
-    ha.side_effect = TimeoutError("private upstream error")
-    r = c.post(PREVIEW, json=req)
-    assert r.status_code == 422 and b"private upstream error" not in r.data
+    c.post("/agent/ada/toggle", data={"enabled": "1"})
+    provider = Mock(side_effect=AssertionError("unexpected request"))
+    monkeypatch.setattr(ada, "_openai", provider)
+    for source in ("local", "openai", "anthropic", "ai_task.test"):
+        result = c.post(CHAT, json={"prompt": prompt, "provider": source}).json
+        assert result["setup_tools"] and result["spec"] is None
+        assert reason in result["message"] and "MCP tools" in result["message"]
     assert len(app.config["PAGE_STORE"].list()) == 1
 
 
 def test_reject_invalid_edits(app):
     c = app.test_client()
+    c.post("/agent/ada/toggle", data={"enabled": "1"})
     for payload in [
         {"prompt": "weather"},
         {"draft": {"widgets": []}},

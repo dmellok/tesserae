@@ -55,15 +55,9 @@
 
 <p align="center">Tap to pause a track or change the lighting.<br>Compatible LCDs draw these <a href="https://docs.tesserae.ink/install/control-panels/">experimental controls</a> on the device (sample data shown).</p>
 <br>
-<h3 align="center">Sketch a dashboard</h3>
+<h3 align="center">Build with Tess</h3>
 
-<p align="center">On edge, open <strong>Dashboards → Sketch</strong> and type <em>Weather, clock and agenda</em>.<br>Try a larger clock, change the display size or undo an edit before you save.</p>
-
-<p align="center">
-  <a href="docs/dashboards/sketch.md"><img src="docs/screenshots/tour/sketch.png" width="900" alt="Sketch with a sample weather report, clock and agenda, ready to make the clock larger and add sunrise"></a>
-</p>
-
-<p align="center"><a href="docs/dashboards/sketch.md">Local keywords</a> work without an AI account. For free-form requests, choose a Home Assistant AI Task.</p>
+<p align="center">Enable <a href="docs/dashboards/tess.md">chat with Tess</a> on the Agent page to draft a Canvas dashboard.<br>Connect OpenAI or Anthropic and select an MCP token for custom HTML, live data and native LVGL control panels.</p>
 <br>
 <h3 align="center">Build with MCP</h3>
 
