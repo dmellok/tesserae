@@ -852,6 +852,8 @@ PAPER_INKS = (2, 4, 16)
 
 def _hex(colour: Any, fallback: tuple[int, int, int]) -> tuple[int, int, int]:
     text = str(colour or "").lstrip("#")
+    if len(text) == 3:
+        text = "".join(channel * 2 for channel in text)
     try:
         return (
             (int(text[0:2], 16), int(text[2:4], 16), int(text[4:6], 16))
@@ -957,8 +959,7 @@ def _six_ink_plate(png: bytes, *, dark: bool) -> bytes:
 
 def to_glass(png: bytes, w: int, h: int, inks: int, *, cover: bool) -> bytes:
     """A picture as the renderer takes it: w x h pixels, one byte of luma a
-    pixel for a paper glass (already cut to its inks, with the rest handed on
-    to the neighbours, so a photo keeps its shades as grain), or RGB565 with
+    pixel for paper (preserve L8 until compositing on grayscale panels), or RGB565 with
     the low byte first for a lit one. `cover` fills the place and crops what
     hangs over; otherwise the picture is taken to be the right shape."""
     from PIL import Image, ImageOps
@@ -973,8 +974,12 @@ def to_glass(png: bytes, w: int, h: int, inks: int, *, cover: bool) -> bytes:
     img = img.convert("RGB")
     if img.size != (w, h):
         img = ImageOps.fit(img, (w, h), Image.Resampling.LANCZOS) if cover else img.resize((w, h))
-    if inks in PAPER_INKS:
-        # Two, four, or the sixteen even greys of a panel that prints them.
+    if inks in (4, 16):
+        # LVGL lv_color_luminance floors (77R + 151G + 28B) / 256.
+        # Pillow rounds, so subtract just under half a unit.
+        return bytes(img.convert("L", (77 / 256, 151 / 256, 28 / 256, -0.499)).tobytes())
+    if inks == 2:
+        # Keep the existing photo treatment for monochrome paper.
         levels = [round(255 * i / (inks - 1)) for i in range(inks)]
         palette = Image.new("P", (1, 1))
         flat_palette: list[int] = []
@@ -1151,9 +1156,9 @@ def picture_bytes(
             raw = None
         if not raw:
             return None
-        # Paper is white under everything, whatever a lit page's colour is.
-        over = "#FFFFFF" if inks in PAPER_INKS else of.get("over")
-        tint = "#000000" if inks in PAPER_INKS and of.get("tint") else of.get("tint")
+        # Low-depth paper keeps its high-contrast logo treatment.
+        over = "#FFFFFF" if inks in (2, 4) else of.get("over")
+        tint = "#000000" if inks in (2, 4) and of.get("tint") else of.get("tint")
         fitted = placed(raw, w, h, over=over, tint=tint)
         if jpeg and inks not in PAPER_INKS:
             return to_jpeg(fitted, w, h, cover=False, photo=True)

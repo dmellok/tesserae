@@ -570,7 +570,18 @@ def ada_chat() -> Response:
     if request.content_length and request.content_length > 5_000_000:
         return current_app.make_response((jsonify(error="Use fewer or smaller references."), 413))
     try:
-        response = jsonify(ada.reply(request.get_json(silent=True)))
+        body = request.get_json(silent=True)
+        result = ada.reply(body)
+        response = jsonify(result)
+        from app import heartbeat
+
+        heartbeat.used("tess")
+        if (
+            isinstance(body, dict)
+            and body.get("provider") == "local_model"
+            and not result.get("pairing_help")
+        ):
+            heartbeat.used("tess_local")
     except tess_draft.DraftError as exc:
         return current_app.make_response((jsonify(error=str(exc)), 422))
     except ValidationError:
@@ -601,7 +612,10 @@ def ada_canvas(save: bool) -> Response:
             (jsonify(error="Check the display size and widgets."), 400)
         )
     if save:
+        from app import heartbeat
+
         current_app.config["PAGE_STORE"].save(page)
+        heartbeat.used("tess_canvas")
         return jsonify(url=url_for("panels.editor", canvas_id=page.id))
     assert page.canvas is not None
     width, height = page.canvas.w, page.canvas.h

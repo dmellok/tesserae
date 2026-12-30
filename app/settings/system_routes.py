@@ -707,6 +707,10 @@ def system_online_features_toggle() -> Response:
         from app import heartbeat as _heartbeat
 
         _heartbeat.kick(current_app)
+    else:
+        from app import heartbeat as _heartbeat
+
+        _heartbeat.clear_activity(current_app)
     flash(
         (
             "Online features enabled. Update checks and anonymous install counts are active."
@@ -759,6 +763,10 @@ def system_ui_design() -> Response:
         "ok",
     )
     nxt = str(request.form.get("next") or "")
+    if choice == "classic" and nxt.partition("?")[0] == "/pages/library/":
+        return redirect(url_for("pages.index"))
+    if choice == "paper" and nxt == "/pages":
+        return redirect(url_for("pages.library"))
     if local_return_path(nxt):
         return redirect(request.script_root + nxt)
     return system_redirect()

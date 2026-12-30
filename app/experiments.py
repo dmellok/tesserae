@@ -96,7 +96,7 @@ CATALOG: tuple[dict[str, str], ...] = (
     },
     {
         "name": "native_screens",
-        "label": "Native screens",
+        "label": "Control panels (Native screens)",
         "description": (
             "Let a touch screen draw its own page instead of showing a rendered "
             "dashboard, so a tap answers at once. Needs firmware with the native "

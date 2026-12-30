@@ -3314,3 +3314,40 @@ tesserae-map [data-pairs] :is(input, select) {
 tesserae-map [role="alert"]:empty {
   display: none;
 }
+
+.wizard-progress-short {
+  display: none;
+}
+.wizard-dialog .wizard-choice,
+.wizard-choice .wizard-choice-body > * {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  height: auto;
+}
+.wizard-page-actions,
+.wizard-pages li,
+.wizard-nav {
+  flex-wrap: wrap;
+}
+@media (max-width: 540px) {
+  .wizard-steps .wizard-step:not(.is-current),
+  .wizard-steps .wizard-step-dot,
+  #timed-wizard .wizard-stepper {
+    display: none;
+  }
+  .wizard-progress-short {
+    display: inline;
+  }
+  .wizard .wizard-nav {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .wizard-nav :is(button, a, form) {
+    width: 100%;
+    white-space: normal;
+    box-sizing: border-box;
+  }
+  .wizard .wizard-ways {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

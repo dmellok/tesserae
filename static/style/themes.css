@@ -785,3 +785,18 @@ input.ts-range:disabled::-moz-range-thumb {
 .theme-preview-pill--a6 {
   background: var(--accent-6);
 }
+
+.theme-mobile-duplicate {
+  display: none;
+}
+@media (max-width: 900px) {
+  .theme-mobile-duplicate {
+    display: block;
+    margin-bottom: 12px;
+  }
+  .themes-strip-tb .dx-devtb-select {
+    width: 100%;
+    flex-basis: 100%;
+    max-width: none;
+  }
+}

@@ -8,7 +8,7 @@
   <header class="cx-heading">
     <div><h1>Control panels</h1><p>Design touch controls and schedule when they appear.</p></div>
     {% if eligible %}
-    <details class="cp-create"{% if not groups %} open{% endif %}>
+    <details class="cp-create"{% if not groups or request.args.get("create") %} open{% endif %}>
       <summary class="cx-btn cx-primary"><i class="ph ph-plus" aria-hidden="true"></i>New control panel</summary>
       <form class="cx-sheet cp-form" method="post" action="{{ url_for('pages.create') }}">
         <input type="hidden" name="layout_kind" value="native">
@@ -17,8 +17,9 @@
         <label>Panel name<input name="name" required pattern=".*\S.*" maxlength="{{ name_limit }}" placeholder="Living room controls"></label>
         <label>Display<select name="native_device" required>
           {% if eligible|length > 1 %}<option value="">Choose a display</option>{% endif %}
-          {% for d in eligible %}<option value="{{ d.id }}"{% if d.id == selected %} selected{% endif %}>{{ d.display_name }}</option>{% endfor %}
+          {% for d in eligible %}<option value="{{ d.id }}"{% if d.id == selected %} selected{% endif %}>{{ d.display_name }} · {{ support[d.id] }}</option>{% endfor %}
         </select></label>
+        <small>Drafts work on the server. To run a panel, the display needs <a href="{{ url_for('auth.firmware_index') }}">compatible firmware</a>.</small>
         <button class="cx-btn cx-primary" type="submit">Create and edit</button>
       </form>
     </details>
@@ -46,7 +47,7 @@
       </a>
       <div class="cx-name"><h2><a href="{{ edit }}">{{ cp.name }}</a></h2><small>{{ cp.w }} × {{ cp.h }}</small></div>
       <div class="cx-state"><span class="cx-pill{% if cp.enabled %} is-ok{% endif %}">{{ 'Active' if cp.enabled else 'Inactive' }}</span>
-        <small>{{ cp.pages }} page{{ 's' if cp.pages != 1 }}</small>
+        <small>{{ support[g.key] }}</small><small>{{ cp.pages }} page{{ 's' if cp.pages != 1 }}</small>
       </div>
       <div class="cx-field cx-frame"><span>Display</span><div><a href="{{ manage }}">{{ g.name }}</a>{% if cp.shared %}<small>Shared panel</small>{% endif %}</div></div>
       <div class="cx-field cx-next"><span>Schedule</span><div>
@@ -56,7 +57,7 @@
       </div></div>
       <div class="cx-actions">
         <a class="cx-btn" href="{{ edit }}"><i class="ph ph-pencil-simple" aria-hidden="true"></i>Edit</a>
-        <button type="submit" form="switch-{{ key }}" class="cx-btn" title="{{ 'Return ' ~ g.name ~ ' to dashboards' if cp.enabled else 'Show on ' ~ g.name }} at the next check-in">{{ 'Deactivate' if cp.enabled else 'Activate' }}</button>
+        <button type="submit" form="switch-{{ key }}" class="cx-btn" title="{{ 'Return to dashboards' if cp.enabled else 'Request activation on ' ~ g.name ~ ' · ' ~ support[g.key] }}">{{ 'Deactivate' if cp.enabled else 'Activate' }}</button>
         <button type="button" class="cx-btn cx-icon" data-quick-toggle aria-controls="quick-{{ key }}" aria-expanded="false" aria-label="Settings for {{ cp.name }}" title="Panel settings"><i class="ph ph-sliders-horizontal" aria-hidden="true"></i></button>
       </div>
       <form hidden id="switch-{{ key }}" method="post" action="{{ url_for('native_admin.panel_stop', device_id=g.key) if cp.enabled else url_for('native_admin.panel_show', device_id=g.key, panel_id=cp.id) }}">

@@ -3827,7 +3827,16 @@ def build_view(
                 step.current = step.next = step.queued = step.on_screen = False
                 step.pill = None
         cycle = _TIME_CYCLE.get()
-    count = sum(len(v.lineups) for v in views) + len(orphans)
+    targets: dict[str, list[str]] = {}
+    for view in views:
+        for row in view.lineups:
+            targets.setdefault(row.id, []).append(view.name)
+    for view in views:
+        for row in view.lineups:
+            names = targets[row.id]
+            if len(names) > 1:
+                row.warnings.append("Shared lineup. Changes apply to " + ", ".join(names) + ".")
+    count = len(set(targets).union(row.id for row in orphans))
     return LineupsView(
         now=NowView(
             epoch=clk.epoch,

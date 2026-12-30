@@ -28,14 +28,15 @@
     <p class="lede">Group dashboards by display, adjust refresh times or manage several at once.</p>
   </div>
   <div class="page-head-cta dx-dash-head-actions">
+    {% if native_devices %}<a class="dx-btn" href="{{ url_for('native_admin.library',create=1) }}">New control panel</a>{% endif %}
     {% if _paper %}<a class="dx-btn" href="{{ url_for('pages.library') }}"><i class="ph ph-squares-four" aria-hidden="true"></i>Library</a>{% endif %}
     <a class="dx-btn" href="{{ url_for('send.index') }}">
       <i class="ph ph-paper-plane-tilt" aria-hidden="true"></i><span>Send now</span>
     </a>
-    <a class="dx-btn" href="{{ url_for('bundles.import_form') }}" title="Bring in dashboards and lineups exported from another Tesserae">
+    <a class="dx-btn" href="{{ url_for('bundles.import_form', return_to='archive' if archived_tab else 'manage') }}" title="Bring in dashboards and lineups exported from another Tesserae">
       <i class="ph ph-upload-simple" aria-hidden="true"></i><span>Import</span>
     </a>
-    <a class="dx-btn" href="{{ url_for('bundles.starters_list') }}" title="Ready-made dashboards that come with Tesserae. You see what one adds before anything changes">
+    <a class="dx-btn" href="{{ url_for('bundles.starters_list', return_to='archive' if archived_tab else 'manage') }}" title="Ready-made dashboards that come with Tesserae. You see what one adds before anything changes">
       <i class="ph ph-shapes" aria-hidden="true"></i><span>Starter dashboards</span>
     </a>
     {% if pages %}
@@ -43,8 +44,8 @@
       <i class="ph ph-download-simple" aria-hidden="true"></i><span>Export all</span>
     </a>
     {% endif %}
-    {% if archived_tab %}
-    <a class="dx-btn is-primary" href="{{ url_for('pages.index', create=1) }}">
+    {% if archived_tab or _paper %}
+    <a class="dx-btn is-primary" href="{{ url_for(primary.home,create=1,return_to=('archive' if archived_tab else 'manage') if _paper else none) }}">
       <i class="ph ph-plus" aria-hidden="true"></i><span>New dashboard</span>
     </a>
     {% else %}
@@ -58,32 +59,19 @@
 
 {# NEW DASHBOARD: the create form, revealed by the head button (open on its
    own while there is nothing to list yet, or with ?create=1). #}
-{% if not archived_tab %}
+{% if not archived_tab and not _paper %}
 <div class="dx-devadd dx-dash-create card" id="dash-create" data-create-panel{% if not _show_create %} hidden{% endif %}>
   <form method="post" action="{{ url_for('pages.create') }}" class="dx-pair-row dx-dashboard-create">
     <div class="dx-pair-input">
       <input type="text" name="name" class="dx-input" placeholder="e.g. Home dashboard"
              autocomplete="off" aria-label="New dashboard name" data-new-dashboard-input>
     </div>
-    {% if composer_enabled or native_devices %}
-    {# Grid = preset-cell layout (default); Freeform = the composer canvas;
-       Control panel = a screen that draws its own page (native screens). #}
+    {% if composer_enabled %}
+    {# Grid = preset-cell layout (default); Freeform = the composer canvas. #}
     <div class="dx-pair-input dx-dash-create-kind">
       <select name="layout_kind" class="dx-input" aria-label="Layout" data-layout-kind>
         <option value="grid">Grid layout</option>
         {% if composer_enabled %}<option value="canvas"{% if request.args.get('layout_kind') == 'canvas' %} selected{% endif %}>Freeform canvas</option>{% endif %}
-        {% if native_devices %}<option value="native"{% if request.args.get('layout_kind') == 'native' %} selected{% endif %}>Control panel</option>{% endif %}
-      </select>
-    </div>
-    {% endif %}
-    {% if native_devices %}
-    {# A control panel is made for one screen: which one. Shown with that choice. #}
-    <div class="dx-pair-input dx-dash-create-kind" data-native-device hidden>
-      <select name="native_device" class="dx-input" aria-label="Which screen is the control panel for?"
-              title="The screen this control panel is for">
-        {% for d in native_devices %}
-        <option value="{{ d.id }}">{{ d.name }}</option>
-        {% endfor %}
       </select>
     </div>
     {% endif %}
@@ -106,10 +94,9 @@
       </button>
     </div>
   </form>
-  {% if composer_enabled or native_devices %}<p class="dx-dash-create-help" data-layout-kind-help aria-live="polite"
+  {% if composer_enabled %}<p class="dx-dash-create-help" data-layout-kind-help aria-live="polite"
      data-help-grid="Grid: split the panel into cells from a preset and give each cell one widget."
-     data-help-canvas="Freeform: drag widgets, text and shapes anywhere on the panel and size them by hand."
-     data-help-native="Control panel: a touch screen draws its own page and answers a tap at once. It is made for one screen, which can have as many as you like. Experimental."></p>{% endif %}
+     data-help-canvas="Freeform: drag widgets, text and shapes anywhere on the panel and size them by hand."></p>{% endif %}
 </div>
 {% endif %}
 
@@ -176,7 +163,7 @@
   <div class="dx-empty">
     <div class="dx-empty-icon"><i class="ph ph-cube" aria-hidden="true"></i></div>
     <p class="dx-empty-title">No dashboards yet</p>
-    <p class="dx-empty-help">Type a name above and Tesserae will create an empty dashboard for you to lay out, or pick a ready-made one from the <a href="{{ url_for('bundles.starters_list') }}">starter dashboards</a>.</p>
+    <p class="dx-empty-help">Type a name above and Tesserae will create an empty dashboard for you to lay out, or pick a ready-made one from the <a href="{{ url_for('bundles.starters_list', return_to='archive' if archived_tab else 'manage') }}">starter dashboards</a>.</p>
   </div>
   {% else %}
   <div class="dx-dashtable-head">
@@ -213,7 +200,7 @@
       <span class="dx-dashgroup-name">{{ g.name }}</span>
       <span class="dx-dashgroup-meta">
         {%- if g.device and g.size %}<span>{{ g.size }}</span>{% endif -%}
-        {%- if g.device and g.showing %}<span class="dx-dashgroup-showing" title="Showing {{ g.showing }}">showing {{ g.showing }}</span>{% endif -%}
+        {%- if g.device and g.showing %}<span class="dx-dashgroup-showing" title="{{ g.verb|capitalize }} {{ g.showing }}">{{ g.verb }} {{ g.showing }}</span>{% endif -%}
         <span data-lf-group-count data-lf-noun="dashboard">{{ g.pages|length }} dashboard{{ '' if g.pages|length == 1 else 's' }}</span>
       </span>
       {% if g.device %}
@@ -406,7 +393,7 @@
         <i class="ph ph-{{ page.icon or 'cube' }}"></i>
       </span>
       <i class="ph ph-layout dx-dash-kind is-dashboard" title="Dashboard: drawn by Tesserae and sent to the screen as a picture" aria-label="Dashboard"></i>
-      <a class="dx-dash-name" href="{{ url_for('pages.edit', page_id=page.id) }}" title="{{ page.name }}">{{ page.name }}</a>
+      <a class="dx-dash-name" href="{{ url_for('pages.edit', page_id=page.id, return_to=('archive' if archived_tab else 'manage') if _paper else none) }}" title="{{ page.name }}">{{ page.name }}</a>
       {% if g.flat %}
       <span class="dx-dash-chips">
         {% for _n in _names %}<span class="tg tg--sm">{{ _n }}</span>{% else %}<span class="tg tg--sm">Unbound</span>{% endfor %}
@@ -425,7 +412,8 @@
       <span class="dx-dc dx-dc-pushed dx-dash-mono dx-dash-muted">{{ page_last_pushed_rel.get(page.id, 'never') }}</span>
       <span class="dx-dc dx-dc-state">
         {% if _state == 'archived' %}<span class="tg tg--sm" title="Archived: not offered in pickers and not refreshed in the background"><i class="ph ph-archive" aria-hidden="true"></i>Archived</span>
-        {% elif _state == 'live' %}<span class="dx-dash-state is-live" title="Showing on {{ _live|join(', ') }}"><span class="dx-dot" aria-hidden="true"></span><span class="dx-dash-ellip">On the panel</span></span>
+        {% elif _state != 'live' and page_queued.get(page.id) and (g.flat or g.key in page_queued[page.id]) %}<span class="dx-dash-state"><i class="ph ph-clock" aria-hidden="true"></i> Queued</span>
+        {% elif _state == 'live' %}<span class="dx-dash-state is-live" title="Latest frame for {{ _live|join(', ') }}"><span class="dx-dot" aria-hidden="true"></span><span class="dx-dash-ellip">{{ g.verb|capitalize if g.device else "Latest frame" }}</span></span>
         {% elif _state == 'lineup' %}<span class="dx-dash-state dx-dash-ellip" title="In lineup{{ '' if _lineups|length == 1 else 's' }}: {{ _lineups|join(', ') }}">in {{ _lineups[0] }}{% if _lineups|length > 1 %} +{{ _lineups|length - 1 }}{% endif %}</span>
         {% elif _state == 'nopanel' %}<span class="tg tg--sm">No panel</span>
         {% else %}<span class="dx-dash-muted">idle</span>{% endif %}
@@ -463,7 +451,7 @@
           <span class="dx-qtile-label">On the panel</span>
           {% if _live %}
           <span class="dx-qtile-value" title="{{ _live|join(', ') }}">{{ _live[0] }}{% if _live|length > 1 %} +{{ _live|length - 1 }}{% endif %}</span>
-          <span class="dx-qtile-sub">showing now</span>
+          <span class="dx-qtile-sub">latest delivered frame</span>
           {% elif _names %}
           <span class="dx-qtile-value is-muted">Not showing</span>
           <span class="dx-qtile-sub" title="{{ _names|join(', ') }}">linked to {{ _names|join(', ') }}</span>
@@ -617,7 +605,7 @@
             <i class="ph ph-trash" aria-hidden="true"></i>
           </button>
         </form>
-        <a class="dx-btn-primary-sm dx-devquick-open" href="{{ url_for('pages.edit', page_id=page.id) }}">
+        <a class="dx-btn-primary-sm dx-devquick-open" href="{{ url_for('pages.edit', page_id=page.id, return_to=('archive' if archived_tab else 'manage') if _paper else none) }}">
           <i class="ph ph-pencil-simple" aria-hidden="true"></i><span>Open in editor</span>
         </a>
       </div>
@@ -697,7 +685,7 @@
   /* Multi-select: per-row checkbox + floating bulk action bar. */
   .dx-dash-select, .dx-dash-selall { width: 16px; height: 16px; margin: 0; cursor: pointer; accent-color: var(--t-accent); }
   #dx-bulk-bar {
-    position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%);
+    position: fixed; left: 50%; bottom: calc(12px + var(--dx-save-bar-offset, 0px)); width: max-content; transform: translateX(-50%);
     z-index: 500; display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap;
     box-sizing: border-box; max-width: calc(100vw - 24px);
     padding: 10px 14px; border: 1px solid var(--t-border); border-radius: 12px;
@@ -734,25 +722,8 @@
     const input = document.querySelector('[data-new-dashboard-input]');
     const btn = document.querySelector('[data-new-dashboard-btn]');
     if (!input || !btn) return;
-    // A control panel takes a screen as well as a name (a name is not needed:
-    // without one it is "Control panel"). The size picker makes way for the
-    // screen picker, and the button says what it does.
-    const kind = document.querySelector('[data-layout-kind]');
-    const screen = document.querySelector('[data-native-device]');
-    const label = btn.querySelector('span');
-    const words = label ? label.textContent : '';
-    const placeholder = input.placeholder;
-    const sync = () => {
-      const native = !!(kind && kind.value === 'native');
-      btn.disabled = !native && !input.value.trim();
-      input.placeholder = native ? 'e.g. Living room controls' : placeholder;
-      if (screen) screen.hidden = !native;
-      const size = document.querySelector('.dx-dash-create-size');
-      if (size) size.hidden = native;
-      if (label) label.textContent = native ? 'Create control panel' : words;
-    };
+    const sync = () => { btn.disabled = !input.value.trim(); };
     input.addEventListener('input', sync);
-    if (kind) kind.addEventListener('change', sync);
     sync();
   })();
 

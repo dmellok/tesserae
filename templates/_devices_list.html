@@ -17,6 +17,7 @@
 {% set _transports = [] %}
 {% for s in _devices %}{% if s.transport_badge not in _transports %}{% set _ = _transports.append(s.transport_badge) %}{% endif %}{% endfor %}
 
+{% if _paper %}<p class="dx-crumb"><a href="{{ url_for('auth.displays') }}">Back to Displays</a></p>{% endif %}
 <div class="dx-devices-area" data-lf="devices">
 
   {# TOOLBAR #}
@@ -197,7 +198,7 @@
   <details class="card dx-devexport">
     <summary><i class="ph ph-arrows-left-right" aria-hidden="true"></i> Move displays to another server</summary>
     <form method="get" action="{{ url_for('bundles.export') }}" class="form">
-      <p class="field-help">Export writes each ticked display's panel, orientation, quiet hours, buttons and other settings to a file. <a href="{{ url_for('bundles.import_form') }}">Import</a> it on another Tesserae to add the display there, or to update one with the same id.</p>
+      <p class="field-help">Export writes each ticked display's panel, orientation, quiet hours, buttons and other settings to a file. <a href="{{ url_for('bundles.import_form',return_to='devices') }}">Import</a> it on another Tesserae to add the display there, or to update one with the same id.</p>
       <fieldset data-export-picks>
         <legend>Displays</legend>
         {% if _devices|length > 1 %}
@@ -214,7 +215,7 @@
       <p class="field-help"><i class="ph ph-warning" aria-hidden="true"></i> With access tokens in it, the file works like a password for these displays: anyone who has it can read their dashboards from a server that holds them. Tick this only to move a display between your own servers, where it lets the display switch by changing just the address it connects to. Keep the file private and delete it afterwards.</p>
       <div class="actions">
         <button type="submit" class="dx-btn"><i class="ph ph-download-simple" aria-hidden="true"></i><span>Export displays</span></button>
-        <a class="dx-btn" href="{{ url_for('bundles.import_form') }}"><i class="ph ph-upload-simple" aria-hidden="true"></i><span>Import</span></a>
+        <a class="dx-btn" href="{{ url_for('bundles.import_form',return_to='devices') }}"><i class="ph ph-upload-simple" aria-hidden="true"></i><span>Import</span></a>
       </div>
     </form>
   </details>

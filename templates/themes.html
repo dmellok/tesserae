@@ -37,25 +37,19 @@
   </div>
 </header>
 
-<div class="themes-layout" data-mobile-tab="edit">
-
-  {# ----- Mobile-only tab bar ---------------------------------------- #}
-  {# Below 900px the 3-column layout doesn't work, the strip, builder,
-     and preview each want a full viewport's worth of room. The tab bar
-     surfaces the three views one at a time; default is 'edit' because
-     it's the highest-friction surface to reach by scroll. Hidden
-     completely at desktop widths by CSS. #}
+{% set tab = 'themes' if request.endpoint == 'themes.index' else ('preview' if is_bundled else 'edit') %}
+<div class="themes-layout" data-mobile-tab="{{ tab }}">
   <nav class="themes-mobile-tabs" role="tablist" aria-label="Theme builder views">
     <button type="button" data-mobile-tab-btn="themes" role="tab"
-            aria-selected="false">
+            aria-selected="{{ 'true' if tab == 'themes' else 'false' }}">
       <i class="ph ph-swatches" aria-hidden="true"></i><span>Themes</span>
     </button>
     <button type="button" data-mobile-tab-btn="edit" role="tab"
-            aria-selected="true">
-      <i class="ph ph-paint-brush" aria-hidden="true"></i><span>Edit</span>
+            aria-selected="{{ 'true' if tab == 'edit' else 'false' }}">
+      <i class="ph ph-paint-brush" aria-hidden="true"></i><span>{{ 'Details' if is_bundled else 'Edit' }}</span>
     </button>
     <button type="button" data-mobile-tab-btn="preview" role="tab"
-            aria-selected="false">
+            aria-selected="{{ 'true' if tab == 'preview' else 'false' }}">
       <i class="ph ph-eye" aria-hidden="true"></i><span>Preview</span>
     </button>
   </nav>
@@ -307,6 +301,11 @@
 
   {# ----- Sticky live preview ---------------------------------------- #}
   <aside class="themes-preview" data-theme-preview>
+    {% if is_bundled %}
+    <form class="theme-mobile-duplicate" method="post" action="{{ url_for('themes.duplicate', theme_id=theme.id) }}">
+      <button class="dx-btn-primary" type="submit">Duplicate to edit</button>
+    </form>
+    {% endif %}
     <div class="theme-preview-pane" data-theme-preview-pane
          data-theme="{{ selected_id or 'light' }}">
       <header class="theme-preview-pane-head">

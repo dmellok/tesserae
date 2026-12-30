@@ -279,6 +279,29 @@ def test_build_payload_kinds_objects_carry_firmware_and_panel_facts(
         "native_on": False,
         "native": False,
         "native_custom": False,
+        "native_face": False,
+        **dict.fromkeys(
+            [
+                "tess",
+                "tess_tools",
+                "tess_local",
+                "tess_canvas",
+                "agent_page",
+                "grid_editor",
+                "canvas_editor",
+                "native_editor",
+                "lineup_editor",
+                "dashboard_library",
+                "control_panels",
+                "native_face_saved",
+                "query_preview",
+                "lineup_priority",
+                "lineup_hold",
+                "smart_sync",
+                "canvas",
+            ],
+            False,
+        ),
     }
     assert p["lineups"] == "0"
     assert p["ota"] == {"offered": "0", "applied": "0", "failed": "0"}
@@ -395,3 +418,60 @@ def test_kick_sends_when_due_and_is_noop_when_not(
     assert heartbeat.maybe_send(app) is True  # type: ignore[arg-type]
     assert heartbeat.is_due(app) is False  # type: ignore[arg-type]  # next_due persisted
     assert len(sent) == 1 and sent[0]["channel"] in ("stable", "main", "edge")
+
+
+def test_actions_are_opt_in_allowlisted_and_survive_a_retry(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    from flask import Flask
+
+    app = Flask(__name__)
+    settings = {"online_features": False}
+    app.config.update(
+        DATA_ROOT=tmp_path,
+        SETTINGS_STORE=SimpleNamespace(get_section=lambda name: settings if name == "app" else {}),
+    )
+    with app.app_context():
+        heartbeat.used("tess")
+        assert not heartbeat._pending(app)
+        settings["online_features"] = True
+        heartbeat.used("tess", "tess", "private data")
+        assert heartbeat._pending(app) == {"tess"}
+        sent = []
+
+        def send(payload: Any) -> bool:
+            sent.append(payload)
+            if len(sent) == 1:
+                return False
+            heartbeat.used("query_preview")
+            return True
+
+        monkeypatch.setattr(online, "send_heartbeat", send)
+        assert not heartbeat.maybe_send(app, now=1)
+        assert heartbeat._pending(app) == {"tess"}
+        assert heartbeat.maybe_send(app, now=10000)
+        assert heartbeat._pending(app) == {"query_preview"}
+        assert all(s["features"]["tess"] and "private data" not in json.dumps(s) for s in sent)
+        heartbeat.clear_activity(app)
+        assert not heartbeat._pending(app)
+
+
+def test_configured_features_are_only_booleans(tmp_path: Path) -> None:
+    app, _ = _app(tmp_path, install="")
+    deck = SimpleNamespace(
+        enabled=True,
+        advance="both",
+        advance_priority=2,
+        advance_smart_sync=True,
+        advance_min_hold_minutes=5,
+        advance_mode="scheduled",
+    )
+    app.config["DECK_STORE"] = SimpleNamespace(all=lambda: [deck])
+    app.config["PAGE_STORE"] = SimpleNamespace(
+        list_active=lambda: [SimpleNamespace(layout_kind="canvas")]
+    )
+    assert heartbeat._configured_features(app) == dict.fromkeys(
+        ["lineup_priority", "lineup_hold", "smart_sync", "canvas"], True
+    )  # type: ignore[arg-type]
+    deck.enabled = False
+    assert not heartbeat._configured_features(app)["lineup_priority"]  # type: ignore[arg-type]

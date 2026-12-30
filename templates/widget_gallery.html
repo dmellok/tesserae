@@ -517,6 +517,16 @@ Not linked from the main nav, visit /_test/widgets directly. #}
       color: var(--fgSoft);
     }
     .widget-size a.open-link:hover { color: var(--accent); }
+    @media (max-width: 800px) {
+      .shell { grid-template-columns: minmax(0, 1fr); }
+      .shell .toc { position: static; height: auto; max-height: 40vh; overflow: auto; }
+      .toc summary { padding: 10px; cursor: pointer; }
+      .toc .toc-list { display: block; overflow: visible; }
+      .main, .main-head, .gallery-controls { min-width: 0; max-width: 100%; flex-wrap: wrap; }
+      .widget-head, .widget-controls, .size-key { flex-wrap: wrap; overflow-wrap: anywhere; }
+      .widget-sizes { overflow: auto; }
+    }
+    @media (min-width: 801px) { .toc summary { display: none; } }
   </style>
 </head>
 <body>
@@ -524,6 +534,13 @@ Not linked from the main nav, visit /_test/widgets directly. #}
 
   {# ---- Left rail: per-widget checkboxes drive lazy load ---- #}
   <nav class="toc" aria-label="Widget selector">
+    <details open><summary>Select widgets</summary>
+    <script>
+      const galleryMenu = document.currentScript.parentElement;
+      const narrowGallery = matchMedia("(max-width: 800px)");
+      galleryMenu.open = !narrowGallery.matches;
+      narrowGallery.addEventListener("change", () => { galleryMenu.open = !narrowGallery.matches; });
+    </script>
     <h1>
       Widgets
       <span class="toc-count" title="Total widgets">{{ widgets | length }}</span>
@@ -546,6 +563,7 @@ Not linked from the main nav, visit /_test/widgets directly. #}
       </li>
       {% endfor %}
     </ul>
+    </details>
   </nav>
 
   {# ---- Main column ---- #}

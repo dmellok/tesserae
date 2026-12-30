@@ -236,7 +236,11 @@
       r.disabled = fileLike && r.value !== "image";
     });
     autoTag.hidden = !k || (!!state.override && !fileLike);
-    hint.textContent = src ? FILLED_HINT : EMPTY_HINT;
+    hint.textContent = fileLike
+      ? "Image selected. Remove it to choose another file."
+      : src
+        ? FILLED_HINT
+        : EMPTY_HINT;
 
     emptyBlock.hidden = !!src || state.typing;
     valueWrap.hidden = !showEditor;

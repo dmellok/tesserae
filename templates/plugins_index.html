@@ -133,7 +133,7 @@
   <ul class="dx-discovered-list">
     {% for plugin in items %}
     <li class="dx-inset-row dx-widget-row" data-lf-item
-        data-lf-text="{{ (plugin.name ~ ' ' ~ plugin.id ~ ' ' ~ (plugin.manifest.description or ''))|lower }}"
+        data-lf-text="{{ (primary.admin_labels.get(plugin.id, '') ~ ' ' ~ plugin.name ~ ' ' ~ plugin.id ~ ' ' ~ (plugin.manifest.description or ''))|lower }}"
         data-lf-kind="{{ plugin.kind }}" data-lf-admin="{{ 'yes' if plugin.has_admin else 'no' }}"
         data-lf-source="{{ plugin_sources.get(plugin.id, 'bundled') if plugin_sources is defined else 'bundled' }}"
         data-sort-name="{{ plugin.name }}" data-sort-id="{{ plugin.id }}">
@@ -142,7 +142,7 @@
       </span>
       <div class="dx-widget-text">
         <div class="dx-widget-head">
-          <span class="dx-widget-name">{{ plugin.name }}</span>
+          <span class="dx-widget-name">{{ primary.admin_labels.get(plugin.id, plugin.name) }}</span>
           <code class="dx-widget-id">{{ plugin.id }} · v{{ plugin.manifest.version }}</code>
           {% if plugin.native_faces %}<span class="dx-pill">Native face</span>{% endif %}
           {% if plugin.has_admin %}<span class="dx-pill is-ok"><i class="ph ph-gear-six" aria-hidden="true"></i> admin page</span>{% endif %}
@@ -193,7 +193,7 @@
   <ul class="dx-discovered-list">
     {% for plugin in disabled_plugins %}
     <li class="dx-inset-row dx-widget-row is-disabled" data-lf-item
-        data-lf-text="{{ (plugin.name ~ ' ' ~ plugin.id ~ ' ' ~ (plugin.manifest.description or ''))|lower }}"
+        data-lf-text="{{ (primary.admin_labels.get(plugin.id, '') ~ ' ' ~ plugin.name ~ ' ' ~ plugin.id ~ ' ' ~ (plugin.manifest.description or ''))|lower }}"
         data-lf-kind="{{ plugin.kind }}" data-lf-admin="no"
         data-lf-source="{{ plugin_sources.get(plugin.id, 'bundled') }}"
         data-sort-name="{{ plugin.name }}" data-sort-id="{{ plugin.id }}">
@@ -202,7 +202,7 @@
       </span>
       <div class="dx-widget-text">
         <div class="dx-widget-head">
-          <span class="dx-widget-name">{{ plugin.name }}</span>
+          <span class="dx-widget-name">{{ primary.admin_labels.get(plugin.id, plugin.name) }}</span>
           <code class="dx-widget-id">{{ plugin.id }} · v{{ plugin.manifest.version }}</code>
           {% if plugin.native_faces %}<span class="dx-pill">Native face</span>{% endif %}
           <span class="dx-pill">{{ plugin.kind|capitalize }}</span>

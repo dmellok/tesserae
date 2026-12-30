@@ -10,10 +10,10 @@
   <input type="hidden" name="next" value="{{ request.full_path if request.query_string else request.path }}">
   <button type="submit" class="ui-switch ui-switch--{{ variant }}" role="switch"
           aria-checked="{{ 'true' if _on else 'false' }}"
-          title="{{ 'Go back to the classic design' if _on else 'Back to the Paper design.' }}">
+          title="{{ 'Go back to the classic design for everyone' if _on else 'Back to the Paper design for everyone.' }}">
     {% if variant == 'nav' %}
     {% if _on %}<i class="ph ph-layout" aria-hidden="true"></i>{% endif %}
-    <span class="ui-switch-label">Paper design</span>
+    <span class="ui-switch-label">Paper for everyone</span>
     <span class="ui-switch-track" aria-hidden="true"></span>
     {% elif _on %}
     <span class="ui-switch-track" aria-hidden="true"></span><span>New design</span>

@@ -307,7 +307,13 @@ def step(step: str) -> Response | str:
         ctx.update(agent_page.connect_context(back_to=request.path, keep={"connect": "1"}))
         ctx["agent_state"] = agent_page.poll_state()
     elif step == "dashboard":
-        ctx["pages"] = [{"id": p.id, "name": p.name} for p in _pages().list()]
+        registered = {d.id for d in _devices().all() if d.kind_of is not None}
+        ctx["has_devices"] = bool(registered)
+        ctx["pages"] = [
+            {"id": p.id, "name": p.name, "linked": bool(registered.intersection(p.device_ids))}
+            for p in _pages().list()
+            if not p.archived
+        ]
         # The second way to a first dashboard: ask an AI agent for it. The
         # step then carries the Agent page's own connect steps, and reloads
         # itself when the agent connects or makes a dashboard.
@@ -450,7 +456,12 @@ def create_starter() -> Response:
     bound to the first registered device so it sizes to that panel."""
     page = _build_starter_page(_pages(), _settings(), _devices())
     _pages().save(page)
-    flash("Starter dashboard created, push it to see it on your panel.", "ok")
+    flash(
+        "Starter dashboard created."
+        if page.device_ids
+        else "Starter dashboard ready on a test display.",
+        "ok",
+    )
     return redirect(url_for("onboarding.step", step="dashboard"))
 
 

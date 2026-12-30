@@ -1352,10 +1352,11 @@ def create_app(
         refresh_pages=_refresh_data_change_pages,
     )
     app.config["DATA_CHANGE_COORDINATOR"] = data_change_coordinator
+    from app import heartbeat
+
+    app.after_request(heartbeat.record_view)
     if not testing and not is_watcher:
         scheduler.start()
-        from app import heartbeat
-
         heartbeat.start(app)
 
     plugin_loader.register_routes(app, plugins, gate=False)

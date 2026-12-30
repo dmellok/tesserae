@@ -201,6 +201,32 @@ class _Lint:
             said = "" if field == "icon" else f"{field}: "
             self.warn(where, f'{said}unknown icon "{name}"{_near(name, self.icons)}')
 
+    def colour(self, where: str, key: str, colour: Any) -> None:
+        if not isinstance(colour, str):
+            return
+        if colour.startswith("#") and not re.fullmatch(
+            r"#[a-fA-F0-9]{3}(?:[a-fA-F0-9]{3})?", colour
+        ):
+            self.warn(where, f'invalid {key} "{colour}", expected #RGB or #RRGGBB')
+        if colour.startswith("@") and not colour.startswith("@$"):
+            self.value(where, key, colour[1:])
+
+    def paint(self, where: str, paint: dict[str, Any]) -> None:
+        for key in _COLOUR_KEYS:
+            self.colour(where, key, paint.get(key))
+        for field in (
+            "on",
+            "down",
+            "disabled_style",
+            "track_style",
+            "thumb_style",
+            "fill_style",
+            "thumb",
+        ):
+            style = paint.get(field)
+            if isinstance(style, dict):
+                self.paint(f"{where} > {field}", style)
+
     def node(self, node: Any, where: str) -> None:
         if not isinstance(node, dict):
             self.warn(where, 'not a node: a node is an object with a "type"')
@@ -250,10 +276,7 @@ class _Lint:
             if isinstance(spec, dict):
                 self.value(where, f"{moving}.bind", spec.get("bind"))
         self.value(where, "from", node.get("from"))
-        for key in _COLOUR_KEYS:
-            colour = node.get(key)
-            if isinstance(colour, str) and colour.startswith("@") and not colour.startswith("@$"):
-                self.value(where, key, colour[1:])
+        self.paint(where, node)
 
         # A clock_of's format: a letter outside the tokens is read as one.
         fmt = node.get("format")
@@ -353,6 +376,19 @@ class _Lint:
                 self.warn(
                     "document", f'unknown key "{key}": it is ignored{_near(key, DOCUMENT_KEYS)}'
                 )
+        self.colour("document", "accent", s.get("accent"))
+        palette = s.get("palette")
+        if isinstance(palette, dict):
+            for key, colour in palette.items():
+                self.colour("palette", key, colour)
+        if "glass" in s and s["glass"] not in (
+            "clean",
+            "quick",
+            "quick-only",
+            "quickest",
+            "quickest-only",
+        ):
+            self.warn("document", 'unknown "glass" refresh setting, the E1003 will use GC16')
         pages = s.get("pages")
         for i, page in enumerate(pages if isinstance(pages, list) else []):
             if not isinstance(page, dict):

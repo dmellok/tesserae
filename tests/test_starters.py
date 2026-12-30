@@ -155,3 +155,21 @@ def test_starters_are_offered_and_import_like_a_file(app: Flask) -> None:
     assert client.post("/bundles/starters/nope").status_code == 302
     assert client.post("/bundles/starters/..%2Fbundle").status_code in (302, 404)
     assert len(store.list()) == 2
+
+
+def test_bundle_navigation_returns_to_the_origin(app: Flask) -> None:
+    client = app.test_client()
+    _sign_in(client)
+    for source, target in (
+        ("manage", "/pages"),
+        ("archive", "/pages?tab=archived"),
+        ("devices", "/settings/devices"),
+    ):
+        html = client.get("/bundles/import", query_string={"return_to": source}).text
+        assert f'href="{target}">Cancel' in html
+        assert f'action="/bundles/import?return_to={source}"' in html
+        html = client.get("/bundles/starters", query_string={"return_to": source}).text
+        assert f'href="{target}"' in html
+    html = client.get("/bundles/import?return_to=https://foreign.example").text
+    assert 'href="/pages/library/">Cancel' in html
+    assert 'action="/bundles/import"' in html

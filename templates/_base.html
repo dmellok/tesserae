@@ -5,7 +5,7 @@
 {% from "_ui_switch.html" import ui_switch with context %}
 {% import "_server_mark.html" as server_mark %}
 {% import "_brand_mark.html" as brand_mark %}
-{% from "_settings_nav.html" import settings_nav_items, settings_nav_current with context %}
+{% import "_primary_nav.html" as primary with context %}
 {% set _si = server_identity if server_identity is defined else None %}
 {% set _paper = app_settings is defined and app_settings.get('ui_design') != 'classic' %}
 <html lang="en"{% if _paper %} data-ui="paper"{% endif %}{{ server_mark.html_attr(_si) }}>
@@ -239,55 +239,11 @@
       <i class="ph ph-list" aria-hidden="true"></i>
     </button>
     <nav class="topnav" id="primary-nav">
-      {% if _paper %}
-      <a href="{{ url_for('auth.displays') }}"
-         class="{% if request.endpoint == 'auth.displays' %}is-active{% endif %}" data-tab>
-         <i class="ph ph-monitor" aria-hidden="true"></i><span>Displays</span>
+      {% for key, endpoint, icon, label in primary.links %}
+      <a href="{{ url_for(endpoint) }}" class="{{ 'is-active' if primary.section == key else '' }}"{% if primary.section == key %} aria-current="page"{% endif %}{% if key in primary.tabs %} data-tab{% endif %}>
+        <i class="ph ph-{{ icon }}" aria-hidden="true"></i><span>{{ label }}</span>
       </a>
-      {% else %}
-      <a href="{{ url_for('send.index') }}"
-         class="{% if request.blueprint == 'send' %}is-active{% endif %}" data-tab>
-         <i class="ph ph-paper-plane-tilt" aria-hidden="true"></i><span>Send</span>
-      </a>
-      {% endif %}
-      <a href="{{ url_for('pages.library' if _paper else 'pages.index') }}"
-         class="{% if request.blueprint == 'pages' %}is-active{% endif %}" data-tab>
-         <i class="ph ph-squares-four" aria-hidden="true"></i><span>Dashboards</span>
-      </a>
-      {% if control_panels_enabled %}
-      <a href="{{ url_for('native_admin.library') }}"{% if request.endpoint == 'native_admin.library' %} class="is-active" aria-current="page"{% endif %}>
-         <i class="ph ph-hand-tap" aria-hidden="true"></i><span>Control panels</span>
-      </a>
-      {% endif %}
-      {# The Agent page: connecting an AI agent over MCP, and what it has
-         built. In the sidebar because it is a way of making dashboards, not
-         a setting. Shown with the switch off too: the page turns it on. #}
-      <a href="{{ url_for('agent_page.index') }}"
-         class="{% if request.blueprint == 'agent_page' %}is-active{% endif %}">
-         <i class="ph ph-robot" aria-hidden="true"></i><span>Agent</span>
-      </a>
-      {# #167 Phase 3: Schedules + Rotations fold into one surface (now
-         titled Lineups); their old routes redirect there. #}
-      <a href="{{ url_for('decks.index') }}"
-         class="{% if request.blueprint in ('decks', 'schedules', 'rotations') %}is-active{% endif %}" data-tab>
-         <i class="ph ph-monitor-play" aria-hidden="true"></i><span>Lineups</span>
-      </a>
-      {% if _paper %}
-      <a href="{{ url_for('send.index') }}"
-         class="{% if request.blueprint == 'send' %}is-active{% endif %}" data-tab>
-         <i class="ph ph-paper-plane-tilt" aria-hidden="true"></i><span>Send</span>
-      </a>
-      {% endif %}
-      <a href="{{ url_for('history.index') }}"
-         class="{% if request.blueprint == 'history' %}is-active{% endif %}">
-         <i class="ph ph-clock-counter-clockwise" aria-hidden="true"></i><span>{{ 'Activity' if _paper else 'History' }}</span>
-      </a>
-      {# Stats sits beside History on purpose: same subject, one is the
-         individual rows and the other is what they add up to. #}
-      <a href="{{ url_for('stats.index') }}"
-         class="{% if request.blueprint == 'stats' %}is-active{% endif %}">
-         <i class="ph ph-chart-bar" aria-hidden="true"></i><span>Stats</span>
-      </a>
+      {% endfor %}
       {% set _widgets_here = request.blueprint in ('plugins', 'marketplace') or request.path.startswith('/plugins/') %}
       {#- Paper's sidebar opens the dropdown that holds the current page,
           its row shaded; folded to the rail it stays a flyout, closed
@@ -305,26 +261,7 @@
           {% endif %}
           <i class="ph ph-caret-down caret-soft" aria-hidden="true"></i>
         </summary>
-        <div class="nav-dropdown-panel">
-          <a class="nav-dropdown-link{% if request.endpoint == 'plugins.plugins_index' %} is-active{% endif %}" href="{{ url_for('plugins.plugins_index') }}"{% if request.endpoint == 'plugins.plugins_index' %} aria-current="page"{% endif %}>
-            <i class="ph ph-list-bullets" aria-hidden="true"></i>Installed widgets
-          </a>
-          <a class="nav-dropdown-link{% if request.blueprint == 'marketplace' %} is-active{% endif %}" href="{{ url_for('marketplace.browse') }}"{% if request.blueprint == 'marketplace' %} aria-current="page"{% endif %}>
-            <i class="ph ph-storefront" aria-hidden="true"></i>Browse catalog
-            {% if nav_widget_updates %}<span class="nav-count nav-count--inline" data-widget-updates-count aria-hidden="true">{{ nav_widget_updates.count }}</span>{% endif %}
-          </a>
-          {% if nav_admin_plugins %}
-          <div class="nav-dropdown-sep">Admin pages</div>
-          {% for p in nav_admin_plugins %}
-          {% set _here_admin = request.path.startswith('/plugins/' ~ p.id ~ '/') %}
-          <a class="nav-dropdown-link{% if _here_admin %} is-active{% endif %}" href="{{ request.script_root }}/plugins/{{ p.id }}/"{% if _here_admin %} aria-current="page"{% endif %}>
-            <i class="ph ph-{{ p.manifest.get('icon', 'ph-puzzle-piece').removeprefix('ph-') }}" aria-hidden="true"></i>{{ p.name }}
-          </a>
-          {% endfor %}
-          {% else %}
-          <div class="nav-dropdown-hint">No widgets ship an admin page yet.</div>
-          {% endif %}
-        </div>
+        {{ primary.widgets() }}
       </details>
       {% if config.DEV_MODE %}
       {# Dev-only review surfaces, every widget at every supported size
@@ -362,7 +299,7 @@
          ``settings_area`` routes, so an endpoint list silently left the nav
          with nothing highlighted on those pages, and a new one would keep
          reintroducing it. #}
-      {% set _settings_here = (request.blueprint == 'auth' and request.path.startswith('/settings')) or request.blueprint in ('events', 'themes') %}
+      {% set _settings_here = (request.blueprint == 'auth' and request.path.startswith('/settings')) or primary.settings_nav_current or request.blueprint in ('events', 'themes', 'logs') %}
       {% if _paper %}
       {#- Paper: the settings areas are a dropdown here, like Widgets, in
           place of the classic tab strip's second sidebar. -#}
@@ -371,24 +308,7 @@
           <i class="ph ph-gear-six" aria-hidden="true"></i><span>Settings</span>
           <i class="ph ph-caret-down caret-soft" aria-hidden="true"></i>
         </summary>
-        <div class="nav-dropdown-panel">
-          <a class="nav-dropdown-link{% if request.endpoint == 'auth.find_settings' %} is-active{% endif %}" href="{{ url_for('auth.find_settings') }}">
-            <i class="ph ph-magnifying-glass" aria-hidden="true"></i>Find settings
-          </a>
-          {% for slug, label, ic, href in settings_nav_items %}
-          <a class="nav-dropdown-link{% if slug == settings_nav_current %} is-active{% endif %}" href="{{ href }}"{% if slug == settings_nav_current %} aria-current="page"{% endif %}>
-            <i class="ph ph-{{ ic }}" aria-hidden="true"></i>{{ label }}
-          </a>
-          {%- if slug == 'devices' and settings_nav_current == 'devices' and nav_devices %}
-          <div class="nav-subdevices">
-            {% set _here_device = (request.view_args or {}).get('instance_id') if request is defined else none %}
-            {% for dev in nav_devices %}
-            <a class="nav-subdevice{% if dev.id == _here_device %} is-active{% endif %}" href="{{ url_for('auth.device_page', instance_id=dev.id) }}"{% if dev.id == _here_device %} aria-current="page"{% endif %}>{{ dev.name }}</a>
-            {% endfor %}
-          </div>
-          {%- endif %}
-          {% endfor %}
-        </div>
+        {{ primary.settings() }}
       </details>
       {% else %}
       <a href="{{ url_for('auth.settings') }}"
@@ -542,7 +462,7 @@
     {# Both answers persist and return to the current page. #}
     <div class="topbar-optin" role="group" aria-label="Anonymous install count">
       {% if _paper %}
-      <a class="nav-sharing-info" href="{{ url_for('auth.settings_area',area='system') }}#features" title="Online features and usage sharing">
+      <a class="nav-sharing-info" href="{{ url_for('auth.settings_area',area='system') }}#online-features" title="Online features and usage sharing">
         <i class="ph ph-heart" aria-hidden="true"></i><span>Help improve Tesserae</span>
       </a>
       <p>Share anonymous daily stats and get update alerts.</p>
@@ -661,13 +581,13 @@
     {% endif %}
     {% block main %}{% endblock %}
   </main>
-  {% if _paper and not shell_locked %}
+  {% if _paper and not shell_locked and request.blueprint != 'onboarding' %}
   {# Paper phones: the four places you go most in a tab bar along the
      bottom; More lifts the nav (the old drawer) up as a sheet with the
      rest. The selected tab is filled. paper.css shows it on phones only. #}
-  {% set _tab = 'displays' if request.endpoint == 'auth.displays' else ('decks' if request.blueprint in ('schedules','rotations') else request.blueprint if request.blueprint in ('send','pages','decks') else 'more') %}
+  {% set _tab = primary.section if primary.section in primary.tabs else 'more' %}
   <nav class="tabbar" aria-label="Main" data-tabbar>
-    {% for tab, endpoint, icon, label in [('displays','auth.displays','monitor','Displays'),('pages','pages.library','squares-four','Dashboards'),('decks','decks.index','monitor-play','Lineups'),('send','send.index','paper-plane-tilt','Send')] %}
+    {% for tab, endpoint, icon, label in primary.links if tab in primary.tabs %}
     <a href="{{ url_for(endpoint) }}"{% if _tab == tab %} class="is-active" aria-current="page"{% endif %}>
       <i class="{{ 'ph-fill' if _tab == tab else 'ph' }} ph-{{ icon }}" aria-hidden="true"></i><span>{{ label }}</span>
     </a>
@@ -768,24 +688,39 @@
       const nav = document.getElementById('primary-nav');
       const scrim = document.querySelector('.nav-scrim');
       if (!btn || !nav || !scrim) return;
+      let opener;
       function setOpen(open) {
+        if (open === document.body.classList.contains('nav-open')) return;
         document.body.classList.toggle('nav-open', open);
         btn.setAttribute('aria-expanded', open ? 'true' : 'false');
         if (more) more.setAttribute('aria-expanded', open ? 'true' : 'false');
         scrim.hidden = !open;
+        if (open) {
+          nav.querySelector('a[href]:not([data-tab]), summary')?.focus();
+        } else {
+          opener?.focus();
+        }
       }
       window.matchMedia('(max-width: 900px)').addEventListener('change', () => setOpen(false));
       function toggle(e) {
         e.stopPropagation();
+        opener = e.currentTarget;
         setOpen(!document.body.classList.contains('nav-open'));
       }
       btn.addEventListener('click', toggle);
       if (more) more.addEventListener('click', toggle);
       scrim.addEventListener('click', () => setOpen(false));
       document.addEventListener('keydown', (e) => {
-        if (e.key !== 'Escape' || !document.body.classList.contains('nav-open')) return;
-        setOpen(false);
-        (more && more.getClientRects().length ? more : btn).focus({preventScroll: true});
+        if (!document.body.classList.contains('nav-open')) return;
+        if (e.key === 'Escape') setOpen(false);
+        if (e.key !== 'Tab') return;
+        const stops = [...nav.querySelectorAll('a[href], summary, button:enabled, input:enabled, select:enabled, [tabindex="0"]')]
+          .filter(el => el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden');
+        const first = stops[0], last = stops.at(-1);
+        if (!nav.contains(document.activeElement) || document.activeElement === (e.shiftKey ? first : last)) {
+          e.preventDefault();
+          (e.shiftKey ? last : first)?.focus();
+        }
       });
       nav.addEventListener('click', (e) => {
         // Close after navigating, but theme toggle / dropdown summaries

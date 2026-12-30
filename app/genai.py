@@ -215,6 +215,7 @@ def check_key(key: str, timeout: float = 8.0) -> tuple[bool, str]:
         with urllib.request.urlopen(req, timeout=timeout):
             pass
     except urllib.error.HTTPError as err:
+        err.close()
         took = time.time() - t0
         if err.code in (401, 403):
             return False, "fal.ai refused the key."

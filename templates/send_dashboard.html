@@ -20,6 +20,7 @@
     </select>
     <button class="cx-btn" type="submit">Review</button>
   </form>
+  <p role="status" data-review-hint hidden>Choose Review to check the displays for this dashboard.</p>
   {% if page and device_options %}
   <form action="{{ url_for('send.send_dashboard') }}" method="post" data-review>
     <input type="hidden" name="page_id" value="{{ page.id }}">
@@ -40,16 +41,18 @@
     {% endfor %}
     </div>
     <div class="cx-section">
-      <a href="{{ url_for('pages.library') }}">Cancel</a>
+      <a href="{{ url_for('send.index',device=target) if target else url_for(primary.home) }}">Cancel</a>
       <button class="cx-btn cx-primary" type="submit"><i class="ph ph-paper-plane-tilt" aria-hidden="true"></i><span>Send dashboard</span></button>
     </div>
   </form>
   {% elif page %}
+    <div data-no-targets>
     {{ ui.empty('link','No linked displays available','Link a registered display in the dashboard editor to send this layout.',url_for('pages.edit',page_id=page.id),'Edit dashboard') }}
     <a class="cx-more" href="{{ url_for('auth.settings_area',area='devices',add=1) }}">Add display</a>
+    </div>
   {% endif %}
   {% else %}
-    {{ ui.empty('squares-four','No saved dashboards','Save a layout to send it to linked displays.',url_for('pages.index',create=1),'New dashboard') }}
+    {{ ui.empty('squares-four','No saved dashboards','Save a layout to send it to linked displays.',url_for(primary.home,create=1),'New dashboard') }}
   {% endif %}
 </div>
 <script defer src="{{ url_for('static',filename='collections.js') }}"></script>

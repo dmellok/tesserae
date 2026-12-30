@@ -11,14 +11,16 @@ A tap answers at once. There is no HTML or CSS: you compose from the nodes below
 
 DOCUMENT
   {"scene": 0, "pages": [...], "data": {...}, "sources": {...}, "actions": {...},
-   "orientation": "portrait"?, "look": "soft"|"os7", "theme": "dark"|"light", "palette": {...}?,
+   "orientation": "portrait"?, "look": "soft"|"os7"|"studio", "theme": "dark"|"light", "palette": {...}?,
    "scale": 1, "pad": 16, "icons": "bold"|"regular"}
   "dots": false leaves out the row of page dots and "slide": false makes a page change a cut (no
   slide, no rise): use both for a scene with a tab bar of its own, where a tab is a box with
   "opens": "<page id>". A cut also suits a small lit screen, which draws a slide in a few jerks.
   A page: {"id", "title"?, "root": node, "detail": true?, "background": "<picture key>"?}
   Sizes are design pixels: one is a glass pixel on a glass 480 on its short side.
-  A paper glass draws in four greys or black and white and ignores theme and palette.
+  Check list_devices().native or get_native_scene().capabilities first. grayscale_levels,
+  bits_per_pixel, palette, preview, drawing_primitives, colour_formats and (on E1003) refresh_modes
+  describe the target. Check firmware separately. Older builds may lack new primitives.
   "light", "touch" and "touch_ring" are the server's: what a hand set on the screen's own sheet
   (pulled down from the top edge of a lit glass). Leave them out of a scene you write.
 
@@ -98,7 +100,15 @@ FREE DRAWING (a fully custom interface: a cassette player, a hi-fi, a console; n
          "down": {look...} while pressed, "on": {look...} while "bind" is on (or equals "is");
          both take "move": [x, y] so a key travels. Give the box "color" and leave it off the icon
          inside, so the icon follows the box's state.
-  line   points [[x, y], ...], width, color, rounded
+  ellipse  x, y, w, h, fill, border, border_width, fill_opa, border_opa, action, bind, toggle, on, down.
+           Equal sides make a circle. The touch region is the enclosing rectangle.
+  line   points [[x, y], ...], width, color, rounded, line_opa
+  text and icon take color and text_opa. All *_opa values are percentages.
+  button takes fill, border, border_width, radius, color and down. A custom button can be a box.
+  toggle takes track_style and thumb_style, each a box paint with optional "on" paint.
+  slider and bar take track_style and fill_style. A bar without action shows progress.
+  box, ellipse, button, toggle and bar take disabled (boolean) or disabled_bind (a value key)
+  and disabled_style (paint). A disabled touch region does not send its action.
   arc    start, end (degrees, 0 = right, clockwise), width, color, rounded, track; bind + min, max fills it
   In a free box every child takes x, y, w, h: numbers are design pixels, "40%" a share of the box,
   "content" its own size; "anchor" (top-left top top-right left center right bottom-left bottom
@@ -127,8 +137,13 @@ FREE DRAWING (a fully custom interface: a cassette player, a hi-fi, a console; n
   with "grad_at": [x%, y%] and "grad_size"; and "glow": colour (+ glow_size, glow_opa) for light around it.
   The whole cards, parts and pictures below can stand inside a box too. An image node or a page
   "background" shows server-rendered artwork (any HTML/CSS/SVG as a dashboard); lay boxes with actions over it.
-  PAPER prints four inks only: #000000 #555555 #AAAAAA #FFFFFF (two on some). list_devices says which
-  glass a device has. Design a paper page in those four, with no gradients; text smaller than 14 breaks up.
+  GREYSCALE PAPER accepts #RGB, #RRGGBB, @key, @key.field and theme names page, card, card_down,
+  text, muted, line, accent, on_accent. Output rounds the composited luma to 2 levels (ink2),
+  4 (ink4) or 16 (ink16). The first two keep their default high-contrast themes.
+  E1003 (ink16, 4 bits per pixel) honours palette and accent. Solid steps run from #000000 to
+  #FFFFFF in increments of #111111. Default "glass": "clean" uses GC16 for full and partial.
+  "quick" and "quick-only" request fast grey feedback. "quickest" and "quickest-only" request
+  binary A2. Grey changes receive a clean GC16 pass at rest. Prefer clean for accurate tones.
   SIX-COLOUR PAPER (Spectra 6) prints #000000 #FFFFFF #FFFF00 #FF0000 #0000FF #00FF00 solid, and any
   other colour as a fine weave of those (orange is red and yellow). Palette, accent and a node's
   colours hold as on a lit screen; the page is white and text black unless the palette says. Use
@@ -396,13 +411,16 @@ WHOLE CARDS (fixed layout, each takes label and icon)
 
 NATIVE WIDGETS
   native_scene_guide also returns "native", the installed faces. get_widget_options(key) returns
-  each face's "root" and "sources". Pick a matching glass (lcd, ink2, ink4, ink6) and minimum
+  each face's "root" and "sources". Pick a matching glass (lcd, ink2, ink4, ink6, ink16) and minimum
   [width, height] in design pixels. Unless a look is requested, use the first compatible
   variant in manifest order (Cream for Backyard Birds), then the largest size that fits.
   Give root.id a fresh name and replace the face_nw_ prefix
   with that name plus _nw_ on all its bindings and source keys. Add the sources unchanged.
   Put a card root into a grid with at and span, or a page root on a new page with pad: 0.
-  "ask" names optional public text options. Put a choice under options on each widget source
+  An ink16 screen also accepts ink4 faces.
+  "settings" lists the public cell options, their types, choices and required flags.
+  "ask" names optional text options on older faces. Save native_face (the face file) on
+  each source and put the same chosen values under options on every widget source
   (inside picture on a picture source). Never put a password or token in a scene.
   Keep native_bytes and rows: they limit what the widget sends. A picture field sends a short
   word and the picture is fetched separately. A card and a page each need their own prefix.

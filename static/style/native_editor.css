@@ -2743,3 +2743,139 @@ button.ne-warn-main:disabled {
     gap: 2px;
   }
 }
+
+.ne-dialog.ne-face-dialog {
+  width: min(476px, 94vw);
+  max-height: 90dvh;
+}
+.ne-face-dialog form {
+  gap: 16px;
+  padding: 22px;
+  max-height: none;
+}
+.ne-face-dialog header {
+  display: grid;
+  gap: 4px;
+}
+.ne-face-dialog header h2,
+.ne-face-panel h3 {
+  font-size: 17px;
+  line-height: 1.25;
+  margin: 0;
+  text-transform: none;
+  letter-spacing: normal;
+  color: var(--t-fg);
+}
+.ne-face-dialog header small {
+  font-size: 12px;
+  color: var(--t-muted);
+}
+.ne-face-dialog footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.ne-face-dialog footer .pbtn {
+  min-height: 36px;
+  padding-inline: 14px;
+}
+.ne-face-fields,
+.ne-face-field,
+.ne-face-fields > label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  font-weight: 500;
+  font-size: 13px;
+}
+.ne-face-fields {
+  gap: 13px;
+}
+.ne-face-fields :is(select, input:not([type="checkbox"], [type="hidden"]), textarea) {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  min-height: 34px;
+  font: inherit;
+  color: var(--t-fg);
+}
+.ne-face-fields input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--t-accent);
+  margin: 0;
+}
+.ne-face-check {
+  grid-template-columns: 1fr auto;
+  align-items: center;
+}
+.ne-face-panel {
+  padding: 14px;
+  border-bottom: 1px solid var(--t-border);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.ne-face-panel h3 {
+  font-size: 14px;
+}
+.ne-face-fields .location-search-results {
+  z-index: 5;
+  max-height: 155px;
+}
+.ne-face-fields .location-search-pill {
+  display: none;
+}
+.ne-reading {
+  font-size: 12px;
+  line-height: 1.5;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  overflow-wrap: anywhere;
+  margin: 0;
+  color: var(--t-muted);
+}
+.ne-reading::before {
+  content: "";
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 100%;
+  background: currentColor;
+}
+.ne-reading[data-state="live"]::before {
+  background: #36935c;
+}
+.ne-reading:is([data-state="error"], [data-state="sample"])::before {
+  background: #ca8024;
+}
+.ne-face-dialog .ne-reading {
+  border-top: 1px solid var(--t-border);
+  padding-top: 14px;
+}
+@media (min-width: 480px) {
+  .ne-face-dialog .ne-face-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ne-face-dialog
+    .ne-face-fields
+    > :is(label, .ne-face-check, :has(input:not([type="checkbox"]), textarea)) {
+    grid-column: 1/-1;
+  }
+}
+
+.ne .ne-face-fields .location-search-input input[type="text"] {
+  flex: 1;
+  background: transparent;
+  border: 0;
+  outline: none;
+  box-shadow: none;
+  padding: 0;
+}
+.ne-face-fields .location-search-input {
+  padding-inline: 10px;
+}
+.ne-face-fields .location-search-clear {
+  flex-shrink: 0;
+}

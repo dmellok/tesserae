@@ -2122,10 +2122,10 @@
     mount.appendChild(
       geomRow(
         "W · H",
-        numField(S.doc.w, 1, function (v) {
+        numField("Canvas width", S.doc.w, 1, function (v) {
           setPanelSize(Math.max(1, v), S.doc.h);
         }),
-        numField(S.doc.h, 1, function (v) {
+        numField("Canvas height", S.doc.h, 1, function (v) {
           setPanelSize(S.doc.w, Math.max(1, v));
         })
       )
@@ -2856,12 +2856,13 @@
     });
   }
   // Editable position/size/rotation/opacity, shared by widget + decoration.
-  function numField(value, min, cb) {
+  function numField(label, value, min, cb) {
     var inp = el("input", "dinput");
     inp.type = "number";
     if (min != null) inp.min = min;
     inp.value = value;
     inp.className = "dinput ed-num";
+    inp.setAttribute("aria-label", label + " in pixels");
     inp.addEventListener("change", function () {
       var v = Math.round(Number(inp.value));
       if (isFinite(v)) cb(v);
@@ -2896,10 +2897,10 @@
     mount.appendChild(
       geomRow(
         "X · Y",
-        numField(e.x, 0, function (v) {
+        numField("Element x position", e.x, 0, function (v) {
           commitGeom(e, { x: v });
         }),
-        numField(e.y, 0, function (v) {
+        numField("Element y position", e.y, 0, function (v) {
           commitGeom(e, { y: v });
         })
       )
@@ -2907,10 +2908,10 @@
     mount.appendChild(
       geomRow(
         "W · H",
-        numField(e.w, MIN, function (v) {
+        numField("Element width", e.w, MIN, function (v) {
           commitGeom(e, { w: v });
         }),
-        numField(e.h, MIN, function (v) {
+        numField("Element height", e.h, MIN, function (v) {
           commitGeom(e, { h: v });
         })
       )
@@ -5521,6 +5522,7 @@
           S.devices = p.devices || [];
           buildDeviceList();
           syncDeviceSelection();
+          if (location.hash === "#panels-devices-btn" && btn.offsetWidth) btn.click();
         })
         .catch(function () {
           /* no devices endpoint */

@@ -726,7 +726,9 @@ ask the user to enable them, the firmware advertises them.
 
 "firmware_version" is the firmware the device last said it runs, when it has
 said. A device that can draw a control panel (a native screen) carries
-"native": {glass: {w, h}, design: {w, h}, lit, enabled, firmware?}: "glass" is
+"native": {glass: {w, h}, design: {w, h}, lit, enabled, firmware?, preview, drawing_primitives,
+colour_formats, grayscale_levels?, bits_per_pixel?, palette?, refresh_modes?}.
+"glass" is
 the screen as it hangs in its own pixels, "design" the same in the design
 pixels a scene's sizes are written in (at the scene's "scale": 1; a portrait
 scene swaps w and h). A 1280x800 glass is 768x480 design pixels, so lay a
@@ -1006,7 +1008,7 @@ this before get_native_scene / set_native_scene: it lists the layout nodes, the 
 card is composed from, the whole cards, and how values, Home Assistant sources and
 actions are named.""",
     "get_native_scene": """\
-Read a device's native scene. Returns {scene, enabled, firmware, panel, panels, shown}:
+Read a device's native scene. Returns {scene, capabilities, enabled, firmware, panel, panels, shown}:
 "enabled" says whether the screen is set to draw it, "firmware" what the screen's firmware
 last said of itself (native: false means it cannot draw one). A screen can have several
 control panels, each a scene with a name: "panels" lists them ({id, name}), "shown" is the
@@ -1055,8 +1057,8 @@ render again. Do this after every meaningful change; do not hand a page over uns
 
 Pass "scene" to see a draft before saving it (nothing is saved or sent to the screen);
 leave it out for the saved scene. "page" is the page's index. "glass" overrides the
-device's own: "lcd" (lit, colour), "ink4" (four greys), "ink2" (black and white), so a
-page can be checked for another kind of screen. "scene_path" (a local JSON file the bridge
+device's own. Choose "lcd" (lit, colour), "ink16" (E1003, 16 greys), "ink4" (four
+greys), "ink2" (black and white) or "ink6" (six colours). "scene_path" (a local JSON file the bridge
 reads) stands in for "scene".
 
 MOTION: one picture is one moment, and blink, drift, motion, spin and roll cannot be judged

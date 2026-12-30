@@ -46,8 +46,7 @@ def _serve(tmp_path: Path, design: str) -> Iterator[str]:
     from werkzeug.serving import make_server
 
     plugins_dir = Path(__file__).resolve().parents[1] / "plugins"
-    app = create_app(testing=False, data_root=tmp_path / "data", plugins_dir=plugins_dir)
-    app.config["TESTING"] = True
+    app = create_app(testing=True, data_root=tmp_path / "data", plugins_dir=plugins_dir)
     store = app.config["SETTINGS_STORE"]
     store.patch_section("app", {"onboarded": True, "ui_design": design})
     store.patch_section("auth", {"disabled": True})
@@ -260,7 +259,7 @@ def test_list_rows_edit_in_place_and_keep_independent_actions(live: str) -> None
         toggle = row.locator(".cx-disclose")
         expect(toggle).to_be_hidden()
         page.locator('[data-layout="list"]').click()
-        row.locator("h2").click()
+        toggle.click()
         expect(form).to_be_visible()
         expect(toggle).to_have_attribute("aria-expanded", "true")
         refresh = form.locator('[name="refresh_minutes"]')
@@ -283,7 +282,8 @@ def test_list_rows_edit_in_place_and_keep_independent_actions(live: str) -> None
         expect(row.locator(".cx-frame")).to_contain_text("Lounge")
         expect(row.locator(".cx-frame")).to_contain_text("Study")
         page.locator('[data-layout="grid"]').click()
-        expect(form).to_be_hidden()
+        expect(form).to_be_visible()
+        expect(row.locator("[data-quick-toggle]")).to_have_attribute("aria-expanded", "true")
         expect(toggle).to_be_hidden()
         expect(row.locator("h2 a")).to_have_attribute("href", "/pages/both")
 
@@ -336,4 +336,30 @@ def test_phone_settings_directory_and_activity_filters(live: str) -> None:
         else:
             expect(directory).to_be_hidden()
             expect(page.locator(".settings-nav")).to_be_visible()
+        browser.close()
+
+
+def test_new_dashboard_keeps_library_layout_and_search(tmp_path: Path) -> None:
+    from contextlib import closing
+
+    from playwright.sync_api import expect, sync_playwright
+
+    with closing(_serve(tmp_path, "paper")) as server, sync_playwright() as p:
+        live = next(server)
+        browser = _launch(p)
+        page = browser.new_page()
+        page.goto(f"{live}/pages/library/?layout=list")
+        search = page.locator("[data-find]")
+        search.fill("Both")
+        create = page.locator(".cx-heading .cx-primary")
+        create.click()
+        name = page.locator("#create-dashboard [name=name]")
+        expect(name).to_be_focused()
+        page.locator("[data-create-cancel]").click()
+        expect(search).to_have_value("Both")
+        expect(page).to_have_url(f"{live}/pages/library/?layout=list")
+        create.click()
+        name.fill("New display")
+        page.locator("#create-dashboard button").click()
+        expect(page.locator(".ev2-crumbs a").first).to_have_attribute("href", "/pages/library/")
         browser.close()

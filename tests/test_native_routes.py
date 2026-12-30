@@ -318,12 +318,12 @@ def test_pictures_come_out_in_the_glass_s_own_form() -> None:
     shade.save(png, "PNG")
 
     four = native_pictures.to_glass(png.getvalue(), 40, 20, 4, cover=False)
-    assert len(four) == 40 * 20 and set(four) <= {0, 85, 170, 255} and len(set(four)) == 4
+    assert four == shade.convert("L").tobytes()
     two = native_pictures.to_glass(png.getvalue(), 40, 20, 2, cover=False)
     assert set(two) == {0, 255}
-    # A panel of sixteen greys gets all of them, each a multiple of 17.
+    # Both grayscale targets composite the full source precision before quantising.
     sixteen = native_pictures.to_glass(png.getvalue(), 40, 20, 16, cover=False)
-    assert len(sixteen) == 40 * 20 and set(sixteen) == {17 * i for i in range(16)}
+    assert sixteen == four
     lit = native_pictures.to_glass(png.getvalue(), 16, 16, 0, cover=True)  # cropped to fill
     assert len(lit) == 16 * 16 * 2
 
@@ -461,6 +461,7 @@ def test_the_daily_heartbeat_says_how_far_native_screens_are_taken_up(app: Flask
         "native_on": True,
         "native": False,
         "native_custom": False,
+        "native_face": False,
     }
     grid = {"scene": 0, "pages": [{"id": "p", "root": {"type": "grid", "children": []}}]}
     client.put("/devices/native/sticky/scene.json", json=grid)
@@ -470,11 +471,18 @@ def test_the_daily_heartbeat_says_how_far_native_screens_are_taken_up(app: Flask
     drawn = {"scene": 0, "pages": [{"id": "p", "root": {"type": "box", "children": []}}]}
     client.put("/devices/native/sticky/scene.json", json=drawn)
     assert native_routes.usage(settings, [device])["native_custom"] is True
+    assert not native_routes.usage(settings, [device])["native_face"]
+    client.put(
+        "/devices/native/sticky/scene.json",
+        json={**drawn, "sources": {"n2_nw_pic": {"picture": {"widget": "demo", "field": "img"}}}},
+    )
+    assert native_routes.usage(settings, [device])["native_face"]
     settings.patch_section("experiments", {"native_screens": False})
     assert native_routes.usage(settings, [device]) == {
         "native_on": False,
         "native": False,
         "native_custom": False,
+        "native_face": False,
     }
 
 
@@ -1176,7 +1184,11 @@ def test_a_logo_is_uploaded_and_stands_whole_on_its_ground(app: Flask) -> None:
 
     assert pixel(2, 2) == rgb565(0x10, 0x20, 0x30)  # its ground, not white
     assert pixel(40, 40) == rgb565(0xFF, 0xB0, 0x00)  # its shape, in the tint
-    # On paper the ground is white and the shape black, whatever the page's colours.
+    # Sixteen-grey panels honour the original ground and tint before LVGL blends them.
+    logo16 = {"picture": {"file": name, "over": "#CCC", "tint": "#242424"}}
+    gray = native_pictures.picture_bytes(app, logo16, 80, 80, 16, files)
+    assert gray is not None and gray[2 * 80 + 2] == 204 and gray[40 * 80 + 40] == 36
+    # On low-depth paper the ground stays white and the shape black.
     paper = native_pictures.picture_bytes(app, source, 80, 80, 4, files)
     assert paper is not None and paper[2 * 80 + 2] == 255 and paper[40 * 80 + 40] == 0
     assert (
@@ -1196,7 +1208,8 @@ def test_a_control_panel_is_offered_and_listed_under_its_screen(app: Flask) -> N
     # Its firmware says it can: it is offered on the create form.
     app.config["NATIVE_HUB"].note_firmware("sticky", True, True)
     listing = client.get("/pages").get_data(as_text=True)
-    assert 'value="native"' in listing
+    assert 'value="native"' not in listing
+    assert 'name="native_device"' in client.get("/devices/native/").text
     assert "data-native-row" not in listing
     # Choosing it makes a panel for that screen and opens its editor.
     made = client.post("/pages/new", data={"layout_kind": "native", "native_device": "sticky"})
@@ -2326,3 +2339,32 @@ def test_legacy_lock_only_offers_a_guarded_toggle_in_a_known_state(
     result = native_routes.resolve_values(app, device, sent)
     assert result[switch["while"]] is True and result[switch["bind"]] is True
     assert native_routes.load_scene(device) == scene
+
+
+def test_native_preview_shares_the_last_reading_and_reports_its_reason(
+    app: Flask, monkeypatch: Any
+) -> None:
+    from app import native_pictures
+
+    client = app.test_client()
+    _register(app, client)
+    app.config["SETTINGS_STORE"].patch_section(
+        "app", {"location": {"name": "Test Hill", "latitude": 12.5, "longitude": 3.5}}
+    )
+    assert (
+        client.get("/devices/native/sticky/tesserae.json").json["location"]["name"] == "Test Hill"
+    )
+    calls = []
+
+    def probe(*args: Any) -> Any:
+        calls.append(1)
+        return None, "error", "Choose a place."
+
+    monkeypatch.setattr(native_pictures, "widget_probe", probe)
+    src = {"widget": "wind", "options": {}, "field": "speed", "native_bytes": 12}
+    got = client.post(
+        "/devices/native/sticky/preview.json",
+        json={"sources": {"n1_nw_speed": src, "n1_nw_gust": {**src, "field": "gust"}}},
+    ).json
+    assert got["readings"] == {"n1": {"state": "error", "reason": "Choose a place."}}
+    assert calls == [1]

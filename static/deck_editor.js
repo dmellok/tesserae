@@ -1324,7 +1324,14 @@
       },
       captionExtra: (vm) => {
         const tags = stepTags(st.steps[vm.index], vm.index);
-        return tags ? `<span class="dxe-step-tags">${tags}</span>` : "";
+        const reorder =
+          n < 2
+            ? ""
+            : `<span class="dxe-reorder">
+          <button type="button" data-shift="-1" aria-label="Move ${esc(vm.name)} earlier" ${vm.index ? "" : "disabled"}>←</button>
+          <button type="button" data-shift="1" aria-label="Move ${esc(vm.name)} later" ${vm.index < n - 1 ? "" : "disabled"}>→</button>
+        </span>`;
+        return (tags ? `<span class="dxe-step-tags">${tags}</span>` : "") + reorder;
       },
     };
     // Every tile's picture loads at once: a strip that scrolls sideways is short.
@@ -1332,12 +1339,14 @@
       .map((s, i) => R.stepHtml(d, lineup(s.id), vms[i], hooks))
       .join("")
       .replaceAll(' loading="lazy"', ' loading="eager"');
-    const addTile = st.display
-      ? `<li class="lu-step dxe-add-step"><figure><span class="lu-slot"></span><button type="button" class="dxe-add-tile" data-picker data-fk="picker" aria-haspopup="dialog">${ico("plus")}<span>Add dashboard</span></button></figure></li>`
+    const addButton = st.display
+      ? '<button type="button" class="lu-btn-ghost lu-btn-line" data-picker data-fk="picker" aria-haspopup="dialog">' +
+        ico("plus") +
+        " Add dashboard</button>"
       : "";
     const now = vms.some((x) => x.pill) ? " has-now" : "";
     return (
-      `<div class="dxe-tiles-scroll"><ol class="lu-strip dxe-tiles ${d.orientation}${now}" id="dxe-steps" aria-label="Dashboards in order">${tiles}${addTile}</ol>` +
+      `${addButton}<div class="dxe-tiles-scroll"><ol class="lu-strip dxe-tiles ${d.orientation}${now}" id="dxe-steps" aria-label="Dashboards in order">${tiles}</ol>` +
       (n > 1 ? `<p class="dxe-soft dxe-hint">Drag or Alt+←→ to reorder.</p>` : "") +
       `</div>`
     );
@@ -1454,9 +1463,10 @@
     const inList = new Set(st.steps.map((s) => s.id));
     const all = Object.values(S.pages).filter((p) => !p.missing);
     const last = (a, b) => Number(inList.has(a.id)) - Number(inList.has(b.id));
-    const here = all.filter((p) => !strandedFor(p.id, st.display)).sort(last);
+    const here = all.filter((p) => p.devices?.includes(st.display)).sort(last);
+    const unlinked = all.filter((p) => !p.devices?.length).sort(last);
     const other = all.filter((p) => strandedFor(p.id, st.display)).sort(last);
-    return { here, other, inList };
+    return { here, unlinked, other, inList };
   }
   const PICK_SEARCH_FROM = 7; // a search field once the list is longer than a glance
   function pickOption(p, inList, elsewhere) {
@@ -1474,9 +1484,9 @@
     );
   }
   function pickerDialogHtml() {
-    const { here, other, inList } = candidates();
+    const { here, unlinked, other, inList } = candidates();
     const dev = deviceOf(st.display) || { name: st.display };
-    const total = here.length + other.length;
+    const total = here.length + unlinked.length + other.length;
     const free = total - inList.size;
     const group = (id, title, list, elsewhere) =>
       list.length
@@ -1492,7 +1502,7 @@
         ? `<p class="dxe-soft dxe-pick-allin">Every dashboard is in this lineup already.</p>`
         : "";
     const make = S.urls.newDashboard
-      ? `<a class="dxe-pick-make" href="${esc(S.urls.newDashboard)}">Make a new dashboard</a>`
+      ? `<a class="dxe-pick-make" target="_blank" rel="noopener" href="${esc(S.urls.newDashboard)}">Make a new dashboard ↗</a>`
       : "";
     return (
       `<div class="wizard-head"><div class="wizard-head-text"><h2 id="dxe-pick-title">Add a dashboard</h2><p class="wizard-progress">To ${esc(dev.name)}</p></div>` +
@@ -1502,6 +1512,7 @@
       (total
         ? `<div class="dxe-pick-list" id="dxe-pick-list" role="listbox" aria-labelledby="dxe-pick-title">` +
           group("dxe-pg-here", `On ${dev.name}`, here, false) +
+          group("dxe-pg-unlinked", "Unlinked dashboards", unlinked, false) +
           group("dxe-pg-other", "On other displays", other, true) +
           `</div><p class="dxe-soft dxe-pick-none" data-pick-none hidden>No dashboards match.</p>`
         : "") +
@@ -1685,7 +1696,43 @@
       if (o && q && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) q.focus();
     });
     if (q) q.addEventListener("input", filter);
+    // Keep the unsaved lineup, target and conditions in this tab while the
+    // dashboard is created. Refresh only the picker when the user returns.
+    let creating = false;
+    dlg.querySelector(".dxe-pick-make")?.addEventListener("click", () => {
+      creating = true;
+    });
+    async function refreshChoices() {
+      if (!creating || !dlg.isConnected) return;
+      creating = false;
+      try {
+        const response = await fetch(location.href);
+        const doc = new DOMParser().parseFromString(await response.text(), "text/html");
+        const pages = JSON.parse(doc.getElementById("dxe-data").textContent).pages;
+        if (!dlg.isConnected) return;
+        const fresh = Object.keys(pages).filter((id) => !Object.hasOwn(S.pages, id));
+        if (!fresh.length) return;
+        Object.assign(S.pages, pages);
+        const wrapper = document.createElement("div");
+        wrapper.innerHTML = pickerDialogHtml();
+        dlg
+          .querySelector(".dxe-pick-body")
+          .replaceChildren(...wrapper.querySelector(".dxe-pick-body").childNodes);
+        if (q) q.value = "";
+        filter();
+        if (fresh.length === 1)
+          choose(
+            usable().find((o) => o.dataset.add === fresh[0]),
+            true
+          );
+      } catch {
+        live("Could not refresh dashboards. Return to the dashboard tab and try again.");
+        creating = true;
+      }
+    }
+    window.addEventListener("focus", refreshChoices);
     dlg.addEventListener("close", () => {
+      window.removeEventListener("focus", refreshChoices);
       dlg.remove();
       ui.picker = false;
       if (added) return; // the new tile takes the focus
@@ -3208,6 +3255,7 @@
       return;
     }
     if (d.picker !== undefined) return openPicker();
+    if (d.shift) return move(t.closest("[data-step]").dataset.step, Number(d.shift));
     if (d.remove) return removeStep(d.remove);
     if (d.home) {
       if (t.getAttribute("aria-disabled") === "true") return; // already home

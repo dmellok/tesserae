@@ -37,12 +37,12 @@
 
 <nav class="dx-filter-strip" aria-label="Filter by event type">
   <span class="seg" role="tablist">
-    <a href="?type=all" role="tab" class="seg-item{% if selected == 'all' %} is-on{% endif %}">
+    <a href="?type=all" role="tab" aria-selected="{{ 'true' if selected == 'all' else 'false' }}" class="seg-item{% if selected == 'all' %} is-on{% endif %}">
       <i class="ph ph-list-bullets" aria-hidden="true"></i>
       <span>All</span><span class="seg-count">{{ counts.all }}</span>
     </a>
     {% for t in known_types %}
-    <a href="?type={{ t }}" role="tab" class="seg-item seg-item--{{ t }}{% if selected == t %} is-on{% endif %}">
+    <a href="?type={{ t }}" role="tab" aria-selected="{{ 'true' if selected == t else 'false' }}" class="seg-item seg-item--{{ t }}{% if selected == t %} is-on{% endif %}">
       <i class="ph ph-{{ TYPE_ICONS.get(t, 'circle') }}" aria-hidden="true"></i>
       <span>{{ t|capitalize }}</span><span class="seg-count">{{ counts[t] }}</span>
     </a>

@@ -91,10 +91,10 @@
   stroke-width: 2;
 }
 .tm-mark--ok .tm-dot {
-  fill: var(--t-accent, #0d8c7e);
+  fill: var(--t-ok, #207053);
 }
 .tm-mark--ok .tm-swipe {
-  stroke: var(--t-accent, #0d8c7e);
+  stroke: var(--t-ok, #207053);
 }
 .tm-mark--miss .tm-dot {
   fill: var(--t-muted, #83817b);
@@ -140,7 +140,7 @@
   display: inline-block;
 }
 .tm-key--ok {
-  background: var(--t-accent, #0d8c7e);
+  background: var(--t-ok, #207053);
 }
 .tm-key--miss {
   background: var(--t-muted, #83817b);
@@ -158,4 +158,20 @@
   margin-top: 14px;
   font: 500 13px var(--t-font, system-ui);
   color: var(--t-muted, #83817b);
+}
+
+.tm-key--bad {
+  border-radius: 0;
+}
+.tm-dash,
+.tm-dash select {
+  min-width: 0;
+  max-width: 100%;
+}
+@media (max-width: 600px) {
+  .tm-toggle.tm-dash {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    width: 100%;
+  }
 }

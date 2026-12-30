@@ -407,6 +407,11 @@
   background: var(--t-surface-sunk);
   border-bottom: var(--cx-edge);
 }
+.cx-preview-link {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
 .cx .cx-stage:hover {
   text-decoration: none;
 }
@@ -1263,7 +1268,7 @@
 .cp-filter {
   margin-bottom: 16px;
 }
-.cp .cx-quick,
+.cx .cx-quick,
 .cp .dx-native-timetable-body,
 .cp-form label,
 .cp .dx-native-time-add > label {
@@ -1271,17 +1276,17 @@
   gap: 12px;
   min-width: 0;
 }
-.cp:not([data-view="list"]) .cx-quick {
+.cx:not([data-view="list"]) .cx-quick {
   grid-column: 1 / -1;
   margin: 0 16px 16px;
   padding-top: 14px;
   border-top: var(--cx-edge);
   font-size: 13px;
 }
-.cp:not([data-view="list"]) .cx-items {
+.cx:not([data-view="list"]) .cx-items {
   align-items: start;
 }
-.cp[data-view="list"] [data-quick-toggle] {
+.cx[data-view="list"] [data-quick-toggle] {
   display: none;
 }
 .cp summary {
@@ -1317,7 +1322,7 @@
   font-size: 13px;
   font-weight: 600;
 }
-.cp .cp-form :is(input, select),
+.cx .cp-form :is(input, select),
 .cp .dx-native-time-add :is(input[type="time"], select) {
   width: 100%;
   min-width: 0;
@@ -1405,7 +1410,7 @@
   margin-top: 10px;
 }
 @container (max-width:610px) {
-  .cp .cp-form :is(input, select),
+  .cx .cp-form :is(input, select),
   .cp .dx-native-time-add :is(input[type="time"], select) {
     font-size: 16px;
     height: 44px;
@@ -1413,4 +1418,25 @@
   .cp .cp-create .cp-form label {
     flex-basis: 100%;
   }
+}
+
+.cx-create {
+  padding: 16px;
+  margin-bottom: 20px;
+  scroll-margin-top: 76px;
+}
+.cx-create .cx-actions {
+  flex-wrap: wrap;
+}
+.cx:not([data-view="list"]) .cx-quick .cx-fields {
+  grid-template-columns: minmax(0, 1fr);
+}
+.cx-quick-head {
+  flex-wrap: wrap;
+}
+.cx-quick-head a {
+  min-width: 0;
+}
+.cx .cx-actions {
+  flex-wrap: wrap;
 }

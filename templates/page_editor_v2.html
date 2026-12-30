@@ -384,7 +384,7 @@
      data-page-id="{{ page.id }}"
      data-new="{{ '1' if _is_new else '0' }}"
      data-edit-url="{{ _edit_url }}"
-     data-index-url="{{ url_for('pages.index') }}"
+     data-index-url="{{ primary.dashboard_back }}"
      data-update-url="{{ url_for('pages.update', page_id=page.id) }}"
      data-layout-url="{{ url_for('pages.apply_layout', page_id=page.id) }}"
      data-status-bar-url="{{ url_for('pages.status_bar_toggle', page_id=page.id) }}"
@@ -398,12 +398,12 @@
 
   {#- ---------------------------------------------------------- head -#}
   <div class="ev2-crumbs">
-    <a href="{{ url_for('pages.index') }}">Dashboards</a><span aria-hidden="true">/</span><span data-ev2-crumb>{{ page.name }}</span>
+    <a href="{{ primary.dashboard_back }}">Dashboards</a><span aria-hidden="true">/</span><span data-ev2-crumb>{{ page.name }}</span>
     <span class="sp"></span>
     <span class="ev2-info">
       <button type="button" class="ev2-info-btn" aria-expanded="false" aria-controls="ev2-info-pop" aria-label="About this editor" title="About this editor" data-ev2-info>{{ ico('info') }}</button>
       <span class="ev2-info-pop" id="ev2-info-pop" role="group" aria-label="About this editor" hidden>
-        <span class="ev2-info-txt">This is the new dashboard editor.</span>
+        <span class="ev2-info-txt">Changing editors affects everyone on this server.</span>
         <form method="post" action="{{ url_for('pages.index') }}/editor-version">
           <input type="hidden" name="version" value="classic">
           <input type="hidden" name="next" value="{{ _edit_url }}">
@@ -438,7 +438,7 @@
     {%- if _is_new -%}
     Choose a display, a layout and widgets. Then, if you like, add it to a lineup.
     {%- else -%}
-    Shows on {% if _using_test %}a {{ _td.w }}×{{ _td.h }} test display{% else %}{{ _bound | map(attribute='label') | join(' and ') }}{% endif %}. {{ _cells | length }} cell{{ '' if _cells | length == 1 else 's' }}, {{ _filled | length }} with widgets.
+    Shows on {% if _using_test %}a {{ _td.w }}×{{ _td.h }} test display{% else %}{{ _bound | map(attribute='label') | join(' and ') }}{% endif %}. <span data-ev2-count>{{ _cells | length }} cell{{ '' if _cells | length == 1 else 's' }}, {{ _filled | length }} with widgets.</span>
     {%- endif -%}
   </p>
 
@@ -530,7 +530,7 @@
             <div class="ev2-lrows">
               <div class="ev2-lrow">
                 <span class="t">Draw your own</span>
-                <span class="d">Split and remove cells on the preview. Resizing works any time: drag the line between two cells.</span>
+                <span class="d">Split and remove cells on the preview.</span>
                 <span class="c"><button type="button" class="ev2-btn ev2-btn--sm" aria-pressed="false" data-ev2-draw {% if not _cells %}disabled{% endif %}>{{ ico('pencil-simple') }}<span>Edit on preview</span></button></span>
               </div>
               <div class="ev2-drawbar" data-ev2-drawbar hidden>

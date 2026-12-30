@@ -38,7 +38,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from flask import Flask
+from flask import Flask, Response, current_app, request
 
 from app import install_id as _install_id
 from app import online
@@ -229,6 +229,98 @@ def _experiment_enabled(settings: Any, name: str) -> bool:
     return experiments.resolve(settings, name)
 
 
+_VIEWS = {
+    "agent_page.index": "agent_page",
+    "pages.library": "dashboard_library",
+    "native_admin.library": "control_panels",
+    "pages.edit": "grid_editor",
+    "panels.editor": "canvas_editor",
+    "native_admin.editor": "native_editor",
+    "decks.editor": "lineup_editor",
+}
+
+
+def record_view(response: Response) -> Response:
+    """Count a rendered editor or library, excluding redirects, probes and errors."""
+    view = _VIEWS.get(request.endpoint or "")
+    if (
+        view
+        and request.method == "GET"
+        and response.status_code == 200
+        and response.mimetype == "text/html"
+    ):
+        used(view)
+    return response
+
+
+# These actions have no saved configuration to inspect. Store only
+# the set of fixed names awaiting a successful heartbeat. No event history.
+_ACTIONS = frozenset(
+    [
+        "tess",
+        "tess_tools",
+        "tess_local",
+        "tess_canvas",
+        *_VIEWS.values(),
+        "native_face_saved",
+        "query_preview",
+    ]
+)
+_activity_lock = threading.Lock()
+
+
+def _pending(app: Flask) -> set[str]:
+    try:
+        path = Path(app.config["DATA_ROOT"]) / "core" / "heartbeat-features.json"
+        return set(_ACTIONS.intersection(json.loads(path.read_text())))
+    except (KeyError, OSError, TypeError, ValueError):
+        return set()
+
+
+def _write_pending(app: Flask, flags: set[str]) -> None:
+    with contextlib.suppress(KeyError, OSError, TypeError):
+        path = Path(app.config["DATA_ROOT"]) / "core" / "heartbeat-features.json"
+        if not flags:
+            path.unlink(missing_ok=True)
+            return
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temp = path.with_suffix(".tmp")
+        temp.write_text(json.dumps(sorted(flags)))
+        temp.replace(path)
+
+
+def used(*actions: str) -> None:
+    """Record a completed action only while the owner has opted in."""
+    with _activity_lock:
+        if not online.online_enabled(current_app.config.get("SETTINGS_STORE")):
+            return
+        flags = _pending(current_app)
+        updated = flags.union(_ACTIONS.intersection(actions))
+        if updated != flags:
+            _write_pending(current_app, updated)
+
+
+def clear_activity(app: Flask) -> None:
+    with _activity_lock:
+        _write_pending(app, set())
+
+
+def _configured_features(app: Flask) -> dict[str, bool]:
+    flags = dict.fromkeys(("lineup_priority", "lineup_hold", "smart_sync", "canvas"), False)
+    with contextlib.suppress(Exception):
+        flags["canvas"] = any(
+            p.layout_kind == "canvas" for p in app.config["PAGE_STORE"].list_active()
+        )
+    with contextlib.suppress(Exception):
+        timed = [d for d in app.config["DECK_STORE"].all() if d.enabled and d.advance != "manual"]
+        flags["lineup_priority"] = any(
+            d.advance_mode == "priority" or d.advance_priority != 0 for d in timed
+        )
+        flags["lineup_hold"] = any(d.advance_min_hold_minutes > 0 for d in timed)
+        flags["smart_sync"] = any(d.advance_smart_sync for d in timed)
+    return flags
+
+
 def _features(app: Flask, settings: Any, instances: list[Any]) -> dict[str, bool]:
     """Coarse feature booleans: is the thing in use at all. Never a count."""
     relay = False
@@ -260,12 +352,21 @@ def _features(app: Flask, settings: Any, instances: list[Any]) -> dict[str, bool
             mcp = bool(mcp_bridge.status(settings)["seen"])
     # Native screens (experimental): whether the switch is on, a device draws
     # one, and one is drawn freely. Says how far the experiment is taken up.
-    native = {"native_on": False, "native": False, "native_custom": False}
+    native = {"native_on": False, "native": False, "native_custom": False, "native_face": False}
     with contextlib.suppress(Exception):
         from app import native_routes
 
         native = native_routes.usage(settings, instances)
-    return {"relay": relay, "touch": touch, "mcp": mcp, "quiet_hours": quiet, **native}
+    pending = _pending(app) if online.online_enabled(settings) else set()
+    return {
+        "relay": relay,
+        "touch": touch,
+        "mcp": mcp,
+        "quiet_hours": quiet,
+        **native,
+        **_configured_features(app),
+        **{name: name in pending for name in _ACTIONS},
+    }
 
 
 def _lineups_bucket(app: Flask) -> str:
@@ -525,7 +626,22 @@ def maybe_send(app: Flask, *, now: float | None = None) -> bool:
         now = time.time() if now is None else now
 
         payload = build_payload(app)
-        sent = online.send_heartbeat(payload)
+        # Leave actions that happen during the request for the next report.
+        with _activity_lock:
+            if not online.online_enabled(app.config.get("SETTINGS_STORE")):
+                return False
+            batch = _pending(app)
+            payload["features"].update({name: name in batch for name in _ACTIONS})
+            if batch:
+                _write_pending(app, set())
+        sent = False
+        try:
+            sent = online.send_heartbeat(payload)
+        finally:
+            if batch and not sent:
+                with _activity_lock:
+                    if online.online_enabled(app.config.get("SETTINGS_STORE")):
+                        _write_pending(app, _pending(app) | batch)
         # ~daily with jitter on success; retry sooner on a transient failure.
         if sent:
             nxt = now + _INTERVAL_SECONDS + random.uniform(-_JITTER_SECONDS, _JITTER_SECONDS)

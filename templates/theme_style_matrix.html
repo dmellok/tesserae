@@ -197,6 +197,12 @@
       border-top: 1px solid var(--border);
       position: sticky; left: 0;
     }
+    @media (max-width: 800px) {
+      .topbar { position: static; flex-wrap: wrap; height: auto; }
+      .topbar form { width: 100%; flex-wrap: wrap; min-width: 0; }
+      .topbar select { max-width: 100%; min-width: 0; }
+      .matrix-wrap { max-width: 100%; overflow: auto; }
+    }
   </style>
 </head>
 <body>

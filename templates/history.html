@@ -105,7 +105,7 @@
       <a href="{{ url_for('history.index', **dict(filter_args, sort=None)) }}"
          class="seg-item{% if sort_mode == 'time' %} is-on{% endif %}" aria-pressed="{{ 'true' if sort_mode == 'time' else 'false' }}"
          title="Group by day, newest first">
-        <i class="ph ph-clock-counter-clockwise" aria-hidden="true"></i><span>Newest first</span>
+        <i class="ph ph-clock-counter-clockwise" aria-hidden="true"></i><span>By day</span>
       </a>
       <a href="{{ url_for('history.index', **dict(filter_args, sort='dashboard')) }}"
          class="seg-item{% if sort_mode == 'dashboard' %} is-on{% endif %}" aria-pressed="{{ 'true' if sort_mode == 'dashboard' else 'false' }}"
@@ -172,7 +172,7 @@
       <option value="other">No change or background</option>
       <option value="failed">Failed</option>
     </select>
-    <select class="dx-devtb-select" aria-label="Sort" data-lf-sort>
+    <select class="dx-devtb-select" aria-label="Sort within group" data-lf-sort>
       <option value="">Newest first</option>
       <option value="time:asc" data-type="num">Oldest first</option>
       <option value="dur:desc" data-type="num">Slowest first</option>

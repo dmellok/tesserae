@@ -1343,31 +1343,27 @@ def _lineup_refs_by_page() -> dict[str, list[Deck]]:
     return out
 
 
-def _shown_by_device() -> dict[str, str]:
-    """The dashboard each display is showing right now, keyed by device id.
-    Same resolution as the Lineups screen (nav record, then the last served
-    render). Empty when it cannot be worked out; the list then reads idle."""
-    try:
-        from app.deck_routes import _live_map
-
-        live = _live_map()
-    except Exception:
-        current_app.logger.exception("dashboards list: resolving what each panel shows failed")
-        return {}
-    return {device_id: page_id for device_id, (_deck_id, page_id) in live.items() if page_id}
+def dashboard_home() -> str:
+    """Default collection for this install. Explicit management links stay on /pages."""
+    return (
+        "pages.index"
+        if _settings_store().get_section("app").get("ui_design") == "classic"
+        else "pages.library"
+    )
 
 
-def _pages_on_glass(devices: Any, shown: dict[str, str] | None = None) -> dict[str, list[str]]:
-    """Display names keyed by the dashboard each display is showing right
-    now, for the Dashboards list's live dot and "On the panel" state."""
-    if shown is None:
-        shown = _shown_by_device()
-    out: dict[str, list[str]] = {}
-    for device_id, page_id in shown.items():
-        device = devices.devices.get(device_id) if devices is not None else None
-        name = device.display_name if device is not None else device_id
-        out.setdefault(page_id, []).append(name)
-    return out
+def _dashboard_frames(devices: Any) -> tuple[dict[str, dict[str, Any]], dict[str, list[str]]]:
+    """Use the same delivery evidence as Lineups, including an unknown first fetch."""
+    from app.deck_routes import _panel_states
+
+    instances = [d for d in devices.all() if d.kind_of is not None] if devices else []
+    states = _panel_states(instances)
+    shown: dict[str, list[str]] = {}
+    for device in instances:
+        state = states.get(device.id, {})
+        if state.get("page_id"):
+            shown.setdefault(state["page_id"], []).append(device.display_name)
+    return states, shown
 
 
 def _device_health(device_id: str) -> str:
@@ -1409,19 +1405,13 @@ def _display_shots(
 @bp.get("/library/")
 def library() -> str:
     """One entry per active dashboard, regardless of how many panels share it."""
-    from app import dashboard_wake, wake_interval_migration
+    from app import dashboard_wake, experiments, wake_interval_migration
     from app.composer import page_preview_token, preview_dims
-    from app.deck_routes import _panel_states
 
     devices = _devices()
     settings = _settings_store()
     instances = [d for d in devices.all() if d.kind_of is not None] if devices else []
-    states = _panel_states(instances)
-    shown: dict[str, list[str]] = {}
-    for device in instances:
-        state = states.get(device.id, {})
-        if state.get("page_id"):
-            shown.setdefault(state["page_id"], []).append(device.display_name)
+    states, shown = _dashboard_frames(devices)
     all_pages = _store().list()
     labels = {w.id: widget_display_name(w.name, w.id) for w in _plugins().widgets()}
     rows = []
@@ -1442,11 +1432,19 @@ def library() -> str:
                     "composer.compose_preview", page_id=page.id, v=page_preview_token(page, dims)
                 ),
                 "targets": [d.display_name for d in instances if d.id in page.device_ids],
+                "queued": [
+                    d.display_name
+                    for d in instances
+                    if states.get(d.id, {}).get("queued_page_id") == page.id
+                ],
             }
         )
     return render_template(
         "dashboard_library.html",
         dashboards=rows,
+        composer_enabled=experiments.is_enabled("composer"),
+        has_panels=bool(instances),
+        design_sizes=DESIGN_SIZES,
         wake_interval_notice=wake_interval_migration.notice(current_app),
         page_displays=dashboard_wake.bound_displays(active, devices),
         shown=shown,
@@ -1504,11 +1502,14 @@ def index() -> Response:
             for did in dict.fromkeys(page.device_ids)
             if devices is not None and devices.devices.get(did) is not None
         ]
-    shown = _shown_by_device()
-    page_live = _pages_on_glass(devices, shown)
+    states, page_live = _dashboard_frames(devices)
     page_live_ids: dict[str, list[str]] = {}
-    for device_id, page_id in shown.items():
-        page_live_ids.setdefault(page_id, []).append(device_id)
+    page_queued: dict[str, list[str]] = {}
+    for device_id, state in states.items():
+        if state.get("page_id"):
+            page_live_ids.setdefault(state["page_id"], []).append(device_id)
+        if state.get("queued_page_id"):
+            page_queued.setdefault(state["queued_page_id"], []).append(device_id)
     names_by_id = {p.id: p.name for p in all_pages}
     # Control panels (native screens, an experiment): the screens one can be
     # made for, offered on the create form, and the ones that have one, listed
@@ -1554,7 +1555,8 @@ def index() -> Response:
             panel = device_panel(device)
         except (KeyError, TypeError, ValueError):
             panel = None
-        showing = shown.get(device.id)
+        state = states.get(device.id, {})
+        showing = state.get("page_id")
         dash_groups.append(
             {
                 "key": device.id,
@@ -1565,6 +1567,7 @@ def index() -> Response:
                 "panel_w": panel.w if panel is not None else 0,
                 "panel_h": panel.h if panel is not None else 0,
                 "shots": _display_shots(device, panel, group, devices),
+                "verb": state.get("verb"),
                 "showing": names_by_id.get(showing, showing) if showing else "",
                 "url": url_for("auth.device_page", instance_id=device.id),
                 "pages": group,
@@ -1628,6 +1631,7 @@ def index() -> Response:
         panel_filters=panel_filters,
         page_device_ids=page_device_ids,
         page_live=page_live,
+        page_queued=page_queued,
         page_last_pushed_rel=page_last_pushed_rel,
         page_last_pushed=page_last_pushed,
         page_live_ids=page_live_ids,
@@ -1650,7 +1654,7 @@ def index() -> Response:
 @bp.get("/new")
 def new() -> Response:
     """Open the creation form; a navigation must never create a dashboard."""
-    return redirect(url_for("pages.index", create=1))
+    return redirect(url_for(dashboard_home(), create=1))
 
 
 @bp.post("/new")
@@ -1689,7 +1693,8 @@ def create() -> Response:
         flash("Pick a screen that can draw a control panel.", "error")
         if form.get("return_to") == "controls" and native_routes.is_on():
             return redirect(url_for("native_admin.library"))
-        return redirect(url_for("pages.index", create=1))
+        return redirect(url_for(dashboard_home(), create=1))
+    origin = form.get("return_to") if form.get("return_to") in ("manage", "archive") else None
     name = (form.get("name") or "").strip() or "Untitled dashboard"
     # Chosen on the create form when the install has no panel yet: the size to
     # design at until the dashboard is bound to a device.
@@ -1722,7 +1727,7 @@ def create() -> Response:
             else CanvasLayout(style=style),
         )
         _store().save(page)
-        return redirect(url_for("panels.editor", canvas_id=page.id))
+        return redirect(url_for("panels.editor", canvas_id=page.id, return_to=origin))
 
     # Panel dims come from app settings; the new page inherits them, unless a
     # size was chosen for it, which it then keeps as its own panel.
@@ -1760,7 +1765,7 @@ def create() -> Response:
         return redirect(url_for("pages.index"))
 
     _store().save(page)
-    return redirect(url_for("pages.edit", page_id=page.id, new=1))
+    return redirect(url_for("pages.edit", page_id=page.id, new=1, return_to=origin))
 
 
 def _editor_version() -> str:
@@ -1800,7 +1805,14 @@ def edit(page_id: str) -> Response | str:
     # /pages/<id> link (list card, deep link) reaches the right editor.
     widget = request.args.get("widget")
     if page.layout_kind == "canvas":
-        return redirect(url_for("panels.editor", canvas_id=page.id, widget=widget))
+        return redirect(
+            url_for(
+                "panels.editor",
+                canvas_id=page.id,
+                widget=widget,
+                return_to=request.args.get("return_to"),
+            )
+        )
     template = (
         "page_editor.html"
         if not widget and _editor_version() == "classic"

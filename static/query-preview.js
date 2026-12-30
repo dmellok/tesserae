@@ -132,8 +132,12 @@
     function updateBatch(batch) {
       if (!batch || typeof batch !== "object") return;
       batch = { ...batchInfo, ...batch };
-      const url = new URL(batch.endpoint || "", location.href);
-      if (!batch.endpoint || url.origin !== location.origin) return;
+      if (!batch.endpoint) return;
+      // Batch requests include the current widget options. Keep them on the
+      // same widget blueprint, including any ingress prefix.
+      const scope = new URL(".", endpoint);
+      const url = new URL(batch.endpoint, location.href);
+      if (url.origin !== scope.origin || !url.pathname.startsWith(scope.pathname)) return;
       batchInfo = batch;
       batchEndpoint = url;
       title.textContent = "Loaded artwork";
@@ -236,6 +240,7 @@
         if (action) body.set("action", action);
         const response = await fetch(action ? batchEndpoint : endpoint, {
           method: "POST",
+          redirect: "error",
           body,
           signal,
           headers: { Accept: "application/json" },

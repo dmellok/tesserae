@@ -620,7 +620,7 @@ def _hhmm(epoch: float, tz: tzinfo) -> str:
 
 def _panel_states(devices: list[Any]) -> dict[str, dict[str, Any]]:
     """What each display holds right now, as far as the server can tell:
-    ``device_id -> {page_id, at, verb, next_wake}``.
+    ``device_id -> {page_id, queued_page_id, at, verb, next_wake}``.
 
     A REST display fetches frames itself, so the frame on its glass is the
     one it last served (``last_served_render_for``), stamped when the served
@@ -648,6 +648,7 @@ def _panel_states(devices: list[Any]) -> dict[str, dict[str, Any]]:
             else "sent"
         )
         page_id: Any = None
+        queued = None
         at: Any = None
         latest_fn = getattr(push, "latest_render_for", None)
         latest = latest_fn(d.id) if callable(latest_fn) else None
@@ -655,6 +656,8 @@ def _panel_states(devices: list[Any]) -> dict[str, dict[str, Any]]:
             if pull:
                 served_fn = getattr(push, "last_served_render_for", None)
                 served = served_fn(d.id) if callable(served_fn) else None
+                if not isinstance(served, dict) or served.get("digest") != latest.get("digest"):
+                    queued = latest.get("page_id")
                 if isinstance(served, dict):
                     at = served.get("served_at")
                     if served.get("digest") == latest.get("digest"):
@@ -687,6 +690,7 @@ def _panel_states(devices: list[Any]) -> dict[str, dict[str, Any]]:
             "at": float(at) if isinstance(at, (int, float)) else None,
             "verb": verb,
             "reports": pull,
+            "queued_page_id": queued if isinstance(queued, str) else None,
             "next_wake": next_wake,
             "connected": connected,
         }
@@ -3932,7 +3936,7 @@ def _editor_state(deck: Deck | None) -> dict[str, Any]:
             "lineups": url_for("decks.index"),
             "back": return_to or url_for("decks.index"),
             "view": url_for("decks.view_json"),
-            "newDashboard": url_for("pages.index"),
+            "newDashboard": url_for("pages.new"),
             "editPage": url_for("pages.edit", page_id="__ID__"),
             "duplicatePage": url_for("pages.duplicate", page_id="__ID__"),
             "pushStep": url_for("decks.push_step", deck_id=deck.id) if deck is not None else "",

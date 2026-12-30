@@ -114,7 +114,7 @@
         <select id="wz-dash" data-wizard-dash>
           {% for p in pages %}<option value="{{ p.id }}">{{ p.name }}</option>{% endfor %}
         </select>
-        {% if not pages %}<p class="wizard-help">No dashboards yet. Create one first, then come back.</p>{% endif %}
+        {% if not pages %}<p class="wizard-help"><a href="{{ url_for(primary.home,create=1) }}">Create a dashboard</a> to continue.</p>{% endif %}
       </div>
 
       <div class="wizard-field" data-wizard-block="time" hidden>
@@ -161,7 +161,7 @@
         <div class="wizard-page-list" role="listbox" aria-multiselectable="true"
              aria-label="Dashboards" data-wizard-results>
           {% if not pages %}
-          <p class="wizard-list-empty">No dashboards yet. Create some first, then come back.</p>
+          <p class="wizard-list-empty"><a href="{{ url_for(primary.home,create=1) }}">Create a dashboard</a> to continue.</p>
           {% endif %}
         </div>
         <p class="wizard-help" data-wizard-multi-hint></p>

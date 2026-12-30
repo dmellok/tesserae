@@ -385,7 +385,11 @@ a.dx-hist-time[href]:hover {
 #dx-hist-bulk-bar {
   position: fixed;
   left: 50%;
-  bottom: 20px;
+  bottom: calc(12px + var(--dx-save-bar-offset, 0px));
+  width: max-content;
+  max-width: calc(100vw - 24px);
+  box-sizing: border-box;
+  flex-wrap: wrap;
   transform: translateX(-50%);
   z-index: 500;
   display: flex;

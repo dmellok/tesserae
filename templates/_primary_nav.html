@@ -1,0 +1,68 @@
+{% from "_settings_nav.html" import settings_nav_items, settings_nav_current with context %}
+{% set paper = app_settings is defined and app_settings.get('ui_design') != 'classic' %}
+{% set home = 'pages.library' if paper else 'pages.index' %}
+{% set section = {
+  'panels':'pages', 'bundles':'pages', 'schedules':'decks', 'rotations':'decks',
+  'device_battery':'displays', 'touch_monitor':'displays'
+}.get(request.blueprint, request.blueprint) %}
+{% if request.endpoint == 'auth.displays' %}{% set section = 'displays' %}{% endif %}
+{% set links = [
+  ('displays','auth.displays','monitor','Displays') if paper else ('send','send.index','paper-plane-tilt','Send'),
+  ('pages',home,'squares-four','Dashboards')
+] %}
+{% if control_panels_enabled %}
+  {% set links = links + [('native_admin','native_admin.library','hand-tap','Control panels')] %}
+{% endif %}
+{% set links = links + [('agent_page','agent_page.index','robot','Agent'), ('decks','decks.index','monitor-play','Lineups')] %}
+{% if paper %}{% set links = links + [('send','send.index','paper-plane-tilt','Send')] %}{% endif %}
+{% set links = links + [
+  ('history','history.index','clock-counter-clockwise','Activity' if paper else 'History'),
+  ('stats','stats.index','chart-bar','Stats')
+] %}
+{% set tabs = ('displays','pages','decks','send') %}
+{% set dashboard_back = url_for('pages.index', tab='archived' if request.args.get('return_to') == 'archive' else none)
+    if request.args.get('return_to') in ('manage','archive') else url_for(home) %}
+
+{% set admin_labels = {'calendar_core':'Calendar Feeds', 'gtfs':'GTFS Stop Finder', 'picture_gallery':'Gallery'} %}
+{% macro widgets() %}
+        <div class="nav-dropdown-panel">
+          <a class="nav-dropdown-link{% if request.endpoint == 'plugins.plugins_index' %} is-active{% endif %}" href="{{ url_for('plugins.plugins_index') }}"{% if request.endpoint == 'plugins.plugins_index' %} aria-current="page"{% endif %}>
+            <i class="ph ph-list-bullets" aria-hidden="true"></i>Installed widgets
+          </a>
+          <a class="nav-dropdown-link{% if request.blueprint == 'marketplace' %} is-active{% endif %}" href="{{ url_for('marketplace.browse') }}"{% if request.blueprint == 'marketplace' %} aria-current="page"{% endif %}>
+            <i class="ph ph-storefront" aria-hidden="true"></i>Browse catalog
+            {% if nav_widget_updates %}<span class="nav-count nav-count--inline" data-widget-updates-count aria-hidden="true">{{ nav_widget_updates.count }}</span>{% endif %}
+          </a>
+          {% if nav_admin_plugins %}
+          <div class="nav-dropdown-sep">Admin pages</div>
+          {% for p in nav_admin_plugins %}
+          {% set _here_admin = request.path.startswith('/plugins/' ~ p.id ~ '/') %}
+          <a class="nav-dropdown-link{% if _here_admin %} is-active{% endif %}" href="{{ request.script_root }}/plugins/{{ p.id }}/"{% if _here_admin %} aria-current="page"{% endif %}>
+            <i class="ph ph-{{ p.manifest.get('icon', 'ph-puzzle-piece').removeprefix('ph-') }}" aria-hidden="true"></i>{{ admin_labels.get(p.id, p.name) }}
+          </a>
+          {% endfor %}
+          {% else %}
+          <div class="nav-dropdown-hint">No widgets ship an admin page yet.</div>
+          {% endif %}
+        </div>
+{% endmacro %}
+{% macro settings() %}
+        <div class="nav-dropdown-panel">
+          <a class="nav-dropdown-link{% if request.endpoint == 'auth.find_settings' %} is-active{% endif %}" href="{{ url_for('auth.find_settings') }}"{% if request.endpoint == 'auth.find_settings' %} aria-current="page"{% endif %}>
+            <i class="ph ph-magnifying-glass" aria-hidden="true"></i>Find settings
+          </a>
+          {% for slug, label, ic, href in settings_nav_items %}
+          <a class="nav-dropdown-link{% if slug == settings_nav_current %} is-active{% endif %}" href="{{ href }}"{% if slug == settings_nav_current %} aria-current="page"{% endif %}>
+            <i class="ph ph-{{ ic }}" aria-hidden="true"></i>{{ label }}
+          </a>
+          {%- if slug == 'devices' and settings_nav_current == 'devices' and nav_devices %}
+          <div class="nav-subdevices">
+            {% set _here_device = (request.view_args or {}).get('instance_id') if request is defined else none %}
+            {% for dev in nav_devices %}
+            <a class="nav-subdevice{% if dev.id == _here_device %} is-active{% endif %}" href="{{ url_for('auth.device_page', instance_id=dev.id) }}"{% if dev.id == _here_device %} aria-current="page"{% endif %}>{{ dev.name }}</a>
+            {% endfor %}
+          </div>
+          {%- endif %}
+          {% endfor %}
+        </div>
+{% endmacro %}

@@ -565,7 +565,7 @@ load a new one. Add `batch` to the response, and put the pool in `batch_images`
   `width` and `height` if the job is for a different size than the one shown.
 
 The popup only disables its button during `retry_after`. Enforce the limit in
-your route too. The popup ignores an `endpoint` on another origin.
+your route too. The popup accepts batch endpoints only under the same widget’s URL prefix.
 
 ### Admin pages, `blueprint()`
 

@@ -826,10 +826,13 @@ def test_a_24_hour_view_is_unchanged() -> None:
 
 
 @pytest.fixture
-def app(tmp_path: Path) -> Flask:
+def app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Flask:
     from app.main import REPO_ROOT, create_app
+    from app.scheduler import Scheduler
     from app.state.page_store import Page
 
+    # Exercise real authentication, but keep the clock under the test's control.
+    monkeypatch.setattr(Scheduler, "start", lambda self: None)
     a = create_app(
         testing=False,
         data_root=tmp_path,

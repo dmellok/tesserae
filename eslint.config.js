@@ -45,6 +45,7 @@ export default [
       "static/pages/json-highlight.js",
       "static/widget-i18n.js",
       "static/native/native_editor.js",
+      "static/native/native_face.js",
       "static/native/grid.js",
     ],
     languageOptions: {

@@ -3,19 +3,51 @@
 (() => {
   const root = document.querySelector(".cx");
   if (!root) return;
+  const create = root.querySelector("#create-dashboard");
+  if (create) {
+    const cancel = create.querySelector("[data-create-cancel]");
+    const links = [...root.querySelectorAll('a[href$="?create=1"]')];
+    let opener = links[0];
+    const setOpen = (open) => {
+      create.hidden = !open;
+      for (const link of links) {
+        link.setAttribute("aria-controls", create.id);
+        link.setAttribute("aria-expanded", String(open));
+      }
+      if (open) create.elements.namedItem("name").focus();
+      else opener?.focus();
+    };
+    for (const link of links) {
+      link.addEventListener("click", (event) => {
+        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        opener = link;
+        setOpen(true);
+      });
+    }
+    function close(event) {
+      event.preventDefault();
+      if (create.elements.namedItem("return_to")) {
+        location.assign(cancel.href);
+        return;
+      }
+      setOpen(false);
+      const url = new URL(location.href);
+      url.searchParams.delete("create");
+      url.searchParams.delete("layout_kind");
+      history.replaceState(history.state, "", url);
+    }
+    cancel.addEventListener("click", close);
+    create.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") close(event);
+    });
+    setOpen(!create.hidden);
+  }
   const toggle = root.querySelector(".cx-switch");
   if (toggle) {
     const key = "tesserae.view:" + location.pathname;
     function setLayout(value) {
       root.dataset.view = value === "list" ? "list" : "grid";
-      // Keep the name in the row's click target. The thumbnail and the
-      // explicit Edit / Manage actions still open the full editor.
-      for (const link of root.querySelectorAll(".cx-name h2 a")) {
-        // The thumbnail may open a preview while the title opens the editor.
-        link.dataset.gridHref ??= link.getAttribute("href");
-        if (root.dataset.view === "list") link.removeAttribute("href");
-        else link.setAttribute("href", link.dataset.gridHref);
-      }
       for (const btn of toggle.querySelectorAll("[data-layout]")) {
         btn.setAttribute("aria-pressed", String(btn.dataset.layout === root.dataset.view));
       }
@@ -40,6 +72,7 @@
     });
   }
 
+  let refilter;
   const items = root.querySelector(".cx-directory, .cx-items");
   if (items && root.dataset.collection) {
     const input = root.querySelector("[data-find]");
@@ -63,6 +96,35 @@
       empty.hidden = visible > 0;
       items.hidden = !visible;
     }
+    // A visit to device settings should not discard the fleet filter.
+    // Restore it once per tab, only when coming back from those settings.
+    if (root.dataset.collection === "displays") {
+      const key = "tesserae.fleet:" + location.pathname;
+      const settings = new URL(root.dataset.devicesUrl, location.href);
+      try {
+        const saved = JSON.parse(sessionStorage.getItem(key) || "null");
+        sessionStorage.removeItem(key);
+        if (saved && document.referrer.startsWith(settings.href)) {
+          if (input) input.value = saved.search;
+          for (const tab of tabs)
+            tab.setAttribute("aria-pressed", String(tab.dataset.attention === saved.tab));
+        }
+      } catch {
+        // Storage can be blocked by the host.
+      }
+      root.addEventListener("click", (event) => {
+        const link = event.target.closest("a");
+        if (!link?.href.startsWith(settings.href)) return;
+        try {
+          const tab = root.querySelector('[data-attention][aria-pressed="true"]')?.dataset
+            .attention;
+          sessionStorage.setItem(key, JSON.stringify({ search: input?.value || "", tab }));
+        } catch {
+          // Browser history may still restore the form.
+        }
+      });
+    }
+    refilter = filter;
     input?.addEventListener("input", filter);
     for (const button of tabs) {
       button.addEventListener("click", () => {
@@ -143,13 +205,9 @@
           button.setAttribute("aria-label", "Quick settings for " + name);
           const display = root.dataset.collection === "displays";
           row
-            .querySelector(".cx-stage")
+            .querySelector(".cx-preview-link")
             .setAttribute("aria-label", display ? "Open " + name + " display" : "Edit " + name);
-          const manage = row.querySelector(".cx-icon");
-          if (manage) {
-            manage.title = "Manage " + name;
-            manage.setAttribute("aria-label", manage.title);
-          }
+          gridButton?.setAttribute("aria-label", "Quick settings for " + name);
         }
         // Recompute the same interval warnings as the full dashboard manager.
         for (const el of form.querySelectorAll("[data-wake-display]")) {
@@ -164,6 +222,34 @@
         }
         window.TesseraeDashboardWake?.init(form);
         status.textContent = "Saved";
+        if (name && refilter) {
+          refilter();
+          if (row.hidden) {
+            const input = root.querySelector("[data-find]");
+            let notice = root.querySelector("[data-save-notice]");
+            if (input && !notice) {
+              notice = document.createElement("p");
+              notice.dataset.saveNotice = "";
+              notice.setAttribute("role", "status");
+              root.querySelector(".cx-tools").after(notice);
+              input.addEventListener("input", () => notice.remove(), { once: true });
+            }
+            if (notice) {
+              notice.textContent = "Saved. The new name no longer matches your search. ";
+              const clear = document.createElement("button");
+              clear.type = "button";
+              clear.className = "cx-btn";
+              clear.textContent = "Clear search";
+              clear.onclick = () => {
+                input.value = "";
+                input.dispatchEvent(new Event("input"));
+                input.focus();
+              };
+              notice.append(clear);
+              input.focus();
+            }
+          }
+        }
       } catch {
         status.classList.add("cx-low");
         status.textContent = "Could not confirm the save. Check your connection and try again.";
@@ -212,6 +298,19 @@
   }
 
   const review = root.querySelector("[data-review]");
+  const choice = root.querySelector("#cx-choice");
+  if (choice) {
+    const initial = choice.value;
+    const sync = () => {
+      const stale = choice.value !== initial;
+      root.querySelector("[data-review-hint]").hidden = !stale;
+      root
+        .querySelectorAll("[data-review], [data-no-targets]")
+        .forEach((el) => (el.hidden = stale));
+    };
+    choice.addEventListener("change", sync);
+    window.addEventListener("pageshow", sync);
+  }
   if (review) {
     const picker = root.querySelector("#cx-choice");
     const send = review.querySelector('[type="submit"]');

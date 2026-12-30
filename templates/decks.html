@@ -38,7 +38,9 @@
   {% if not automation_paused %}
   <a class="lu-hint-link" href="{{ automation_url }}" data-automation-hint title="Pause everything from Settings › Server › Automation">{{ lu.ico('pausec') }}Pause everything</a>
   {% endif %}
-  <button type="button" class="lu-btn-ghost lu-btn-line" data-open-timed-wizard title="Build a timed lineup with step-by-step guidance">Guided setup</button>
+  {% if pages and devices %}<button type="button" class="lu-btn-ghost lu-btn-line" data-open-timed-wizard title="Build a timed lineup with step-by-step guidance">Guided setup</button>
+  {% elif not devices %}<a class="lu-btn-ghost lu-btn-line" href="{{ url_for('auth.settings_area',area='devices',add=1) }}#add-device-panel">Add display</a>
+  {% else %}<a class="lu-btn-ghost lu-btn-line" href="{{ url_for(primary.home,create=1) }}">New dashboard</a>{% endif %}
   <a class="lu-btn-primary" href="{{ url_for('decks.editor') }}">{{ lu.ico('plus') }}<span>New lineup</span></a>
 </header>
 {% if automation_paused %}
@@ -86,8 +88,16 @@
 <div class="lu-empty">
   {{ lu.ico('screen') }}
   <h2>Nothing on your displays yet</h2>
+  {% if not devices %}
+  <p>Connect a display to choose where your lineup will play.</p>
+  <a class="lu-btn-primary" href="{{ url_for('auth.settings_area',area='devices',add=1) }}#add-device-panel">Add display</a>
+  {% elif not pages %}
+  <p>Create a dashboard before setting up a lineup.</p>
+  <a class="lu-btn-primary" href="{{ url_for(primary.home,create=1) }}">New dashboard</a>
+  {% else %}
   <p>The setup wizard walks you through what to show and when.</p>
   <button type="button" class="lu-btn-primary" data-open-timed-wizard>{{ lu.ico('plus') }}<span>Set up a display</span></button>
+  {% endif %}
 </div>
 {%- endif %}
 </div>

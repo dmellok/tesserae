@@ -149,7 +149,7 @@ def test_canvas_editor_has_no_experimental_wording(app: Flask) -> None:
 def test_dashboards_create_form_offers_the_canvas(app: Flask) -> None:
     client = app.test_client()
     _sign_in(client)
-    html = client.get("/pages").get_data(as_text=True)
+    html = client.get("/pages/library/?create=1").get_data(as_text=True)
     assert '<option value="canvas">Freeform canvas</option>' in html
 
 

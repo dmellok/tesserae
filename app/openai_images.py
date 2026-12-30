@@ -144,7 +144,7 @@ def _post(url: str, body: bytes, content_type: str, key: str, timeout: float) ->
 def explain(err: Exception) -> str:
     if isinstance(err, urllib.error.HTTPError):
         detail = ""
-        with contextlib.suppress(Exception):
+        with err, contextlib.suppress(Exception):
             payload = json.loads(err.read(2000).decode("utf-8", "replace"))
             detail = str((payload.get("error") or {}).get("message") or "")
         if err.code == 401:
@@ -228,6 +228,7 @@ def check_key(key: str, timeout: float = 8.0) -> tuple[bool, str]:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             payload = json.loads(resp.read().decode("utf-8") or "{}")
     except urllib.error.HTTPError as err:
+        err.close()
         if err.code in (401, 403):
             return False, "OpenAI refused the key."
         return False, f"OpenAI answered HTTP {err.code}."

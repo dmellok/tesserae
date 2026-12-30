@@ -6,7 +6,7 @@
 {% block main %}
 {% set devices_url = url_for('auth.settings_area', area='devices') %}
 {% set add_url = url_for('auth.settings_area', area='devices', add=1) ~ '#add-device-panel' %}
-<div class="cx" data-collection="displays">
+<div class="cx" data-collection="displays" data-devices-url="{{ devices_url }}">
   <header class="cx-heading">
     <div><h1>Displays</h1><p>{{ today }}</p></div>
     <div class="cx-actions">
@@ -31,13 +31,14 @@
     {% set state={'ok':'Online','warn':'Late','stale':'Offline','unknown':'Never seen'}.get(d.health, 'Unknown') %}
     <article class="cx-item" data-find-text="{{ d.id }} {{ d.model }}">
       {{ ui.disclosure(d.id, d.name) }}
-      <a class="cx-stage cx-bg-{{ loop.index0 % 3 }}" href="{{ manage }}" aria-label="Open {{ d.name }} display"
+      <div class="cx-stage cx-bg-{{ loop.index0 % 3 }}"
          data-render-sync="thumb:{{ d.id }}" data-render-sig="{{ ov.sync_sig }}">
         {% if ov.thumb_url %}
         <span class="cx-bezel"><img loading="lazy" decoding="async" src="{{ ov.thumb_url }}" alt="" {% if not ov.preview_is_artifact %}{{ color_attrs(d.id) }}{% endif %}></span>
         {% if ov.queued_is_only_thumb %}<span class="cx-queued">Queued preview</span>{% endif %}
         {% else %}<span class="cx-blank"><i class="ph ph-monitor" aria-hidden="true"></i>No frame yet</span>{% endif %}
-      </a>
+        <a class="cx-preview-link" href="{{ manage }}" aria-label="Open {{ d.name }} display" tabindex="-1"></a>
+      </div>
       <div class="cx-name"><h2><a href="{{ manage }}">{{ d.name }}</a></h2><small>{{ d.model }}</small><small data-render-sync="seen:{{ d.id }}">Last seen · {{ d.seen if d.health!='unknown' else 'Never' }}</small></div>
       <div class="cx-state" title="Last check-in · {{ d.seen }}" data-render-sync="tiles:{{ d.id }}" data-issue="{{ 1 if d.attention else 0 }}">
         <span class="cx-pill is-{{ d.health if d.health!='ok' or not d.low else 'warn' }}">{{ 'Low battery' if d.low and d.health=='ok' else state }}</span>
@@ -52,6 +53,7 @@
       <div class="cx-actions">
         <a class="cx-btn" href="{{ manage }}"><i class="ph ph-sliders-horizontal" aria-hidden="true"></i>Manage</a>
         <a class="cx-btn" href="{{ url_for('send.index', device=d.id) }}"><i class="ph ph-paper-plane-tilt" aria-hidden="true"></i>Send</a>
+        {{ ui.quick_toggle(d.id, d.name) }}
       </div>
       <form class="cx-quick" id="quick-{{ d.id }}" method="post" action="{{ url_for('auth.devices_rename', instance_id=d.id) }}" hidden>
         <div class="cx-quick-head">

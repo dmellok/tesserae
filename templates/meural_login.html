@@ -1,5 +1,6 @@
 <!doctype html>
-<html lang="en">
+{% import "_brand_mark.html" as brand %}
+<html lang="en"{% if app_settings.get('ui_design') != 'classic' %} data-ui="paper"{% endif %}>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -39,10 +40,22 @@
     .hint { font-size: .8125rem; color: var(--soft); }
     .foot { margin-top: 12px; }
     .error { color: var(--err) !important; font-weight: 600; }
+    :root[data-ui="paper"] {
+      --bg: light-dark(#f7f8f6, #151816);
+      --accent: light-dark(#b83a2c, #f89b8e);
+      --accent-hover: light-dark(#9e2c22, #ffab9d);
+      --link: light-dark(#7e231b, #f89b8e);
+    }
+    .brand { display: flex; align-items: center; gap: 10px; margin-bottom: 22px; font-size: 18px; }
+    .brand svg { width: 32px; height: 32px; }
+    .brand svg rect:first-of-type { fill: #1c1b19; }
+    .brand svg path:first-of-type { fill: #d0493c; }
+    .brand svg path:last-of-type { fill: #fffdf8; }
   </style>
 </head>
 <body>
 <main data-meural-login>
+  <strong class="brand">{{ brand.mark() }} Tesserae Server</strong>
   <a href="{{ return_url }}">Back to {{ device_name }}</a>
   <section id="login">
     <h1>Sign in to Meural</h1>

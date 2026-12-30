@@ -139,11 +139,12 @@
     padding: 14px 12px;
   }
   .dx-pair-row {
-    flex-direction: column;
+    flex-flow: column nowrap;
     align-items: stretch;
   }
-  .dx-pair-input {
-    flex: 1 1 100%;
+  .dx-pair-row > * {
+    flex: 0 0 auto;
+    min-width: 0;
   }
   .dx-pair-action {
     width: 100%;

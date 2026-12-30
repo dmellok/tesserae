@@ -23,7 +23,7 @@ def test_parse_design_size() -> None:
 
 def test_create_form_asks_for_a_size_with_no_panel(client: FlaskClient) -> None:
     _sign_in(client)
-    html = client.get("/pages").get_data(as_text=True)
+    html = client.get("/pages/library/?create=1").get_data(as_text=True)
     assert 'name="design_size"' in html
     assert 'value="480x800"' in html
 
