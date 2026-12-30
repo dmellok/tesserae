@@ -6,6 +6,8 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+- **Preview query** can show all the images a widget has loaded, switch between frames and load a new batch, with progress and a cooldown.
+
 ## [0.586.0], 2026-12-30
 
 ### Native widgets
