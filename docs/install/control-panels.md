@@ -162,6 +162,14 @@ There are three ways to switch a screen between its dashboards and a control pan
 The screen changes over at its next check-in. A tap wakes it sooner.
 On a lit screen you can also choose between its control panels from its sheet (see [Lit screens](#lit-screens)).
 
+### Send a picture or dashboard temporarily
+
+In **Send**, choose a photo or a dashboard linked to the display. A control panel
+shows it as a full-screen picture. **Hold for** sets how long it stays from the
+screen's next check-in. Leave the time unset to use **A sent picture** in the
+panel settings (one minute by default). Dismiss the picture to return to the
+controls. Use **Back to dashboards** to switch to your regular lineup.
+
 ## Live values
 
 Each part of a control panel shows a value from one of these:

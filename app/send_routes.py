@@ -25,7 +25,6 @@ hosts resend / delete actions that POST back to ``/send/resend/...`` and
 
 from __future__ import annotations
 
-import contextlib
 import functools
 import logging
 import threading
@@ -49,6 +48,7 @@ from werkzeug.wrappers import Response
 from app.device_loader import DeviceRegistry
 from app.http_headers import HeaderError, parse_header_map
 from app.image_upload import IMAGE_ROTATE_MODES
+from app.native_sends import show_on_panels
 from app.net_guard import BlockedURLError, assert_operator_url
 from app.note_render import (
     DEFAULT_NOTE_THEME,
@@ -340,71 +340,6 @@ def _device_label(device_id: str | None) -> str:
     return dev.display_name if dev is not None else device_id
 
 
-def _fitted_for_control_panel(
-    original: bytes,
-    w: int,
-    h: int,
-    fit: str | None,
-    rotate: str | None,
-    framing: dict[str, float] | None,
-) -> bytes:
-    """An uploaded picture as the Send page's options say, for a glass of
-    `w` by `h`: the same turn, fit and chosen part a frame would get, at the
-    shape the control panel lies in and not the frame's."""
-    import io
-
-    from PIL import Image
-
-    from app.image_upload import orient_for_panel
-    from app.push import _apply_framing
-    from app.quantizer import fit_to_panel
-
-    turned = orient_for_panel(original, rotate=rotate, target_w=w, target_h=h)
-    if framing:
-        return _apply_framing(turned, {"w": w, "h": h}, framing)
-    with Image.open(io.BytesIO(turned)) as img:
-        fitted = fit_to_panel(img, target_w=w, target_h=h, scale=fit or "fit")
-    out = io.BytesIO()
-    fitted.save(out, format="PNG")
-    return out.getvalue()
-
-
-def _show_on_control_panel(
-    device_id: str | None,
-    result: PushResult,
-    original: bytes | None,
-    *,
-    fit: str | None = None,
-    rotate: str | None = None,
-    framing: dict[str, float] | None = None,
-    hold_minutes: int | None = None,
-) -> None:
-    """A screen that draws a control panel fetches no frames, so what was sent
-    to it is shown over the panel instead (native_routes.show_sent): the
-    picture that was uploaded where there is one, fitted as the Send page was
-    told to fit it, or else the frame as it was composed for the screen."""
-    from app import native_routes
-
-    registry = _devices()
-    device = registry.get(device_id) if registry is not None and device_id else None
-    if device is None or not (native_routes.is_on() and native_routes.device_enabled(device)):
-        return
-    if original is not None:
-        w, h = native_routes.sent_size(device)
-        try:
-            original = _fitted_for_control_panel(original, w, h, fit, rotate, framing)
-        except Exception:
-            logger.info("send: could not fit the picture for %s; sent as it is", device.id)
-    raw = original
-    if raw is None and result.composition_digest:
-        with contextlib.suppress(OSError):
-            raw = (_push()._renders_dir / f"{result.composition_digest}.png").read_bytes()
-    if raw:
-        # "Hold for" on the page is how long it stays over the panel; with
-        # none chosen, as long as the panel's own scene says.
-        native_routes.show_sent(device, raw, stays_s=hold_minutes * 60 if hold_minutes else None)
-
-
 def _push_to_targets(
     label: str,
     targets: list[str],
@@ -435,9 +370,8 @@ def _push_to_targets(
             result = push(tid)
             if tid is not None and result.status in DELIVERED_STATUSES:
                 apply_hold([tid], hold_minutes)
-            try:
-                _show_on_control_panel(
-                    tid,
+                show_on_panels(
+                    [tid],
                     result,
                     original,
                     fit=fit,
@@ -445,8 +379,6 @@ def _push_to_targets(
                     framing=framing,
                     hold_minutes=hold_minutes,
                 )
-            except Exception:
-                logger.exception("send (%s): could not show it on the control panel", label)
 
     _run_in_background(_work, label=label)
     flash(
@@ -546,6 +478,7 @@ def index() -> str:
             dashboards=pages,
             page=page,
             device_options=options,
+            hold_choices=SEND_HOLD_CHOICES,
             target=target,
             missing=bool(selected and not page),
         )
@@ -571,8 +504,13 @@ def send_dashboard() -> Response:
     ):
         flash("Choose a saved dashboard and a display still linked to it.", "error")
         return redirect(url_for("send.index", dashboard=page_id))
+    try:
+        hold = parse_hold_minutes(request.form.get("hold_minutes"))
+    except HoldError as err:
+        flash(str(err), "error")
+        return redirect(url_for("send.index", dashboard=page_id))
     _run_in_background(
-        lambda: _push().push(page_id, device_ids=targets, bypass_coalesce=True, force_publish=True),
+        functools.partial(_push_one_page, page_id, hold, targets=targets),
         label=f"page:{page_id}",
     )
     flash(f"Sending {page.name!r}.", "ok")
@@ -658,15 +596,23 @@ def send_page() -> Response:
     return _redirect_after_page_push(page_id)
 
 
-def _push_one_page(page_id: str, hold_minutes: int | None = None) -> None:
+def _push_one_page(
+    page_id: str, hold_minutes: int | None = None, *, targets: set[str] | None = None
+) -> None:
     """Force-publish one page to its bound devices. Module-level so the bulk
     loop can bind it per id via ``functools.partial`` (a default-arg lambda
     trips mypy's inference). ``hold_minutes`` holds the dashboard on the
     displays it went to; with none, a hold an earlier send left there is
     dropped."""
-    result = _push().push(page_id, bypass_coalesce=True, force_publish=True)
+    if targets is None:
+        selected = page_targets(page_id)
+        result = _push().push(page_id, bypass_coalesce=True, force_publish=True)
+    else:
+        selected = sorted(targets)
+        result = _push().push(page_id, device_ids=targets, bypass_coalesce=True, force_publish=True)
     if result.status in DELIVERED_STATUSES:
-        apply_hold(page_targets(page_id), hold_minutes, page_id=page_id)
+        apply_hold(selected, hold_minutes, page_id=page_id)
+        show_on_panels(selected, result, dashboard=True, hold_minutes=hold_minutes)
 
 
 @bp.post("/pages")
