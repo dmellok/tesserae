@@ -6,6 +6,8 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+- Fixed dotted halos around text and lines on solid backgrounds in PicPak 16-colour Photo mode.
+
 - Preview E1003 control panels in 16 greys. The editor and MCP now follow the reported screen depth, and existing four-grey widget faces work on 16-grey screens.
 
 - The optional daily heartbeat reports yes or no for Tess, the dashboard and panel libraries, native widget faces, query previews, Canvas and lineup features. See the privacy guide for the full list.

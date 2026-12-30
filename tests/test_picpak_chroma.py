@@ -6,7 +6,7 @@ import json
 
 import numpy as np
 import pytest
-from PIL import Image
+from PIL import Image, ImageDraw, ImageFont
 
 from app import chroma as engine
 from app.chroma import dbs
@@ -43,6 +43,48 @@ def test_encoder_uses_only_indexed_shades_for_gradient(panel, digest):
     indices = dbs.render(image, chroma.profile(panel)).indices
     assert np.array_equal(np.unique(indices), np.arange(16))
     assert hashlib.sha256(indices.tobytes()).hexdigest() == digest
+
+
+@pytest.mark.parametrize("panel", ["A", "B", "C"])
+def test_photo_keeps_dashboard_backgrounds_and_neutral_edges_clean(panel):
+    if not engine.encoder_available():
+        pytest.skip("PicPak encoder requires cc or search.so")
+    profile = chroma.profile(panel)
+    image = Image.new("RGB", (400, 300), "white")
+    image.paste("#f7f6fc", (0, 150, 400, 300))
+    draw = ImageDraw.Draw(image)
+    font = ImageFont.load_default(size=58)
+    for y in (0, 150):
+        draw.text((26, y + 15), "Tesserae", font=font, fill="black")
+        draw.rectangle((16, y + 90, 380, y + 125), outline="black", width=2)
+    draw.rectangle((345, 12, 380, 78), fill="black")
+
+    pixels = np.asarray(image)
+    background = (pixels == pixels[:, :1]).all(axis=-1)
+    black = (pixels == 0).all(axis=-1)
+    edges = ~background & ~black
+    assert edges.any()
+    indices = dbs.render(image, profile).indices
+    assert np.all(indices[background] == 1)
+    assert np.all(indices[black] == 0)
+    assert np.all(np.asarray(profile.data["shade_ids"])[indices[edges]] < 16)
+
+
+def test_solid_detection_leaves_photo_details_and_unprintable_colours_alone():
+    lab, ids, _, _ = dbs._calibration(chroma.profile("A"))
+    grey, yellow, _ = dbs._ladders(ids)
+    # A large printable fill, a colour far from any ink and an isolated
+    # highlight of the same colour as the fill in a textured area.
+    light = np.full((100, 100, 3), 0.5)
+    light[:30] = (1, 1, 0)
+    light[60:] = np.random.default_rng(853).random((40, 100, 3))
+    light[80:83, 80:83] = (1, 1, 0)
+    target = np.full_like(light, [50, -60, -60])
+    target[:30] = target[80:83, 80:83] = lab[yellow[0]]
+    bits = np.full(light.shape[:2], 0xFFFF, dtype=np.uint64)
+    dbs._keep_solids(bits, light, target, lab, grey)
+    assert np.all(bits[:30] == 1 << int(yellow[0]))
+    assert np.all(bits[30:] == 0xFFFF)
 
 
 def test_photo_preview_and_missing_compiler(app, client, monkeypatch):

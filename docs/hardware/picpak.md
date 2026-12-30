@@ -64,6 +64,10 @@ for that device. The display mode selector appears when the firmware reports
 
 ### Choosing a colour profile
 
+In **16 Colors · Photo**, large solid areas that closely match a panel shade
+use that shade directly. This keeps text and lines clean on white and
+near-white backgrounds. Colours between shades still use a mix of dots.
+
 All three profiles use the same Chroma 16 waveform. Changing profiles in
 Tesserae requires no firmware update.
 
