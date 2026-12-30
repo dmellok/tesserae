@@ -97,6 +97,12 @@ def _awaiting_digest(device_id: str) -> str | None:
     if device is None:
         return None
     try:
+        from app import native_routes
+
+        # A native panel collects a scene rather than the retained frame.
+        # Its own picture timer starts when it fetches that scene.
+        if native_routes.is_on() and native_routes.device_enabled(device):
+            return None
         queued = _queued_render(device)
     except Exception:
         return None

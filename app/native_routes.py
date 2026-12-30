@@ -356,9 +356,12 @@ def device_enabled(device: Device) -> bool:
 
 
 def set_device_enabled(device: Device, enabled: bool) -> None:
-    doc = _state(device)
-    doc["enabled"] = bool(enabled)
-    _write_state(device, doc)
+    with _scene_lock:
+        doc = _state(device)
+        doc["enabled"] = bool(enabled)
+        if not enabled:
+            doc.pop("sent", None)
+        _write_state(device, doc)
 
 
 # -- control panels ----------------------------------------------------------
@@ -463,7 +466,9 @@ def show_panel(device: Device, panel_id: str) -> bool:
     listed = panels(device)
     if not any(p["id"] == panel_id for p in listed):
         return False
-    _write_panels(device, listed, panel_id)
+    with _scene_lock:
+        _write_panels(device, listed, panel_id)
+        clear_sent(device)
     return True
 
 
@@ -1108,7 +1113,6 @@ def start_timetable(app: Flask) -> None:
 #   {"for": seconds (0: until it is closed), "close": "tap" | "double" | "none"}
 
 SENT_PICTURE = "_sent"
-SENT_ON = "_sent_on"
 SENT_CLOSE = "_sent.close"
 # What a lit screen's own sheet sends: the panel chosen there, the level its
 # light was set to (a share of what the scene's "rest" allows), how firm a
@@ -1161,25 +1165,38 @@ def show_sent(device: Device, raw: bytes, *, stays_s: int | None = None) -> bool
     name = save_asset(device, raw)
     if name is None:
         return False
-    doc = _state(device)
-    sent: dict[str, Any] = {"file": name, "at": time.time()}
-    if stays_s and stays_s > 0:
-        sent["for"] = int(stays_s)
-    doc["sent"] = sent
-    _write_state(device, doc)
+    with _scene_lock:
+        doc = _state(device)
+        if doc.get("enabled") is not True:
+            return False
+        sent: dict[str, Any] = {"file": name, "at": time.time(), "id": secrets.token_hex(8)}
+        if stays_s and stays_s > 0:
+            sent["for"] = int(stays_s)
+        doc["sent"] = sent
+        _write_state(device, doc)
     hub = _hub()
     hub.forget(f"picture:{device.id}:{SENT_PICTURE}:")
     hub.publish(device.id, "scene", {})
     return True
 
 
-def clear_sent(device: Device) -> bool:
-    doc = _state(device)
-    if "sent" not in doc:
-        return False
-    del doc["sent"]
-    _write_state(device, doc)
-    return True
+def clear_sent(device: Device, *, action: str | None = None) -> bool:
+    with _scene_lock:
+        doc = _state(device)
+        sent = doc.get("sent")
+        if not isinstance(sent, dict):
+            return False
+        # A tap on the previous picture can arrive after a newer send.
+        if action is not None and action != _sent_close_action(sent):
+            return False
+        del doc["sent"]
+        _write_state(device, doc)
+        return True
+
+
+def _sent_close_action(sent: dict[str, Any]) -> str:
+    # Pictures queued by older servers still use the unqualified action.
+    return f"{SENT_CLOSE}.{sent['id']}" if sent.get("id") else SENT_CLOSE
 
 
 def _sent_stays(sent: dict[str, Any], scene: dict[str, Any]) -> tuple[int, str]:
@@ -1196,19 +1213,20 @@ def _sent_now(device: Device, *, seen: bool = False) -> dict[str, Any] | None:
     """The picture waiting to be shown or showing, or None. Its time counts
     from when the device was first handed it (`seen`), not from the send: a
     screen asleep at the time still gets its full look."""
-    doc = _state(device)
-    sent = doc.get("sent")
-    if not isinstance(sent, dict) or not sent.get("file"):
-        return None
-    stays, _close = _sent_stays(sent, load_scene(device))
-    shown = sent.get("shown")
-    if isinstance(shown, int | float) and stays and time.time() > shown + stays + _SENT_GRACE_S:
-        clear_sent(device)
-        return None
-    if seen and shown is None:
-        sent["shown"] = time.time()
-        _write_state(device, doc)
-    return sent
+    with _scene_lock:
+        doc = _state(device)
+        sent = doc.get("sent")
+        if not isinstance(sent, dict) or not sent.get("file"):
+            return None
+        stays, _close = _sent_stays(sent, load_scene(device))
+        shown = sent.get("shown")
+        if isinstance(shown, int | float) and stays and time.time() > shown + stays + _SENT_GRACE_S:
+            clear_sent(device)
+            return None
+        if seen and shown is None:
+            sent["shown"] = time.time()
+            _write_state(device, doc)
+        return sent
 
 
 def sent_is_over(device: Device) -> bool:
@@ -1264,15 +1282,19 @@ def device_scene(device: Device, *, seen: bool = False) -> dict[str, Any]:
     for name in ("sources", "data", "actions"):
         if not isinstance(scene.get(name), dict):
             scene[name] = {}
+    # The renderer remembers dismissed alerts by their while/is/title, and
+    # keeps data across reloads. Use one word for the alert and its picture
+    # on both the scene and value stream, unique even for a repeated file.
+    word = sent.get("id") or f"{sent['file']}:{sent.get('at', 0)}"
     scene["sources"][SENT_PICTURE] = {"picture": {"file": sent["file"]}}
-    scene["data"][SENT_PICTURE] = f"{sent['file']}:{sent.get('at', 0)}"
-    scene["data"][SENT_ON] = True
+    scene["data"][SENT_PICTURE] = word
     alert: dict[str, Any] = {
-        "while": SENT_ON,
+        "while": SENT_PICTURE,
+        "is": word,
         "kind": "page",
         "bare": True,
         "close": close,
-        "action": SENT_CLOSE,
+        "action": _sent_close_action(sent),
         "node": {"type": "image", "bind": SENT_PICTURE, "frame": False},
     }
     if stays:
@@ -1589,6 +1611,10 @@ def resolve_values(app: Flask, device: Device, scene: dict[str, Any]) -> dict[st
             values[key] = "unavailable"
         if known:
             values[key] = value
+    # A file's usual picture word only changes when its contents change.
+    # Replaying the same send must keep its word, but a new send must not.
+    if SENT_PICTURE in sources and SENT_PICTURE in (scene.get("data") or {}):
+        values[SENT_PICTURE] = scene["data"][SENT_PICTURE]
     for key, value in _hub(app).local(device.id).items():
         if key not in sources:
             values[key] = value
@@ -1691,9 +1717,9 @@ def picture(
 
 def run_action(app: Flask, device: Device, action_id: str, value: Any) -> str | None:
     """Do what the scene says an action does. Returns why it could not, or None."""
-    if action_id == SENT_CLOSE:
+    if action_id == SENT_CLOSE or action_id.startswith(SENT_CLOSE + "."):
         # The sent picture was put away on the glass: the panel's own scene again.
-        if clear_sent(device):
+        if clear_sent(device, action=action_id):
             _hub(app).publish(device.id, "scene", {})
         return None
     if action_id == SHEET_PANEL:
