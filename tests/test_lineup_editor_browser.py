@@ -644,7 +644,7 @@ def test_new_lineup_steps_and_creates(real: tuple[str, Flask]) -> None:
         page.locator('[data-time="end"]').dispatch_event("change")
         assert "Clashes with Art" in page.locator("#dxe-prio-why").inner_text()
         page.locator("#dxe-prio").fill("5")
-        assert "This lineup wins" in page.locator("#dxe-prio-why").inner_text()
+        assert "This lineup keeps the display" in page.locator("#dxe-prio-why").inner_text()
         page.locator("[data-goto='3']").click()
         assert page.locator(".dxe-done").count() == 2
         assert "No dashboards yet" in page.locator(".dxe-none").inner_text()
@@ -2205,8 +2205,7 @@ def test_priority_says_whether_it_applies_and_min_hold_shows_when_it_does(
     """Priority sits in When it runs on every lineup with a time, as the
     dashboard's lineup form offers it (#625), and its note says whether
     another lineup on the display runs at the same time; Min hold sits under
-    Timing only for a rotation that a press, a rule or another lineup can cut
-    short. A new equal-priority overlap is refused on Save, and the edit says so."""
+    Timing only for a rotation that a rule or another lineup can cut short. A new equal-priority overlap is refused on Save, and the edit says so."""
     from playwright.sync_api import sync_playwright
 
     base, app = real
@@ -2225,7 +2224,8 @@ def test_priority_says_whether_it_applies_and_min_hold_shows_when_it_does(
         # A TV with no buttons, nothing overlapping, no rules: neither.
         browser, page, errors = _open(p, base, "/decks/eve/edit")
         assert page.locator("#dxe-prio-why").inner_text() == (
-            "Nothing else runs at this time. If two updates are due together, the higher priority wins."
+            "Nothing else runs at this time. "
+            "Where lineups overlap, the higher priority keeps the display."
         )
         assert page.locator("#dxe-hold").count() == 0
         # Moved over Art's 6 AM push: a clash the save would refuse.
@@ -2238,7 +2238,9 @@ def test_priority_says_whether_it_applies_and_min_hold_shows_when_it_does(
         assert page.locator(".dxe-warn.is-err").count() == 0
         assert "Art wins when both are due" in page.locator("#dxe-prio-why").inner_text()
         page.locator("#dxe-prio").fill("3")
-        assert "This lineup wins when both are due" in page.locator("#dxe-prio-why").inner_text()
+        assert "This lineup keeps the display while it runs, so Art is not sent." in (
+            page.locator("#dxe-prio-why").inner_text()
+        )
         _settle(page)
         browser.close()
         # An overlap it already has: Priority and Min hold, each saying why.
@@ -2246,10 +2248,18 @@ def test_priority_says_whether_it_applies_and_min_hold_shows_when_it_does(
         browser, page, errors = _open(p, base, "/decks/eve/edit")
         assert page.locator(".dxe-warn.is-err").count() == 0
         assert page.locator("#dxe-prio-why").inner_text().replace(nbsp, " ") == (
-            "Overlaps Art at 6 AM (priority 0). This existing tie can stay."
+            "Overlaps Art at 6 AM (priority 0). When both are due together, Art goes."
+        )
+        # A once-a-day send doesn't wait for a minimum hold; a rotation does.
+        assert page.locator("#dxe-hold").count() == 0
+        decks.upsert(eve("20:00").model_copy(update={"id": "late", "name": "Late"}))
+        page.goto(base + "/decks/eve/edit", wait_until="load")
+        assert "They take turns; when both are due together, Late goes." in (
+            page.locator("#dxe-prio-why").inner_text()
         )
         assert page.locator("#dxe-hold-why").inner_text() == (
-            "Stays at least 5 min before another lineup can replace it."
+            "Stays at least 5 min before another lineup of the same or a lower priority "
+            "can replace it."
         )
         page.locator("#dxe-prio").fill("3")
         page.locator("#dxe-hold").fill("10")
@@ -2261,10 +2271,11 @@ def test_priority_says_whether_it_applies_and_min_hold_shows_when_it_does(
         assert page.locator("#dxe-hold").count() == 0
         assert "Overlaps Eve" in page.locator("#dxe-prio-why").inner_text()
         _settle(page)
-        # A rotation on a display with buttons: a press can cut it short.
+        decks.delete("late")
+        # A rotation on a display with buttons: a press is never held back.
         page.goto(base + "/decks/morning/edit", wait_until="load")
         assert "Nothing else runs at this time" in page.locator("#dxe-prio-why").inner_text()
-        assert "before a button can replace it" in page.locator("#dxe-hold-why").inner_text()
+        assert page.locator("#dxe-hold").count() == 0
         _settle(page)
         # Nothing can cut it short, but the hold is longer than a dashboard's
         # time, which lengthens each one: shown, saying so (#632). It stays
@@ -2286,6 +2297,22 @@ def test_priority_says_whether_it_applies_and_min_hold_shows_when_it_does(
         )
         _save(page)
         assert decks.get("quick").advance_min_hold_minutes == 3
+        # An hour each, but the lineup ends first: it says so, and offers the
+        # time that fits them all.
+        decks.upsert(
+            eve("01:00").model_copy(
+                update={"id": "short", "name": "Short", "advance_end_at": "01:30",
+                        "advance_interval_minutes": 60}
+            )
+        )  # fmt: skip
+        page.goto(base + "/decks/short/edit", wait_until="load")
+        assert "the lineup ends before its turn" in page.locator("#dxe-late").inner_text()
+        assert page.locator(".dxe-tiles .lu-never").count() == 1
+        page.locator("[data-fit]").click()
+        assert page.locator("#dxe-late").count() == 0
+        assert page.locator(".dxe-tiles .lu-never").count() == 0
+        _save(page)
+        assert decks.get("short").advance_interval_minutes == 15
         assert errors == []
         browser.close()
 

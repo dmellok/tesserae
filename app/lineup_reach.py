@@ -1,4 +1,8 @@
-"""Which dashboards of a priority lineup can ever show.
+"""Which dashboards of a lineup can ever show.
+
+A lineup that shows its dashboards in turn starts over with the first each
+day, so those whose turn comes after its window ends never show
+(:func:`out_of_time`; mirrored by ``outOfTime`` in static/lineups_render.js).
 
 A priority lineup ("shows the first one whose conditions pass") walks its
 dashboards in order and sends the first whose conditions pass
@@ -14,7 +18,7 @@ lineup editor's unsaved order); change both together.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from typing import Any
 
 DAY_MIN = 24 * 60
@@ -80,3 +84,22 @@ def blockers(always: Sequence[bool]) -> list[int]:
     ``always_passes`` per dashboard, in order."""
     first = next((i for i, a in enumerate(always) if a), -1)
     return [first if first >= 0 and i > first else -1 for i in range(len(always))]
+
+
+def out_of_time(
+    minutes: Sequence[int], window: int, conditions: Sequence[Collection[str]]
+) -> list[bool]:
+    """For each dashboard of a lineup shown in turn, whether its turn comes only
+    after the lineup's ``window`` (in minutes) has ended. ``minutes`` is how long
+    each stays up, ``conditions`` what each needs (none when it always passes).
+
+    A dashboard whose conditions fail gives its turn to the next that passes, so
+    a late one may still show, unless one before it needs nothing the late one
+    doesn't: then whenever the late one could show, the earlier one does."""
+    starts = [sum(minutes[:i]) for i in range(len(minutes))]
+    last = max((i for i, start in enumerate(starts) if start < window), default=0)
+    needs = [set(c) for c in conditions]
+    return [
+        start >= window and any(needs[k] <= needs[i] for k in range(last, i))
+        for i, start in enumerate(starts)
+    ]

@@ -878,6 +878,7 @@
     });
     bar.querySelectorAll(".lu-blk-side").forEach((b) => {
       if (b.title && b.title.startsWith(st.name || "This lineup")) b.classList.add("is-mine");
+      R.fitSide(b);
     });
   }
 
@@ -901,7 +902,7 @@
       root.querySelector(".lu-blk[data-edit]")?.focus();
       live(
         st.when.mode === "between"
-          ? `Runs ${R.clockRange(s, e)}. Save to apply.`
+          ? `Runs ${R.rangeLabel(s, e).replace("All day", "all day")}. Save to apply.`
           : `Sends at ${R.clock(s)}. Save to apply.`
       );
     },
@@ -920,7 +921,7 @@
     const w = window_();
     const range =
       Number.isFinite(w.s) && Number.isFinite(w.e)
-        ? R.clockRange(w.s, w.e) + (w.e > DAY_MIN ? " next day" : "")
+        ? R.rangeLabel(w.s, w.e).replace("All day", "all day") + (w.e > DAY_MIN ? " next day" : "")
         : "…";
     return `Runs ${range}${on}, ${days}.`;
   }
@@ -1009,25 +1010,40 @@
   // the field is always offered on a lineup with a time, as the dashboard's
   // own lineup form offers it: hiding it until an overlap existed read as an
   // option that had gone missing (#625). The note says whether it applies.
+  // Of two with the same priority due together, the scheduler sends a refresh
+  // or a once-a-day lineup before a rotation, then the higher id
+  // (_tie_key in app/lineups_view.py).
+  function winsTie(l) {
+    const rank = (k) => (k === "cycle" ? 0 : 1);
+    return rank(kind()) !== rank(l.kind)
+      ? rank(kind()) > rank(l.kind)
+      : String(S.deckId || "") > String(l.id);
+  }
   function priorityNote() {
     const { known, fresh } = overlaps();
     const notes = [...fresh, ...known].map(({ l, days }) => {
       const on = days.length === 7 ? "" : ` on ${daysText(DAYS.map((_, i) => days.includes(i)))}`;
       const when = l.window.is_point
         ? `at ${R.clock(l.window.start_min)}`
-        : R.clockRange(l.window.start_min, l.window.end_min);
+        : R.rangeLabel(l.window.start_min, l.window.end_min).replace("All day", "all day");
       const detail = `${l.name} ${when}${on} (priority ${l.priority})`;
       if (l.priority === st.priority) {
         if (fresh.some((item) => item.l.id === l.id))
           return `Clashes with ${detail}. Choose a different priority or time to save.`;
-        return `Overlaps ${detail}. This existing tie can stay.`;
+        const turns = l.window.is_point || kind() === "daily" ? "W" : "They take turns; w";
+        return `Overlaps ${detail}. ${turns}hen both are due together, ${winsTie(l) ? "this lineup" : l.name} goes.`;
       }
-      const winner = st.priority > l.priority ? "This lineup" : l.name;
-      return `Overlaps ${detail}. ${winner} wins when both are due together.`;
+      const mine = st.priority > l.priority;
+      const [first, other] = mine ? ["This lineup", l.name] : [l.name, "this lineup"];
+      // A lineup sent once a day is over at once, so it keeps nothing away.
+      if (mine ? kind() === "daily" : l.window.is_point)
+        return `Overlaps ${detail}. ${first} wins when both are due together.`;
+      const once = mine ? l.window.is_point : kind() === "daily";
+      return `Overlaps ${detail}. ${first} keeps the display while it runs${once ? `, so ${other} is not sent` : `; ${other} comes back after`}.`;
     });
     const why =
       notes.join(" ") ||
-      "Nothing else runs at this time. If two updates are due together, the higher priority wins.";
+      "Nothing else runs at this time. Where lineups overlap, the higher priority keeps the display.";
     return `<p class="${fresh.length ? "dxe-warn is-err" : "dxe-note"}" id="dxe-prio-why" aria-live="polite">${ico("layers")}<span>${esc(why)}</span></p>`;
   }
   function priorityHtml() {
@@ -1173,7 +1189,40 @@
       })
     );
   }
-  const neverCount = () => blockedBy().filter((b) => b >= 0).length;
+  // Whose turn comes only after the lineup ends (R.outOfTime).
+  function lateSteps() {
+    if (kind() !== "cycle" || ranked() || st.steps.length < 2) return st.steps.map(() => false);
+    const w = window_();
+    const span = st.when.mode === "between" && w.e > w.s ? w.e - w.s : DAY_MIN - w.s;
+    const days = [0, 1, 2, 3, 4, 5, 6].filter((i) => st.when.days[i]);
+    const needs = st.steps.map((s, i) => {
+      const conds = condsOf(s);
+      if (!conds.length) return hasConditions(s) ? [`dashboard ${i}`] : [];
+      if (R.alwaysPasses(conds, st.when.start, st.when.end, days)) return [];
+      return conds.map((c) => JSON.stringify([c.source_kind, c.source_id, c.operator, c.value]));
+    });
+    return R.outOfTime(st.steps.map(shownOf), span, needs);
+  }
+  const neverCount = () => {
+    const late = lateSteps();
+    return blockedBy().filter((b, i) => b >= 0 || late[i]).length;
+  };
+  // The time each dashboard can have for all of them to fit the window, or 0.
+  function fitMinutes() {
+    const w = window_();
+    return Math.floor((w.e - w.s) / st.steps.length);
+  }
+  function lateWarning() {
+    const n = lateSteps().filter(Boolean).length;
+    const w = window_();
+    // In Quiet hours from start to end it sends nothing at all; the time says so.
+    if (!n || windowPauseNote(w.s, w.e)?.none) return "";
+    const fit = fitMinutes();
+    const fix = fit
+      ? `<button type="button" class="dxe-link" data-fit="${fit}" data-fk="fit">Show each for ${esc(mins(fit))}</button>`
+      : "";
+    return `<p class="dxe-warn" id="dxe-late">${ico("info")}<span>${n === 1 ? "1 dashboard never shows" : `${n} dashboards never show`}: the lineup ends before ${n === 1 ? "its" : "their"} turn.</span>${fix}</p>`;
+  }
   function stepModel(s, i, d) {
     const p = pageOf(s.id);
     const it = p.items || {};
@@ -1182,6 +1231,7 @@
     const rank = ranked();
     const by = blockedBy()[i];
     const blocker = by >= 0 ? st.steps[by] : null;
+    const late = !blocker && lateSteps()[i];
     const chip = R.condChip(condsOf(s), S.entityNames || {});
     // Whether its conditions pass now: the Lineups view's answer, while they are as saved.
     const saved = S.lineup && !dirtySteps() && S.lineup.steps.find((x) => x.dashboard_id === s.id);
@@ -1208,8 +1258,12 @@
       cond_title: chip.title,
       cond_ok: condOk === undefined ? null : condOk,
       fallback: rank && !hasConditions(s),
-      never: by >= 0,
-      never_title: blocker ? R.neverTitle(pageOf(blocker.id).name, by, hasConditions(blocker)) : "",
+      never: by >= 0 || late,
+      never_title: blocker
+        ? R.neverTitle(pageOf(blocker.id).name, by, hasConditions(blocker))
+        : late
+          ? R.lateTitle(window_().e)
+          : "",
       blocked_by: by,
       blocked_by_name: blocker ? pageOf(blocker.id).name : "",
       // Why it is not on screen while the lineup runs: the Lineups view's answer,
@@ -1748,16 +1802,13 @@
   // "First whose conditions pass" is a legacy mode: offered only where set.
   const showMode = () => S.mode === "priority" && kind() === "cycle";
   // Min hold only gates a rotation, and only matters when something can cut
-  // a dashboard short: a press, a rule, or another lineup.
+  // a dashboard short: a rule, or another lineup that has no higher priority
+  // and isn't sent once a day. A press is never held back.
   function interrupters() {
-    const c = capsOf(st.display);
     const out = [];
-    const tap = !!c.touch && st.taps;
-    if (c.buttons && tap) out.push("a tap or button");
-    else if (c.buttons) out.push("a button");
-    else if (tap) out.push("a tap");
     if (st.steps.some(hasConditions)) out.push("a rule");
-    if (overlaps().known.length) out.push("another lineup");
+    if (overlaps().known.some(({ l }) => !l.window.is_point && l.priority <= st.priority))
+      out.push("another lineup of the same or a lower priority");
     return out;
   }
   // It also holds the lineup's own advance: a dashboard set for less than
@@ -2056,7 +2107,8 @@
       rows.push(
         `<p class="dxe-note dxe-pace-note">${ico("info")}<span><button type="button" class="dxe-link" data-end="add">Add end time</button> to show them in turn.</span></p>`
       );
-    const warns = wakeCallout() + st.steps.map((s) => updatesWarning(s, "pace")).join("");
+    const warns =
+      lateWarning() + wakeCallout() + st.steps.map((s) => updatesWarning(s, "pace")).join("");
     return `<div class="dxe-card dxe-pace">${rows.join("")}${warns ? `<div class="dxe-wake-warns">${warns}</div>` : ""}${optionsHtml()}</div>`;
   }
 
@@ -2102,7 +2154,7 @@
     if (st.when.mode === "manual") return "By hand";
     if (st.when.mode === "at") return `At ${clockOf(st.when.start)}, ${daysText(st.when.days)}`;
     const w = window_();
-    return `${R.clockRange(w.s, w.e)}${w.e > DAY_MIN ? " next day" : ""}, ${daysText(st.when.days)}`;
+    return `${R.rangeLabel(w.s, w.e)}${w.e > DAY_MIN ? " next day" : ""}, ${daysText(st.when.days)}`;
   }
   // Step 2 is done when it has a day, a start, and an end different from the start.
   const whenReady = () =>
@@ -3062,6 +3114,17 @@
         st.steps.forEach((s) => s.dwell && s.dwell < w.min && (s.dwell = null));
       });
       live(`Each dashboard shows for ${mins(st.interval)}.`);
+      root.querySelector("[data-interval]")?.focus();
+      return;
+    }
+    if (d.fit) {
+      const fit = Number(d.fit);
+      change(() => {
+        st.interval = fit;
+        st.minHold = Math.min(st.minHold, fit);
+        st.steps.forEach((s) => (s.dwell = null));
+      });
+      live(`Each dashboard shows for ${mins(fit)}.`);
       root.querySelector("[data-interval]")?.focus();
       return;
     }

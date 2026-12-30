@@ -242,9 +242,9 @@ def test_status_tags_ordering_and_day_sets() -> None:
     assert got == [
         ("dinner", "live", "Live"),
         ("night", "later_today", "Later today"),
-        ("breakfast", "not_today", "Tue–Fri"),
-        ("weekend", "not_today", "Weekends"),
-        ("monday", "not_today", "Mondays"),
+        ("breakfast", "not_today", "Done today"),
+        ("weekend", "not_today", "Not today"),
+        ("monday", "not_today", "Not today"),
     ]
     dinner = _lineup(frame, "dinner")
     assert dinner.days == [True, True, True, False, False, False, False]
@@ -736,7 +736,7 @@ def test_mixed_dwells_and_interval_steps() -> None:
     assert m.steps[0].next and m.steps[0].pill is not None
     assert m.steps[0].pill.label == "Next 19:00"
     i = _lineup(out, "i")
-    assert (i.step_label, i.status, i.status_label) == ("15m", "not_today", "Thursdays")
+    assert (i.step_label, i.status, i.status_label) == ("15m", "not_today", "Not today")
 
 
 # ---------------------------------------------------------------------------
@@ -3138,7 +3138,7 @@ def _live_progress(
 
 def test_an_all_day_block_has_no_end_and_says_when_quiet_hours_pause_it() -> None:
     lu = _live_progress()  # Wednesday 18:12, quiet hours 23:00-06:30
-    assert lu.status == "live" and lu.window is not None and lu.window.label == "00:00–24:00"
+    assert lu.status == "live" and lu.window is not None and lu.window.label == "All day"
     p = lu.progress
     assert p is not None and p.always_on
     assert p.window_pct is None and p.ends_in_label is None and p.ends_in_minutes is None
@@ -4182,6 +4182,29 @@ def test_edit_order_refuses_a_lineup_that_changed_elsewhere(client: Any, app: Fl
     assert resp.status_code == 409 and "reload" in resp.get_json()["error"]
     assert _deck(app, "morning") == before
     assert client.post("/decks/nope/order", json={"from": 0, "to": 1}).status_code == 404
+
+
+def test_fit_gives_every_dashboard_the_time_that_fits(client: Any, app: Flask) -> None:
+    _three_steps(app)
+    client.post("/decks/morning/window", json={"start": "09:00", "end": "09:30"})
+    before = _deck(app, "morning")
+    # The time has to be the one the page would offer now.
+    for minutes, status in ((9, 409), (0, 409), ("10", 400), (True, 400), (None, 400)):
+        resp = client.post("/decks/morning/fit", json={"minutes": minutes})
+        assert resp.status_code == status and resp.get_json()["ok"] is False
+    assert _deck(app, "morning") == before
+    resp = client.post("/decks/morning/fit", json={"minutes": 10})
+    assert resp.status_code == 200, resp.get_json()
+    deck = _deck(app, "morning")
+    assert deck.advance_interval_minutes == 10
+    assert deck.advance_min_hold_minutes == min(10, before.advance_min_hold_minutes)
+    assert [p.dwell_minutes for p in deck.pages] == [None, None, None]
+    panel = next(d for d in resp.get_json()["displays"] if d["id"] == "panel")
+    morning = next(lu for lu in panel["lineups"] if lu["id"] == "morning")
+    assert morning["late"] is None and not any(s["never"] for s in morning["steps"])
+    # Pressed again from a stale page: nothing left to fit.
+    assert client.post("/decks/morning/fit", json={"minutes": 10}).status_code == 409
+    assert client.post("/decks/nope/fit", json={"minutes": 10}).status_code == 404
 
 
 def test_edit_order_keeps_a_navigable_deck_valid(client: Any, app: Flask) -> None:

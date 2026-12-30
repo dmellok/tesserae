@@ -50,7 +50,9 @@ that are rendered in order.
 
 Lineup configuration is very powerful. It supports a time-table,
 intervals and how long each dashboard is active in case there are more
-than one dashboard. If two lineups send at the same time, the higher priority wins.
+than one dashboard. While lineups overlap, the one with the higher
+priority keeps the display, and the other comes back when it ends. With
+the same priority they take turns.
 A later send can still replace that picture.
 
 Tesserae's scheduler takes the active lineups and the configured sleep
