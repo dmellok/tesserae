@@ -156,6 +156,8 @@ EYE_COLOR = eye(lambda f: np.exp(-0.27 * f), 32)
 
 # ---- which shades, and which color to aim for
 
+SOLID_DISTANCE = 3.0  # CIELAB distance to the nearest measured ink
+
 
 def _ladders(shade_ids: np.ndarray) -> Ladders:
     """Group the sorted palette by the high nibble of each physical shade ID."""
@@ -353,6 +355,60 @@ def glass_gain(reflected: np.ndarray, model: Model) -> np.ndarray:
     )
 
 
+def _nearby(mask: np.ndarray, radius: int, minimum: int = 1) -> np.ndarray:
+    """Find dots with at least the requested number of matches in a square neighbourhood."""
+    size = 2 * radius + 1
+    windows = np.lib.stride_tricks.sliding_window_view(np.pad(mask, radius), (size, size))
+    return np.asarray(windows.sum(axis=(-2, -1)) >= minimum)
+
+
+def _keep_solids(
+    bits: np.ndarray, light: np.ndarray, target: np.ndarray, lab: np.ndarray, grey: np.ndarray
+) -> None:
+    """Protect printable backgrounds and neutral lettering from the photo search."""
+    # Find exact 3 by 3 blocks in the source, before fitting the photo to the
+    # measured inks. A run of three equal pixels must span three equal rows.
+    across = (light[:, 1:] == light[:, :-1]).all(axis=-1)
+    rows = across[:, :-1] & across[:, 1:]
+    down = (light[1:, :-2] == light[:-1, :-2]).all(axis=-1)
+    blocks = rows[:-2] & rows[1:-1] & rows[2:] & down[:-1] & down[1:]
+
+    # Upscaled photos contain small constant patches. Require the same colour
+    # at 1% of the frame's block centres before treating it as a graphic.
+    minimum = max(1, bits.size // 100)
+    if blocks.sum() < minimum:
+        return
+    colours, first, counts = np.unique(
+        light[1:-1, 1:-1][blocks], axis=0, return_index=True, return_counts=True
+    )
+    targets = target[1:-1, 1:-1][blocks]
+    # Require two nearby blocks. A lone 3 by 3 highlight in an embedded
+    # photo can have the same colour as a large dashboard background.
+    flat = _nearby(np.pad(blocks, 1), 3, minimum=2)
+    neutral = np.zeros(bits.shape, dtype=bool)
+    for i in np.flatnonzero(counts >= minimum):
+        colour = colours[i]
+        distance = np.linalg.norm(lab - targets[first[i]], axis=1)
+        shade = int(distance.argmin())
+        # The tone curve maps pure black to the panel's black point, which
+        # can differ from the measured black swatch by more than 3 Lab units.
+        if distance[shade] > SOLID_DISTANCE and colour.any():
+            continue
+        # Include narrow gaps inside letters and the edges of each block.
+        match = flat & (light == colour).all(axis=-1)
+        bits[match] = 1 << shade
+        if shade in grey:
+            neutral |= match
+
+    if not neutral.any():
+        return
+    # Keep antialiased neutral edges on the grey ladder. Coloured inks
+    # otherwise appear as ochre specks on black lettering.
+    edge = _nearby(neutral, 2) & (np.linalg.norm(target[..., 1:], axis=-1) < 5)
+    greys = np.bitwise_or.reduce(np.uint64(1) << grey.astype(np.uint64))
+    bits[edge & ((bits & greys) != 0)] &= greys
+
+
 def _encode(
     light: np.ndarray, lab: np.ndarray, shade_ids: np.ndarray, pair: np.ndarray, model: Model
 ) -> np.ndarray:
@@ -363,6 +419,7 @@ def _encode(
     target = lab_from_n((tone(light, model) @ np.linalg.inv(XYZ_TO_RGB).T) / D65)
     L, ab = target[..., 0], target[..., 1:]
     bits = offered(lab, L, ab, ladders)
+    _keep_solids(bits, light, target, lab, ladders[0])
     if not bits.all():
         raise ValueError("Empty set of candidate shades")
     wanted = np.concatenate([L[..., None], aim(lab, L, ab, ladders)], -1)
