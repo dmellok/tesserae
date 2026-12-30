@@ -39,6 +39,7 @@ WIDGETS = {
 }
 THEMES = ("light", "dark", "paper", "high-contrast", "bauhaus")
 STYLES = ("bento", "editorial", "mono", "display")
+LAYOUTS = ("focus", "grid")
 
 
 class DraftError(ValueError):

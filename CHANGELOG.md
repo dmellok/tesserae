@@ -6,6 +6,8 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+- Dashboard drafts from local models no longer fail because the model never saw which layouts, styles, themes and widget format it can use (#849).
+
 - Fixed dotted halos around text and lines on solid backgrounds in PicPak 16-colour Photo mode.
 
 - Preview E1003 control panels in 16 greys. The editor and MCP now follow the reported screen depth, and existing four-grey widget faces work on 16-grey screens.
