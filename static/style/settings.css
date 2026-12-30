@@ -7086,3 +7086,50 @@ a.dx-qtile--link:focus-visible {
     min-height: 44px;
   }
 }
+
+#add-device-panel,
+#online-features,
+#server-group-quiet_hours,
+#features {
+  scroll-margin-top: 80px;
+}
+@media (max-width: 640px) {
+  .about-meta dd,
+  .card-head :is(h2, span, code) {
+    overflow-wrap: anywhere;
+    min-width: 0;
+  }
+  .card-head,
+  .card-head .meta {
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+  .dx-widgets-tb .dx-devtb-select {
+    flex: 1 0 100%;
+    width: 100%;
+    max-width: 100%;
+  }
+  .dx-thumb-empty > span {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+  }
+}
+
+@media (max-width: 540px) {
+  .settings-section-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .settings-section-list .dx-section-card,
+  .dx-legacy-server-form :is(.dx-section-titleblock, .dx-section-meta, .tg-count) {
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .dx-legacy-server-form .dx-section-head {
+    flex-wrap: wrap;
+  }
+}

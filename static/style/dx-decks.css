@@ -1316,7 +1316,7 @@ main.page.dxe-page {
 .lu.dxe .dxe-pick-opt .dxe-badge {
   right: auto;
   left: 50%;
-  bottom: -4px;
+  bottom: -8px;
   height: 17px;
   min-width: 0;
   padding: 0 5px;
@@ -2178,4 +2178,20 @@ html .dxe-move-dialog .wizard-footer button.primary.dxe-caution:hover {
 .lu.dxe.is-new .dxe-actionbar-btns .lu-btn-primary[aria-disabled="true"]:hover {
   background: var(--lu-acc);
   border-color: var(--lu-acc);
+}
+
+.dxe-reorder {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+}
+.dxe-reorder button {
+  min-width: 44px;
+  min-height: 44px;
+}
+.dxe-reorder button:disabled {
+  opacity: 0.4;
+}
+.dxe-steps-card > [data-picker] {
+  margin: 8px 12px;
 }

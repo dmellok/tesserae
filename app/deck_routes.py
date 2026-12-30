@@ -63,6 +63,7 @@ from app.lineups_view import (
     UpcomingInput,
     build_view,
     clash_keys,
+    fit_minutes,
     parse_hhmm,
     pause_note,
     resolve_day,
@@ -619,7 +620,7 @@ def _hhmm(epoch: float, tz: tzinfo) -> str:
 
 def _panel_states(devices: list[Any]) -> dict[str, dict[str, Any]]:
     """What each display holds right now, as far as the server can tell:
-    ``device_id -> {page_id, at, verb, next_wake}``.
+    ``device_id -> {page_id, queued_page_id, at, verb, next_wake}``.
 
     A REST display fetches frames itself, so the frame on its glass is the
     one it last served (``last_served_render_for``), stamped when the served
@@ -647,6 +648,7 @@ def _panel_states(devices: list[Any]) -> dict[str, dict[str, Any]]:
             else "sent"
         )
         page_id: Any = None
+        queued = None
         at: Any = None
         latest_fn = getattr(push, "latest_render_for", None)
         latest = latest_fn(d.id) if callable(latest_fn) else None
@@ -654,6 +656,8 @@ def _panel_states(devices: list[Any]) -> dict[str, dict[str, Any]]:
             if pull:
                 served_fn = getattr(push, "last_served_render_for", None)
                 served = served_fn(d.id) if callable(served_fn) else None
+                if not isinstance(served, dict) or served.get("digest") != latest.get("digest"):
+                    queued = latest.get("page_id")
                 if isinstance(served, dict):
                     at = served.get("served_at")
                     if served.get("digest") == latest.get("digest"):
@@ -686,6 +690,7 @@ def _panel_states(devices: list[Any]) -> dict[str, dict[str, Any]]:
             "at": float(at) if isinstance(at, (int, float)) else None,
             "verb": verb,
             "reports": pull,
+            "queued_page_id": queued if isinstance(queued, str) else None,
             "next_wake": next_wake,
             "connected": connected,
         }
@@ -1357,6 +1362,7 @@ def _lineup_input(
             name=url_for("decks.edit_name", deck_id=deck.id),
             order=url_for("decks.edit_order", deck_id=deck.id),
             bind=url_for("decks.bind_pages", deck_id=deck.id),
+            fit=url_for("decks.fit_window", deck_id=deck.id),
             export=url_for("bundles.export", lineup=deck.id),
         )
     return LineupInput(
@@ -1407,6 +1413,10 @@ def _step_input(deck: Deck, p: DeckPage, kind: str, evaluator: Any) -> StepInput
         # shorter than the minimum hold stays up for the hold (#632).
         dwell_minutes=_paced_page_minutes(deck, p),
         conditional=bool(p.conditions),
+        conditions=tuple(
+            json.dumps([c.source_kind, c.source_id, c.operator, c.value], sort_keys=True)
+            for c in p.conditions
+        ),
         cond_label=(chip := _condition_chip(p.conditions, evaluator))[0],
         cond_title=chip[1],
         cond_ok=all(r.passed for r in results) if results is not None else None,
@@ -2786,6 +2796,47 @@ def edit_order(deck_id: str) -> Response:
     return _edit_result([saved], [], page_devices, view_day)
 
 
+@bp.post("/<deck_id>/fit")
+def fit_window(deck_id: str) -> Response:
+    """Give every dashboard of a rotation the same, shorter time, so all of
+    them show before it ends. JSON ``{"minutes": 20}`` is the time the button
+    named: a lineup that changed since (another window, a step added) is
+    refused with 409. Min hold comes down with it, as it would stretch them."""
+    body = _json_body()
+    if not _is_int(body.get("minutes")):
+        return _edit_error_json(_EditError("'minutes' must be a number.", 400, deck_id))
+    minutes = int(body["minutes"])
+    try:
+        view_day = _view_day(_body_view_day(body, day_alias=True))
+    except _EditError as exc:
+        return _edit_error_json(exc)
+
+    def plan(decks: dict[str, Deck]) -> tuple[list[Deck], Deck]:
+        current = decks.get(deck_id)
+        if current is None:
+            raise _EditError(f"No lineup with id {deck_id!r}.", 404, deck_id)
+        if minutes < 1 or fit_minutes(_lineup_input(current, with_urls=False)) != minutes:
+            raise _EditError(
+                f"{current.name} changed since this page loaded; reload to see its times.",
+                409,
+                deck_id,
+            )
+        fitted = _merged_deck(
+            current,
+            advance_interval_minutes=minutes,
+            advance_min_hold_minutes=min(current.advance_min_hold_minutes, minutes),
+            pages=[p.model_copy(update={"dwell_minutes": None}) for p in current.pages],
+        )
+        return [fitted], fitted
+
+    try:
+        saved = _store().transaction(plan)
+    except _EditError as exc:
+        return _edit_error_json(exc)
+    page_devices = {p.id: list(p.device_ids) for p in _pages().list()}
+    return _edit_result([saved], [], page_devices, view_day)
+
+
 @bp.post("/edits")
 def save_edits() -> Response:
     """The pending-edits Save: JSON ``{"edits": [{"id", "start"?, "end"?,
@@ -3885,7 +3936,7 @@ def _editor_state(deck: Deck | None) -> dict[str, Any]:
             "lineups": url_for("decks.index"),
             "back": return_to or url_for("decks.index"),
             "view": url_for("decks.view_json"),
-            "newDashboard": url_for("pages.index"),
+            "newDashboard": url_for("pages.new"),
             "editPage": url_for("pages.edit", page_id="__ID__"),
             "duplicatePage": url_for("pages.duplicate", page_id="__ID__"),
             "pushStep": url_for("decks.push_step", deck_id=deck.id) if deck is not None else "",

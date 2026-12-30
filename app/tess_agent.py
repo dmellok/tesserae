@@ -332,7 +332,10 @@ def resume(ticket: str, action: str) -> dict[str, Any]:
             ) from None
     if action != ("read" if call.name in tess_tools.READS else "approve"):
         raise tess_draft.DraftError("Tess needs confirmation for this action.")
+    from app import heartbeat
+
     result, image = tess_tools.run(call.name, call.args)
+    heartbeat.used("tess_tools")
     run.pending = None
     url = "data:image/png;base64," + image if image else ""
     if run.provider == "local_model":

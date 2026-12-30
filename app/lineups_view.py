@@ -65,7 +65,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, time, timedelta, tzinfo
 from typing import Any, Literal
 
-from app.lineup_reach import blockers
+from app.lineup_reach import blockers, out_of_time
 from app.next_update import (
     MODE_CONNECTED,
     MODE_SLEEPS,
@@ -173,6 +173,8 @@ class StepInput:
     #: its conditions pass whenever the lineup runs (``app.lineup_reach``): in a
     #: priority lineup nothing after it can show
     always: bool = False
+    #: its conditions, one string each, to see when two dashboards share them
+    conditions: tuple[str, ...] = ()
     #: the first of its conditions that fails right now, as what is not so
     #: ("Printer status is not running"); a time window as its minutes instead
     cond_fail: str = ""
@@ -203,6 +205,7 @@ class LineupUrls:
     name: str = ""
     order: str = ""
     bind: str = ""
+    fit: str = ""
     export: str = ""
     duplicate: str = ""
 
@@ -227,7 +230,7 @@ class LineupInput:
     #: (a by-hand deck it is on, or a step pushed from the page, even on another day)
     playing: bool = False
     urls: LineupUrls = field(default_factory=LineupUrls)
-    priority: int = 0  # wins a tie with another lineup due at the same moment
+    priority: int = 0  # the highest of those running keeps the display
     last_fired: float | None = None  # epoch of an interval lineup's last fire
     #: whether the scheduler held that last fire back (conditions not met, every
     #: display paused) instead of sending it; ``None`` when it does not remember
@@ -812,11 +815,22 @@ class ActionsView(_Dict):
     days_url: str
     can_push_step: bool
     bind_url: str = ""
+    fit_url: str = ""
     step_item_url: str = ""
     name_url: str = ""
     order_url: str = ""
     export_url: str = ""
     duplicate_url: str = ""
+
+
+@dataclass
+class LateView(_Dict):
+    """Dashboards that never show because the lineup ends before their turn."""
+
+    note: str  # "Too short to show 2 dashboards."
+    #: how long each can stay up for all of them to show; 0 when that is no help
+    fit_minutes: int
+    fit_label: str  # "Show each for 20 min"
 
 
 @dataclass
@@ -861,6 +875,7 @@ class LineupView(_Dict):
     priority: int = 0  # shared with the timeline drag and day-toggle guards
     #: see ``LineupInput.priority_mode``
     priority_mode: bool = False
+    late: LateView | None = None
 
 
 @dataclass
@@ -1139,10 +1154,54 @@ class _Block:
     last: int = 0  # holds: the step index left on the panel
     after: _Block | None = None
     next: _Block | None = None
+    #: Spans of the run higher priority lineups have the display for, with those
+    #: lineups; ``pts`` has nothing in them (:func:`_apply_priority`).
+    away: list[tuple[int, int, list[LineupInput]]] = field(default_factory=list)
+    beaten: LineupInput | None = None  # a push another lineup's send replaces
 
 
 def _dwells(lineup: LineupInput) -> list[int]:
     return [max(1, s.dwell_minutes or 1) for s in lineup.steps]
+
+
+def _late_steps(lineup: LineupInput) -> list[bool]:
+    """Per dashboard of a rotation, whether its turn comes only after the end."""
+    n = len(lineup.steps)
+    win = window_minutes(lineup)
+    if lineup.kind != "cycle" or n < 2 or lineup.priority_mode or win is None:
+        return [False] * n
+    return out_of_time(
+        _dwells(lineup),
+        win[1] - win[0],
+        [
+            () if st.always or not st.conditional else st.conditions or (f"dashboard {i}",)
+            for i, st in enumerate(lineup.steps)
+        ],
+    )
+
+
+def fit_minutes(lineup: LineupInput) -> int:
+    """How long each dashboard can stay up for all of them to show before the
+    lineup ends, or 0 when they already do (or the window has no room)."""
+    win = window_minutes(lineup)
+    if win is None or not any(_late_steps(lineup)):
+        return 0
+    return (win[1] - win[0]) // len(lineup.steps)
+
+
+def _late_view(lineup: LineupInput, d: DisplayInput) -> LateView | None:
+    count = sum(_late_steps(lineup))
+    if not count:
+        return None
+    fit = fit_minutes(lineup)
+    # A display that wakes less often than that would still miss some.
+    if d.reach.mode == MODE_SLEEPS and d.reach.cadence_stable and (d.reach.gap_s or 0) > fit * 60:
+        fit = 0
+    return LateView(
+        f"Too short to show {count} dashboard{'' if count == 1 else 's'}.",
+        fit,
+        f"Show each for {rel_long(fit)}" if fit else "",
+    )
 
 
 def _always_on(lineup: LineupInput, block: _Block) -> bool:
@@ -1248,6 +1307,80 @@ def _blocks_for(lineup: LineupInput, last_fired: int | None = None) -> list[_Blo
     return out
 
 
+def _always_ready(lineup: LineupInput) -> bool:
+    """Whether some dashboard of the lineup can show whenever it runs."""
+    return any(st.always or not st.conditional for st in lineup.steps)
+
+
+def _apply_priority(blocks: list[_Block], now_abs: int) -> None:
+    """Take out the sends the scheduler skips: while a higher priority cycle
+    or interval lineup runs (``Scheduler._screen_owners``), and all but one of
+    those due at the same minute. A cycle comes back with its current step when
+    the higher one ends, an interval with the refresh it missed.
+
+    A lineup that shows only under conditions counts for the run in progress,
+    when they pass now: nobody knows whether they will later. Mirrored by
+    ``applyPriority`` in static/lineups_render.js."""
+    counts = [
+        b for b in blocks if b.lineup.ready and (_always_ready(b.lineup) or _within(b, now_abs))
+    ]
+    owners = [b for b in counts if not b.push and b.pts]
+    for b in blocks:
+        spans = sorted(
+            (
+                (max(o.s + off, b.s), min(o.e + off, max(b.e, b.s + 1)), o)
+                for o in owners
+                if o.lineup.priority > b.lineup.priority
+                for off in (-WEEK_MIN, 0, WEEK_MIN)
+                if o.s + off < max(b.e, b.s + 1) and o.e + off > b.s
+            ),
+            key=lambda span: span[:2],
+        )
+        for start, end, owner in spans:
+            if b.away and start <= b.away[-1][1]:
+                first, last, who = b.away[-1]
+                if owner.lineup not in who:
+                    who.append(owner.lineup)
+                b.away[-1] = (first, max(end, last), who)
+            else:
+                b.away.append((start, end, [owner.lineup]))
+    for b in blocks:
+        if not b.away or not b.pts:
+            continue
+        if b.push:
+            b.beaten, b.pts = max(b.away[0][2], key=_tie_key), []
+            continue
+        grid = b.pts
+        kept: list[_Point] = []
+        if b.lineup.kind == "interval":
+            step, t = max(1, b.lineup.interval_minutes or 1), grid[0].t
+            while t < b.e and len(kept) < 2000:
+                until = next((e for s, e, _ in b.away if s <= t < e), None)
+                if until is None:
+                    kept.append(_Point(t, 0))
+                t = t + step if until is None else until
+        else:
+            kept = [p for p in grid if not any(s <= p.t < e for s, e, _ in b.away)]
+            due = {p.t for p in kept}
+            for _, end, _ in b.away:
+                if end < b.e and end not in due:
+                    kept.append(_Point(end, [p.i for p in grid if p.t <= end][-1]))
+            kept.sort(key=lambda p: p.t)
+        b.pts = kept
+    # Due at the same minute: one goes out, the scheduler's winner.
+    best: dict[int, _Block] = {}
+    for b in counts:
+        for p in b.pts:
+            other = best.get(p.t % WEEK_MIN)
+            if other is None or _tie_key(b.lineup) > _tie_key(other.lineup):
+                best[p.t % WEEK_MIN] = b
+    for b in counts:
+        winners = [best[p.t % WEEK_MIN] for p in b.pts]
+        if b.push and winners and winners[0].lineup is not b.lineup:
+            b.beaten = winners[0].lineup
+        b.pts = [p for p, w in zip(b.pts, winners, strict=True) if w.lineup is b.lineup]
+
+
 @dataclass
 class _Model:
     blocks: list[_Block]
@@ -1266,6 +1399,26 @@ def _rank(lineup: LineupInput) -> int:
     return 0 if lineup.kind == "cycle" else 2
 
 
+def _tie_key(lineup: LineupInput) -> tuple[int, int, str]:
+    """Of several due at the same moment, the highest goes out."""
+    return (lineup.priority, _rank(lineup), lineup.id)
+
+
+def _running(b: _Block, now_abs: int) -> bool:
+    """Its window is open now, whether or not it has the display."""
+    return not b.push and not b.hold and bool(b.lineup.steps) and _within(b, now_abs)
+
+
+def _away_now(b: _Block, now_abs: int) -> tuple[int, LineupInput] | None:
+    """``(until, by)`` while a higher priority lineup has the display, in week
+    minutes relative to now."""
+    for s, e, who in b.away:
+        for off in (0, -WEEK_MIN):
+            if s + off <= now_abs < e + off:
+                return e + off, max(who, key=_tie_key)
+    return None
+
+
 def _last_fire_at(block: _Block, now_abs: int) -> int:
     off = 0 if block.s <= now_abs else -WEEK_MIN
     fired = [p.t + off for p in block.pts if p.t + off <= now_abs]
@@ -1274,6 +1427,42 @@ def _last_fire_at(block: _Block, now_abs: int) -> int:
 
 def _block_key(b: _Block) -> tuple[int, int, str]:
     return (b.s, b.e, b.lineup.id)
+
+
+def _holds_for(blocks: Sequence[_Block]) -> list[_Block]:
+    """Where a run ends with nothing else running, the panel keeps its last
+    frame until the next one starts. Mirrored by ``holdsOf`` in
+    static/lineups_render.js."""
+    out: dict[int, _Block] = {}
+    for b in blocks:
+        others = [
+            (o, off)
+            for o in blocks
+            if o is not b or len(blocks) == 1
+            for off in (-WEEK_MIN, 0, WEEK_MIN)
+        ]
+        if any(o.lineup.ready and o.s + off <= b.e < o.e + off for o, off in others):
+            continue
+        ahead = [
+            (o.s + off, k, o)
+            for k, (o, off) in enumerate(others)
+            if o.s + off > b.e or (o.s + off == b.e and o.s + off > b.s)
+        ]
+        if not ahead:
+            continue
+        start, _, nx = min(ahead, key=lambda x: x[:2])
+        at = b.e % WEEK_MIN
+        kept = out.get(at)
+        if start > b.e and (
+            kept is None
+            or kept.after is None
+            or (b.pts[-1].t % WEEK_MIN, *_tie_key(b.lineup))
+            > (kept.after.pts[-1].t % WEEK_MIN, *_tie_key(kept.lineup))
+        ):
+            out[at] = _Block(
+                b.lineup, b.e, start, [], push=False, hold=True, last=b.pts[-1].i, after=b, next=nx
+            )
+    return list(out.values())
 
 
 def _build_model(lineups: Sequence[LineupInput], clk: _Clock | None = None) -> _Model:
@@ -1289,43 +1478,30 @@ def _build_model(lineups: Sequence[LineupInput], clk: _Clock | None = None) -> _
         )
         blocks.extend(_blocks_for(lineup, last))
     blocks.sort(key=_block_key)
-    holds: list[_Block] = []
-    for i, b in enumerate(blocks):
-        nx = blocks[(i + 1) % len(blocks)]
-        ns = nx.s if i + 1 < len(blocks) else nx.s + WEEK_MIN
-        if ns > b.e and b.pts:
-            holds.append(
-                _Block(
-                    b.lineup,
-                    b.e,
-                    ns,
-                    [],
-                    push=False,
-                    hold=True,
-                    last=b.pts[-1].i,
-                    after=b,
-                    next=nx,
-                )
-            )
-    # With overlapping windows the panel shows whichever fired last; a tie
-    # goes the way the scheduler's tick does (priority, then kind, then id).
-    # A lineup whose conditions fail right now does not fire, so it is out.
-    live = [b for b in blocks if b.pts and b.lineup.ready and _within(b, now_abs)]
+    _apply_priority(blocks, now_abs)
+    model = _Model(blocks, _holds_for([b for b in blocks if b.pts]), None, None)
+    # With overlapping windows of the same priority the panel shows whichever
+    # fired last. A lineup whose conditions fail right now does not fire, so it
+    # is out, and so is one a higher priority lineup keeps off the display.
+    live = [
+        b
+        for b in blocks
+        if b.pts and b.lineup.ready and _within(b, now_abs) and _away_now(b, now_abs) is None
+    ]
+    fired = [b for b in live if _live_step(b, now_abs)[1] <= now_abs]
+    live = fired or live
     live_block = (
         max(
             live,
-            key=lambda b: (
-                _last_fire_at(b, now_abs),
-                b.lineup.priority,
-                _rank(b.lineup),
-                b.lineup.id,
-            ),
+            key=lambda b: (_last_fire_at(b, now_abs), *_tie_key(b.lineup)),
         )
         if live
         else None
     )
-    live_hold = None if live_block else next((h for h in holds if _within(h, now_abs)), None)
-    return _Model(blocks, holds, live_block, live_hold)
+    model.live_block = live_block
+    if live_block is None:
+        model.live_hold = next((h for h in model.holds if _within(h, now_abs)), None)
+    return model
 
 
 def _rel_now(t: int, now_abs: int) -> int:
@@ -1388,7 +1564,7 @@ def _next_fire(model: _Model, after: int) -> tuple[int, _Block, _Point] | None:
         return None
     first = min(t for t, _, _ in found)
     tied = [f for f in found if f[0] == first]
-    return max(tied, key=lambda f: (f[1].lineup.priority, _rank(f[1].lineup), f[1].lineup.id))
+    return max(tied, key=lambda f: _tie_key(f[1].lineup))
 
 
 def _last_push(model: _Model, now_abs: int) -> tuple[int, _Block] | None:
@@ -1611,6 +1787,8 @@ def window_label(lineup: LineupInput) -> str:
     s, e = win
     if lineup.kind == "daily":
         return f"at {clock(s)}"
+    if (s, e) == (0, DAY_MIN):
+        return "All day"
     if e > DAY_MIN:
         # A cycle's hours after midnight belong to the day it started on; an
         # interval's belong to each of its own days.
@@ -2065,9 +2243,17 @@ def _day_bar(
             kind: SegmentKind = "hold"
         elif push:
             title = f"{lineup.name} at {clock(s)}"
+            if x.beaten is not None:
+                title += f". Skipped: {x.beaten.name} has the display then"
             kind = "push"
         else:
             title = f"{lineup.name} {window_label(lineup)}"
+            for lo, hi, who in x.away:
+                a, z = lo % WEEK_MIN - day * DAY_MIN, hi - lo
+                if -z < a < DAY_MIN:
+                    owners = " and ".join(lu.name for lu in who)
+                    verb = "has" if len(who) == 1 else "have"
+                    title += f". {owners} {verb} the display {clock_range(max(a, 0), a + z)}"
             kind = "window"
         ticks: list[TickView] = []
         points: list[PointView] = []
@@ -2309,9 +2495,7 @@ def build_display(
     lp = _last_push(model, now_abs)
     if lp is not None and sched is not None and not sched.hold:
         t, pb = lp
-        mine = (sched.lineup.priority, _rank(sched.lineup), sched.lineup.id)
-        theirs = (pb.lineup.priority, _rank(pb.lineup), pb.lineup.id)
-        if t > sched.at or (t == sched.at and theirs > mine):
+        if t > sched.at or (t == sched.at and _tie_key(pb.lineup) > _tie_key(sched.lineup)):
             sched = _Scheduled(pb.lineup, 0, t, hold=True)
 
     sched_dash = sched.lineup.steps[sched.index].dashboard_id if sched else None
@@ -2654,6 +2838,24 @@ def build_display(
     dashboard_ids = {step.dashboard_id for lineup in d.lineups for step in lineup.steps}
     screens = {pid: _screen(dashboards.get(pid), pid, d) for pid in dashboard_ids}
     next_epoch = adv_lands.epoch if adv_lands is not None else None
+    # The flag counts down to the display's next update, whichever lineup sends
+    # it: another one can come in before the live lineup's own next step.
+    if lb is not None and not d.always_on:
+        first_at: float | None = None
+        if d.upcoming is not None:
+            first_at = next(
+                (ev.at for ev in d.upcoming if ev.at > clk.epoch and ev.lineup_id), None
+            )
+        elif (soonest := _next_fire(model, now_abs)) is not None:
+            first_at = clk.epoch_of(soonest[0])
+        if first_at is not None:
+            first_lands = _lands_at(d, clk, first_at)
+            if d.upcoming is None and first_lands.held and first_lands.epoch is not None:
+                first_at = first_lands.epoch  # nothing goes out before the hold ends
+            first_min = clk.week_minute(first_at)
+            if first_lands.epoch is not None and (next_adv is None or first_min < next_adv):
+                next_epoch = first_lands.epoch
+                next_tick = first_min % WEEK_MIN
     if d.always_on:
         # The header has already resolved refreshes versus lineup advances.
         # Use that same instant for both the bar marker and its countdown.
@@ -2857,7 +3059,7 @@ def _live_lineup_id(
     if sched is not None and shows(sched.lineup):
         return sched.lineup.id
     playing = [lu for lu in enabled.values() if lu.playing]
-    running = [b.lineup for b in model.blocks if b.pts and _within(b, now_abs)]
+    running = [b.lineup for b in model.blocks if _running(b, now_abs)]
     return next((lu.id for lu in [*playing, *running] if shows(lu)), None)
 
 
@@ -2881,7 +3083,7 @@ def _standings(
     their schedule status (later today, not today, off)."""
     now_abs = clk.now_abs
     by_id = {lu.id: lu for lu in d.lineups}
-    running = {b.lineup.id for b in model.blocks if b.pts and _within(b, now_abs)}
+    running = {b.lineup.id for b in model.blocks if _running(b, now_abs)}
     winner = sched.lineup if sched is not None and not sched.hold else None
     live = by_id.get(live_id or "")
     out: dict[str, _Standing] = {}
@@ -2931,7 +3133,31 @@ def _standings(
         elif is_running:
             ahead = winner if winner is not None and winner is not lu else live
             nxt = _next_point(model, lu, now_abs)
-            if (ahead is not None and ahead.priority > lu.priority) or nxt is None:
+            away = next(
+                (
+                    found
+                    for b in model.blocks
+                    if b.lineup is lu and (found := _away_now(b, now_abs)) is not None
+                ),
+                None,
+            )
+            if away is not None:
+                until, first = away
+                if ahead is not None and ahead.priority > lu.priority:
+                    first = ahead  # the one of them on the display now
+                back = (
+                    f"It comes back at {clock(until)}."
+                    if nxt == until
+                    else "Its window ends before that lineup does."
+                )
+                out[lu.id] = _Standing(
+                    "queued",
+                    "Queued",
+                    f"behind {short_name(first.name, d.name)}",
+                    f"Its window is open, but {first.name} has the display "
+                    f"(priority {first.priority} over {lu.priority}). {back}",
+                )
+            elif (ahead is not None and ahead.priority > lu.priority) or nxt is None:
                 # Out-ranked: the higher priority lineup wins every tie.
                 name = short_name(ahead.name, d.name) if ahead is not None else ""
                 out[lu.id] = _Standing(
@@ -3114,7 +3340,7 @@ def _lineup_view(
     mine = [b for b in model.blocks if b.lineup is lineup]
     # Its own run in progress: with overlapping lineups more than one can be
     # running, though only one is on the glass (``standing`` says which).
-    lb = next((b for b in mine if b.pts and _within(b, now_abs)), None)
+    lb = next((b for b in mine if _running(b, now_abs)), None)
     live = lb is not None
     holding = model.live_hold is not None and model.live_hold.lineup is lineup
     later = any(now_abs < b.s < (today + 1) * DAY_MIN for b in mine)
@@ -3132,7 +3358,9 @@ def _lineup_view(
     elif lineup.kind == "manual":
         status, status_label = "not_today", "By hand"
     else:
-        status, status_label = "not_today", days_label(days_sorted)
+        # The row's day tiles say which days; the tag says where it stands.
+        status = "not_today"
+        status_label = "Done today" if today % 7 in lineup.days else "Not today"
 
     off_why = _off_why(status, manual=lineup.kind == "manual", runs_today=today % 7 in lineup.days)
     if status == "waiting":
@@ -3299,6 +3527,7 @@ def _lineup_view(
     blocked = (
         blockers([st.always or not st.conditional for st in lineup.steps]) if ranked else [-1] * n
     )
+    late = _late_steps(lineup)
     # The step a running priority lineup shows, picked as the scheduler does
     # (``Scheduler._pick_eligible_step``): the first whose conditions do not
     # fail. The others wait behind it or are skipped.
@@ -3356,6 +3585,8 @@ def _lineup_view(
             )
             + ", so it always wins first."
             if by >= 0
+            else f"The lineup ends at {clock(win[1], end=True)}, before its turn."
+            if late[i] and win is not None
             else ""
         )
         reason, reason_kind = _step_reason(lineup, dashboards, i, winner)
@@ -3410,7 +3641,7 @@ def _lineup_view(
                 cond_title=st.cond_title,
                 cond_ok=st.cond_ok,
                 fallback=fallback,
-                never=by >= 0,
+                never=by >= 0 or late[i],
                 never_title=never_title,
                 blocked_by=by,
                 blocked_by_name=by_name,
@@ -3497,6 +3728,7 @@ def _lineup_view(
             days_url=u.days,
             can_push_step=bool(lineup.steps),
             bind_url=u.bind,
+            fit_url=u.fit,
             step_item_url=u.step_item,
             name_url=u.name,
             order_url=u.order,
@@ -3507,6 +3739,7 @@ def _lineup_view(
         off_why=off_why,
         priority=lineup.priority,
         priority_mode=lineup.priority_mode,
+        late=_late_view(lineup, d),
         status_reason=standing.reason if standing and status == standing.status else "",
         status_title=standing.title if standing and status == standing.status else "",
     )
@@ -3571,7 +3804,15 @@ def build_view(
     )
     with using_time_cycle(time_cycle):
         views = [build_display(d, clk, dashboards, day, fold) for d in displays]
-        orphans = build_display(orphan, clk, dashboards, day, fold).lineups if unassigned else []
+        # One at a time: with no display, they share none and replace nobody.
+        orphans = [
+            row
+            for lu in unassigned
+            for row in build_display(
+                dataclasses.replace(orphan, lineups=(lu,)), clk, dashboards, day, fold
+            ).lineups
+        ]
+        orphans.sort(key=_lineup_sort_key)
         # A time window can be active without a destination. Never present
         # that projection as a live or queued delivery, including on redraw.
         for row in orphans:
@@ -3586,7 +3827,16 @@ def build_view(
                 step.current = step.next = step.queued = step.on_screen = False
                 step.pill = None
         cycle = _TIME_CYCLE.get()
-    count = sum(len(v.lineups) for v in views) + len(orphans)
+    targets: dict[str, list[str]] = {}
+    for view in views:
+        for row in view.lineups:
+            targets.setdefault(row.id, []).append(view.name)
+    for view in views:
+        for row in view.lineups:
+            names = targets[row.id]
+            if len(names) > 1:
+                row.warnings.append("Shared lineup. Changes apply to " + ", ".join(names) + ".")
+    count = len(set(targets).union(row.id for row in orphans))
     return LineupsView(
         now=NowView(
             epoch=clk.epoch,

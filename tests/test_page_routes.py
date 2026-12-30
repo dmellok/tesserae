@@ -154,7 +154,7 @@ def test_empty_list_renders_with_create_link(app: Flask) -> None:
     _sign_in(client)
     body = client.get("/pages").get_data(as_text=True)
     assert "No dashboards yet" in body
-    assert "/pages/new" in body
+    assert "/pages/library/?create=1" in body
 
 
 def _set_panel(app, w: int, h: int) -> None:
@@ -1915,7 +1915,7 @@ def test_dashboards_list_shows_freeform_badge_and_choice(app: Flask) -> None:
     )
     body = client.get("/pages").get_data(as_text=True)
     assert "Corner" in body and "Freeform" in body
-    assert 'name="layout_kind"' in body  # create form offers Grid / Freeform
+    assert 'name="layout_kind"' in client.get("/pages/library/?create=1").text
 
 
 def test_copy_widget_to_empty_cell(app: Flask, tmp_path: Path) -> None:
@@ -2418,12 +2418,19 @@ def test_dashboards_list_marks_what_a_panel_is_showing(app: Flask, monkeypatch) 
     store.save(Page(id="shown", name="Shown", device_ids=["lounge"]))
     store.save(Page(id="queued", name="Queued", device_ids=["lounge"]))
     _add_lineup(app, "hall", "Hall lineup", ["queued"])
-    monkeypatch.setattr(deck_routes, "_live_map", lambda: {"lounge": (None, "shown")})
+    monkeypatch.setattr(
+        deck_routes,
+        "_panel_states",
+        lambda devices: {
+            "lounge": {"page_id": "shown", "verb": "fetched", "queued_page_id": "queued"}
+        },
+    )
     body = client.get("/pages").get_data(as_text=True)
     shown = body[body.index('id="dash-shown"') : body.index('id="dashq-shown"')]
-    assert "dx-dash-dot is-live" in shown and "On the panel" in shown
+    assert "dx-dash-dot is-live" in shown and "Fetched" in shown
     queued = body[body.index('id="dash-queued"') : body.index('id="dashq-queued"')]
-    assert "dx-dash-dot is-lineup" in queued and "in Hall lineup" in queued
+    assert "dx-dash-dot is-lineup" in queued and " Queued</span>" in queued
+    assert "Fetched" not in queued
     assert "2 dashboards · 1 on a panel" in body
 
 
@@ -2445,7 +2452,9 @@ def test_dashboards_list_groups_rows_by_display(app: Flask, monkeypatch) -> None
     store.save(Page(id="both", name="Both", device_ids=["lounge", "study"]))
     store.save(Page(id="solo", name="Solo", device_ids=["study"]))
     store.save(Page(id="loose", name="Loose"))
-    monkeypatch.setattr(deck_routes, "_live_map", lambda: {"study": (None, "solo")})
+    monkeypatch.setattr(
+        deck_routes, "_panel_states", lambda devices: {"study": {"page_id": "solo", "verb": "sent"}}
+    )
     body = client.get("/pages").get_data(as_text=True)
 
     heads = [body.index(f'data-dash-group="{k}"') for k in ("lounge", "study", "-")]
@@ -2453,7 +2462,7 @@ def test_dashboards_list_groups_rows_by_display(app: Flask, monkeypatch) -> None
     study = body[heads[1] : heads[2]]
     assert '<span class="dx-dashgroup-name">Study</span>' in study
     assert "dx-dashgroup-dot is-unknown" in study
-    assert "showing Solo" in study and "2 dashboards" in study
+    assert "sent Solo" in study and "2 dashboards" in study
     assert 'href="/settings/devices/study"' in study
     assert '<span class="dx-dashgroup-name">Not on a panel</span>' in body[heads[2] :]
     # Listed under both displays; the second copy gets a suffixed id.
@@ -2559,6 +2568,7 @@ def test_create_form_sits_behind_new_dashboard(app: Flask) -> None:
 
     client = app.test_client()
     _sign_in(client)
+    app.config["SETTINGS_STORE"].patch_section("app", {"ui_design": "classic"})
     empty = client.get("/pages").get_data(as_text=True)
     assert 'id="dash-create" data-create-panel>' in empty
     app.config["PAGE_STORE"].save(Page(id="loose", name="Loose"))

@@ -236,7 +236,7 @@ ENTRIES: tuple[Entry, ...] = (
             "You’ll see the layout before you drop it. To make pages for all your "
             "areas at once, clear the search, select All entities and choose Build home."
         ),
-        where="Dashboards → New dashboard → Control panel. Enable Native screens in Settings → System → Features first.",
+        where="Control panels → New control panel. Enable Control panels in Settings → System → Features first.",
         image="studio-room.svg",
         alt="A Living room group becomes four linked controls for a lamp, the blinds, a speaker and the temperature.",
         endpoint="pages.index",

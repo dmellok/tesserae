@@ -190,7 +190,9 @@ def index() -> Response | str:
     _guard()
     docs = _canvas_pages()
     if not docs:
-        return redirect(url_for("pages.index", create=1, layout_kind="canvas"))
+        from app.page_routes import dashboard_home
+
+        return redirect(url_for(dashboard_home(), create=1, layout_kind="canvas"))
     return redirect(url_for("panels.editor", canvas_id=docs[0].id))
 
 

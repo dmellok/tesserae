@@ -760,9 +760,10 @@ def test_display_header_sums_refreshes_across_its_rows(app: Flask) -> None:
     )
     body = client.get("/decks").get_data(as_text=True)
     assert 'id="display-panel"' in body
-    # 48 (schedule) + 96 (rotation); the by-hand deck contributes nothing.
-    assert 'title="144 refreshes projected today"' in body
-    assert "<span>144</span>" in body
+    # 48 (schedule) + 96 (rotation), less the 48 due together, when only the
+    # schedule's goes out; the by-hand deck contributes nothing.
+    assert 'title="96 refreshes projected today"' in body
+    assert "<span>96</span>" in body
 
 
 def test_disabled_timed_rows_show_no_count(app: Flask) -> None:

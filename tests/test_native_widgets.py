@@ -194,7 +194,8 @@ def test_small_readings_and_picture(app: Flask, monkeypatch: pytest.MonkeyPatch)
 
 
 @pytest.mark.skipif(not _HAS_CHROMIUM, reason="Playwright Chromium not installed")
-def test_library_card_and_page(live: tuple[str, Any], wind: Any) -> None:
+@pytest.mark.parametrize("glass", ["0", "4"])
+def test_library_card_and_page(live: tuple[str, Any], wind: Any, glass: str) -> None:
     from playwright.sync_api import expect, sync_playwright
 
     base, client = live
@@ -205,6 +206,10 @@ def test_library_card_and_page(live: tuple[str, Any], wind: Any) -> None:
     with sync_playwright() as pw:
         page = _open(pw, base)
         page.set_default_timeout(5000)
+        if glass == "4":
+            # Existing ink4 manifests remain available on a 16-grey panel.
+            page.locator("[data-ne-glass]").select_option(glass)
+            expect(page.locator("canvas[data-paper='1']").first).to_be_visible()
         tabs = page.locator("[data-ne-tabs]")
         for mode in ("Card", "New page"):
             expect(tabs).to_have_attribute("data-tab", "layers")
@@ -372,3 +377,93 @@ def test_ink6_neutral_feathers_next_to_colour() -> None:
     assert {rgb for _, rgb in neutral or []} == {(0, 0, 0), (255, 255, 255)}
     assert out.crop((65, 0, 80, 48)).getcolors() == [(15 * 48, (255, 255, 255))]
     assert (255, 0, 0) in {rgb for _, rgb in out.crop((0, 4, 22, 44)).getcolors() or []}
+
+
+def test_face_controls_only_expose_supported_public_options(tmp_path: Path) -> None:
+    folder = tmp_path / "wind"
+    block = _plugin(folder)["native"]
+    block["options"] = {"_face_settings": {"location": True, "distance": False}, "fixed": 5}
+    place = {"name": "location", "type": "location_search", "label": "Place"}
+    distance = {"name": "distance", "type": "number", "label": "Range", "min": 2, "max": 80}
+    face = native_widgets.load(folder, "wind", block, [place, distance])[0]
+    assert face["settings"] == [{**place, "required": True}, {**distance, "required": False}]
+    assert face["sources"]["face_nw_speed"]["options"] == {"fixed": 5}
+    for bad in ({"secret": True}, {"type": "map"}, {"name": "unknown"}):
+        with pytest.raises(ValueError, match="public option"):
+            native_widgets.load(folder, "wind", block, [place, {**distance, **bad}])
+    block["options"] = {"token": "never"}
+    with pytest.raises(ValueError, match="secrets"):
+        native_widgets.load(folder, "wind", block, [{"name": "token", "secret": True}])
+
+
+@pytest.mark.skipif(not _HAS_CHROMIUM, reason="Playwright Chromium not installed")
+def test_face_setup_edit_look_and_undo(live: tuple[str, Any], wind: Any) -> None:
+    from playwright.sync_api import expect, sync_playwright
+
+    base, client = live
+    grid = {"type": "grid", "cols": 2, "rows": 2, "children": []}
+    _put(client, {"scene": 0, "pages": [{"id": "home", "root": grid}]})
+    face = wind.native_faces[0]
+    settings = [
+        {"name": "location", "label": "Place", "type": "location_search", "required": True},
+        {
+            "name": "distance",
+            "type": "number",
+            "label": "Range",
+            "min": 1,
+            "max": 80,
+            "default": 20,
+        },
+    ]
+    face["sources"]["face_nw_art"] = {
+        "picture": {"widget": "wind", "field": "image", "options": {}, "native_every": 300}
+    }
+    wind.native_faces = [
+        dict(
+            face,
+            settings=settings,
+            variant=look,
+            file=look + ".json",
+            glass=glass,
+            root={**face["root"], "fill": colour},
+        )
+        for look, colour, glass in [
+            ("Cream", "#ffffff", ["lcd", "ink4"]),
+            ("Black", "#000000", ["lcd"]),
+        ]
+    ]
+    with sync_playwright() as pw:
+        page = _open(pw, base)
+        page.set_default_timeout(6000)
+        page.locator("[data-ne-add-open]").click()
+        page.locator("[data-ne-native-add]").click()
+        page.locator("[data-ne-dialog-list] button").filter(has_text="Cream").click()
+        dialog = page.locator("[data-ne-face-dialog]")
+        dialog.locator("[data-ne-face-submit]").click()
+        expect(dialog).to_be_visible()
+        place = dialog.locator("[name=location]")
+        place.fill("12.25, 34.5")
+        place.press("Enter")
+        dialog.locator("[data-ne-face-submit]").click()
+        panel = page.locator(".ne-face-panel")
+        expect(panel.locator(".ne-reading")).to_have_text("Live data")
+        distance = panel.locator("[name=distance]")
+        distance.fill("50")
+        distance.press("Tab")
+        panel.locator("[name=look]").select_option(label="Black")
+        expect(distance).to_have_value("50")
+        scene = _saved(page, client)
+        assert scene["pages"][0]["root"]["children"][0]["fill"] == "#000000"
+        assert len(scene["sources"]) == 2
+        for source in scene["sources"].values():
+            opts = source.get("picture", source)["options"]
+            assert opts["distance"] == 50 and opts["location"]["latitude"] == 12.25
+            assert source["native_face"] == "Black.json"
+        page.locator("[data-ne-undo]").click()
+        old = _saved(page, client)
+        assert old["pages"][0]["root"]["children"][0]["fill"] == "#ffffff"
+        assert all(
+            source.get("picture", source)["options"]["distance"] == 50
+            for source in old["sources"].values()
+        )
+        page.context.browser.close()

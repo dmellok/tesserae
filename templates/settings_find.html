@@ -8,7 +8,7 @@
  'server':'Server name, timezone, language, MQTT broker, Home Assistant and mobile zoom',
  'renderers':'Image processing, dithering and output formats',
  'devices':'Add, pair or discover displays, change Wi-Fi, check battery and calibrate panels',
- 'rooms':'Group displays by location',
+ 'rooms':'Create room booking dashboards from calendars',
  'themes':'Display colours, fonts and styles',
  'firmware':'Download software for display hardware',
  'relay':'Connect through Tesserae Cloud',
@@ -30,9 +30,16 @@
       <span><b>{{ label }}</b><small>{{ topics.get(slug, '') }}</small></span>
       <i class="ph ph-caret-right" aria-hidden="true"></i>
     </a>
+    {% if slug == 'server' %}
+    <a href="{{ href }}#server-group-quiet_hours" data-find-text="quiet hours sleep schedule server">
+      <i class="ph ph-moon" aria-hidden="true"></i><span><b>Quiet hours</b><small>Scheduled pauses and display sleep</small></span>
+      <i class="ph ph-caret-right" aria-hidden="true"></i>
+    </a>
+    {% endif %}
     {% if slug == 'system' %}
     {% for anchor, title, hint, symbol in [
-      ('features','Online features','Anonymous usage reporting and update alerts','broadcast'),
+      ('features','Control panels','Enable Native screens and other experimental features','hand-tap'),
+      ('online-features','Online features','Anonymous usage reporting and update alerts','broadcast'),
       ('authentication','Sign-in and password','Manage server authentication','lock-key'),
       ('backups','Backups','Export or restore server data','archive'),
       ('system-updates','Updates','Check server software','arrows-clockwise'),

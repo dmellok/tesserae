@@ -9,9 +9,29 @@
     <div><h1>Dashboards</h1><p>Saved layouts for your displays.</p></div>
     <div class="cx-actions">
       <a class="cx-btn" href="{{ url_for('pages.index') }}">Manage</a>
-      <a class="cx-btn cx-primary" href="{{ url_for('pages.index',create=1) }}"><i class="ph ph-plus" aria-hidden="true"></i>New dashboard</a>
+      <a class="cx-btn cx-primary" href="{{ url_for('pages.library',create=1) }}"><i class="ph ph-plus" aria-hidden="true"></i>New dashboard</a>
     </div>
   </header>
+  <form class="cx-sheet cp-form cx-create" method="post" action="{{ url_for('pages.create') }}"
+        id="create-dashboard"{% if request.args.get('create') != '1' %} hidden{% endif %}>
+    {% if request.args.get('return_to') in ('manage','archive') %}
+    <input type="hidden" name="return_to" value="{{ request.args.return_to }}">
+    {% endif %}
+    <label>Dashboard name<input name="name" required pattern=".*\S.*" placeholder="Home dashboard" autocomplete="off"></label>
+    <label>Layout<select name="layout_kind">
+      <option value="grid">Grid layout</option>
+      {% if composer_enabled %}<option value="canvas"{% if request.args.get('layout_kind') == 'canvas' %} selected{% endif %}>Freeform canvas</option>{% endif %}
+    </select></label>
+    {% if not has_panels %}
+    <label>Test display size<select name="design_size">
+      {% for size in design_sizes %}<option value="{{ size.w }}x{{ size.h }}">{{ size.label }} · {{ size.w }}×{{ size.h }}</option>{% endfor %}
+    </select></label>
+    {% endif %}
+    <div class="cx-actions">
+      <a class="cx-btn" href="{{ primary.dashboard_back }}" data-create-cancel>Cancel</a>
+      <button class="cx-btn cx-primary" type="submit">Create and edit</button>
+    </div>
+  </form>
   {% include "_wake_interval_notice.html" %}
   {% if dashboards %}
   <div class="cx-tools">{{ ui.search('Find a dashboard') }}{{ ui.switch() }}</div>
@@ -24,12 +44,15 @@
     {% set on=shown.get(page.id,[]) %}
     <article class="cx-item" data-find-text="{{ page.id }} {{ item.widgets|join(' ') }} {{ item.targets|join(' ') }} {{ uses|map(attribute='name')|join(' ') }}">
       {{ ui.disclosure(page.id, page.name) }}
-      <a class="cx-stage" href="{{ edit }}" aria-label="Edit {{ page.name }}">
+      <div class="cx-stage">
         <span class="cx-blank"><i class="ph ph-{{ page.icon or 'squares-four' }}" aria-hidden="true"></i><span>Preparing preview</span></span>
         <img src="{{ item.preview }}" data-cx-preview alt="" loading="lazy" decoding="async" {{ color_attrs(page.device_ids) }}>
-      </a>
+        <a class="cx-preview-link" href="{{ edit }}" aria-label="Edit {{ page.name }}" tabindex="-1"></a>
+      </div>
       <div class="cx-name"><h2><a href="{{ edit }}">{{ page.name }}</a></h2>
-        <small>{{ item.dims[0] }} × {{ item.dims[1] }}</small>
+        {% set resized = page.canvas and (page.canvas.w != item.dims[0] or page.canvas.h != item.dims[1]) %}
+        {% if resized %}<small>Canvas {{ page.canvas.w }} × {{ page.canvas.h }}</small>{% endif %}
+        <small>{% if resized %}Output {% endif %}{{ item.dims[0] }} × {{ item.dims[1] }}</small>
         {% if item.widgets %}<small>{{ item.widgets|join(', ') }}</small>{% endif %}
       </div>
       <div class="cx-state">{{ 'Freeform' if page.layout_kind=='canvas' else 'Grid' }}
@@ -37,6 +60,7 @@
       </div>
       <div class="cx-field cx-frame"><span>Linked</span><div>
         {{ item.targets|join(', ') or 'No linked displays' }}
+        {% if item.queued %}<small>Queued for {{ item.queued|join(', ') }}</small>{% endif %}
         {% if on %}<small>Latest on {{ on|join(', ') }}</small>{% endif %}
       </div></div>
       <div class="cx-field cx-next"><span>Lineups</span>
@@ -48,16 +72,24 @@
       </div>
       <div class="cx-actions">
         <a class="cx-btn" href="{{ edit }}"><i class="ph ph-pencil-simple" aria-hidden="true"></i>Edit</a>
+        {% if item.targets %}
         <a class="cx-btn" href="{{ url_for('send.index',dashboard=page.id) }}"><i class="ph ph-paper-plane-tilt" aria-hidden="true"></i>Send</a>
-        <a class="cx-btn cx-icon" title="Manage {{ page.name }}" aria-label="Manage {{ page.name }}" href="{{ url_for('pages.index',opened=page.id) }}#dash-{{ page.id }}"><i class="ph ph-dots-three" aria-hidden="true"></i></a>
+        {% else %}
+        <a class="cx-btn" href="{{ edit }}#{{ 'panels-devices-btn' if page.layout_kind == 'canvas' else 'display' }}"><i class="ph ph-link" aria-hidden="true"></i>Link display</a>
+        {% endif %}
+        {{ ui.quick_toggle(page.id, page.name) }}
       </div>
       <form class="cx-quick" id="quick-{{ page.id }}" method="post" action="{{ url_for('pages.update', page_id=page.id) }}" hidden>
         <div class="cx-quick-head">
           <strong>Dashboard settings</strong>
+          <a href="{{ url_for('pages.index',opened=page.id) }}#dash-{{ page.id }}">Manage dashboard</a>
           <a href="{{ url_for('bundles.export', page=page.id) }}" download><i class="ph ph-download-simple" aria-hidden="true"></i> Export</a>
         </div>
         <div class="cx-fields">
-          <label>Dashboard name<input name="name" required pattern=".*\S.*" value="{{ page.name }}"></label>
+          {% if request.args.get('return_to') in ('manage','archive') %}
+    <input type="hidden" name="return_to" value="{{ request.args.return_to }}">
+    {% endif %}
+    <label>Dashboard name<input name="name" required pattern=".*\S.*" value="{{ page.name }}"></label>
           <label>Refresh (minutes)<input type="number" name="refresh_minutes" min="0" max="1440" required value="{{ page.refresh_minutes }}">
             <small>Use 0 for manual sends. Active lineups set their own refresh rate.</small>
           </label>
@@ -77,11 +109,11 @@
   </div>
   <p class="cx-no-results" role="status" hidden>No matching dashboards. Try a shorter name.</p>
   {% else %}
-    {{ ui.empty('squares-four','Create your first dashboard','Choose a grid or a freeform layout. You can preview it on a test display before connecting hardware.',url_for('pages.index',create=1),'Choose a layout') }}
+    {{ ui.empty('squares-four','Create your first dashboard','Choose a grid or a freeform layout. You can preview it on a test display before connecting hardware.',url_for('pages.library',create=1),'Choose a layout') }}
   {% endif %}
   <div class="cx-links">
     {% if control_panels_enabled %}<a href="{{ url_for('native_admin.library') }}">Control panels</a>{% endif %}
-    <a href="{{ url_for('bundles.import_form') }}">Import</a><a href="{{ url_for('pages.index',tab='archived') }}">Archived ({{ archived }})</a><a href="{{ url_for('pages.index') }}">Bulk actions and refresh settings</a></div>
+    <a href="{{ url_for('bundles.import_form') }}">Import</a><a href="{{ url_for('bundles.starters_list') }}">Starter dashboards</a><a href="{{ url_for('pages.index',tab='archived') }}">Archived ({{ archived }})</a><a href="{{ url_for('pages.index') }}">Bulk actions and refresh settings</a></div>
 </div>
 <script defer src="{{ url_for('static', filename='lineup_wake.js') }}"></script>
 <script defer src="{{ url_for('static', filename='dashboard_wake.js') }}"></script>

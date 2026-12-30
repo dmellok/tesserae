@@ -445,7 +445,7 @@ def _download(url: str, timeout: float = 60.0) -> bytes:
 def _explain(err: Exception) -> str:
     if isinstance(err, urllib.error.HTTPError):
         detail = ""
-        with contextlib.suppress(Exception):
+        with err, contextlib.suppress(Exception):
             detail = err.read(600).decode("utf-8", "replace")
         if err.code in (401, 403):
             return f"fal.ai refused the key or the account has no balance (HTTP {err.code})"

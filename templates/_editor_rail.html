@@ -1,0 +1,14 @@
+<nav class="ed-rail" id="panels-rail" aria-label="Primary">
+  <a class="ed-rail-logo" href="{{ url_for('index') }}" title="Tesserae" aria-label="Tesserae">
+    {{ brand_mark.mark('rail-brand-clip') }}
+  </a>
+  {% for key, endpoint, icon, label in primary.links %}
+  <a class="ed-rail-i{% if key == primary.section %} is-active{% endif %}" href="{{ url_for(endpoint) }}" title="{{ label }}"{% if key == primary.section %} aria-current="page"{% endif %}>
+    <i class="ph ph-{{ icon }}" aria-hidden="true"></i><span class="sr">{{ label }}</span>
+  </a>
+  {% endfor %}
+  {% for label, icon, menu in [('Widgets', 'puzzle-piece', primary.widgets), ('Settings', 'gear-six', primary.settings)] %}
+  <button type="button" class="ed-rail-i" popovertarget="rail-{{ icon }}" title="{{ label }}" aria-label="{{ label }}"><i class="ph ph-{{ icon }}" aria-hidden="true"></i></button>
+  <div class="ed-rail-menu" id="rail-{{ icon }}" popover aria-label="{{ label }}">{{ menu() }}</div>
+  {% endfor %}
+</nav>

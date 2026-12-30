@@ -162,7 +162,7 @@ def _urlopen(req: urllib.request.Request, *, timeout: float) -> http.client.HTTP
             continue
         f_key, ts, f_url, f_reason = failure
         if f_key == key and time.monotonic() - ts < _AUTH_COOLDOWN_S:
-            raise urllib.error.HTTPError(f_url, 401, f_reason, None, None)  # type: ignore[arg-type]
+            raise _refusal(f_url, f_reason)
     try:
         resp: http.client.HTTPResponse = urllib.request.urlopen(
             req, timeout=timeout, context=_ssl_context()
@@ -430,7 +430,14 @@ def _event_auth_refused(url: str, access_token: str) -> urllib.error.HTTPError:
     reason = "Home Assistant refused the access token"
     with _auth_lock:
         _auth_failure = ((url, access_token), time.monotonic(), url + "/api/websocket", reason)
-    return urllib.error.HTTPError(url + "/api/websocket", 401, reason, None, None)  # type: ignore[arg-type]
+    return _refusal(url + "/api/websocket", reason)
+
+
+def _refusal(url: str, reason: str) -> urllib.error.HTTPError:
+    # HTTPError creates a file wrapper even for a synthetic, bodyless refusal.
+    err = urllib.error.HTTPError(url, 401, reason, None, None)  # type: ignore[arg-type]
+    err.close()
+    return err
 
 
 def watch_state_changes(
@@ -448,9 +455,7 @@ def watch_state_changes(
 
     url, access_token = base_url(), token()
     if auth_retry_after() > 0:
-        raise urllib.error.HTTPError(
-            url + "/api/websocket", 401, "access token on cooldown", None, None
-        )  # type: ignore[arg-type]
+        raise _refusal(url + "/api/websocket", "access token on cooldown")
     ws_url = "wss://" + url[8:] if url.startswith("https://") else "ws://" + url.split("://", 1)[-1]
     ws_url = ws_url.rstrip("/") + "/api/websocket"
     extra: dict[str, Any] = {"ssl": _ssl_context()} if ws_url.startswith("wss://") else {}

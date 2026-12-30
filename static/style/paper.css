@@ -1743,3 +1743,17 @@
     transition: none;
   }
 }
+
+body:has(:is(#dx-bulk-bar, #dx-hist-bulk-bar):not([hidden])) main {
+  padding-bottom: 190px;
+}
+
+:root[data-ui="paper"] .dx-filter-strip .seg {
+  height: auto;
+  flex-wrap: wrap;
+}
+@media (max-width: 900px) {
+  :root[data-ui="paper"] .dx-filter-strip .seg-item {
+    min-height: 44px;
+  }
+}

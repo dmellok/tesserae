@@ -31,3 +31,9 @@
   <p>{{ description }}</p><a class="cx-btn" href="{{ href }}">{{ action }}</a>
 </div>
 {%- endmacro %}
+{% macro quick_toggle(id, name) -%}
+<button type="button" class="cx-btn cx-icon" data-quick-toggle aria-controls="quick-{{ id }}" aria-expanded="false"
+        aria-label="Quick settings for {{ name }}" title="Quick settings">
+  <i class="ph ph-sliders-horizontal" aria-hidden="true"></i>
+</button>
+{%- endmacro %}

@@ -584,6 +584,8 @@ class OpenDisplayHaPublisher:
         try:
             media_id = self._upload_media(device_id, frame)
         except Exception as exc:
+            if isinstance(exc, urllib.error.HTTPError):
+                exc.close()
             if not self._media_warned:
                 self._media_warned = True
                 self._warn_undelivered(device_id, write_error, exc)

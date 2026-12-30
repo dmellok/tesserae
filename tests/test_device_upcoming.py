@@ -653,3 +653,81 @@ def test_overnight_cycle_projects_next_morning_on_start_day_mask() -> None:
         "03:00",
         "03:30",
     ]
+
+
+# -- priority and minimum hold between lineups ----------------------------
+
+
+def _shown(**kwargs: object) -> list[tuple[str, str | None]]:
+    """Each projected update as ("HH:MM", dashboard), through 16:00."""
+    fields: dict[str, object] = {"through": NOW.replace(hour=16, minute=0), **kwargs}
+    return [
+        (f"{e.scheduled_at:%H:%M}", e.dashboard_id)
+        for e in project_upcoming(_inputs(**fields), limit=20)
+    ]
+
+
+def _single(record_id: str, page_id: str, **overrides: object) -> CycleRecord:
+    return CycleRecord(
+        rotation=_cycle(
+            id=record_id,
+            name=record_id,
+            steps=[RotationStep(page_id=page_id, dwell_minutes=60)],
+            **overrides,
+        )
+    )
+
+
+def test_a_higher_priority_lineup_keeps_the_display_and_the_lower_returns_at_its_end() -> None:
+    low = _single("low", "todo")
+    high = _single("high", "news", anchor="12:00", end_at="14:30", priority=5)
+    assert _shown(cycles=[low, high]) == [
+        ("11:10", "todo"),
+        ("12:00", "news"),
+        ("13:00", "news"),
+        ("14:00", "news"),
+        ("14:30", "todo"),
+        ("15:00", "todo"),
+        ("16:00", "todo"),
+    ]
+
+
+def test_the_lower_lineup_returns_between_its_own_steps() -> None:
+    """Its only step began long before the other lineup, so no boundary of
+    its own falls at the return."""
+    low = CycleRecord(rotation=_cycle(steps=[RotationStep(page_id="todo", dwell_minutes=1440)]))
+    high = _single("high", "news", anchor="12:00", end_at="13:00", priority=5)
+    assert _shown(cycles=[low, high]) == [("11:10", "todo"), ("12:00", "news"), ("13:00", "todo")]
+
+
+def test_a_daily_lineup_of_a_lower_priority_is_skipped_while_the_higher_runs() -> None:
+    high = _single("high", "news", anchor="12:00", end_at="13:00", priority=5)
+    daily = Schedule(
+        id="daily",
+        name="Daily",
+        page_id="weather",
+        type="daily",
+        fires_at=datetime(2026, 8, 17, 12, 30),
+    )
+    assert ("12:30", "weather") not in _shown(cycles=[high], timed=[TimedRecord(schedule=daily)])
+    same = daily.model_copy(update={"priority": 5})
+    assert ("12:30", "weather") in _shown(cycles=[high], timed=[TimedRecord(schedule=same)])
+
+
+def test_an_interval_lineup_goes_out_when_the_higher_priority_stops() -> None:
+    high = _single("high", "news", anchor="12:00", end_at="13:15", priority=5)
+    low = Schedule(id="low", name="Low", page_id="weather", type="interval", interval_minutes=60)
+    record = TimedRecord(schedule=low, last_fired=_at(11, 5))
+    assert _shown(cycles=[high], timed=[record]) == [
+        ("12:00", "news"),
+        ("13:00", "news"),
+        ("13:15", "weather"),
+        ("14:15", "weather"),
+        ("15:15", "weather"),
+    ]
+
+
+def test_a_minimum_hold_moves_the_other_lineup_to_its_end() -> None:
+    first = _single("first", "news", anchor="12:00", end_at="13:00", min_hold_minutes=20)
+    second = _single("second", "todo", anchor="12:05", end_at="13:00")
+    assert _shown(cycles=[first, second]) == [("12:00", "news"), ("12:20", "todo")]

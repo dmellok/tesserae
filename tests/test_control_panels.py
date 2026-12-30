@@ -116,7 +116,7 @@ def test_control_panel_grid_and_expandable_list(app: Flask) -> None:
             item.locator("[data-quick-toggle]").click()
             expect(quick).to_be_visible()
             page.locator('[data-layout="list"]').click()
-            item.locator("h2").click()
+            item.locator(".cx-disclose").click()
             expect(quick).to_be_hidden()
             item.locator(".cx-disclose").press("Enter")
             expect(quick).to_be_visible()
@@ -156,7 +156,7 @@ def test_control_panel_grid_and_expandable_list(app: Flask) -> None:
             new_row = page.locator(".cx-item").filter(
                 has=page.get_by_role("heading", name="Evening", exact=True)
             )
-            new_row.locator("h2").click()
+            new_row.locator(".cx-disclose").click()
             new_row.locator(".cp-delete summary").click()
             new_row.get_by_role("button", name="Delete panel").click()
             expect(new_row).to_have_count(0)

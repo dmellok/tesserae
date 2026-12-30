@@ -255,7 +255,7 @@
     {% if instances %}
     <div class="wizard-registered">
       <p class="field-help">Registered:</p>
-      <ul>{% for d in instances %}<li><i class="ph-fill ph-fill-check-circle" aria-hidden="true"></i> {{ d.name }} <code>{{ d.id }}</code></li>{% endfor %}</ul>
+      <ul>{% for d in instances %}<li><i class="ph-fill ph-check-circle" aria-hidden="true"></i> {{ d.name }} <code>{{ d.id }}</code></li>{% endfor %}</ul>
     </div>
     {% endif %}
 
@@ -278,7 +278,7 @@
     {% if instances %}
     <div class="wizard-registered">
       <p class="field-help">Registered:</p>
-      <ul>{% for d in instances %}<li><i class="ph-fill ph-fill-check-circle" aria-hidden="true"></i> {{ d.name }} <code>{{ d.id }}</code></li>{% endfor %}</ul>
+      <ul>{% for d in instances %}<li><i class="ph-fill ph-check-circle" aria-hidden="true"></i> {{ d.name }} <code>{{ d.id }}</code></li>{% endfor %}</ul>
     </div>
     {% endif %}
 
@@ -357,16 +357,21 @@
     <h1>{{ 'Your dashboards' if pages else 'Your first dashboard' }}</h1>
     {% if has_chat %}<button type="button" class="dx-btn" data-ada-open><i class="ph ph-chat-circle" aria-hidden="true"></i>Draft with Tess</button>{% endif %}
     {% if pages %}
-    <p class="lede">Choose a dashboard to edit or send, or finish setup now.</p>
+    <p class="lede">Your first dashboard is ready. {% if has_devices %}Preview it or send it to a linked display.{% else %}Preview it on a test display and connect a display when you’re ready.{% endif %}</p>
     <ul class="wizard-pages">
       {% for p in pages %}
       <li>
         <span><i class="ph ph-squares-four" aria-hidden="true"></i> {{ p.name }}</span>
         <span class="wizard-page-actions">
           <a class="ghost" href="{{ url_for('pages.edit', page_id=p.id) }}"><i class="ph ph-pencil-simple" aria-hidden="true"></i><span>Edit</span></a>
+          {% if p.linked %}
           <form method="post" action="{{ url_for('onboarding.push_starter', page_id=p.id) }}" class="form form--inline">
             <div class="actions">{{ button('Push to panel', icon='paper-plane-tilt', variant='ghost') }}</div>
           </form>
+          {% else %}
+          <a class="ghost" href="{{ url_for('composer.compose_preview', page_id=p.id) }}">Preview</a>
+          {% if not has_devices %}<a class="ghost" href="{{ url_for('onboarding.step',step='device') }}">Connect a display</a>{% endif %}
+          {% endif %}
         </span>
       </li>
       {% endfor %}
@@ -383,7 +388,7 @@
        three steps as the Agent page; this step reloads itself when the agent
        connects, and again when it has made a dashboard, which then shows
        above with its Push button. #}
-    <p class="lede">Connect an AI agent and ask it for a dashboard. When it has made one, it appears on this page ready to push.</p>
+    <p class="lede">Connect an AI agent and ask it for a dashboard. When it has made one, it appears here for review.</p>
     <div data-agent-poll data-status-url="{{ url_for('agent_page.status') }}"
          data-state="{{ agent_state }}" data-seen="{{ 1 if agent_bridge.seen else 0 }}">
       {% include "partials/_agent_connect.html" %}

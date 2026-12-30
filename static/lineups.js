@@ -986,14 +986,20 @@
 
     ui.seen = new Set();
     let html = "";
-    let shown = 0;
+    const shownIds = new Set();
+    const allIds = new Set();
+    const screens = new Set();
     let matched = 0; // what the search and filters keep, before Today | All
-    let total = 0;
     vm.displays.forEach((d) => {
-      total += d.lineups.length;
+      for (const l of d.lineups) {
+        allIds.add(l.id);
+        if (matches(l, d) && inScope(l, d)) {
+          shownIds.add(l.id);
+          screens.add(d.id);
+        }
+      }
       const n = d.lineups.filter((l) => matches(l, d)).length;
       matched += n;
-      shown += d.lineups.filter((l) => matches(l, d) && inScope(l, d)).length;
       if (filtering() && !n) return;
       try {
         const ed = effective(d);
@@ -1006,11 +1012,15 @@
       }
     });
     const orphans = vm.unassigned || [];
-    total += orphans.length;
+    for (const l of orphans) {
+      allIds.add(l.id);
+      if (matches(l, null) && inScope(l, null)) shownIds.add(l.id);
+    }
+    const total = allIds.size;
+    const shown = shownIds.size;
     const on = orphans.filter((l) => matches(l, null)).length;
     matched += on;
     const onScoped = orphans.filter((l) => matches(l, null) && inScope(l, null)).length;
-    shown += onScoped;
     if (orphans.length && onScoped) html += R.unassigned(vm, ui);
     if (!vm.displays.length && !orphans.length) {
       html = host.innerHTML; // the server's empty state
@@ -1031,6 +1041,8 @@
         shown === total
           ? `${total} lineup${total === 1 ? "" : "s"}`
           : `${shown} of ${total} lineups`;
+    if (count && shown === 1 && screens.size > 1)
+      count.textContent += " on " + screens.size + " displays";
     root
       .querySelectorAll("[data-view]")
       .forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.view === st.view)));
@@ -1125,11 +1137,7 @@
       host
         .querySelectorAll(".lu-pz")
         .forEach((el) => el.classList.toggle("noicon", el.clientWidth < 24));
-      host.querySelectorAll(".lu-blk-side").forEach((el) => {
-        el.classList.remove("gone");
-        if (el.offsetLeft + el.offsetWidth > el.parentElement.clientWidth - 4)
-          el.classList.add("gone");
-      });
+      host.querySelectorAll(".lu-blk-side").forEach(R.fitSide);
       host.querySelectorAll(".lu-tlg-trk").forEach(fitWeekRow);
       host.querySelectorAll(".lu-blk").forEach(thinTicks);
       updateFlags();
@@ -2143,6 +2151,28 @@
     }
   }
 
+  // Every dashboard gets the time that lets all of them show before the lineup ends.
+  async function fitLineup(btn) {
+    const found = lineupOf(btn.dataset.fit, displayOf(btn));
+    if (!found || !found.d || !found.l.late) return;
+    const { d, l } = found;
+    btn.disabled = true;
+    try {
+      const res = await API.fitWindow(l, l.late.fit_minutes);
+      generation++;
+      const fresh = adoptFresh(res);
+      delete st.rowErr[l.id];
+      const done = `${l.name}: ${l.late.fit_label.replace("Show each", "each dashboard now shows")}.`;
+      st.flash[d.id] = { msg: done };
+      say(done);
+      if (!fresh) scheduleRefresh(0);
+    } catch (err) {
+      st.rowErr[l.id] = err.message;
+      say(err.message);
+    }
+    render();
+  }
+
   /* ------------------------------------------------------------ day tiles */
   function toggleDay(btn) {
     const [lid, i] = btn.dataset.toggleDay.split(":");
@@ -2846,6 +2876,10 @@
     const ds = t.dataset;
     if (ds.bind) {
       bindStep(t);
+      return;
+    }
+    if (ds.fit) {
+      fitLineup(t);
       return;
     }
     if (ds.view) {

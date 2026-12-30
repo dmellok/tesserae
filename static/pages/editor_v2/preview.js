@@ -864,7 +864,7 @@
     };
   }
 
-  function hint() {
+  function hint(hasDivider) {
     const f = frame();
     // "Tap" on a touch screen, "Click" with a mouse.
     const click = window.matchMedia && window.matchMedia("(hover: none)").matches ? "Tap" : "Click";
@@ -877,9 +877,9 @@
       text = flat
         ? `This display is turned the other way. Resize, split and remove on the ${flat.w}×${flat.h} tab.`
         : `${click} a cell to edit its widget.`;
-    } else if (state.edit)
-      text = `${click} a cell to split or remove it. Drag the line between two cells to resize.`;
-    else text = `${click} a cell to edit its widget. Drag the line between two cells to resize.`;
+    } else if (state.edit) text = `${click} a cell to split or remove it.`;
+    else text = `${click} a cell to edit its widget.`;
+    if (hasDivider) text += " Drag the line between two cells to resize.";
     hintEl.textContent = text;
   }
 
@@ -939,18 +939,23 @@
       if (state.edit && editable && state.selected === c.id && !isSb) nodes.push(tools(c, r, g));
     });
 
-    if (editable && cells.length > 1) {
-      G.edgeGroups(cells, { exclude: sb ? [sb] : [] }).forEach((e) =>
-        nodes.push(edgeNode(e, map, g))
-      );
+    const edges = editable ? G.edgeGroups(cells, { exclude: sb ? [sb] : [] }) : [];
+    edges.forEach((e) => nodes.push(edgeNode(e, map, g)));
+    const summary = root.querySelector("[data-ev2-count]");
+    if (summary) {
+      const body = cells.filter((cell) => cell.id !== sb);
+      summary.textContent =
+        body.length +
+        (body.length === 1 ? " cell, " : " cells, ") +
+        body.filter((cell) => cell.plugin).length +
+        " with widgets.";
     }
-
     f.overlay.replaceChildren(...nodes);
     f.overlay.classList.toggle("is-edit", state.edit);
     f.overlay.classList.toggle("is-rotated", !editable);
     paintGrid(f);
     placeTools(f);
-    hint();
+    hint(edges.length > 0);
     if (keepFocus) {
       const again = f.overlay.querySelector(`[data-fk="${CSS.escape(keepFocus)}"]`);
       if (again) again.focus({ preventScroll: true });

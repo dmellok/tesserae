@@ -39,7 +39,10 @@ def test_wizard_dialog_ships_on_the_decks_page(app: Flask) -> None:
     _sign_in(client)
     body = client.get("/decks").get_data(as_text=True)
     assert 'id="timed-wizard"' in body
-    assert "data-open-timed-wizard" in body
+    assert "data-open-timed-wizard" not in body
+    assert "add-device-panel" in body
+    client.post("/settings/devices/add", data={"id": "hall", "kind": "esp32_client"})
+    assert "data-open-timed-wizard" in client.get("/decks").text
     assert "timed_wizard.js" in body
     # Every behaviour card is present.
     for mode in ("daily", "interval", "cycle", "deck"):

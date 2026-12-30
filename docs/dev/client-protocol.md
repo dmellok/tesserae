@@ -1622,6 +1622,9 @@ A firmware that can draw its own screen says so on every heartbeat, with
 `POST /api/v1/device/<id>/status`, and `"native_store": true|false` for
 whether it can keep its scene over a restart. The editor shows a notice for
 a device that reports neither, or that cannot keep its scene.
+Grayscale firmware can also send `native_grayscale_levels` (2, 4 or 16).
+The server uses this for the active native profile, including a Sticky
+running in monochrome, and falls back to the panel gamut when absent.
 
 The server answers in the heartbeat's `config` object:
 
@@ -1671,9 +1674,10 @@ All of them take the device's bearer token, like the rest of this API.
   events.
 - `GET /api/v1/device/<id>/native/image/<key>?w=&h=&inks=` returns the
   picture a key names, as raw pixels `w` wide and `h` high
-  (`application/octet-stream`): with `inks=4` or `inks=2`, one byte a pixel,
-  already cut to four greys or to black and white with the rest dithered;
-  with `inks=0`, RGB565 with the low byte first. `404` when the key names no
+  (`application/octet-stream`). With `inks=16` or `inks=4`, the response is
+  one byte of L8 per pixel. Composite first, then round to the nearest
+  supported level. With `inks=2`, the monochrome picture is already dithered
+  in that byte. With `inks=0`, the response is RGB565 with the low byte first. `404` when the key names no
   picture. A dashboard or a widget is rendered when it is asked for, which
   can take some seconds. The key's value on the stream is a word for which
   picture it is: when the word changes, ask again.

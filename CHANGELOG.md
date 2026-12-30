@@ -6,6 +6,17 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+- Preview E1003 control panels in 16 greys. The editor and MCP now follow the reported screen depth, and existing four-grey widget faces work on 16-grey screens.
+
+- The optional daily heartbeat reports yes or no for Tess, the dashboard and panel libraries, native widget faces, query previews, Canvas and lineup features. See the privacy guide for the full list.
+
+- Set a place, range or other public widget settings when adding a native face or editing it later. Switch compatible looks in place and check the last reading in the inspector.
+
+- Create dashboards in the library, return from editors with the same navigation, and see which dashboard a display has fetched. Improved mobile controls, keyboard navigation and lineup setup.
+
+- Lineups that share a display: the higher priority keeps it until it ends, Min hold holds off other lineups too, and the page warns when a dashboard can never show because the lineup ends first, with a link that gives each one a time that fits.
+- **Preview query** can show all the images a widget has loaded, switch between frames and load a new batch, with progress and a cooldown.
+
 ## [0.586.0], 2026-12-30
 
 ### Native widgets

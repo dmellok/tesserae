@@ -24,7 +24,7 @@
 {% block main %}
 <div class="page-head">
   <h1><i class="ph-bold ph-images" aria-hidden="true"></i> {{ c.label }}: {{ c.title|lower }}</h1>
-  <p class="page-blurb">The pictures {{ c.label }} has made and kept, one per key, reused until deleted. Its settings are under Settings › Plugins › {{ plugin.name }}.</p>
+  <p class="page-blurb">The pictures {{ c.label }} has made and kept, one per key, reused until deleted. Its settings are under <a href="{{ url_for('auth.settings_area',area='plugins') }}">Widget settings</a> › {{ plugin.name }}.</p>
 </div>
 
 <section class="card">

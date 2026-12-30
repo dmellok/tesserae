@@ -46,9 +46,9 @@ def test_empty_home_and_management_links_under_ingress(app: Flask) -> None:
                 "/decks",
             ],
         ),
-        ("/pages/library/", ["/pages?create=1", "/pages?tab=archived", "/pages"]),
+        ("/pages/library/", ["/pages/library/?create=1", "/pages?tab=archived", "/pages"]),
         ("/settings/find", ["/settings/system#backups", "/settings/system#authentication"]),
-        ("/send?dashboard=", ["/pages?create=1"]),
+        ("/send?dashboard=", ["/pages/library/?create=1"]),
     ]:
         resp = client.get(path, environ_overrides={"SCRIPT_NAME": prefix})
         assert resp.status_code == 200
@@ -84,7 +84,7 @@ def test_managers_and_library_coexist(app: Flask) -> None:
     for body in [home, library]:
         assert 'data-layout="list"' in body and 'data-layout="grid"' in body
     manager = client.get("/pages?view=groups").text
-    assert "data-dashtable" in manager and "data-create-panel" in manager
+    assert "data-dashtable" in manager and "/pages/library/?create=1" in manager
     assert "Archived copy" in client.get("/pages?tab=archived").text
     assert "data-add-panel" in client.get("/settings/devices").text
 
@@ -207,3 +207,41 @@ def test_list_rename_does_not_rewrite_device_config(app: Flask) -> None:
     response = client.post(url, data={"device_name": " Desk ", "panel_w": "123"})
     assert response.get_json() == {"name": "Desk", "ok": True}
     assert device.manifest == {**before, "name": "Desk"}
+
+
+def test_editor_usage_excludes_redirects_errors_and_identifiers(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app import heartbeat, online
+
+    monkeypatch.setattr(online, "online_enabled", lambda _: True)
+    client = app.test_client()
+    assert client.get("/pages/library/").status_code == 200
+    assert client.get("/decks/new").status_code == 200
+    assert client.get("/pages/missing").status_code == 404
+    assert client.head("/agent").status_code == 200
+    assert heartbeat._pending(app) == {"dashboard_library", "lineup_editor"}
+
+
+def test_queued_frame_is_not_the_last_fetched_dashboard(app: Flask) -> None:
+    from types import SimpleNamespace
+
+    from app.page_routes import _dashboard_frames
+
+    device = SimpleNamespace(id="reader", kind_of="client", transport="rest", display_name="Reader")
+    devices = SimpleNamespace(all=lambda: [device])
+    push = MagicMock()
+    app.config["PUSH_MANAGER"] = push
+    push.latest_render_for.return_value = {"page_id": "new", "digest": "b"}
+    push.last_served_render_for.return_value = None
+    with app.app_context():
+        states, shown = _dashboard_frames(devices)
+        assert not shown and states["reader"]["queued_page_id"] == "new"
+        push.last_served_render_for.return_value = {"digest": "a", "page_id": "old"}
+        states, shown = _dashboard_frames(devices)
+        assert shown == {"old": ["Reader"]}
+        assert states["reader"]["queued_page_id"] == "new"
+        push.last_served_render_for.return_value = {"digest": "b"}
+        states, shown = _dashboard_frames(devices)
+        assert shown == {"new": ["Reader"]}
+        assert states["reader"]["queued_page_id"] is None

@@ -44,6 +44,27 @@ _PENDING_MAX_AGE_S = 3600
 _TOKEN_RE = re.compile(r"^[0-9a-f]{32}$")
 
 
+def _origin() -> str | None:
+    origin = request.args.get("return_to")
+    return origin if origin in ("manage", "archive", "devices") else None
+
+
+def _back() -> str:
+    from app.page_routes import dashboard_home
+
+    origin = _origin()
+    if origin == "devices":
+        return url_for("auth.settings_area", area="devices")
+    if origin in ("manage", "archive"):
+        return url_for("pages.index", tab="archived" if origin == "archive" else None)
+    return url_for(dashboard_home())
+
+
+@bp.context_processor
+def _navigation() -> dict[str, Any]:
+    return {"bundle_back": _back(), "bundle_origin": _origin()}
+
+
 def _stores() -> dict[str, Any]:
     return {
         "page_store": current_app.config["PAGE_STORE"],
@@ -164,12 +185,12 @@ def import_read() -> WerkzeugResponse | str:
     raw = upload.read(bundle.MAX_BUNDLE_BYTES + 1) if upload is not None else b""
     if not raw:
         flash("Choose an export file first.", "error")
-        return redirect(url_for("bundles.import_form"))
+        return redirect(url_for("bundles.import_form", return_to=_origin()))
     try:
         return _preview(raw)
     except bundle.BundleError as err:
         flash(f"That file can't be imported: {err}.", "error")
-        return redirect(url_for("bundles.import_form"))
+        return redirect(url_for("bundles.import_form", return_to=_origin()))
 
 
 @bp.get("/starters")
@@ -189,12 +210,12 @@ def starters_read(slug: str) -> WerkzeugResponse | str:
     starter = starters.get_starter(slug)
     if starter is None:
         flash("That starter dashboard is not available.", "error")
-        return redirect(url_for("bundles.starters_list"))
+        return redirect(url_for("bundles.starters_list", return_to=_origin()))
     try:
         return _preview(starter.raw, starter=starter)
     except bundle.BundleError as err:
         flash(f"That starter can't be imported: {err}.", "error")
-        return redirect(url_for("bundles.starters_list"))
+        return redirect(url_for("bundles.starters_list", return_to=_origin()))
 
 
 @bp.post("/import/apply")
@@ -202,7 +223,7 @@ def import_apply() -> WerkzeugResponse:
     path = _pending_path(str(request.form.get("token") or ""))
     if path is None or not path.is_file():
         flash("That import has expired. Choose the file again.", "error")
-        return redirect(url_for("bundles.import_form"))
+        return redirect(url_for("bundles.import_form", return_to=_origin()))
     try:
         doc = bundle.read_bundle(path.read_bytes())
         report = bundle.apply_bundle(
@@ -222,7 +243,7 @@ def import_apply() -> WerkzeugResponse:
         )
     except bundle.BundleError as err:
         flash(f"Nothing was imported: {err}.", "error")
-        return redirect(url_for("bundles.import_form"))
+        return redirect(url_for("bundles.import_form", return_to=_origin()))
     finally:
         path.unlink(missing_ok=True)
     if displays.changed:
@@ -273,4 +294,4 @@ def import_apply() -> WerkzeugResponse:
             + ".",
             "warn",
         )
-    return redirect(url_for("pages.index"))
+    return redirect(_back())

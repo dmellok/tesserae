@@ -51,7 +51,11 @@
           <p class="whats-new-where"><i class="ph ph-map-pin" aria-hidden="true"></i> {{ e.where }}</p>
           {% endif %}
           {% if e.endpoint %}
-          <a class="dx-btn whats-new-link" href="{{ url_for(e.endpoint) }}" data-whats-new-go>{{ e.link }}</a>
+          {% if e.key == 'studio-room' %}
+          <a class="dx-btn whats-new-link" href="{{ url_for('native_admin.library') if control_panels_enabled else url_for('auth.settings_area',area='system') ~ '#features' }}" data-whats-new-go>{{ 'Open Control panels' if control_panels_enabled else 'Open feature settings' }}</a>
+          {% else %}
+          <a class="dx-btn whats-new-link" href="{{ url_for(primary.home if e.endpoint == 'pages.index' else e.endpoint) }}" data-whats-new-go>{{ e.link }}</a>
+          {% endif %}
           {% endif %}
         </article>
         {% endfor %}

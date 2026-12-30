@@ -947,7 +947,11 @@ def register_routes(app: Flask, registry: PluginRegistry, *, gate: bool = True) 
                 )
             if not isinstance(result, dict) or not isinstance(result.get("images"), list):
                 raise ValueError("Invalid query preview response")
-            return jsonify({**result, "images": result["images"][:20]})
+            from app import heartbeat
+
+            response = jsonify({**result, "images": result["images"][:20]})
+            heartbeat.used("query_preview")
+            return response
         except Exception:
             logger.exception("Plugin %s query preview failed", plugin_id)
             return jsonify({"error": "Could not preview these filters. Try again shortly."}), 502

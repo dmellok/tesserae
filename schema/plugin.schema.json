@@ -41,6 +41,11 @@
         "options": {
           "type": "object"
         },
+        "settings": {
+          "type": "object",
+          "description": "Public cell option names. True makes the setting required when adding the face.",
+          "additionalProperties": {"type": "boolean"}
+        },
         "ask": {
           "type": "array",
           "items": {"type": "string"},
@@ -139,7 +144,8 @@
                     "lcd",
                     "ink4",
                     "ink2",
-                    "ink6"
+                    "ink6",
+                    "ink16"
                   ]
                 },
                 "minItems": 1,

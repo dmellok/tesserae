@@ -9,7 +9,7 @@
     <p class="lede">Ready-made dashboards that come with Tesserae. Choose one to see what it adds; nothing changes until you confirm. A starter is an ordinary dashboard once imported, so edit it freely and add it to a display.</p>
   </div>
   <div class="page-head-cta">
-    <a class="dx-btn" href="{{ url_for('pages.index') }}"><i class="ph ph-arrow-left" aria-hidden="true"></i><span>Dashboards</span></a>
+    <a class="dx-btn" href="{{ bundle_back }}"><i class="ph ph-arrow-left" aria-hidden="true"></i><span>{{ 'Devices' if bundle_origin == 'devices' else 'Dashboards' }}</span></a>
   </div>
 </header>
 
@@ -29,7 +29,7 @@
             {% for w in row.missing %}<a href="{{ url_for('marketplace.browse', q=w.query) }}">{{ w.name }}</a>{{ ', ' if not loop.last }}{% endfor %}</span>{% endif %}
         </td>
         <td>
-          <form method="post" action="{{ url_for('bundles.starters_read', slug=s.slug) }}">
+          <form method="post" action="{{ url_for('bundles.starters_read', return_to=bundle_origin, slug=s.slug) }}">
             <button type="submit" class="dx-btn"><i class="ph ph-magnifying-glass" aria-hidden="true"></i><span>Preview</span></button>
           </form>
         </td>
@@ -43,7 +43,7 @@
 <div class="dx-empty">
   <div class="dx-empty-icon"><i class="ph ph-shapes" aria-hidden="true"></i></div>
   <p class="dx-empty-title">No starter dashboards</p>
-  <p class="dx-empty-help">This install has none. <a href="{{ url_for('bundles.import_form') }}">Import</a> an export file instead.</p>
+  <p class="dx-empty-help">This install has none. <a href="{{ url_for('bundles.import_form', return_to=bundle_origin) }}">Import</a> an export file instead.</p>
 </div>
 {% endif %}
 {% endblock %}

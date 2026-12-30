@@ -449,7 +449,7 @@ def test_page_shell_and_progressive_enhancement(page: str) -> None:
     # New lineup opens the lineup editor's new-lineup flow; the setup wizard
     # and the schedule forms are still on the page.
     assert '<a class="lu-btn-primary" href="/decks/new">' in page
-    assert "data-open-timed-wizard" in page and 'id="timed-wizard"' in page
+    assert "data-open-timed-wizard" not in page and 'id="timed-wizard"' in page
     assert 'id="schedule-form-card"' in page
 
 

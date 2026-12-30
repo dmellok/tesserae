@@ -184,6 +184,11 @@ def _picker(page: Any) -> Any:
     page.locator("[data-picker]").first.click()
     dlg = page.locator("dialog#dxe-picker")
     dlg.wait_for(state="visible")
+    # The dialog grows from its trigger. Measuring during that transform
+    # gives the trigger's aspect ratio instead of the final preview shape.
+    dlg.evaluate(
+        "async el => { await Promise.allSettled(el.getAnimations().map(a => a.finished)) }"
+    )
     return dlg
 
 

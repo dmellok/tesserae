@@ -946,7 +946,9 @@ def tool_functions(transport: Any, Image: Any) -> tuple[Any, ...]:
 
         "firmware_version" is the firmware the device last said it runs, when known.
         A device that can draw a control panel carries "native": {glass: {w, h},
-        design: {w, h}, lit, enabled, firmware?}: "design" is the glass in the design
+        design: {w, h}, lit, enabled, firmware?, preview, drawing_primitives,
+        colour_formats, grayscale_levels?, bits_per_pixel?, palette?, refresh_modes?}.
+        "design" is the glass in the design
         pixels a scene is written in (at "scale": 1; a portrait scene swaps w and h).
         A 1280x800 glass is 768x480 design pixels."""
         return transport._json("GET", "/devices")
@@ -1280,7 +1282,7 @@ def tool_functions(transport: Any, Image: Any) -> tuple[Any, ...]:
         return transport._json("GET", "/native/guide")
 
     def get_native_scene(device_id: str, panel: str = "", save_path: str = "") -> Any:
-        """Read a device's native scene. Returns {scene, enabled, firmware, panel,
+        """Read a device's native scene. Returns {scene, capabilities, enabled, firmware, panel,
         panels, shown}: "enabled" says whether the screen is set to draw it,
         "firmware" what the screen's firmware last said of itself (native: false
         means it cannot draw one). A screen can have several control panels, each a
@@ -1433,8 +1435,8 @@ def tool_functions(transport: Any, Image: Any) -> tuple[Any, ...]:
         Pass "scene" to see a draft before saving it (nothing is saved or sent to the screen);
         leave it out for the saved scene ("panel", an id, picks which of the screen's control
         panels; without it the one the screen draws). "page" is the page's index. "glass" overrides the
-        device's own: "lcd" (lit, colour), "ink4" (four greys), "ink2" (black and white), so a
-        page can be checked for another kind of screen.
+        device's own. Choose "lcd" (lit, colour), "ink16" (E1003, 16 greys), "ink4" (four
+        greys), "ink2" (black and white) or "ink6" (six colours).
 
         MOTION: one picture shows one moment, and blink, drift, motion, spin and roll
         cannot be judged from it. "frames" (2 to 12) draws the page at that many moments

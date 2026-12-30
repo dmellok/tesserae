@@ -153,12 +153,15 @@ The heartbeat also includes:
 | Touch | Whether it is used |
 | MCP agent | Whether one is connected |
 | Quiet hours | Whether they are set |
-| Native screens | Three true/false flags: whether the experimental feature is switched on, whether a device is set to draw its own screen, and whether such a page is drawn freely and not on the editor's grid. Nothing of what a page shows |
+| Tess | Whether Tess replied, used a local model, ran an MCP tool or saved a Canvas since the previous successful heartbeat. No messages, provider names, model names, prompts, tools or answers |
+| Libraries and widgets | Whether the Agent page, dashboard or control panel library, grid, Canvas, control panel or lineup editor opened, a panel with a widget face was saved, or a widget query preview ran in that interval. No widget IDs, settings, places, addresses, queries or readings |
+| Saved features | Whether there is an active Canvas dashboard, a native screen using a widget face, or an enabled timed lineup with priority, a positive minimum hold or smart sync |
+| Native screens | Three other true/false flags: whether the experimental feature is switched on, whether a device is set to draw its own screen, and whether such a page is drawn freely and not on the editor's grid. Nothing of what a page shows |
 | Admin design | `classic` or `paper` (the default) |
 | Design choice | `ui_chosen`: whether someone chose the design or it was the default |
 | Firmware rollout | Count ranges for devices offered a release, already on it, or whose last report failed |
 
-Feature flags say only whether a feature is used, never how.
+These flags contain yes or no. Tesserae remembers pending actions locally while Online features is on. It clears them after a successful heartbeat or when you turn it off. It keeps no list of times or counts.
 No names or paths are sent; neither are layouts or exact counts.
 
 The server stores only the day, so reports can't form a timed activity trace.

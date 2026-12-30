@@ -545,3 +545,15 @@ def test_illustrated_starters_create_editable_copies_without_ai(app):
             assert {el.kind for el in page.canvas.els} == {"text", "rect"}
             assert len({el.id for el in page.canvas.els}) == len(page.canvas.els)
             assert len(pages.list()) == before + 1
+
+
+def test_successful_tess_reply_marks_only_a_flag(app, monkeypatch):
+    from app import ada, heartbeat, online
+
+    monkeypatch.setattr(online, "online_enabled", lambda _: True)
+    monkeypatch.setattr(ada, "reply", lambda _: {"message": "Example reply"})
+    client = app.test_client()
+    client.post("/agent/ada/toggle", data={"enabled": "1"})
+    response = client.post(CHAT, json={"prompt": "Private text", "provider": "local_model"})
+    assert response.status_code == 200
+    assert heartbeat._pending(app) == {"tess", "tess_local"}

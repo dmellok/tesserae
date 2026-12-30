@@ -386,12 +386,25 @@ A file holds one scene node. This one works as a card.
   `"pixels": [1152, 720]` as a minimum in physical pixels. A fitting physical
   variant takes priority, largest physical minimum first.
   Cards need free grid cells. Pages get zero padding. Allow
-  room for page dots. Glass choices are `lcd`, `ink2`, `ink4` and `ink6`.
-- `options` beside `every` overrides the widget's normal cell defaults. Use public
-  options only. Add `"ask": ["url"]` to prompt for a public string cell option
-  when placing a face. Leave it blank for the default. The answer goes in every
-  source and may be shared with the panel. Keep credentials in the widget's settings. Refresh is in seconds
-  (30 to 86400, default 300). Server fallback samples are withheld.
+  room for page dots. Glass choices are `lcd`, `ink2`, `ink4`, `ink6` and `ink16`.
+  A 16-grey panel also accepts faces marked `ink4`. Use `ink16` alone for faces that need all 16 shades.
+- `options` beside `every` overrides the widget's usual cell defaults. Use public
+  options only. Refresh is in seconds (30 to 86400, default 300). Server fallback
+  samples are withheld.
+- Add `"settings": {"location": true, "order": false}` under `native` to use
+  the dashboard's place picker and order menu. True requires a choice on add.
+  The editor uses the label, choices, bounds and defaults from `cell_options`.
+  It supports string, textarea, location_search, select, multiselect, boolean,
+  color, number and slider. Slider settings use a number field with the same bounds.
+  Each edit updates every text and picture source on that face. Only list settings
+  that affect the data your face shows. Never store secrets in a scene.
+- To support the closed native schema in 0.586.0, put the same map under
+  `native.options._face_settings` instead. Older servers pass that key to the
+  widget as an unused option. New servers remove it before building sources.
+  The older `"ask": ["url"]` still adds an optional public text field.
+- A look is another file with the same kind, dimensions and pixel requirement
+  and a distinct `variant`. The editor offers compatible looks for the current
+  screen. Keep the same public options across them.
 - Declare 1 to 32 fields. Names and column names start with a letter and use up
   to 24 ASCII letters, digits or underscores. Use a nonempty widget path, then
   optional native source `convert` steps and `count` or `rows`. See the native

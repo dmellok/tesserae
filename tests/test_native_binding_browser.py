@@ -194,13 +194,14 @@ def test_display_profiles_keep_bindings_and_select_a_suitable_new_grid(
             "guition_jc8012p4a1": (1280, 800, 0),
             "guition_jc8012p4a1_v1": (1280, 800, 0),
             "seeed_reterminal_d1001": (1280, 800, 0),
-            "seeed_reterminal_e1003": (1872, 1404, 1),
+            "seeed_reterminal_e1003": (1872, 1404, 4),
             "seeed_reterminal_sticky": (800, 480, 1),
             "sticky_bw": (800, 480, 2),
             "waveshare_esp32s3_touch_lcd_4": (480, 480, 0),
         }
         for board, (w, h, kind) in profiles.items():
             screen.select_option(board)
+            assert screen.locator("option:checked").get_attribute("data-kind") == str(kind)
             expect(screen).to_have_attribute("title", screen.locator("option:checked").inner_text())
             expect(loc("[data-ne-dims]")).to_have_text(f"{w}×{h}")
             expect(loc("[data-ne-canvas]")).to_have_attribute("data-paper", str(int(kind != 0)))

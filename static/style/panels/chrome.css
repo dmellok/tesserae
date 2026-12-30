@@ -1399,3 +1399,41 @@ body.dragging-palette .pi {
     height: 40px;
   }
 }
+
+.ed-rail > * {
+  flex-shrink: 0;
+}
+button.ed-rail-i {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.ed-rail-menu {
+  position: fixed;
+  inset: auto auto 12px 70px;
+  margin: 0;
+  padding: 6px;
+  background: var(--ed-bar);
+  color: var(--t-fg);
+  border: 1px solid var(--ed-edge);
+  max-height: calc(100dvh - 36px);
+  overflow: auto;
+  min-width: 220px;
+  box-shadow: 0 8px 24px #0002;
+}
+.ed-rail-menu .nav-dropdown-panel {
+  display: grid;
+  position: static;
+}
+.ed-rail-menu :is(a, .nav-dropdown-sep, .nav-dropdown-hint) {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 10px 12px;
+  color: inherit;
+  font-size: 14px;
+  text-decoration: none;
+}
+.ed-rail-menu a:is(:hover, :focus-visible) {
+  background: var(--ed-hover);
+}

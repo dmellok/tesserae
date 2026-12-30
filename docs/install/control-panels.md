@@ -103,7 +103,7 @@ browser preview only. The first group restores the paired screen’s dimensions.
 windows, open **More tools** to find this menu. New blank and room pages use the preview’s
 dimensions to choose a grid. A room that needs more space continues on another page.
 To adapt an existing page, choose **Screen settings → Fit to screen**. Extra tiles move to new
-pages. Undo restores the original layout. The grey preview uses four levels, including for the E1003.
+pages. Undo restores the original layout. The preview uses the target screen’s grayscale depth, including 16 levels on the E1003.
 
 Hold a tile in **Try panel** or tap its bottom handle to open device details. On screens with the
 updated renderer, the controls appear in a centered window. Tap the close button or outside the
@@ -122,7 +122,7 @@ Along the top:
 
 - **Simple** and **Expert.** Expert adds drawing a page freely, placing parts in pixels, value keys, and the scene
   itself as JSON.
-- **Preview as** lets you choose a supported display or simulate a lit screen, four greys or black and white.
+- **Preview as** lets you choose a supported display or simulate a lit screen, 16 greys, four greys, black and white or six-colour paper.
 - **Try panel** lets you tap and hold tiles to test their controls in the browser. The expand icon
   beside it opens **Full screen preview**. Tap the top-right collapse icon to return to the editor.
 - **Screens** puts the same control panel on several screens.
@@ -230,8 +230,12 @@ charger reports it.
 
 On e-paper:
 
-- Small changes print with a partial refresh. A full refresh comes for the first picture, for a change bigger than
-  half the screen, and every so often to clear what partial refreshes leave behind.
+- The updated E1003 renderer uses GC16 for the first frame and for changed areas. The preview shows
+  the settled picture. Optional fast touch feedback may briefly show fewer tones. The Sticky can
+  fall back to black and white on controllers with limited partial refresh.
+- In Expert mode, colours accept `#RGB`, `#RRGGBB` and theme names. The E1003 rounds to 16 greys
+  after blending. Use `#000000`, `#111111`, …, `#FFFFFF` for exact levels. Install the matching firmware
+  before using the new ellipse, part styles or disabled states. Earlier versions ignore unfamiliar fields.
 - Nothing moves: pages do not slide, and parts that animate on a lit screen stand still.
 - A sleeping screen shows times as they were when it last woke, and an alarm does not ring while it sleeps.
 - The screen does not dim.

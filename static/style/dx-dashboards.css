@@ -886,3 +886,21 @@
 :root[data-theme="dark"] .dx-dashquick-preview {
   --thumb-bg: var(--t-surface-soft);
 }
+
+@media (max-width: 540px) {
+  .dx-dashrow .dx-dc-name {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+  .dx-dashrow .dx-dash-name {
+    flex: 1 1 45%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+  .dx-dc-name .dx-dash-more {
+    margin-left: auto;
+  }
+}

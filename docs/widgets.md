@@ -548,6 +548,25 @@ The host shows at most 20 images in a keyboard-accessible popup. Use `error`,
 `warning` and `stale` to explain incomplete or cached results. The endpoint is
 an authenticated POST to `/plugins/<id>/query-preview`, and agents can call it too.
 
+A widget that keeps a pool of images can also show the whole pool and let users
+load a new one. Add `batch` to the response, and put the pool in `batch_images`
+(up to 50, in the same format as `images`):
+
+- `endpoint`: a route on the widget's own blueprint. The popup POSTs the current
+  options there with `cell_w`, `cell_h`, `cell_id`, `page_id`, `frame_id` and an
+  `action`: `preview` (another frame was picked), `start` (load a new batch) or
+  `status` (sent every second while a batch loads).
+- `targets`: the frames to choose from, as `{"id", "name"}`. `frame_id` is the
+  selected one; an empty string means the editor cell.
+- `width`, `height`: the size the pool was made for.
+- `target`: how many images a full batch has. The default is 50.
+- `job`: `status` (`loading` while it runs), `found`, `pages`, an optional
+  `message`, and `retry_after`, the seconds until another batch can start. Add
+  `width` and `height` if the job is for a different size than the one shown.
+
+The popup only disables its button during `retry_after`. Enforce the limit in
+your route too. The popup accepts batch endpoints only under the same widget’s URL prefix.
+
 ### Admin pages, `blueprint()`
 
 A widget or `_core` plugin can export `server.py:blueprint()` to get a `/plugins/<id>/` admin page.

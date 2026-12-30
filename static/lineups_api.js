@@ -96,6 +96,14 @@
         `${PREFIX}/decks/${encodeURIComponent(lineup.id)}/order`;
       return send("POST", url, { from, to, pages });
     },
+    /** POST /decks/<id>/fit {minutes}: show every dashboard for `minutes`, so all of them
+        show before the lineup ends. Refused (409) when that is no longer the time that fits. */
+    fitWindow(lineup, minutes) {
+      const url =
+        (lineup.actions && lineup.actions.fit_url) ||
+        `${PREFIX}/decks/${encodeURIComponent(lineup.id)}/fit`;
+      return send("POST", url, { minutes });
+    },
     /** POST /decks/<id>/bind-pages {page_ids, display_id, also}: bind off-display steps to
         the display they sit under, keeping their other displays (the click is the consent). */
     bindPages(lineup, pageIds, displayId) {

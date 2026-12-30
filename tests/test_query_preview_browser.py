@@ -5,7 +5,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 from app.main import REPO_ROOT
 from tests.test_query_preview import app as app
@@ -110,6 +110,52 @@ def test_preview_current_values_twenty_images_and_keyboard_close(
     page.close()
 
 
+def test_batch_rate_limit_keeps_loaded_images_and_uses_server_countdown(app, browser, monkeypatch):
+    plugin = app.config["PLUGIN_REGISTRY"].get("picture_search")
+    images = [{"id": i, "url": f"https://example.com/{i}.jpg"} for i in range(1, 51)]
+    monkeypatch.setattr(
+        plugin.server_module,
+        "query_preview",
+        lambda *a, **k: {
+            "images": images[:20],
+            "batch_images": images,
+            "total": 50,
+            "batch": {
+                "endpoint": "/plugins/picture_search/batch",
+                "target": 50,
+                "targets": [],
+                "width": 1600,
+                "height": 900,
+                "job": {"status": "idle", "retry_after": 0},
+            },
+        },
+    )
+    page, _ = preview_page(app, browser)
+    actions = []
+
+    def limited(route):
+        actions.append(route.request.post_data)
+        route.fulfill(
+            status=429,
+            json={
+                "error": "Please wait before loading another batch.",
+                "batch": {"job": {"status": "idle", "retry_after": 120}},
+            },
+        )
+
+    page.route("http://preview.test/plugins/picture_search/batch", limited)
+    page.get_by_role("button", name="Preview query").click()
+    expect(page.locator(".query-preview-item")).to_have_count(50)
+    button = page.get_by_role("button", name="Load new batch", exact=True)
+    button.click()
+    expect(button).to_be_disabled()
+    expect(page.locator(".query-preview-notice")).to_contain_text("Please wait")
+    expect(page.locator(".query-preview-cooldown")).to_contain_text("Reload available in")
+    expect(page.locator(".query-preview-item")).to_have_count(50)
+    assert len(actions) == 1
+    page.close()
+
+
 def test_empty_and_failed_previews_can_retry(app, browser, monkeypatch):
     plugin = app.config["PLUGIN_REGISTRY"].get("picture_search")
     monkeypatch.setattr(
@@ -199,4 +245,99 @@ def test_real_canvas_drawer_opens_preview_from_unsaved_options(app, browser, tmp
     page.keyboard.press("Escape")
     page.locator("dialog.query-preview").wait_for(state="detached")
     assert page.locator('[name="opt_query"]').input_value() == "unsaved city"
+    page.close()
+
+
+@pytest.mark.parametrize("width", [1200, 390])
+def test_loaded_batch_shows_fifty_frame_selection_progress_and_cooldown(
+    app, browser, monkeypatch, width, tmp_path
+):
+    plugin = app.config["PLUGIN_REGISTRY"].get("picture_search")
+
+    def payload(status="idle", found=0, retry=0, frame="tv", new=False):
+        images = [
+            {
+                "id": i,
+                "url": f"https://example.com/{i}.jpg",
+                "width": 2400,
+                "height": 1600,
+                "permalink": f"https://example.com/images/{i}",
+                "matches": ["Tag: landscape"],
+            }
+            for i in range(101 if new else 1, 151 if new else 51)
+        ]
+        return {
+            "images": images[:20],
+            "batch_images": images,
+            "total": 50,
+            "batch": {
+                "endpoint": "/plugins/picture_search/batch",
+                "target": 50,
+                "frame_id": frame,
+                "width": 1080 if frame == "lounge" else 3840,
+                "height": 1920 if frame == "lounge" else 2160,
+                "targets": [
+                    {"id": "tv", "name": "Office Frame", "width": 3840, "height": 2160},
+                    {"id": "lounge", "name": "Lounge Frame", "width": 1080, "height": 1920},
+                ],
+                "job": {
+                    "status": status,
+                    "found": found,
+                    "pages": 2,
+                    "requests": 2,
+                    "retry_after": retry,
+                    "target": 50,
+                },
+            },
+        }
+
+    monkeypatch.setattr(plugin.server_module, "query_preview", lambda *a, **k: payload())
+    page, _posts = preview_page(app, browser, width)
+    actions = []
+    status_calls = [0]
+
+    def batch_api(route):
+        data = {k: v[-1] for k, v in parse_qs(route.request.post_data).items()}
+        actions.append(data)
+        action = data.get("action")
+        frame = data.get("frame_id", "tv")
+        if action == "start":
+            response = payload("loading", 12, 300, frame)
+        elif action == "status":
+            status_calls[0] += 1
+            response = (
+                payload("loading", 35, 299, frame)
+                if status_calls[0] == 1
+                else payload("complete", 50, 298, frame, True)
+            )
+        else:
+            response = payload(frame=frame)
+        route.fulfill(json=response)
+
+    page.route("http://preview.test/plugins/picture_search/batch", batch_api)
+    page.get_by_role("button", name="Preview query").click()
+    expect(page.locator(".query-preview-item")).to_have_count(50, timeout=1500)
+    expect(page.get_by_role("combobox", name="Frame", exact=True)).to_be_visible()
+    page.get_by_role("combobox", name="Frame", exact=True).select_option("lounge")
+    expect(page.locator(".query-preview-context")).to_contain_text("1080 x 1920")
+    button = page.get_by_role("button", name="Load new batch", exact=True)
+    button.click()
+    expect(page.get_by_role("progressbar", name="New batch progress")).to_have_attribute(
+        "value", "12"
+    )
+    expect(page.locator(".query-preview-item")).to_have_count(50)
+    expect(page.get_by_role("button", name="Loading batch...", exact=True)).to_be_disabled()
+    expect(page.locator(".query-preview-item a").first).to_have_attribute(
+        "href", "https://example.com/images/101", timeout=6000
+    )
+    expect(button).to_be_disabled()
+    expect(page.locator(".query-preview-cooldown")).to_contain_text("Reload available in")
+    assert sum(row.get("action") == "start" for row in actions) == 1
+    assert actions[0]["frame_id"] == "lounge"
+    assert page.locator("dialog").evaluate("el=>el.scrollWidth<=el.clientWidth")
+    page.screenshot(path=str(tmp_path / f"loaded-batch-{width}.png"))
+    count = len(actions)
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(1300)
+    assert len(actions) == count
     page.close()

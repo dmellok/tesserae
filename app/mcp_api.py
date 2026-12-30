@@ -1319,6 +1319,7 @@ def _native_entry(device: Any) -> dict[str, Any] | None:
         "glass": {"w": w, "h": h},
         "design": {"w": dw, "h": dh},
         "lit": kind == 0,
+        **native_routes.display_capabilities(device),
         "enabled": native_routes.device_enabled(device),
     }
     known = native_routes._hub().firmware(device.id)
@@ -3064,6 +3065,7 @@ def native_scene_get(device_id: str) -> Response:
     return jsonify(
         {
             "scene": native_routes.load_scene(device, panel_id),
+            "capabilities": native_routes.display_capabilities(device),
             "enabled": native_routes.device_enabled(device),
             "firmware": native_routes._hub().firmware(device.id),
             # Every control panel this screen has, and which one it draws.
@@ -3192,7 +3194,9 @@ def native_scene_preview(device_id: str) -> Response:
     problem = native_routes.scene_problem(scene)
     if problem or not isinstance(scene, dict):
         return _err(422, problem or "the scene must be a JSON object")
-    glass = body.get("glass") if body.get("glass") in ("lcd", "ink4", "ink2") else None
+    glass = body.get("glass")
+    if not isinstance(glass, str) or glass not in native_routes._GLASS_KINDS:
+        glass = None
     try:
         page = int(body.get("page") or 0)
     except (TypeError, ValueError):

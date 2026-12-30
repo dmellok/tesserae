@@ -166,3 +166,21 @@ def test_one_frame_is_still_the_picture_it_was(base: str) -> None:
     assert plain == again
     assert "X-Motion-Regions" not in headers
     assert Image.open(io.BytesIO(plain)).size == (800, 480)
+
+
+def test_e1003_grayscale_preview(base: str, app: Flask) -> None:
+    """Render through the MCP endpoint at the panel's physical resolution."""
+    from tests.test_native_gray16 import example, use_e1003
+
+    use_e1003(app)
+    for glass, levels in ((None, 16), ("ink16", 16), ("ink4", 4), ("ink2", 2)):
+        png, _ = _preview(base, scene=example("gray16-diagnostic"), glass=glass)
+        image = Image.open(io.BytesIO(png)).convert("RGB")
+        assert image.size == (1872, 1404)
+        colors = image.getcolors(16)
+        assert colors is not None
+        assert {rgb for _, rgb in colors} == {(i * 255 // (levels - 1),) * 3 for i in range(levels)}
+        row = image.crop((0, 20, 1872, 21)).convert("L").tobytes()
+        assert row == b"".join(
+            bytes([((i * (levels - 1) + 7) // 15) * 255 // (levels - 1)]) * 117 for i in range(16)
+        )

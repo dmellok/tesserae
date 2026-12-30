@@ -400,7 +400,7 @@ def test_dashboard_creation_reads_never_mutate(gated_app, path, method) -> None:
     response = client.open(path, method=method, headers={"Sec-Fetch-Site": "cross-site"})
     assert response.status_code == 302
     assert gated_app.config["PAGE_STORE"].list() == before
-    assert response.location.startswith("/pages?create=1")
+    assert response.location.startswith("/pages/library/?create=1")
     if path == "/pages/canvas/" and method == "GET":
         form = client.get(response.location).text
         assert 'method="post" action="/pages/new"' in form

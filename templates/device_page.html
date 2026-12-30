@@ -48,6 +48,8 @@
 <script src="{{ url_for('static', filename='pages/settings.js') }}"></script>
 
 <p class="dx-crumb">
+  {% if _paper %}<a href="{{ url_for('auth.displays') }}">Displays</a>
+  <span aria-hidden="true">›</span>{% endif %}
   <a href="{{ url_for('auth.settings_area', area='server') }}">Settings</a>
   <span aria-hidden="true">›</span>
   <a href="{{ url_for('auth.settings_area', area='devices') }}">Devices</a>

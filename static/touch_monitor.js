@@ -109,7 +109,14 @@
         })
       );
     }
-    g.appendChild(el("circle", { cx: t.x0, cy: t.y0, r: R, class: "tm-dot" }));
+    var title = el("title", {});
+    title.textContent = ev.status;
+    g.appendChild(title);
+    g.appendChild(
+      cls === "bad"
+        ? el("rect", { x: t.x0 - R, y: t.y0 - R, width: 2 * R, height: 2 * R, class: "tm-dot" })
+        : el("circle", { cx: t.x0, cy: t.y0, r: R, class: "tm-dot" })
+    );
     // Slider value + action label.
     var label = "";
     if (gesture === "slide" && ev.value != null) label = String(ev.value);

@@ -17,19 +17,19 @@
 
 {% if not plan %}
 <section class="card">
-  <form method="post" action="{{ url_for('bundles.import_read') }}" enctype="multipart/form-data" class="form">
+  <form method="post" action="{{ url_for('bundles.import_read', return_to=bundle_origin) }}" enctype="multipart/form-data" class="form">
     <label for="bundle-file">Export file</label>
     <input type="file" id="bundle-file" name="file" accept="application/json,.json" required>
     <p class="field-help">A <code>.json</code> file from Export on the Dashboards or Lineups page, or from Settings › Devices. You will see what it contains before anything changes.</p>
     <div class="actions">
       <button type="submit" class="dx-btn is-primary"><i class="ph ph-magnifying-glass" aria-hidden="true"></i><span>Read file</span></button>
-      <a class="dx-btn" href="{{ url_for('pages.index') }}">Cancel</a>
+      <a class="dx-btn" href="{{ bundle_back }}">Cancel</a>
     </div>
   </form>
 </section>
-<p class="field-help">Nothing to import yet? <a href="{{ url_for('bundles.starters_list') }}">Starter dashboards</a> are ready-made ones that come with Tesserae.</p>
+<p class="field-help">Nothing to import yet? <a href="{{ url_for('bundles.starters_list', return_to=bundle_origin) }}">Starter dashboards</a> are ready-made ones that come with Tesserae.</p>
 {% else %}
-<form method="post" action="{{ url_for('bundles.import_apply') }}" class="form" data-bundle-plan>
+<form method="post" action="{{ url_for('bundles.import_apply', return_to=bundle_origin) }}" class="form" data-bundle-plan>
   <input type="hidden" name="token" value="{{ token }}">
 
   {% if plan.dashboards %}
@@ -135,10 +135,11 @@
   <div class="actions">
     <button type="submit" class="dx-btn is-primary"><i class="ph ph-upload-simple" aria-hidden="true"></i><span>Import</span></button>
     {% if starter %}
-    <a class="dx-btn" href="{{ url_for('bundles.starters_list') }}">Choose another starter</a>
+    <a class="dx-btn" href="{{ url_for('bundles.starters_list', return_to=bundle_origin) }}">Choose another starter</a>
     {% else %}
-    <a class="dx-btn" href="{{ url_for('bundles.import_form') }}">Choose another file</a>
+    <a class="dx-btn" href="{{ url_for('bundles.import_form', return_to=bundle_origin) }}">Choose another file</a>
     {% endif %}
+    <a class="dx-btn" href="{{ bundle_back }}">Cancel</a>
   </div>
 </form>
 <script>

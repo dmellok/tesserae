@@ -2,7 +2,7 @@
 {% from "_components.html" import card_head, button, empty_state %}
 {% block title %}Calendar Feeds, Tesserae{% endblock %}
 
-{% macro auth_fields(prefix='', mode='none', username='') %}
+{% macro auth_fields(prefix='', mode='none', username='', editing=false) %}
 <div class="field-grid cf-auth-grid">
   <div class="field">
     <label for="{{ prefix }}auth-mode">Authentication</label>
@@ -18,7 +18,7 @@
   </div>
   <div class="field cf-auth-cred">
     <label for="{{ prefix }}auth-pass">Password</label>
-    <input type="password" id="{{ prefix }}auth-pass" name="password" autocomplete="off" placeholder="{{ 'leave blank to keep' if prefix else '' }}">
+    <input type="password" id="{{ prefix }}auth-pass" name="password" autocomplete="off" placeholder="{{ 'leave blank to keep' if editing else '' }}">
   </div>
 </div>
 {% endmacro %}
@@ -38,7 +38,7 @@
       <label for="disc-url">CalDAV calendar-home URL</label>
       <input type="url" id="disc-url" name="base_url" placeholder="https://baikal.lan/dav.php/calendars/you/" value="{{ discover_auth.base_url or '' }}" required>
     </div>
-    {{ auth_fields(mode=discover_auth.auth_mode or 'digest', username=discover_auth.username or '') }}
+    {{ auth_fields(prefix="discover-", mode=discover_auth.auth_mode or 'digest', username=discover_auth.username or '') }}
     <div class="actions">{{ button('Discover', icon='binoculars') }}</div>
   </form>
 
@@ -148,7 +148,7 @@
       <input type="url" id="feed-url" name="url" placeholder="https://calendar.google.com/calendar/ical/.../basic.ics" required>
       <p class="field-help">webcal:// URLs are auto-rewritten to https://. For a self-hosted server, add credentials below.</p>
     </div>
-    {{ auth_fields() }}
+    {{ auth_fields(prefix="new-") }}
     <div class="actions">{{ button('Add feed', icon='plus') }}</div>
   </form>
   </div>{# /cal-add-body #}
@@ -240,7 +240,7 @@
       {% if f.source != 'ha' %}
       <div class="cf-auth-edit" id="cf-auth-{{ f.id }}" hidden>
         <form method="post" action="{{ url_for('calendar_core_admin.update_auth', feed_id=f.id) }}" class="form">
-          {{ auth_fields(prefix=f.id ~ '-', mode=f.auth_mode or 'none', username=f.username or '') }}
+          {{ auth_fields(editing=true, prefix=f.id ~ '-', mode=f.auth_mode or 'none', username=f.username or '') }}
           <div class="actions">{{ button('Save credentials', icon='check') }}</div>
         </form>
       </div>

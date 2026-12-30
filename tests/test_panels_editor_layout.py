@@ -38,7 +38,8 @@ def _editor(app: Flask, client: FlaskClient) -> str:
     return resp.get_data(as_text=True)
 
 
-def test_editor_is_classic_by_default(app: Flask) -> None:
+def test_editor_honours_explicit_classic_design(app: Flask) -> None:
+    app.config["SETTINGS_STORE"].patch_section("app", {"ui_design": "classic"})
     html = _editor(app, app.test_client())
     assert '<html lang="en">' in html
     assert '<html lang="en" data-ui="paper">' not in html
@@ -53,14 +54,16 @@ def test_editor_loads_contextual_help_script(app: Flask) -> None:
 
 
 def test_editor_follows_the_paper_design(app: Flask) -> None:
-    app.config["SETTINGS_STORE"].patch_section("app", {"ui_design": "paper"})
+    # Paper is the default, even before the design switch is used.
     html = _editor(app, app.test_client())
     assert '<html lang="en" data-ui="paper">' in html
     assert "style/paper-tokens.css" in html
     # The app's icon rail, Dashboards active, linking to the real pages.
     assert 'id="panels-rail"' in html
-    assert 'class="ed-rail-i is-active" href="/pages"' in html
-    for href in ("/decks", "/send", "/history", "/stats/", "/settings"):
+    assert 'class="ed-rail-i is-active" href="/pages/library/"' in html
+    for label in ("Activity", "Widgets", "Settings"):
+        assert f'title="{label}"' in html
+    for href in ("/decks", "/send", "/history", "/stats/", "/displays", "/agent"):
         assert f'class="ed-rail-i" href="{href}"' in html
 
 

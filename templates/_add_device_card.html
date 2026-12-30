@@ -36,14 +36,6 @@
       <span>Using a supported ESP32 display? <a href="{{ url_for('auth.usb_setup') }}">Set up over USB</a> to install firmware, connect Wi-Fi and pair in one go.</span>
     </div>
 
-    {# TRMNL hint band — same copy as before, just restyled. #}
-    <div class="dx-hint-band">
-      <i class="ph ph-info" aria-hidden="true"></i>
-      <p>
-        <strong>Native TRMNL hardware</strong> (XIAO DIY kit, commercial TRMNL devices) doesn't need this form, point the device at this server's URL via its captive portal and it registers itself on first poll. Only add one manually for the <strong>KOReader on Kindle</strong> path, where the user types the access token on the Kindle's on-screen keyboard.
-      </p>
-    </div>
-
     {# Transport segmented control, REST-default. #}
     <div class="dx-segmented-group" data-segmented-group>
       <label class="dx-segmented-label">Transport</label>
@@ -138,6 +130,15 @@
           </div>
         </div>
       </form>
+    {# TRMNL hint band — same copy as before, just restyled. #}
+    <div class="dx-hint-band">
+      <i class="ph ph-info" aria-hidden="true"></i>
+      <p>
+        <strong>Native TRMNL hardware</strong> (XIAO DIY kit, commercial TRMNL devices) doesn't need this form, point the device at this server's URL via its captive portal and it registers itself on first poll. Only add one manually for the <strong>KOReader on Kindle</strong> path, where the user types the access token on the Kindle's on-screen keyboard.
+      </p>
+    </div>
+
+
 
       {% if pairing_codes %}
       <div class="dx-pending-codes">
@@ -351,7 +352,7 @@
           switch to the <strong>REST API</strong> tab, issue a pairing code, then run the bridge on a
           machine near your tags (<code>pip install tesserae-opendisplay</code>). One bridge drives
           many tags. Running Home Assistant instead? Set its URL and an administrator's long-lived
-          token in <strong>Settings → Plugins → Home Assistant Core</strong>, then come back here to
+          token in <a href="{{ url_for('auth.settings_area',area='plugins') }}">Widget settings → Home Assistant Core</a>, then come back here to
           push through <code>opendisplay.upload_image</code> with no extra hardware.
         </p>
       </div>

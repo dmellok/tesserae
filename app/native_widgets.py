@@ -17,13 +17,68 @@ COLOURS = {"accent", "color", "fill", "fill_to", "border", "shadow", "glow", "tr
 FORBIDDEN = {*ACTION_FIELDS, "id", "do", "put", "opens", "hold", "guard", "entity", "live", "keys"}
 
 
+SETTING_TYPES = {
+    "string",
+    "textarea",
+    "location_search",
+    "select",
+    "boolean",
+    "number",
+    "slider",
+    "color",
+    "multiselect",
+}
+SETTING_KEYS = {"name", "type", "label", "placeholder", "default", "min", "max", "step", "choices"}
+
+
+def _settings(
+    widget: str, block: dict[str, Any], options: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Only copy public controls. Face options travel with the saved scene."""
+    by_name = {o["name"]: o for o in options}
+    fixed = block.get("options", {})
+    if any(by_name.get(k, {}).get("secret") for k in fixed):
+        raise ValueError("native options cannot contain secrets")
+    # The closed 0.586 schema permits extension data only under options.
+    declared = block.get("settings", fixed.get("_face_settings"))
+    if declared is None and widget == "overhead_cluster" and "location" in by_name:
+        # The original 0.16 face shipped before it could ask for a place.
+        declared = {
+            k: k == "location"
+            for k in ("location", "radius_km", "order", "include_ground", "empty_sky", "period")
+            if k in by_name
+        }
+    if declared is None:
+        declared = {}
+    if not isinstance(declared, dict) or not all(type(v) is bool for v in declared.values()):
+        raise ValueError("native settings must map option names to required flags")
+    settings = []
+    for name, required in {**dict.fromkeys(block.get("ask", []), False), **declared}.items():
+        opt = by_name.get(name)
+        if (
+            not opt
+            or opt.get("secret")
+            or not opt.get("label")
+            or opt.get("type") not in SETTING_TYPES
+            or name in ("__proto__", "constructor", "prototype", "_face_settings")
+        ):
+            raise ValueError(f"{name} is not a supported public option")
+        if opt["type"] in ("select", "multiselect") and not opt.get("choices"):
+            raise ValueError(f"{name} needs choices")
+        settings.append(
+            {**{k: v for k, v in opt.items() if k in SETTING_KEYS}, "required": required}
+        )
+    return settings
+
+
 def _sources(widget: str, block: dict[str, Any]) -> dict[str, Any]:
     sources: dict[str, Any] = {}
+    fixed = {k: v for k, v in block.get("options", {}).items() if k != "_face_settings"}
     total = 0
     for name, spec in block["fields"].items():
         if not NAME.fullmatch(name) or not spec["field"].strip():
             raise ValueError(f"bad native field {name}")
-        common = {"widget": widget, "options": block.get("options", {})}
+        common = {"widget": widget, "options": fixed}
         every = block.get("every", 300)
         if spec.get("picture"):
             if set(spec) - {"field", "picture", "over"}:
@@ -150,6 +205,7 @@ def load(
         if key not in public:
             raise ValueError(f"{key} is not a public text option")
         ask[key] = public[key]
+    settings = _settings(widget, block, cell_options or [])
     sources = _sources(widget, block)
     faces = []
     for face in block["faces"]:
@@ -172,7 +228,7 @@ def load(
         if warnings:
             raise ValueError(warnings[0])
         used = _wire(root, sources)
-        faces.append({**face, "root": root, "sources": used, "ask": ask})
+        faces.append({**face, "root": root, "sources": used, "ask": ask, "settings": settings})
     return faces
 
 

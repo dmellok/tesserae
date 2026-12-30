@@ -1,0 +1,1275 @@
+{
+  "scene": 0,
+  "pad": 0,
+  "dots": false,
+  "glass": "clean",
+  "icons": "regular",
+  "data": {
+    "heat": 22,
+    "pendant": true,
+    "fan": false,
+    "lamp": true,
+    "brightness": 72,
+    "speed": 35,
+    "mode": "Night"
+  },
+  "actions": {
+    "heat.set": {
+      "set": "heat"
+    },
+    "pendant.set": {
+      "set": "pendant"
+    },
+    "fan.set": {
+      "set": "fan"
+    },
+    "lamp.set": {
+      "set": "lamp"
+    },
+    "brightness.set": {
+      "set": "brightness"
+    },
+    "speed.set": {
+      "set": "speed"
+    },
+    "mode.set": {
+      "set": "mode"
+    }
+  },
+  "pages": [
+    {
+      "id": "home",
+      "title": "Willow House",
+      "root": {
+        "type": "box",
+        "fill": "#EEEEEE",
+        "children": [
+          {
+            "type": "icon",
+            "x": 23,
+            "y": 21,
+            "icon": "house-line",
+            "size": 25,
+            "color": "#222222"
+          },
+          {
+            "type": "text",
+            "x": 56,
+            "y": 14,
+            "font_size": 26,
+            "font": "semibold",
+            "text": "Willow House",
+            "color": "#111111"
+          },
+          {
+            "type": "text",
+            "x": 282,
+            "y": 22,
+            "font_size": 16,
+            "font": "regular",
+            "w": 248,
+            "align": "right",
+            "time": "date",
+            "color": "#555555"
+          },
+          {
+            "type": "text",
+            "x": 535,
+            "y": 16,
+            "font_size": 24,
+            "font": "semibold",
+            "time": "24",
+            "w": 82,
+            "align": "right",
+            "color": "#111111"
+          },
+          {
+            "type": "box",
+            "x": 22,
+            "y": 64,
+            "w": 302,
+            "h": 280,
+            "clip": true,
+            "fill": "#444444",
+            "radius": 21,
+            "children": [
+              {
+                "type": "box",
+                "x": 209,
+                "y": 26,
+                "w": 66,
+                "h": 66,
+                "fill": "#EEEEEE",
+                "radius": "full"
+              },
+              {
+                "type": "polygon",
+                "points": [
+                  [
+                    0,
+                    132
+                  ],
+                  [
+                    44,
+                    113
+                  ],
+                  [
+                    78,
+                    127
+                  ],
+                  [
+                    124,
+                    100
+                  ],
+                  [
+                    153,
+                    113
+                  ],
+                  [
+                    208,
+                    74
+                  ],
+                  [
+                    227,
+                    83
+                  ],
+                  [
+                    250,
+                    63
+                  ],
+                  [
+                    302,
+                    91
+                  ],
+                  [
+                    302,
+                    165
+                  ],
+                  [
+                    0,
+                    165
+                  ]
+                ],
+                "fill": "#999999"
+              },
+              {
+                "type": "polygon",
+                "points": [
+                  [
+                    0,
+                    107
+                  ],
+                  [
+                    26,
+                    112
+                  ],
+                  [
+                    53,
+                    129
+                  ],
+                  [
+                    85,
+                    120
+                  ],
+                  [
+                    124,
+                    134
+                  ],
+                  [
+                    178,
+                    110
+                  ],
+                  [
+                    204,
+                    116
+                  ],
+                  [
+                    244,
+                    95
+                  ],
+                  [
+                    302,
+                    114
+                  ],
+                  [
+                    302,
+                    171
+                  ],
+                  [
+                    0,
+                    171
+                  ]
+                ],
+                "fill": "#777777"
+              },
+              {
+                "type": "polygon",
+                "points": [
+                  [
+                    0,
+                    143
+                  ],
+                  [
+                    49,
+                    130
+                  ],
+                  [
+                    100,
+                    142
+                  ],
+                  [
+                    133,
+                    133
+                  ],
+                  [
+                    184,
+                    149
+                  ],
+                  [
+                    255,
+                    119
+                  ],
+                  [
+                    302,
+                    125
+                  ],
+                  [
+                    302,
+                    179
+                  ],
+                  [
+                    0,
+                    179
+                  ]
+                ],
+                "fill": "#555555"
+              },
+              {
+                "type": "polygon",
+                "points": [
+                  [
+                    166,
+                    168
+                  ],
+                  [
+                    170,
+                    157
+                  ],
+                  [
+                    169,
+                    157
+                  ],
+                  [
+                    172,
+                    146
+                  ],
+                  [
+                    172,
+                    146
+                  ],
+                  [
+                    174,
+                    135
+                  ],
+                  [
+                    176,
+                    146
+                  ],
+                  [
+                    176,
+                    146
+                  ],
+                  [
+                    179,
+                    157
+                  ],
+                  [
+                    178,
+                    157
+                  ],
+                  [
+                    182,
+                    168
+                  ]
+                ],
+                "fill": "#222222"
+              },
+              {
+                "type": "polygon",
+                "points": [
+                  [
+                    177,
+                    166
+                  ],
+                  [
+                    183,
+                    150
+                  ],
+                  [
+                    180,
+                    150
+                  ],
+                  [
+                    185,
+                    134
+                  ],
+                  [
+                    183,
+                    134
+                  ],
+                  [
+                    189,
+                    118
+                  ],
+                  [
+                    195,
+                    134
+                  ],
+                  [
+                    193,
+                    134
+                  ],
+                  [
+                    198,
+                    150
+                  ],
+                  [
+                    195,
+                    150
+                  ],
+                  [
+                    201,
+                    166
+                  ]
+                ],
+                "fill": "#222222"
+              },
+              {
+                "type": "polygon",
+                "points": [
+                  [
+                    195,
+                    165
+                  ],
+                  [
+                    199,
+                    155
+                  ],
+                  [
+                    198,
+                    155
+                  ],
+                  [
+                    200,
+                    145
+                  ],
+                  [
+                    201,
+                    145
+                  ],
+                  [
+                    202,
+                    135
+                  ],
+                  [
+                    203,
+                    145
+                  ],
+                  [
+                    204,
+                    145
+                  ],
+                  [
+                    206,
+                    155
+                  ],
+                  [
+                    205,
+                    155
+                  ],
+                  [
+                    209,
+                    165
+                  ]
+                ],
+                "fill": "#222222"
+              },
+              {
+                "type": "polygon",
+                "points": [
+                  [
+                    201,
+                    167
+                  ],
+                  [
+                    208,
+                    148
+                  ],
+                  [
+                    204,
+                    148
+                  ],
+                  [
+                    211,
+                    128
+                  ],
+                  [
+                    207,
+                    128
+                  ],
+                  [
+                    215,
+                    108
+                  ],
+                  [
+                    223,
+                    128
+                  ],
+                  [
+                    219,
+                    128
+                  ],
+                  [
+                    226,
+                    148
+                  ],
+                  [
+                    222,
+                    148
+                  ],
+                  [
+                    229,
+                    167
+                  ]
+                ],
+                "fill": "#222222"
+              },
+              {
+                "type": "polygon",
+                "points": [
+                  [
+                    224,
+                    161
+                  ],
+                  [
+                    229,
+                    148
+                  ],
+                  [
+                    227,
+                    148
+                  ],
+                  [
+                    231,
+                    134
+                  ],
+                  [
+                    230,
+                    134
+                  ],
+                  [
+                    234,
+                    120
+                  ],
+                  [
+                    238,
+                    134
+                  ],
+                  [
+                    237,
+                    134
+                  ],
+                  [
+                    241,
+                    148
+                  ],
+                  [
+                    239,
+                    148
+                  ],
+                  [
+                    244,
+                    161
+                  ]
+                ],
+                "fill": "#222222"
+              },
+              {
+                "type": "polygon",
+                "points": [
+                  [
+                    233,
+                    164
+                  ],
+                  [
+                    242,
+                    142
+                  ],
+                  [
+                    236,
+                    142
+                  ],
+                  [
+                    245,
+                    119
+                  ],
+                  [
+                    239,
+                    119
+                  ],
+                  [
+                    250,
+                    96
+                  ],
+                  [
+                    261,
+                    119
+                  ],
+                  [
+                    255,
+                    119
+                  ],
+                  [
+                    264,
+                    142
+                  ],
+                  [
+                    258,
+                    142
+                  ],
+                  [
+                    267,
+                    164
+                  ]
+                ],
+                "fill": "#222222"
+              },
+              {
+                "type": "polygon",
+                "points": [
+                  [
+                    255,
+                    163
+                  ],
+                  [
+                    262,
+                    145
+                  ],
+                  [
+                    258,
+                    145
+                  ],
+                  [
+                    264,
+                    127
+                  ],
+                  [
+                    261,
+                    127
+                  ],
+                  [
+                    268,
+                    109
+                  ],
+                  [
+                    275,
+                    127
+                  ],
+                  [
+                    272,
+                    127
+                  ],
+                  [
+                    278,
+                    145
+                  ],
+                  [
+                    274,
+                    145
+                  ],
+                  [
+                    281,
+                    163
+                  ]
+                ],
+                "fill": "#222222"
+              },
+              {
+                "type": "polygon",
+                "points": [
+                  [
+                    256,
+                    161
+                  ],
+                  [
+                    267,
+                    133
+                  ],
+                  [
+                    259,
+                    133
+                  ],
+                  [
+                    270,
+                    105
+                  ],
+                  [
+                    262,
+                    105
+                  ],
+                  [
+                    277,
+                    76
+                  ],
+                  [
+                    292,
+                    105
+                  ],
+                  [
+                    284,
+                    105
+                  ],
+                  [
+                    295,
+                    133
+                  ],
+                  [
+                    287,
+                    133
+                  ],
+                  [
+                    298,
+                    161
+                  ]
+                ],
+                "fill": "#222222"
+              },
+              {
+                "type": "polygon",
+                "points": [
+                  [
+                    276,
+                    160
+                  ],
+                  [
+                    285,
+                    137
+                  ],
+                  [
+                    279,
+                    137
+                  ],
+                  [
+                    288,
+                    114
+                  ],
+                  [
+                    282,
+                    114
+                  ],
+                  [
+                    293,
+                    90
+                  ],
+                  [
+                    304,
+                    114
+                  ],
+                  [
+                    298,
+                    114
+                  ],
+                  [
+                    307,
+                    137
+                  ],
+                  [
+                    301,
+                    137
+                  ],
+                  [
+                    310,
+                    160
+                  ]
+                ],
+                "fill": "#222222"
+              },
+              {
+                "type": "polygon",
+                "points": [
+                  [
+                    0,
+                    132
+                  ],
+                  [
+                    45,
+                    149
+                  ],
+                  [
+                    88,
+                    154
+                  ],
+                  [
+                    126,
+                    149
+                  ],
+                  [
+                    181,
+                    158
+                  ],
+                  [
+                    240,
+                    145
+                  ],
+                  [
+                    302,
+                    134
+                  ],
+                  [
+                    302,
+                    192
+                  ],
+                  [
+                    0,
+                    192
+                  ]
+                ],
+                "fill": "#222222"
+              },
+              {
+                "type": "box",
+                "x": 0,
+                "y": 177,
+                "w": 302,
+                "h": 116,
+                "fill": "#222222"
+              },
+              {
+                "type": "text",
+                "x": 20,
+                "y": 15,
+                "font_size": 19,
+                "font": "semibold",
+                "text": "Living room",
+                "color": "#FFFFFF"
+              },
+              {
+                "type": "text",
+                "x": 17,
+                "y": 36,
+                "font_size": 54,
+                "font": "semibold",
+                "bind": "heat",
+                "unit": "°",
+                "precision": 0,
+                "color": "#FFFFFF"
+              },
+              {
+                "type": "text",
+                "x": 21,
+                "y": 179,
+                "font_size": 16,
+                "font": "semibold",
+                "text": "Set temperature",
+                "color": "#FFFFFF"
+              },
+              {
+                "type": "icon",
+                "x": 258,
+                "y": 179,
+                "icon": "thermometer-simple",
+                "size": 21,
+                "color": "#FFFFFF"
+              },
+              {
+                "type": "bar",
+                "x": 25,
+                "y": 224,
+                "w": 250,
+                "h": 8,
+                "bind": "heat",
+                "min": 16,
+                "max": 28,
+                "action": "heat.set",
+                "color": "#FFFFFF",
+                "track": "#666666",
+                "track_style": {
+                  "border": "#000000",
+                  "border_width": 0
+                },
+                "thumb": {
+                  "w": 19,
+                  "h": 19,
+                  "radius": "full",
+                  "border": "#222222",
+                  "border_width": 2,
+                  "fill": "#FFFFFF"
+                }
+              },
+              {
+                "type": "text",
+                "x": 21,
+                "y": 244,
+                "font_size": 14,
+                "font": "regular",
+                "text": "16°",
+                "color": "#DDDDDD"
+              },
+              {
+                "type": "text",
+                "x": 252,
+                "y": 244,
+                "font_size": 14,
+                "font": "regular",
+                "text": "28°",
+                "color": "#DDDDDD"
+              }
+            ]
+          },
+          {
+            "type": "box",
+            "x": 336,
+            "y": 64,
+            "w": 282,
+            "h": 90,
+            "fill": "#FFFFFF",
+            "radius": 18,
+            "children": [
+              {
+                "type": "icon",
+                "x": 17,
+                "y": 17,
+                "icon": "lamp-pendant",
+                "size": 22,
+                "color": "#222222"
+              },
+              {
+                "type": "text",
+                "x": 50,
+                "y": 14,
+                "font_size": 18,
+                "font": "semibold",
+                "text": "Pendant",
+                "color": "#111111"
+              },
+              {
+                "type": "box",
+                "x": 228,
+                "y": 15,
+                "w": 46,
+                "h": 26,
+                "bind": "pendant",
+                "toggle": true,
+                "on": {
+                  "fill": "#222222"
+                },
+                "action": "pendant.set",
+                "id": "pendant-switch",
+                "fill": "#BBBBBB",
+                "radius": "full",
+                "children": [
+                  {
+                    "type": "box",
+                    "x": 3,
+                    "y": 3,
+                    "w": 20,
+                    "h": 20,
+                    "unless": "pendant",
+                    "fill": "#FFFFFF",
+                    "radius": "full"
+                  },
+                  {
+                    "type": "box",
+                    "x": 23,
+                    "y": 3,
+                    "w": 20,
+                    "h": 20,
+                    "when": "pendant",
+                    "fill": "#FFFFFF",
+                    "radius": "full"
+                  }
+                ]
+              },
+              {
+                "type": "bar",
+                "x": 23,
+                "y": 65,
+                "w": 194,
+                "h": 8,
+                "bind": "brightness",
+                "min": 0,
+                "max": 100,
+                "action": "brightness.set",
+                "color": "#222222",
+                "track": "#CCCCCC",
+                "track_style": {
+                  "border": "#000000",
+                  "border_width": 0
+                },
+                "thumb": {
+                  "w": 19,
+                  "h": 19,
+                  "radius": "full",
+                  "border": "#222222",
+                  "border_width": 2,
+                  "fill": "#FFFFFF"
+                }
+              },
+              {
+                "type": "text",
+                "x": 218,
+                "y": 58,
+                "font_size": 14,
+                "font": "semibold",
+                "bind": "brightness",
+                "unit": "%",
+                "align": "right",
+                "w": 53,
+                "color": "#444444"
+              }
+            ]
+          },
+          {
+            "type": "box",
+            "x": 336,
+            "y": 166,
+            "w": 282,
+            "h": 90,
+            "fill": "#FFFFFF",
+            "radius": 18,
+            "children": [
+              {
+                "type": "icon",
+                "x": 17,
+                "y": 17,
+                "icon": "fan",
+                "size": 22,
+                "color": "#222222"
+              },
+              {
+                "type": "text",
+                "x": 50,
+                "y": 14,
+                "font_size": 18,
+                "font": "semibold",
+                "text": "Ceiling fan",
+                "color": "#111111"
+              },
+              {
+                "type": "box",
+                "x": 228,
+                "y": 15,
+                "w": 46,
+                "h": 26,
+                "bind": "fan",
+                "toggle": true,
+                "on": {
+                  "fill": "#222222"
+                },
+                "action": "fan.set",
+                "id": "fan-switch",
+                "fill": "#BBBBBB",
+                "radius": "full",
+                "children": [
+                  {
+                    "type": "box",
+                    "x": 3,
+                    "y": 3,
+                    "w": 20,
+                    "h": 20,
+                    "unless": "fan",
+                    "fill": "#FFFFFF",
+                    "radius": "full"
+                  },
+                  {
+                    "type": "box",
+                    "x": 23,
+                    "y": 3,
+                    "w": 20,
+                    "h": 20,
+                    "when": "fan",
+                    "fill": "#FFFFFF",
+                    "radius": "full"
+                  }
+                ]
+              },
+              {
+                "type": "bar",
+                "x": 23,
+                "y": 65,
+                "w": 194,
+                "h": 8,
+                "bind": "speed",
+                "min": 0,
+                "max": 100,
+                "action": "speed.set",
+                "color": "#222222",
+                "track": "#CCCCCC",
+                "track_style": {
+                  "border": "#000000",
+                  "border_width": 0
+                },
+                "thumb": {
+                  "w": 19,
+                  "h": 19,
+                  "radius": "full",
+                  "border": "#222222",
+                  "border_width": 2,
+                  "fill": "#FFFFFF"
+                }
+              },
+              {
+                "type": "text",
+                "x": 218,
+                "y": 58,
+                "font_size": 14,
+                "font": "semibold",
+                "bind": "speed",
+                "unit": "%",
+                "align": "right",
+                "w": 53,
+                "color": "#444444"
+              }
+            ]
+          },
+          {
+            "type": "box",
+            "x": 336,
+            "y": 268,
+            "w": 282,
+            "h": 76,
+            "fill": "#FFFFFF",
+            "radius": 18,
+            "children": [
+              {
+                "type": "icon",
+                "x": 17,
+                "y": 17,
+                "icon": "lamp",
+                "size": 22,
+                "color": "#222222"
+              },
+              {
+                "type": "text",
+                "x": 50,
+                "y": 14,
+                "font_size": 18,
+                "font": "semibold",
+                "text": "Reading lamp",
+                "color": "#111111"
+              },
+              {
+                "type": "box",
+                "x": 228,
+                "y": 15,
+                "w": 46,
+                "h": 26,
+                "bind": "lamp",
+                "toggle": true,
+                "on": {
+                  "fill": "#222222"
+                },
+                "action": "lamp.set",
+                "id": "lamp-switch",
+                "fill": "#BBBBBB",
+                "radius": "full",
+                "children": [
+                  {
+                    "type": "box",
+                    "x": 3,
+                    "y": 3,
+                    "w": 20,
+                    "h": 20,
+                    "unless": "lamp",
+                    "fill": "#FFFFFF",
+                    "radius": "full"
+                  },
+                  {
+                    "type": "box",
+                    "x": 23,
+                    "y": 3,
+                    "w": 20,
+                    "h": 20,
+                    "when": "lamp",
+                    "fill": "#FFFFFF",
+                    "radius": "full"
+                  }
+                ]
+              },
+              {
+                "type": "text",
+                "x": 50,
+                "y": 40,
+                "font_size": 14,
+                "font": "regular",
+                "text": "By the window",
+                "color": "#555555"
+              }
+            ]
+          },
+          {
+            "type": "text",
+            "x": 24,
+            "y": 359,
+            "font_size": 20,
+            "font": "semibold",
+            "text": "Scenes",
+            "color": "#111111"
+          },
+          {
+            "type": "box",
+            "x": 22,
+            "y": 397,
+            "w": 143,
+            "h": 60,
+            "color": "#222222",
+            "bind": "mode",
+            "on": {
+              "fill": "#222222",
+              "color": "#FFFFFF"
+            },
+            "down": {
+              "fill": "#777777"
+            },
+            "value": "Morning",
+            "action": "mode.set",
+            "fill": "#DDDDDD",
+            "radius": 17,
+            "children": [
+              {
+                "type": "icon",
+                "x": 15,
+                "y": 18,
+                "icon": "sun-horizon",
+                "size": 22
+              },
+              {
+                "type": "text",
+                "x": 46,
+                "y": 17,
+                "font_size": 17,
+                "font": "semibold",
+                "text": "Morning"
+              }
+            ],
+            "is": "Morning"
+          },
+          {
+            "type": "box",
+            "x": 173,
+            "y": 397,
+            "w": 143,
+            "h": 60,
+            "color": "#222222",
+            "bind": "mode",
+            "on": {
+              "fill": "#222222",
+              "color": "#FFFFFF"
+            },
+            "down": {
+              "fill": "#777777"
+            },
+            "value": "Focus",
+            "action": "mode.set",
+            "fill": "#DDDDDD",
+            "radius": 17,
+            "children": [
+              {
+                "type": "icon",
+                "x": 15,
+                "y": 18,
+                "icon": "coffee",
+                "size": 22
+              },
+              {
+                "type": "text",
+                "x": 46,
+                "y": 17,
+                "font_size": 17,
+                "font": "semibold",
+                "text": "Focus"
+              }
+            ],
+            "is": "Focus"
+          },
+          {
+            "type": "box",
+            "x": 324,
+            "y": 397,
+            "w": 143,
+            "h": 60,
+            "color": "#222222",
+            "bind": "mode",
+            "on": {
+              "fill": "#222222",
+              "color": "#FFFFFF"
+            },
+            "down": {
+              "fill": "#777777"
+            },
+            "value": "Cinema",
+            "action": "mode.set",
+            "fill": "#DDDDDD",
+            "radius": 17,
+            "children": [
+              {
+                "type": "icon",
+                "x": 15,
+                "y": 18,
+                "icon": "film-slate",
+                "size": 22
+              },
+              {
+                "type": "text",
+                "x": 46,
+                "y": 17,
+                "font_size": 17,
+                "font": "semibold",
+                "text": "Cinema"
+              }
+            ],
+            "is": "Cinema"
+          },
+          {
+            "type": "box",
+            "x": 475,
+            "y": 397,
+            "w": 143,
+            "h": 60,
+            "color": "#222222",
+            "bind": "mode",
+            "on": {
+              "fill": "#222222",
+              "color": "#FFFFFF"
+            },
+            "down": {
+              "fill": "#777777"
+            },
+            "value": "Night",
+            "action": "mode.set",
+            "fill": "#DDDDDD",
+            "radius": 17,
+            "children": [
+              {
+                "type": "icon",
+                "x": 15,
+                "y": 18,
+                "icon": "moon-stars",
+                "size": 22
+              },
+              {
+                "type": "text",
+                "x": 46,
+                "y": 17,
+                "font_size": 17,
+                "font": "semibold",
+                "text": "Night"
+              }
+            ],
+            "is": "Night"
+          }
+        ]
+      }
+    }
+  ]
+}

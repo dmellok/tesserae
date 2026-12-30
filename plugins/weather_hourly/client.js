@@ -238,7 +238,7 @@ export default function render(shadow, ctx) {
       <div class="hr-legend">
         <span class="hr-key"><span class="dot dot--temp"></span>${escapeHtml(t("legend_temperature", "Temperature"))}</span>
         ${hasRain ? `<span class="hr-key"><span class="dot dot--rain"></span>${escapeHtml(t("legend_rain", "Rain %"))}</span>` : ""}
-        <span class="hr-key"><i class="ph-bold ph-circle-fill hr-now-dot"></i>${escapeHtml(t("legend_now", "Now"))}</span>
+        <span class="hr-key"><i class="ph-fill ph-circle hr-now-dot"></i>${escapeHtml(t("legend_now", "Now"))}</span>
       </div>`
     : "";
 
