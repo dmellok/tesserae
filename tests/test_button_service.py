@@ -565,6 +565,113 @@ def test_different_button_within_window_is_not_dedup(
     assert len(push_manager.calls) == 1
 
 
+@pytest.mark.parametrize("trigger", ["button", "menu"])
+def test_resend_after_a_slow_render_is_deduped(
+    trigger: str,
+    rotation_store: RotationStore,
+    state_store: DeviceRotationStateStore,
+    settings_store: SettingsStore,
+    page_store: PageStore,
+    clock: FakeClock,
+) -> None:
+    """Issue #857: a render that outlasts the 3s window. Resends that queued
+    behind it are handled the moment it finishes, so the window has to run
+    from there; counted from the press it has already expired and every
+    resend renders the dashboard again."""
+
+    class SlowPushManager(StubPushManager):
+        def push(self, page_id: str, **kwargs: Any) -> PushResult:
+            clock.tick(12.0)
+            return super().push(page_id, **kwargs)
+
+    settings_store.patch_section("devices", {"kitchen": {"button_map": {"C": "page:evening"}}})
+    push_manager = SlowPushManager()
+    svc = _wire(
+        rotation_store=rotation_store,
+        state_store=state_store,
+        settings_store=settings_store,
+        page_store=page_store,
+        push_manager=push_manager,
+        clock=clock,
+    )
+
+    def press() -> bool:
+        if trigger == "menu":
+            return svc.show_page(device_id="kitchen", page_id="evening", event_id=None).dedup
+        return svc.handle_button(device_id="kitchen", button="C", event_id=None).dedup
+
+    assert press() is False
+    clock.tick(0.1)
+    assert press() is True
+    assert len(push_manager.calls) == 1
+    # Past the window it is a new press again.
+    clock.tick(10.0)
+    assert press() is False
+    assert len(push_manager.calls) == 2
+
+
+def test_resend_after_a_slow_failed_render_is_deduped(
+    rotation_store: RotationStore,
+    state_store: DeviceRotationStateStore,
+    settings_store: SettingsStore,
+    page_store: PageStore,
+    clock: FakeClock,
+) -> None:
+    """Issue #857: a render that times out and raises holds the resends up
+    just as long, so they are deduped the same way."""
+
+    class SlowPushManager(StubPushManager):
+        def push(self, page_id: str, **kwargs: Any) -> PushResult:
+            clock.tick(12.0)
+            return super().push(page_id, **kwargs)
+
+    settings_store.patch_section("devices", {"kitchen": {"button_map": {"C": "page:evening"}}})
+    svc = _wire(
+        rotation_store=rotation_store,
+        state_store=state_store,
+        settings_store=settings_store,
+        page_store=page_store,
+        push_manager=SlowPushManager(fail=True),
+        clock=clock,
+    )
+
+    assert svc.handle_button(device_id="kitchen", button="C", event_id=None).dedup is False
+    assert svc.handle_button(device_id="kitchen", button="C", event_id=None).dedup is True
+
+
+def test_resend_after_a_slow_room_booking_is_deduped(
+    rotation_store: RotationStore,
+    state_store: DeviceRotationStateStore,
+    settings_store: SettingsStore,
+    page_store: PageStore,
+    push_manager: StubPushManager,
+    clock: FakeClock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Issue #857: ``room_book`` pushes nothing but waits for the calendar
+    server, and a resend that slips through books the room twice."""
+    settings_store.patch_section("devices", {"kitchen": {"button_map": {"C": "room_book:kestrel"}}})
+    svc = _wire(
+        rotation_store=rotation_store,
+        state_store=state_store,
+        settings_store=settings_store,
+        page_store=page_store,
+        push_manager=push_manager,
+        clock=clock,
+    )
+    booked: list[str] = []
+
+    def slow_booking(device_id: str, room_id: str) -> None:
+        booked.append(room_id)
+        clock.tick(12.0)
+
+    monkeypatch.setattr(svc, "_book_room", slow_booking)
+
+    assert svc.handle_button(device_id="kitchen", button="C", event_id=None).dedup is False
+    assert svc.handle_button(device_id="kitchen", button="C", event_id=None).dedup is True
+    assert booked == ["kestrel"]
+
+
 # -- unmapped / error handling ------------------------------------
 
 

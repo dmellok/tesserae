@@ -4,8 +4,11 @@ buttons."""
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 from app.button_service import ButtonService, TouchStroke
 from app.push import PushResult
@@ -109,6 +112,7 @@ def _wire(
     nav: DeckNavStore,
     *,
     with_devices: bool = False,
+    clock: Callable[[], datetime] | None = None,
 ) -> ButtonService:
     return ButtonService(
         rotation_store=RotationStore(tmp_path / "rot.json"),
@@ -119,6 +123,7 @@ def _wire(
         deck_store=decks,
         deck_nav_store=nav,
         devices=_FakeDevices() if with_devices else None,  # type: ignore[arg-type]
+        clock=clock,
     )
 
 
@@ -159,6 +164,38 @@ def test_deck_button_dedups_repeat_event(tmp_path: Path) -> None:
     res = svc.handle_button(device_id="panel", button="right", event_id=5)  # retry
     assert res.dedup is True
     assert len(pusher.pushes) == 1  # navigated once
+
+
+def test_deck_button_resend_after_a_slow_render_is_deduped(tmp_path: Path) -> None:
+    """Issue #857: with no event id, a resend handled right after a render
+    longer than the dedup window must not navigate a second time."""
+    now = datetime(2026, 7, 3, 12, 0, tzinfo=UTC)
+
+    class SlowPush(FakePush):
+        def push(self, page_id: str, **kwargs: Any) -> PushResult:
+            nonlocal now
+            now += timedelta(seconds=12)
+            return super().push(page_id, **kwargs)
+
+    # No graph: "right" goes to the next page from every page, so a resend
+    # that slips through moves the panel on.
+    decks = DeckStore(tmp_path / "decks.json")
+    decks.upsert(
+        Deck(
+            id="d1",
+            name="D",
+            device_ids=["panel"],
+            pages=[DeckPage(page_id=p) for p in ("overview", "calendar", "weather")],
+        )
+    )
+    nav, pusher = DeckNavStore(tmp_path / "nav.json"), SlowPush()
+    svc = _wire(tmp_path, pusher, decks, nav, clock=lambda: now)
+
+    svc.handle_button(device_id="panel", button="right", event_id=None)
+    res = svc.handle_button(device_id="panel", button="right", event_id=None)
+    assert res.dedup is True
+    assert pusher.pushes == [("calendar", "deck")]
+    assert nav.current_page("panel", "d1") == "calendar"
 
 
 def test_non_link_button_falls_through_to_rotation_path(tmp_path: Path) -> None:

@@ -693,7 +693,6 @@ class ButtonService:
                 trigger_label=button,
                 event_id=None,
                 state=state,
-                now=now,
                 origin_extra={"button": label, "deck_id": deck.id},
                 source=source,
                 remote=True,
@@ -850,7 +849,6 @@ class ButtonService:
                 trigger_label=button,
                 event_id=event_id,
                 state=state,
-                now=now,
                 origin_extra={
                     "button": button,
                     "button_event_id": event_id,
@@ -1053,7 +1051,6 @@ class ButtonService:
         trigger_label: str,
         event_id: int | None,
         state: DeviceRotationState,
-        now: datetime,
         origin_extra: dict[str, Any],
         source: str = "deck",
         remote: bool = False,
@@ -1117,8 +1114,10 @@ class ButtonService:
         if self._deck_nav is not None and delivered:
             self._deck_nav.set(device_id, deck.id, target_page)
         # Dedup bookkeeping so a retry of the same event doesn't double-navigate.
+        # Timed from here, not from the press: a retry sent during a slow
+        # render is only handled once that render is done (#857).
         if not remote:
-            self._record_press(device_id, trigger_label, event_id, now)
+            self._record_press(device_id, trigger_label, event_id, self._clock())
         result = ButtonHandleResult(
             device_id=device_id,
             dedup=False,
@@ -1159,7 +1158,6 @@ class ButtonService:
             trigger_label="touch",
             event_id=event_id,
             state=state,
-            now=now,
             origin_extra={"touch_event_id": event_id, "deck_id": deck.id, "target": target_page},
         )
         return TouchHandleResult(
@@ -2448,6 +2446,18 @@ class ButtonService:
         # worked, so the outcome belongs in this wake's history row.
         if action_name == "room_book" and action_arg:
             self._book_room(device_id, action_arg.strip())
+
+        if origin == "button":
+            # Resends queue up behind a slow render or booking, so the no-id
+            # dedup window starts now, not at the press (#857). Not for touch:
+            # a region tap has no time window, but shares its label with
+            # deck-zone taps, which do. Skipped when something else was
+            # recorded meanwhile.
+            self._state.patch(
+                device_id,
+                {"last_button_at": self._clock()},
+                expect={"last_button": trigger_label, "last_button_event_id": event_id},
+            )
 
         # ``fetch_latest`` serves an artefact that already exists, so there is
         # no PushResult carrying the composition thumbnail. Snapshot the

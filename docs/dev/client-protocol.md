@@ -924,7 +924,8 @@ Retries send the same id. The server handles ids as follows:
 
 Firmware without a counter can omit `button_event_id` and use the
 time-window debounce. Its default is 3 seconds, set by
-`settings.app.button_debounce_s`.
+`settings.app.button_debounce_s`. The window starts when the server has
+finished handling the press, including any render.
 
 This status-body form is also the **only** button path for a
 relay-paired panel (its frame poll terminates at the relay, so
