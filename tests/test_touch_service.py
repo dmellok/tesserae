@@ -222,6 +222,30 @@ def test_no_event_id_means_no_dedup(stores: dict[str, Any]) -> None:
     assert len(pm.calls) == 2
 
 
+def test_slow_region_tap_is_recorded_at_the_tap(stores: dict[str, Any]) -> None:
+    """A region tap has no time-window dedup, but it shares the "touch"
+    label with deck-zone taps, which do. Recording it at the end of a slow
+    render (as a button press is, #857) would swallow the next zone tap."""
+    clock = FakeClock()
+
+    class SlowPushManager(TouchStubPushManager):
+        def push(self, page_id: str, **kwargs: Any) -> PushResult:
+            clock.tick(12.0)
+            return super().push(page_id, **kwargs)
+
+    svc = _service(stores, SlowPushManager(latest=_latest(), regions=[_tap_region()]), clock)
+    tapped_at = clock()
+    result = svc.handle_touch(
+        device_id="kitchen",
+        stroke=TouchStroke(x0=10, y0=10, x1=10, y1=10),
+        frame_digest="art123",
+    )
+    assert result.outcome == "dispatched"
+    state = stores["state_store"].get("kitchen")
+    assert state.last_button == "touch"
+    assert state.last_button_at == tapped_at
+
+
 # -- dispatch ------------------------------------------------------------
 
 

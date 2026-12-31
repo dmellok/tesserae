@@ -21,6 +21,8 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 - Lineups that share a display: the higher priority keeps it until it ends, Min hold holds off other lineups too, and the page warns when a dashboard can never show because the lineup ends first, with a link that gives each one a time that fits.
 - **Preview query** can show all the images a widget has loaded, switch between frames and load a new batch, with progress and a cooldown.
 
+- Fixed one button press rendering a dashboard several times when the render took longer than the 3-second duplicate window and the client sends no `button_event_id`. The window now starts when the press has been handled (#857).
+
 ## [0.586.0], 2026-12-30
 
 ### Native widgets

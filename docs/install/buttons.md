@@ -164,6 +164,7 @@ Tesserae ignores a `button_event_id` equal to the last processed id, so a networ
 Ids increase with each press. A lower id means the counter restarted after a power cycle; the action still runs.
 
 For firmware without a counter, repeat presses of the same button within 3 seconds are ignored.
+The time counts from when Tesserae finished handling the press, including rendering the dashboard.
 Change that window with `settings.app.button_debounce_s`.
 
 ## Buttons on remote (relay) panels
