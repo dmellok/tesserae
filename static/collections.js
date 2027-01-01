@@ -317,6 +317,11 @@
     function updateReview() {
       const changed = picker.value !== review.elements.page_id.value;
       const count = review.querySelectorAll("input:checked").length;
+      const hold = review.querySelector("[data-review-hold]");
+      if (hold) {
+        hold.hidden = !review.querySelector("[data-hold-target]:checked");
+        hold.querySelector("select").disabled = hold.hidden;
+      }
       send.disabled = changed || !count;
       send.querySelector("span").textContent = changed
         ? "Review changes first"

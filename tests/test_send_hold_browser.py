@@ -17,6 +17,7 @@ import pytest
 from flask import Flask
 
 from app.main import REPO_ROOT, create_app
+from app.state.page_store import Page
 from app.state.rotation_model import Rotation, RotationStep
 
 _EXE = os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE") or None
@@ -72,6 +73,9 @@ def server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
     for device_id in ("kitchen_frame", "study_frame"):
         added = client.post("/settings/devices/add", data={"id": device_id, "kind": "esp32_client"})
         assert added.status_code == 302
+    app.config["PAGE_STORE"].save(
+        Page(id="morning", name="Morning", device_ids=["study_frame", "kitchen_frame"])
+    )
     # Only the kitchen frame is in a lineup.
     app.config["ROTATION_STORE"].upsert(
         Rotation(
@@ -143,5 +147,24 @@ def test_hold_for_follows_the_ticked_displays(pw: Any, server: str) -> None:
         assert box is not None and box["x"] >= 0 and box["x"] + box["width"] <= 390
         _shot(page, "4-phone")
         assert errors == []
+    finally:
+        browser.close()
+
+
+def test_dashboard_review_offers_hold_for_selected_lineup(pw: Any, server: str) -> None:
+    from playwright.sync_api import expect
+
+    browser = pw.chromium.launch(executable_path=_EXE)
+    try:
+        page = browser.new_page(viewport={"width": 390, "height": 844})
+        page.goto(f"{server}/send?dashboard=morning&device=kitchen_frame")
+        hold = page.get_by_label("Hold for")
+        expect(hold).to_be_visible()
+        hold.select_option("30")
+        assert page.evaluate("document.documentElement.scrollWidth") == 390
+        page.locator('[data-review] input[value="study_frame"]').check()
+        page.locator('[data-review] input[value="kitchen_frame"]').uncheck()
+        expect(hold).to_be_hidden()
+        expect(hold).to_be_disabled()
     finally:
         browser.close()

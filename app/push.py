@@ -484,6 +484,9 @@ class PushResult:
     # that failed to load). Set only on a delivered push; callers that report
     # to a person (webhook JSON, History) show it.
     warning: str | None = None
+    # A dashboard can have different pixels on each display. Manual sends
+    # to native panels need that display's own PNG, even after the next tick.
+    compositions: dict[str, str] = field(default_factory=dict)
 
 
 def _broken_images_warning(broken: tuple[ImageFailure, ...]) -> str:
@@ -3153,6 +3156,7 @@ class PushManager:
             composition_digest=digest,
             duration_s=time.monotonic() - started,
             renderers=all_renderers,
+            compositions={did: png for group in good for did, png in group.compositions.items()},
             # Only a genuine failure carries the error. ``status`` here is one
             # of sent / no_change / failed per the aggregation above, and
             # no_change is a success: every panel already shows this frame, so
@@ -3651,6 +3655,7 @@ class PushManager:
             duration_s=duration,
             error=error,
             renderers=results,
+            compositions={did: comp_digest for did in targeted_ids} if page_id else {},
             event_id=event_id,
             event_ids=(event_id,),
             warning=image_warning if status == "sent" else None,

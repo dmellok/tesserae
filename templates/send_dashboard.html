@@ -34,12 +34,23 @@
           <span class="cx-blank"><i class="ph ph-image" aria-hidden="true"></i><span>Preparing preview</span></span>
           <img data-cx-preview src="{{ url_for('composer.compose_panel_preview',page_id=page.id,device=d.id) }}" alt="" {{ color_attrs(d.id) }} loading="lazy">
         </span>
-        <span class="cx-check"><input type="checkbox" name="device_id" value="{{ d.id }}"{% if target==d.id or (not target and device_options|length==1) %} checked{% endif %}>
+        <span class="cx-check"><input type="checkbox" name="device_id" value="{{ d.id }}"{% if target==d.id or (not target and device_options|length==1) %} checked{% endif %}{% if d.in_lineup %} data-hold-target{% endif %}>
           <span><b>{{ d.label }}</b><small>{{ d.dims }}</small></span>
         </span>
       </label>
     {% endfor %}
     </div>
+    {% if device_options|selectattr('in_lineup')|list %}
+    <div class="cx-picker cx-sheet" data-review-hold>
+      <label for="cx-hold">Hold for</label>
+      <select id="cx-hold" name="hold_minutes" aria-describedby="cx-hold-note">
+        {% for value, label in hold_choices %}
+        <option value="{{ value }}">{{ label if value else "Use display default" }}</option>
+        {% endfor %}
+      </select>
+      <small id="cx-hold-note">Choose a time to keep the lineup from replacing this dashboard. On a control panel it appears as a temporary picture.</small>
+    </div>
+    {% endif %}
     <div class="cx-section">
       <a href="{{ url_for('send.index',device=target) if target else url_for(primary.home) }}">Cancel</a>
       <button class="cx-btn cx-primary" type="submit"><i class="ph ph-paper-plane-tilt" aria-hidden="true"></i><span>Send dashboard</span></button>

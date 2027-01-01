@@ -1339,7 +1339,9 @@ def test_a_picture_sent_to_a_screen_drawing_a_panel_is_shown_over_it(app: Flask)
     assert alert["kind"] == "page" and alert["bare"] is True
     assert alert["for"] == 30 and alert["close"] == "double"
     assert alert["node"] == {"type": "image", "bind": "_sent", "frame": False}
-    assert got["data"]["_sent_on"] is True and "file" in got["sources"]["_sent"]["picture"]
+    assert (
+        got["data"][alert["while"]] == alert["is"] and "file" in got["sources"]["_sent"]["picture"]
+    )
     assert "alerts" not in native_routes.load_scene(device)
     picture = client.get(
         "/api/v1/device/sticky/native/image/_sent?w=800&h=480&inks=4", headers=token
@@ -1349,7 +1351,7 @@ def test_a_picture_sent_to_a_screen_drawing_a_panel_is_shown_over_it(app: Flask)
     closed = client.post(
         "/api/v1/device/sticky/native/action",
         headers=token,
-        json={"id": "_sent.close", "value": None},
+        json={"id": alert["action"], "value": None},
     )
     assert closed.status_code == 200
     got = client.get("/api/v1/device/sticky/native/scene", headers=token).get_json()
@@ -1457,7 +1459,7 @@ def test_a_sent_picture_is_fitted_for_the_panel_as_the_send_page_says(app: Flask
 
     from PIL import Image
 
-    from app.send_routes import _fitted_for_control_panel
+    from app.native_sends import _fitted_for_control_panel
 
     # Left half red, right half blue, twice as wide as it is tall.
     src = Image.new("RGB", (400, 200), "red")
