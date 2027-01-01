@@ -1581,8 +1581,9 @@ and reconnect rules. Server routes:
 
 - `GET /api/v1/device/<id>/bundle` (+ `/bundle/frame/<digest>`): the
     state bundle: warmed deck pages as digest-addressed frame states plus
-    a navigation links table, content-hash versioned; the `sync` event
-    repeats the bundle digest. `tile` states are contract-reserved and
+    a navigation links table, content-hash versioned; the `sync` event,
+    and `"sync": {"bundle_digest"}` on `/status` for devices that sleep,
+    repeat the bundle digest. `tile` states are contract-reserved and
     not yet produced.
 
 Touch v3, where the firmware draws and hit-tests typed primitives

@@ -147,3 +147,32 @@ def test_sync_event_carries_bundle_digest(app: Flask) -> None:
         if chunk.startswith("event: sync"):
             sync = json.loads(chunk.partition("data: ")[2].strip())
     assert len(sync.get("bundle_digest", "")) == 16
+
+
+def test_status_carries_bundle_digest_for_sleeping_devices(app: Flask) -> None:
+    """A device that deep-sleeps never opens the SSE stream, so its heartbeat
+    is the only place it can learn that its bundle is stale."""
+    client = app.test_client()
+    token = _register(app, client)
+    _warm(app, "home", "a" * 16)
+    url = "/api/v1/device/e1003/status"
+
+    def beat(**body: Any) -> dict[str, Any]:
+        resp = client.post(url, headers=_auth(token), data=json.dumps(body))
+        assert resp.status_code == 200
+        return resp.get_json()
+
+    # No deck bound, then a v1 device: the response stays as it was.
+    assert "sync" not in beat(proto={"v": 2})
+    app.config["DEVICE_STATUS"]["e1003"].pop("proto", None)
+    app.config["DECK_STORE"].upsert(_deck())
+    assert "sync" not in beat(battery_pct=80)
+
+    # A v2 device gets the version GET /bundle serves.
+    synced = beat(proto={"v": 2})["sync"]["bundle_digest"]
+    bundle = client.get("/api/v1/device/e1003/bundle", headers=_auth(token)).get_json()
+    assert synced == bundle["bundle_digest"]
+
+    # A re-rendered page moves it, including on a beat that omits ``proto``.
+    _warm(app, "home", "b" * 16)
+    assert beat(battery_pct=79)["sync"]["bundle_digest"] != synced

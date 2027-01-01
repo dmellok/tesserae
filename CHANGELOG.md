@@ -21,6 +21,8 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 - Lineups that share a display: the higher priority keeps it until it ends, Min hold holds off other lineups too, and the page warns when a dashboard can never show because the lineup ends first, with a link that gives each one a time that fits.
 - **Preview query** can show all the images a widget has loaded, switch between frames and load a new batch, with progress and a cooldown.
 
+- Tapping a link to another lineup page on a battery touch display can open the stored copy, as its buttons do. The display was never told at check-in that stored pages for touch were available, so each tap waited for the server.
+
 ## [0.586.0], 2026-12-30
 
 ### Native widgets

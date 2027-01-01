@@ -2169,6 +2169,13 @@ def post_status(device_id: str) -> Response:
                 patches = _frame_patches_doc(device.id, latest_digest)
                 if patches is not None:
                     response["overlay_patches"] = patches
+        # State bundle pointer (protocol v2, docs/protocol-v2-touch.md B3): a
+        # device that deep-sleeps never opens the SSE stream, so without this
+        # it never fetches its bundle and every page tap waits on the server.
+        if proto_v >= 2:
+            bundle_digest = _bundle_digest_for(current_app, device)
+            if bundle_digest:
+                response["sync"] = {"bundle_digest": bundle_digest}
     if device.kind_of == "seeed_reterminal_sticky":
         from app.ha_alerts import take_alert
 
