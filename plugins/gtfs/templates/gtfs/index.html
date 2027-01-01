@@ -55,6 +55,14 @@
     {% endfor %}
     <p class="field-help">Use GTFS Realtime protobuf feeds. Separate multiple trip or vehicle feeds with commas.</p>
   </details>
+  <details>
+    <summary>Request headers (optional)</summary>
+    <label class="field">Request headers
+      <textarea name="headers" rows="2" spellcheck="false" autocomplete="off" placeholder="{{ 'Saved' if edit and feed.headers else '{"Authorization": "apikey YOUR_KEY"}' }}"></textarea>
+    </label>
+    {% if edit and feed.headers %}<label><input type="checkbox" name="clear_headers"> Remove request headers</label>{% endif %}
+    <p class="field-help">For an agency that wants its API key in a header. Enter a JSON object. It is sent to every address above, but not to a redirect. Presets don't use it.{% if edit %} Leave blank to keep the saved headers.{% endif %}</p>
+  </details>
   <div class="actions">{{ button('Save feed' if edit else 'Add feed', name='action', value='feed', icon='floppy-disk') }}</div>
 </form>
 {% endmacro %}
@@ -209,4 +217,40 @@
   <p>{% for f in fixtures %}<code>demo:{{ f }}</code>{{ ' · ' if not loop.last }}{% endfor %}</p>
 </details>
 </div>
+<script>
+  // Save without leaving the page, so a mistake is shown on its input like the
+  // browser's own checks and nothing typed is lost. The server keeps the rules.
+  (() => {
+    for (const form of document.querySelectorAll('.gt-tools form[method="post"]')) {
+      const clear = () => { for (const el of form.elements) el.setCustomValidity?.(""); };
+      form.addEventListener("input", clear);
+      form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const button = event.submitter || form.querySelector("button");
+        if (button.disabled) return;
+        const data = new FormData(form);
+        data.set(button.name, button.value);
+        const fail = (message, name) => {
+          button.disabled = false;
+          const input = (name && form.elements.namedItem(name)) || button;
+          for (let box = input.closest("details"); box; box = box.parentElement.closest("details")) box.open = true;
+          input.setCustomValidity(message);
+          input.reportValidity();
+          // A message on the button would block the next try, with no input to clear it.
+          if (input === button) button.setCustomValidity("");
+        };
+        button.disabled = true;
+        try {
+          // Not form.action: the button named "action" shadows it.
+          const reply = await fetch(form.getAttribute("action"), { method: "POST", body: data, headers: { Accept: "application/json" } });
+          const result = await reply.json();
+          if (reply.ok) location.assign(result.location);
+          else fail(result.error, result.field);
+        } catch {
+          fail("Couldn't save. Your entries are still here, so try again.");
+        }
+      });
+    }
+  })();
+</script>
 {% endblock %}

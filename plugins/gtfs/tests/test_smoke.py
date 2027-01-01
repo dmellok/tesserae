@@ -13,9 +13,14 @@ import io
 import json
 import re
 import struct
+import threading
 import time
+import urllib.error
+import urllib.request
 import zipfile
 from datetime import UTC, datetime, timedelta
+from email.message import Message
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import quote
@@ -1373,3 +1378,203 @@ def test_saved_stop_picker_passes_ids_to_canvas_without_feed_urls(client: FlaskC
     assert saved.status_code == 200
     assert saved.get_json()["options"]["saved_stops"] == keys
     assert saved.get_json()["options"]["source"] == "saved"
+
+
+# ----------------------------------------------------------------------
+# Request headers on saved feeds
+# ----------------------------------------------------------------------
+
+_KEYED = {
+    "gtfs_url": "https://api.example.test/schedule",
+    "rt_url": "https://api.example.test/trips",
+    "alerts_url": "https://api.example.test/alerts",
+    "vehicles_url": "https://api.example.test/vehicles",
+}
+_HEADERS = '{"Authorization": "apikey private-example"}'
+
+
+def _gtfs_dir(client: FlaskClient) -> Path:
+    directory: Path = client.application.config["PLUGIN_REGISTRY"].get("gtfs").data_dir
+    return directory
+
+
+def _save_feed(client: FlaskClient, **fields: str) -> None:
+    data = {"action": "feed", "name": "City", **fields}
+    assert client.post("/plugins/gtfs/feeds", data=data).status_code == 302
+
+
+def _keyed_board(client: FlaskClient, **fields: str) -> tuple[str, dict[str, object]]:
+    """Save a feed with one stop, and return its id and the cell options for it."""
+    _save_feed(client, **{**_KEYED, **fields})
+    fid = next(iter(gtfs_server._feeds(_gtfs_dir(client))))
+    client.post(
+        "/plugins/gtfs/feeds", data={"action": "stop", "feed": fid, "name": "Home", "stop_id": "S1"}
+    )
+    return fid, {"source": "saved", "saved_stops": [f"{fid}/all"]}
+
+
+def _serve(seen: dict[str, str | None]) -> object:
+    def opener(self: object, req: urllib.request.Request, **_: object) -> _FakeResp:
+        seen[req.full_url] = req.get_header("Authorization")
+        return _FakeResp(_feed() if req.full_url.endswith("schedule") else b"")
+
+    return opener
+
+
+@pytest.mark.parametrize(
+    ("headers", "expected"), [(_HEADERS, "apikey private-example"), ("", None)]
+)
+def test_saved_headers_reach_every_feed(
+    client: FlaskClient, headers: str, expected: str | None
+) -> None:
+    _, options = _keyed_board(client, headers=headers)
+    seen: dict[str, str | None] = {}
+    with patch(_OPEN, _serve(seen)):
+        board = gtfs_server.fetch(options, {}, ctx={"data_dir": str(_gtfs_dir(client))})
+    assert board["arrivals"]
+    assert seen == dict.fromkeys(_KEYED.values(), expected)
+
+
+def test_stop_finder_sends_the_saved_headers(client: FlaskClient) -> None:
+    fid, _ = _keyed_board(client, headers=_HEADERS)
+    seen: dict[str, str | None] = {}
+    with patch(_OPEN, _serve(seen)):
+        page = client.get(f"/plugins/gtfs/?feed={fid}&q=canal")
+    assert b"Canal St" in page.data
+    assert seen == {_KEYED["gtfs_url"]: "apikey private-example"}
+
+
+def test_headers_in_a_cell_are_ignored(tmp_path: Path) -> None:
+    """Only a saved feed has headers, so a page never needs to hold a key."""
+    seen: dict[str, str | None] = {}
+    options = {**_KEYED, "stop_id": "S1", "headers": {"Authorization": "x"}}
+    with patch(_OPEN, _serve(seen)):
+        gtfs_server.fetch(options, {}, ctx={"data_dir": str(tmp_path)})
+    assert seen == dict.fromkeys(_KEYED.values(), None)
+
+
+def test_headers_are_not_repeated_to_a_redirect(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("no_proxy", "*")
+    seen: list[tuple[str, str | None]] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            seen.append((self.path, self.headers.get("Authorization")))
+            self.send_response(302 if self.path == "/start" else 200)
+            if self.path == "/start":
+                port = self.server.server_address[1]
+                self.send_header("Location", f"http://localhost:{port}/moved")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def log_message(self, *args: object) -> None:
+            pass
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        url = f"http://127.0.0.1:{server.server_address[1]}/start"
+        try:
+            gtfs_server._download(url, 5, {"Authorization": "apikey k"})
+        finally:
+            server.shutdown()
+    assert seen == [("/start", "apikey k"), ("/moved", None)]
+
+
+def test_headers_are_kept_replaced_and_removed_without_being_shown(client: FlaskClient) -> None:
+    directory = _gtfs_dir(client)
+    fid, _ = _keyed_board(client, headers=_HEADERS)
+
+    def saved() -> object:
+        return gtfs_server._feeds(directory)[fid].get("headers")
+
+    page = client.get(f"/plugins/gtfs/?feed={fid}")
+    assert b"Remove request headers" in page.data
+    assert b"private-example" not in page.data
+    with client.application.app_context():
+        assert "private-example" not in str(gtfs_server.choices("saved_stops"))
+    _save_feed(client, feed=fid, name="Renamed")
+    assert saved() == {"Authorization": "apikey private-example"}
+    _save_feed(client, feed=fid, headers='{"X-Key": "new"}')
+    assert saved() == {"X-Key": "new"}
+    _save_feed(client, feed=fid, clear_headers="on")
+    assert saved() is None
+    _save_feed(client, feed=fid, headers=_HEADERS)
+    _save_feed(client, feed=fid, preset="bart")
+    assert saved() is None
+
+
+def test_headers_do_not_follow_a_feed_to_a_new_server(client: FlaskClient) -> None:
+    directory = _gtfs_dir(client)
+    fid, _ = _keyed_board(client, headers=_HEADERS)
+    before = gtfs_server._feeds(directory)[fid]
+    elsewhere = "https://other.example.test/trips"
+    _save_feed(client, feed=fid, rt_url=elsewhere)
+    assert gtfs_server._feeds(directory)[fid] == before
+    assert b"Enter the request headers again" in client.get("/plugins/gtfs/").data
+    # A new path on the same server is fine, and so is typing the key again.
+    _save_feed(client, feed=fid, rt_url="https://api.example.test/v2/trips")
+    assert gtfs_server._feeds(directory)[fid]["headers"] == before["headers"]
+    _save_feed(client, feed=fid, rt_url=elsewhere, headers=_HEADERS)
+    assert gtfs_server._feeds(directory)[fid]["rt_url"] == elsewhere
+
+
+@pytest.mark.parametrize(
+    "headers", ["apikey private-example", "[1]", '{"Host": "x"}', '{"A": "b\\r\\nC: d"}']
+)
+def test_unusable_headers_are_refused(client: FlaskClient, headers: str) -> None:
+    _save_feed(client, **_KEYED, headers=headers)
+    assert not gtfs_server._feeds(_gtfs_dir(client))
+    page = client.get("/plugins/gtfs/").data
+    assert b"Check the request headers" in page and b"private-example" not in page
+
+
+def test_refused_feed_says_so_and_new_headers_retry_at_once(client: FlaskClient) -> None:
+    fid, options = _keyed_board(client, headers=_HEADERS)
+    ctx = {"data_dir": str(_gtfs_dir(client))}
+    refusal = urllib.error.HTTPError(_KEYED["gtfs_url"], 401, "no", Message(), None)
+    with patch(_OPEN, side_effect=refusal):
+        error = gtfs_server.fetch(options, {}, ctx=ctx)["error"]
+        page = client.get(f"/plugins/gtfs/?feed={fid}&q=canal").data
+    assert "HTTP 401" in error and "private-example" not in error
+    assert b"HTTP 401" in page
+    _save_feed(client, feed=fid, headers='{"Authorization": "apikey fixed"}')
+    with patch(_OPEN, _serve({})):
+        assert gtfs_server.fetch(options, {}, ctx=ctx)["arrivals"]
+
+
+@pytest.mark.parametrize(
+    ("fields", "field"),
+    [
+        ({"headers": "apikey private-example"}, "headers"),
+        ({"rt_url": "not a url"}, "rt_url"),
+        ({"gtfs_url": ""}, "gtfs_url"),
+        ({"name": "city"}, "name"),
+    ],
+)
+def test_scripted_form_names_the_input_to_fix(
+    client: FlaskClient, fields: dict[str, str], field: str
+) -> None:
+    """The page shows the error on that input and keeps everything typed."""
+    _save_feed(client, **_KEYED)
+    before = gtfs_server._feeds(_gtfs_dir(client))
+    reply = client.post(
+        "/plugins/gtfs/feeds",
+        data={"action": "feed", "name": "Other", **_KEYED, **fields},
+        headers={"Accept": "application/json"},
+    )
+    assert reply.status_code == 422
+    assert reply.get_json()["field"] == field and reply.get_json()["error"]
+    assert "private-example" not in reply.get_data(as_text=True)
+    assert gtfs_server._feeds(_gtfs_dir(client)) == before
+    # No message is left behind to appear on the next page.
+    assert reply.get_json()["error"] not in client.get("/plugins/gtfs/").get_data(as_text=True)
+
+
+def test_scripted_form_is_told_where_to_go_next(client: FlaskClient) -> None:
+    reply = client.post(
+        "/plugins/gtfs/feeds",
+        data={"action": "feed", "name": "City", **_KEYED},
+        headers={"Accept": "application/json"},
+    )
+    fid = next(iter(gtfs_server._feeds(_gtfs_dir(client))))
+    assert reply.get_json() == {"location": f"/plugins/gtfs/?feed={fid}"}

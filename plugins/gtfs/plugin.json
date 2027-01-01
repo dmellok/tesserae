@@ -1,7 +1,7 @@
 {
   "tesserae_compat": "1.x",
   "name": "GTFS / GTFS-RT",
-  "version": "0.15.0",
+  "version": "0.16.0",
   "kind": "widget",
   "locales": ["en", "cs", "de", "es", "fr", "it", "lt", "nb", "nl", "pl", "pt", "sk", "sv", "zh-CN", "zh-TW"],
   "description": "Combine departures from saved stops or configure a single board. Includes live predictions, service alerts and vehicle positions from compatible GTFS feeds.",
