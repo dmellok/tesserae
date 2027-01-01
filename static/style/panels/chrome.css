@@ -1036,6 +1036,20 @@ body.dragging-palette .pi {
   padding: 0 6px;
   text-align: center;
 }
+.isec[data-sec="position"] :is(input, button):disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.ed-lock,
+.ed-lock input {
+  cursor: pointer;
+}
+.ed-lock input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--t-accent);
+}
 .ed-crop-row {
   display: flex;
   gap: 6px;

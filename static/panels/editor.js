@@ -2892,8 +2892,40 @@
     scheduleSave();
     paint();
   }
+  // The same flag as the padlock in the Layers list. A locked element can still
+  // be selected, but not moved or resized.
+  function lockRow(e) {
+    var row = el("label", "prow ed-lock");
+    row.innerHTML =
+      '<span class="plab"><i class="ph-bold ' +
+      (e.locked ? "ph-lock-simple" : "ph-lock-simple-open") +
+      '" aria-hidden="true"></i> Lock</span>';
+    row.title = "Keep this element from being moved or resized";
+    var cb = el("input");
+    cb.type = "checkbox";
+    cb.checked = !!e.locked;
+    cb.addEventListener("change", function () {
+      pushHistory();
+      e.locked = cb.checked;
+      scheduleSave();
+      paint();
+    });
+    row.appendChild(cb);
+    return row;
+  }
+  // Every other control in "Position and size" is off while the element is locked.
+  function disableLockedGeom(mount) {
+    mount
+      .querySelectorAll(
+        '[data-sec="position"] .prow:not(.ed-lock) input, [data-sec="position"] .prow button'
+      )
+      .forEach(function (c) {
+        c.disabled = true;
+      });
+  }
   function arrangeGeom(mount, e) {
     mount.appendChild(el("div", "psec", '<i class="ph-bold ph-ruler"></i>Arrange'));
+    mount.appendChild(lockRow(e));
     mount.appendChild(
       geomRow(
         "X · Y",
@@ -4291,6 +4323,7 @@
     else if (!isWidget(e)) renderDecoProps(mount, e);
     else renderWidgetProps(mount, e);
     sectionize(mount, !e && selCount() <= 1 ? "page" : "el");
+    if (e && e.locked) disableLockedGeom(mount);
   }
 
   function renderWidgetProps(mount, e) {
@@ -6077,6 +6110,30 @@
     });
   }
 
+  // A mouse click on the desk around the canvas clears the selection, which
+  // brings back the Page inspector even when elements cover the whole canvas.
+  // (Touch has its own tap handling in initTouchCanvas.)
+  function initDeskDeselect(vp) {
+    vp.addEventListener("pointerdown", function (ev) {
+      if (ev.pointerType === "touch" || ev.button !== 0) return;
+      if (ev.shiftKey || S.spaceDown) return;
+      if (ev.target !== vp && ev.target !== scaler) return;
+      // The scrollbars belong to vp too: using one is not a click on the desk.
+      var r = vp.getBoundingClientRect();
+      if (ev.clientX - r.left >= vp.clientWidth || ev.clientY - r.top >= vp.clientHeight) return;
+      // Wait for the release: by then a sidebar field being edited has lost
+      // focus and committed, before the repaint removes it.
+      function done(up) {
+        if (up.pointerId !== ev.pointerId) return;
+        window.removeEventListener("pointerup", done);
+        window.removeEventListener("pointercancel", done);
+        if (up.type === "pointerup" && S.sel.size) select(null);
+      }
+      window.addEventListener("pointerup", done);
+      window.addEventListener("pointercancel", done);
+    });
+  }
+
   // ---- boot -------------------------------------------------------------
   function init() {
     var root = document.querySelector(".ed");
@@ -6175,6 +6232,7 @@
       }
     });
     if (vp) initTouchCanvas(vp);
+    if (vp) initDeskDeselect(vp);
     // Refit whenever the canvas area changes size: a sidebar collapsing or
     // being dragged, the phone sheet opening or closing.
     if (vp && typeof ResizeObserver !== "undefined") {
