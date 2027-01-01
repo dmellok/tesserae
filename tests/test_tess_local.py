@@ -10,7 +10,7 @@ from unittest.mock import Mock
 import pytest
 from PIL import Image
 
-from app import net_guard, tess_local
+from app import ada, net_guard, tess_draft, tess_local
 from app.main import REPO_ROOT, create_app
 
 OPTIONS = "/agent/ada/options"
@@ -106,6 +106,14 @@ def test_local_draft_uses_server_api_and_validates_widgets(client, server, monke
     assert path == "/v1/chat/completions" and auth is None
     assert payload["model"] == MODEL and not payload["stream"]
     assert payload["response_format"]["type"] == "json_schema" and "tools" not in payload
+    # A server can enforce the schema without showing it to the model.
+    system = payload["messages"][0]["content"]
+    assert all(rule in system for rule in ada.FIELDS.values())
+    fields = payload["response_format"]["json_schema"]["schema"]["properties"]
+    assert fields["layout"]["enum"] == list(tess_draft.LAYOUTS)
+    assert fields["style"]["enum"] == list(tess_draft.STYLES)
+    assert fields["theme"]["enum"] == list(tess_draft.THEMES)
+    assert not any("enum" in fields[name] for name in ("message", "widgets"))
     assert "cloud-only-key" not in json.dumps(payload)
     assert client.post(CHAT, json=args).status_code == 422
     assert client.post(CHAT, json=dict(args, model="unlisted")).status_code == 422

@@ -37,6 +37,8 @@ FIELDS = {
     "style": "One of " + ", ".join(tess_draft.STYLES),
     "theme": "One of " + ", ".join(tess_draft.THEMES),
 }
+# For models that don't get the field descriptions from a schema.
+FIELD_RULES = "\nReturn only a JSON object with these string fields: " + json.dumps(FIELDS)
 
 
 class Turn(BaseModel):
@@ -272,6 +274,18 @@ def _reply_schema() -> dict[str, Any]:
     }
 
 
+def _local_schema() -> dict[str, Any]:
+    """Local servers can keep schema descriptions from the model, but they enforce an enum."""
+    schema = _reply_schema()
+    for field, values in {
+        "layout": tess_draft.LAYOUTS,
+        "style": tess_draft.STYLES,
+        "theme": tess_draft.THEMES,
+    }.items():
+        schema["properties"][field]["enum"] = list(values)
+    return schema
+
+
 def _anthropic(
     instructions: str,
     context: str,
@@ -302,9 +316,7 @@ def _anthropic(
         )
     else:
         # Older models can return JSON as text. Validate it like a structured reply.
-        payload["system"] += "\nReturn only a JSON object with these string fields: " + json.dumps(
-            FIELDS
-        )
+        payload["system"] += FIELD_RULES
     result = claude_request(key, payload)
     try:
         if result["stop_reason"] != "end_turn":
@@ -356,10 +368,11 @@ def test_local(connection_id: str, model: str) -> None:
     result = tess_local.draft(
         connection_id,
         model,
-        "Return a short JSON reply. Set message to OK and all other fields to empty strings.",
+        "Return a short JSON reply. Set message to OK and widgets to an empty string."
+        + FIELD_RULES,
         '{"request":"Connection test"}',
         [],
-        _reply_schema(),
+        _local_schema(),
     )
     if (
         not all(isinstance(result.get(field), str) for field in FIELDS)
@@ -667,10 +680,10 @@ def reply(body: Any) -> dict[str, Any]:
         result = tess_local.draft(
             chat.connection_id,
             chat.model,
-            instructions + tess_brief.REFERENCE_RULES,
+            instructions + tess_brief.REFERENCE_RULES + FIELD_RULES,
             context,
             chat.images,
-            _reply_schema(),
+            _local_schema(),
         )
     elif chat.provider in KEY_NAMES:
         ask = _openai if chat.provider == "openai" else _anthropic
