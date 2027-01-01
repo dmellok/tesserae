@@ -6,6 +6,10 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+- Lock an element from **Position and size** in the Canvas editor, as well as from Layers. A locked element can be selected but not moved or resized, and its position, size, crop and rotation fields are off until you unlock it.
+
+- Click the space around the canvas to deselect everything and get back to the **Page** settings.
+
 - Send a dashboard or photo over a native control panel, including after dismissing a previous picture. The dashboard picker now offers **Hold for** on displays with a lineup or control panel.
 
 - Fixed dotted halos around text and lines on solid backgrounds in PicPak 16-colour Photo mode.
