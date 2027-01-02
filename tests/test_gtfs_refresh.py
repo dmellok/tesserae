@@ -48,8 +48,8 @@ def _fetch(gtfs: Any, data_dir: Path, url: str = URL) -> dict[str, Any]:
 def _blocked_build(gtfs: Any, monkeypatch: pytest.MonkeyPatch) -> threading.Event:
     release = threading.Event()
 
-    def build(url: str, stop_opt: str, path: Path, err_path: Path) -> None:
-        del url, stop_opt, err_path
+    def build(url: str, stop_opt: str, path: Path, err_path: Path, headers: Any) -> None:
+        del url, stop_opt, err_path, headers
         release.wait(5)
         _write_table(path, 0, "New Stop")
 
@@ -130,8 +130,8 @@ def test_concurrent_feed_reads_download_once(
 ) -> None:
     calls: list[str] = []
 
-    def download(url: str, timeout: float) -> bytes:
-        del timeout
+    def download(url: str, timeout: float, headers: Any) -> bytes:
+        del timeout, headers
         calls.append(url)
         time.sleep(0.2)
         return b"zip-bytes"
@@ -155,8 +155,8 @@ def test_different_feeds_download_in_parallel(
 ) -> None:
     both_in = threading.Barrier(2, timeout=5)
 
-    def download(url: str, timeout: float) -> bytes:
-        del timeout
+    def download(url: str, timeout: float, headers: Any) -> bytes:
+        del timeout, headers
         both_in.wait()  # only passes when both downloads are in flight together
         return url.encode()
 

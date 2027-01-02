@@ -33,6 +33,8 @@ import tempfile
 import threading
 import time
 import unicodedata
+import urllib.error
+import urllib.parse
 import urllib.request
 import zipfile
 from collections.abc import Callable, Iterator
@@ -47,12 +49,15 @@ from flask import (
     abort,
     current_app,
     flash,
+    jsonify,
     redirect,
     render_template,
     request,
     url_for,
 )
 from werkzeug.wrappers import Response
+
+from app.http_headers import MAX_RAW_LENGTH, HeaderError, parse_header_map
 
 TIMETABLE_TTL_S = 12 * 3600
 RT_TTL_S = 20
@@ -165,7 +170,7 @@ def _preset_urls(
     return spec["gtfs_url"], spec["rt_url"], spec["alerts_url"], spec.get("vehicles_url", "")
 
 
-# Only stable local IDs go into cells. A feed URL can contain a key.
+# Only stable local IDs go into cells. A feed URL or header can contain a key.
 _FEEDS_LOCK = threading.Lock()
 _URL_FIELDS = ("gtfs_url", "rt_url", "alerts_url", "vehicles_url")
 
@@ -217,6 +222,7 @@ def _saved_board(
     resolved = {
         **options,
         **{field: feed[field] for field in _URL_FIELDS},
+        "headers": feed.get("headers") or {},
         "preset": "custom",
         "preset_2": "",
         "stop": "",
@@ -271,6 +277,9 @@ def fetch(
             options, saved = _saved_board(options, Path(ctx["data_dir"]))
         except ValueError as invalid:
             return {"error": str(invalid)}
+    # Only a saved feed carries request headers. Anything a cell holds under
+    # that name is ignored, so a credential never has a reason to be in a page.
+    headers: dict[str, str] = options["headers"] if saved else {}
     gtfs_url = str(options.get("gtfs_url") or "").strip()
     stop_opt = str(options.get("stop_id") or "").strip()
     rt_url = str(options.get("rt_url") or "").strip()
@@ -338,6 +347,9 @@ def fetch(
     # at several selected stops. Older timetables only have one per trip.
     if saved:
         key = "saved_" + key
+    # Corrected headers must not wait out the failure cooldown of the old ones.
+    if headers:
+        key += "_" + _url_key(json.dumps(headers, sort_keys=True))
     tt_path = data_dir / f"tt2_{key}.json"
     err_path = data_dir / f"err_{key}.json"
 
@@ -354,7 +366,7 @@ def fetch(
     err, err_fresh = _read_error(err_path)
     rebuilding = False
     if (table is None or not fresh) and not err_fresh:
-        thread = _start_build(key, lambda: _build(gtfs_url, stop_opt, tt_path, err_path))
+        thread = _start_build(key, lambda: _build(gtfs_url, stop_opt, tt_path, err_path, headers))
         if table is None:
             # Nothing to paint yet. Give a small feed a chance to land inside
             # this render before falling back to the loading state.
@@ -396,7 +408,7 @@ def fetch(
     feed_age_s = None
     bundle: dict[str, Any] = {}
     if rt_urls:
-        bundle, note = _realtime_all(rt_urls, data_dir, key, stop_ids)
+        bundle, note = _realtime_all(rt_urls, data_dir, key, stop_ids, headers)
         stamp = bundle.get("stamp")
         if stamp:
             feed_age_s = max(0, int(now.timestamp() - int(stamp)))
@@ -404,7 +416,7 @@ def fetch(
     for url in vehicle_urls:
         # A vehicle feed only decorates rows; a dead one is not worth a note
         # on a board whose predictions are otherwise live.
-        vehicles.update(_vehicles(url, data_dir, f"{key}_{_url_key(url)}"))
+        vehicles.update(_vehicles(url, data_dir, f"{key}_{_url_key(url)}", headers))
     rt = bundle.get("times") or {}
     canceled = set(bundle.get("canceled") or [])
     if rt or canceled or vehicles:
@@ -429,7 +441,7 @@ def fetch(
         alert_key = key
         if saved:
             alert_key += "_" + _url_key(json.dumps([alerts_url, sorted(routes)]))
-        found = _alerts(alerts_url, data_dir, alert_key, stop_ids, routes)
+        found = _alerts(alerts_url, data_dir, alert_key, stop_ids, routes, headers)
         # A real service alert outranks the "live feed is down" note.
         if found:
             note = found[0]
@@ -642,17 +654,25 @@ def _stop_from_choice(value: str, gtfs_url: str) -> str:
 # ----------------------------------------------------------------------
 
 
+class _FieldError(ValueError):
+    """A form value that can't be used, and the input to point at."""
+
+    def __init__(self, field: str, message: str) -> None:
+        super().__init__(message)
+        self.field = field
+
+
 def _field(name: str, limit: int = 120) -> str:
     value = request.form.get(name, "").strip()
     if len(value) > limit:
-        raise ValueError(f"Use at most {limit} characters for {name}.")
+        raise _FieldError(name, f"Use at most {limit} characters for {name}.")
     return value
 
 
 def _update_feed(previous: dict[str, Any]) -> dict[str, Any]:
     name = _field("name")
     if not name:
-        raise ValueError("Give the feed a name.")
+        raise _FieldError("name", "Give the feed a name.")
     feed = {**previous, "name": name, "stops": previous.get("stops", {})}
     preset = _field("preset")
     if preset in PRESETS:
@@ -666,15 +686,52 @@ def _update_feed(previous: dict[str, Any]) -> dict[str, Any]:
             if field != "gtfs_url" and _field("clear_" + field):
                 value = ""
             if field == "gtfs_url" and not value:
-                raise ValueError("Choose a preset or enter a static GTFS zip URL.")
+                raise _FieldError(field, "Choose a preset or enter a static GTFS zip URL.")
             if value:
                 urls = value.split(",") if field in ("rt_url", "vehicles_url") else [value]
                 for url in urls:
                     parsed = urllib.parse.urlsplit(url.strip())
                     if parsed.scheme not in ("http", "https") or not parsed.hostname:
-                        raise ValueError("Use a complete HTTP or HTTPS feed address.")
+                        raise _FieldError(field, "Use a complete HTTP or HTTPS feed address.")
             feed[field] = value
+    _update_headers(feed, previous, preset in PRESETS)
     return feed
+
+
+def _origins(feed: dict[str, Any]) -> set[tuple[str, str]]:
+    """Scheme and host:port of every address a feed's headers are sent to."""
+    urls = ",".join(feed.get(field) or "" for field in _URL_FIELDS).split(",")
+    parts = [urllib.parse.urlsplit(url.strip()) for url in urls if url.strip()]
+    return {(part.scheme.lower(), part.netloc.lower()) for part in parts}
+
+
+def _update_headers(feed: dict[str, Any], previous: dict[str, Any], preset: bool) -> None:
+    """Keep, replace or drop the headers sent with each of this feed's addresses.
+
+    Like the addresses, stored headers are never echoed into the form, so a
+    blank edit keeps them. They don't follow the feed to a new server though:
+    that would send one agency's key to another.
+    """
+    saved = feed.pop("headers", None)
+    # No preset needs a credential.
+    if preset:
+        return
+    try:
+        # One over the parser's own limit, so its message is the one shown.
+        headers = parse_header_map(_field("headers", MAX_RAW_LENGTH + 1))
+    except HeaderError as err:
+        raise _FieldError(
+            "headers",
+            f'Check the request headers: {err}. Example: {{"Authorization": "apikey YOUR_KEY"}}',
+        ) from err
+    if not headers and saved and not _field("clear_headers"):
+        if _origins(feed) - _origins(previous):
+            raise _FieldError(
+                "headers", "An address moved to a new server. Enter the request headers again."
+            )
+        headers = saved
+    if headers:
+        feed["headers"] = headers
 
 
 def _stop_settings() -> dict[str, Any]:
@@ -699,7 +756,10 @@ def blueprint() -> Blueprint:
     bp = Blueprint("gtfs_admin", __name__, template_folder="templates")
 
     @bp.post("/feeds")
-    def update() -> Response:
+    def update() -> Response | tuple[Response, int]:
+        # The page's script asks for JSON, so a mistake can be shown on its own
+        # input without reloading and losing the rest of the form.
+        scripted = request.accept_mimetypes.best == "application/json"
         if not _may_manage():
             abort(403)
         fid = request.form.get("feed", "")
@@ -717,7 +777,7 @@ def blueprint() -> Blueprint:
                         k != fid and f["name"].casefold() == feed["name"].casefold()
                         for k, f in feeds.items()
                     ):
-                        raise ValueError("Choose a different feed name.")
+                        raise _FieldError("name", "Choose a different feed name.")
                     fid = fid or secrets.token_hex(8)
                     feeds[fid] = feed
                 elif fid and action == "remove_feed":
@@ -735,7 +795,9 @@ def blueprint() -> Blueprint:
                             k != key and v["name"].casefold() == stop["name"].casefold()
                             for k, v in stops.items()
                         ):
-                            raise ValueError("Give each stop on this feed a distinct name.")
+                            raise _FieldError(
+                                "name", "Give each stop on this feed a distinct name."
+                            )
                         stops[key or secrets.token_hex(8)] = stop
                     elif key:
                         del stops[key]
@@ -744,6 +806,8 @@ def blueprint() -> Blueprint:
                 else:
                     abort(400)
             except ValueError as err:
+                if scripted:
+                    return jsonify(error=str(err), field=getattr(err, "field", "")), 422
                 flash(str(err), "error")
                 return redirect(url_for(".index", feed=fid or None))
             # Replace the file atomically, with private permissions even
@@ -753,7 +817,8 @@ def blueprint() -> Blueprint:
                 staged.touch(mode=0o600)
                 staged.write_text(json.dumps(feeds), encoding="utf-8")
                 staged.replace(path)
-        return redirect(url_for(".index", feed=fid or None))
+        target = url_for(".index", feed=fid or None)
+        return jsonify(location=target) if scripted else redirect(target)
 
     @bp.get("/")
     def index() -> str:
@@ -780,7 +845,7 @@ def blueprint() -> Blueprint:
         searched = bool(direct_url or inspect or "q" in request.args)
         if feed_url and searched:
             try:
-                raw = _feed_bytes(feed_url, _data_dir())
+                raw = _feed_bytes(feed_url, _data_dir(), feed.get("headers") if feed else None)
                 if inspect:
                     detail = _inspect_stop(raw, inspect)
                 else:
@@ -790,7 +855,7 @@ def blueprint() -> Blueprint:
             except _StopNotFound as err:
                 error = str(err)
             except Exception as err:
-                error = f"Couldn't read the feed: {type(err).__name__}"
+                error = _refused(err) or f"Couldn't read the feed: {type(err).__name__}"
 
         if detail and feed:
             nickname = detail["stop_name"] or inspect
@@ -1108,7 +1173,11 @@ def _runs_on(spec: dict[str, Any], day: _date) -> bool:
 
 
 def _realtime_all(
-    urls: list[str], data_dir: Path, key: str, stop_ids: set[str]
+    urls: list[str],
+    data_dir: Path,
+    key: str,
+    stop_ids: set[str],
+    headers: dict[str, str] | None = None,
 ) -> tuple[dict[str, Any], str]:
     """Merge several realtime feeds into one bundle.
 
@@ -1121,7 +1190,7 @@ def _realtime_all(
     notes: list[str] = []
     stamps: list[int] = []
     for url in urls:
-        bundle, note = _realtime(url, data_dir, f"{key}_{_url_key(url)}", stop_ids)
+        bundle, note = _realtime(url, data_dir, f"{key}_{_url_key(url)}", stop_ids, headers)
         merged["times"].update(bundle.get("times") or {})
         merged["tracks"].update(bundle.get("tracks") or {})
         merged["vehicles"].update(bundle.get("vehicles") or {})
@@ -1140,7 +1209,13 @@ def _url_key(url: str) -> str:
     return hashlib.sha1(url.encode()).hexdigest()[:8]
 
 
-def _realtime(url: str, data_dir: Path, key: str, stop_ids: set[str]) -> tuple[dict[str, Any], str]:
+def _realtime(
+    url: str,
+    data_dir: Path,
+    key: str,
+    stop_ids: set[str],
+    headers: dict[str, str] | None = None,
+) -> tuple[dict[str, Any], str]:
     """Return ``(realtime_bundle, note)`` for this stop.
 
     The bundle carries ``times`` / ``canceled`` / ``tracks`` / ``vehicles``
@@ -1154,7 +1229,7 @@ def _realtime(url: str, data_dir: Path, key: str, stop_ids: set[str]) -> tuple[d
     if cached is not None and fresh:
         return cached, ""
     try:
-        body = _download(url, RT_TIMEOUT_S)
+        body = _download(url, RT_TIMEOUT_S, headers)
         canceled: set[str] = set()
         tracks: dict[str, str] = {}
         times = _decode_trip_updates(body, stop_ids, canceled, tracks)
@@ -1178,7 +1253,9 @@ def _realtime(url: str, data_dir: Path, key: str, stop_ids: set[str]) -> tuple[d
     return bundle, ""
 
 
-def _vehicles(url: str, data_dir: Path, key: str) -> dict[str, Any]:
+def _vehicles(
+    url: str, data_dir: Path, key: str, headers: dict[str, str] | None = None
+) -> dict[str, Any]:
     """Vehicle reports from a standalone VehiclePositions feed.
 
     Same 20-second cache as the trip feed. Failure is silent: the reports
@@ -1190,7 +1267,7 @@ def _vehicles(url: str, data_dir: Path, key: str) -> dict[str, Any]:
     if cached is not None and fresh:
         return cached.get("vehicles") or {}
     try:
-        body = _download(url, RT_TIMEOUT_S)
+        body = _download(url, RT_TIMEOUT_S, headers)
         vehicles: dict[str, Any] = _decode_vehicles(body)
     except Exception:
         return (cached or {}).get("vehicles") or {}
@@ -1465,7 +1542,12 @@ def _decode_vehicles(body: bytes) -> dict[str, dict[str, Any]]:
 
 
 def _alerts(
-    url: str, data_dir: Path, key: str, stop_ids: set[str], route_ids: set[str]
+    url: str,
+    data_dir: Path,
+    key: str,
+    stop_ids: set[str],
+    route_ids: set[str],
+    headers: dict[str, str] | None = None,
 ) -> list[str]:
     """Header text of any service alert naming this stop or one of its routes."""
     cache = data_dir / f"al_{key}.json"
@@ -1474,7 +1556,7 @@ def _alerts(
         texts: list[str] = list(cached.get("alerts") or [])
         return texts
     try:
-        found = _decode_alerts(_download(url, RT_TIMEOUT_S), stop_ids, route_ids)
+        found = _decode_alerts(_download(url, RT_TIMEOUT_S, headers), stop_ids, route_ids)
     except Exception:
         return list(cached.get("alerts") or []) if cached else []
     with contextlib.suppress(OSError):
@@ -1606,19 +1688,25 @@ def _prune(data_dir: Path) -> None:
                 path.unlink()
 
 
-def _build(url: str, stop_opt: str, path: Path, err_path: Path) -> None:
+def _build(
+    url: str,
+    stop_opt: str,
+    path: Path,
+    err_path: Path,
+    headers: dict[str, str] | None = None,
+) -> None:
     """Download the feed, distil this stop's timetable, write it to disk."""
     _prune(path.parent)
     try:
-        table = _distil(_feed_bytes(url, path.parent), stop_opt)
+        table = _distil(_feed_bytes(url, path.parent, headers), stop_opt)
     except zipfile.BadZipFile:
         _write_error(err_path, "That URL didn't return a GTFS zip.")
         return
     except _StopNotFound as err:
         _write_error(err_path, str(err))
         return
-    except Exception:
-        _write_error(err_path, "Couldn't load the GTFS feed right now.")
+    except Exception as err:
+        _write_error(err_path, _refused(err) or "Couldn't load the GTFS feed right now.")
         return
     with contextlib.suppress(OSError):
         _write_json(path, table)
@@ -1628,7 +1716,17 @@ def _build(url: str, stop_opt: str, path: Path, err_path: Path) -> None:
         err_path.unlink(missing_ok=True)
 
 
-def _feed_bytes(url: str, data_dir: Path) -> bytes:
+def _refused(err: Exception) -> str:
+    """What to tell the reader when a feed wants a credential, else ""."""
+    if isinstance(err, urllib.error.HTTPError) and err.code in (401, 403):
+        return (
+            f"The feed refused the request (HTTP {err.code}). "
+            "Check its request headers and API access."
+        )
+    return ""
+
+
+def _feed_bytes(url: str, data_dir: Path, headers: dict[str, str] | None = None) -> bytes:
     """The feed zip, cached on disk for the timetable TTL.
 
     Shared by the builder and the admin stop finder: without it, searching
@@ -1646,7 +1744,7 @@ def _feed_bytes(url: str, data_dir: Path) -> bytes:
                 return cache.read_bytes()
         except OSError:
             pass
-        raw = _download(url, GTFS_TIMEOUT_S)
+        raw = _download(url, GTFS_TIMEOUT_S, headers)
         with contextlib.suppress(OSError):
             tmp = cache.with_suffix(".tmp")
             tmp.write_bytes(raw)
@@ -1907,13 +2005,17 @@ def _http_only_opener() -> urllib.request.OpenerDirector:
 _OPENER = _http_only_opener()
 
 
-def _download(url: str, timeout: float) -> bytes:
+def _download(url: str, timeout: float, headers: dict[str, str] | None = None) -> bytes:
     scheme = urllib.parse.urlparse(url).scheme.lower()
     if scheme not in ("http", "https"):
         raise ValueError(f"unsupported URL scheme: {scheme or '(none)'}")
     req = urllib.request.Request(
         url, headers={"User-Agent": USER_AGENT, "Accept-Encoding": "identity"}
     )
+    # Unredirected: urllib otherwise repeats a header to whatever host a
+    # redirect names, which would hand an agency API key to its CDN.
+    for name, value in (headers or {}).items():
+        req.add_unredirected_header(name, value)
     with _OPENER.open(req, timeout=timeout) as resp:
         body: bytes = resp.read()
     return body

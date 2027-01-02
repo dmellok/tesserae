@@ -6,6 +6,8 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+- **GTFS Stop Finder** can send request headers with a saved feed, for agencies that want an API key in a header, such as Transport for NSW. Headers stay on the server and are not sent on to a redirect. A feed that answers 401 or 403 now says so. A mistake in the form is shown on its own field and no longer clears the rest.
+
 - Send a dashboard or photo over a native control panel, including after dismissing a previous picture. The dashboard picker now offers **Hold for** on displays with a lineup or control panel.
 
 - Fixed dotted halos around text and lines on solid backgrounds in PicPak 16-colour Photo mode.

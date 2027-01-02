@@ -7,11 +7,46 @@ In **Widgets → GTFS / GTFS-RT**, open **GTFS Stop Finder**. You can use the sa
 1. Choose **Add a feed** and give it a name.
 2. Select a preset or enter the agency's static GTFS zip URL. A preset supplies all its own addresses.
 3. For custom feeds, optionally add GTFS Realtime protobuf URLs for trip updates, service alerts and vehicle positions. Separate multiple trip updates or vehicle positions URLs with commas.
-4. Choose **Add feed**.
+4. If the agency wants an API key in a request header, open **Request headers** and [enter it there](#send-an-api-key-in-a-header).
+5. Choose **Add feed**.
 
 A static feed works on its own and shows scheduled times. A journey planner or a JSON tracking API needs a compatible GTFS feed to work here.
 
-Saved feed addresses stay on the server in the GTFS plugin's data directory. They can contain keys, so keep backups private. The **Search without saving** form puts the address in the browser URL. Use it only for public addresses.
+Saved feed addresses stay on the server in the GTFS plugin's data directory. They and any request headers can contain keys, so keep backups private. The **Search without saving** form puts the address in the browser URL. Use it only for public addresses.
+
+### Send an API key in a header
+
+Enter **Request headers** as a JSON object. For example, [Transport for NSW](https://opendata.transport.nsw.gov.au/developers/api-basics) expects:
+
+```json
+{"Authorization": "apikey YOUR_KEY"}
+```
+
+Its Sydney Trains feed uses these addresses:
+
+| Field | Address |
+| --- | --- |
+| Static GTFS zip | `https://api.transport.nsw.gov.au/v1/gtfs/schedule/sydneytrains` |
+| Trip updates | `https://api.transport.nsw.gov.au/v2/gtfs/realtime/sydneytrains` |
+| Service alerts | `https://api.transport.nsw.gov.au/v2/gtfs/alerts/sydneytrains` |
+| Vehicle positions | `https://api.transport.nsw.gov.au/v2/gtfs/vehiclepos/sydneytrains` |
+
+Other services use the same header. Each row below goes after `https://api.transport.nsw.gov.au/`:
+
+| Field | Buses | Sydney Ferries |
+| --- | --- | --- |
+| Static GTFS zip | `v1/gtfs/schedule/buses` | `v1/gtfs/schedule/ferries/sydneyferries` |
+| Trip updates | `v1/gtfs/realtime/buses` | `v1/gtfs/realtime/ferries/sydneyferries` |
+| Service alerts | `v2/gtfs/alerts/buses` | `v2/gtfs/alerts/ferries` |
+| Vehicle positions | `v1/gtfs/vehiclepos/buses` | `v1/gtfs/vehiclepos/ferries/sydneyferries` |
+
+The bus zip covers every operator. For a smaller one, add a contract code from the [API status page](https://opendata.transport.nsw.gov.au/tfnsw-apistatus), such as `/GSBC001`.
+
+The headers go to every address in the feed, so only add addresses you trust with the key. They are not repeated when an address redirects. Use HTTPS addresses to keep the key private in transit.
+
+The form never shows saved headers again. Leave the field blank to keep them, or select **Remove request headers**. If you move an address to a different server, enter them again. Choosing a preset removes them.
+
+Headers belong to saved feeds. A widget set to **Set up in this widget** does not send any.
 
 ## Save each stop
 
