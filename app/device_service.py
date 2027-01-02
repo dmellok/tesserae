@@ -889,6 +889,10 @@ def create_instance(
             panel["gamut"] = refine_reported_gamut(
                 kind_gamut if isinstance(kind_gamut, str) else None, reported_gamut
             )
+    if kind_id == "samsung_em32dx":
+        # The client reports the Spectra 6 glass, but accepts full-colour
+        # PNGs. Default to panel-side dithering only on first registration.
+        panel["gamut"] = "rgb24"
     _apply_orientation(panel, orientation)
     if panel:
         manifest["panel"] = panel
