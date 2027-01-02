@@ -317,12 +317,26 @@ def test_em32dx_photo_tone_is_optional_and_survives_save(
 
     base, app = live
     _register(app, app.test_client(), "sign32", "samsung_em32dx")
-    page = _open(browser, f"{base}/settings/devices/sign32/calibration")
+    page = _open(browser, f"{base}/settings/devices/sign32")
     try:
+        mode = page.get_by_label("Dithering", exact=True)
+        assert mode.input_value() == "rgb24"
+        page.get_by_role("link", name="Calibrate", exact=True).click()
         saturation = page.locator('#tone input[name$=":saturation"]')
         contrast = page.locator('#tone input[name$=":contrast"]')
         dither = page.locator('#tone select[name$=":dither"]')
         assert saturation.input_value(timeout=3000) == "1"
+        assert dither.count() == 0
+        change = page.get_by_role("link", name="Change dithering")
+        change.click()
+        assert page.url.endswith("/sign32#rendering")
+        mode.select_option("waveshare_e6")
+        with page.expect_navigation():
+            page.get_by_role("button", name="Save", exact=True).click()
+        assert mode.input_value() == "waveshare_e6"
+        page.get_by_role("link", name="Calibrate", exact=True).click()
+        assert change.count() == 0
+        dither.select_option("none")
         before = dither.input_value()
         page.get_by_role("button", name="Vivid photo").click()
         assert saturation.input_value() == "1.5"
