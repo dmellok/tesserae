@@ -6,6 +6,8 @@ All notable changes to Tesserae are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+- Choose Samsung Native or Tesserae dithering on the EM32DX device page. New EM32DX displays default to Samsung Native. Existing displays keep their settings.
+
 - Send a dashboard or photo over a native control panel, including after dismissing a previous picture. The dashboard picker now offers **Hold for** on displays with a lineup or control panel.
 
 - Fixed dotted halos around text and lines on solid backgrounds in PicPak 16-colour Photo mode.

@@ -412,6 +412,52 @@ def test_calibration_page_renders(app: Flask) -> None:
     assert f'name="esp32_bin__{dev}:dither"' in body
 
 
+def test_em32dx_dithering_survives_registration_and_tone_saves(app: Flask) -> None:
+    from tests.device_page_kinds import _register
+
+    client = app.test_client()
+    _sign_in(client)
+    devices = app.config["DEVICE_REGISTRY"]
+    kind = "samsung_em32dx"
+    # A new client can report its physical inks even though it takes RGB.
+    _register(app, client, "sign", kind, gamut="spectra_6")
+    _register(app, client, "other", "circuitpython_generic", gamut="spectra_6")
+    assert devices.get("sign").panel["gamut"] == "rgb24"
+    assert devices.get("other").panel["gamut"] == "waveshare_e6"
+    assert b"Samsung Native" not in client.get("/settings/devices/other").data
+
+    url = "/settings/devices/sign"
+    panel = {"panel_w": "1440", "panel_h": "2560", "panel_orientation": "portrait"}
+    clone = "circuitpython_png__sign"
+    for gamut in ("waveshare_e6", "rgb24"):
+        client.post(url + "/save", data={**panel, "panel_gamut": gamut})
+        if gamut == "waveshare_e6":
+            client.post(url + "/save", data={f"{clone}:dither": "none"})
+        else:
+            client.post(url + "/save", data={f"{clone}:saturation": "1.5"})
+        # A retry must not reapply the registration default or the reported gamut.
+        response = client.post(
+            "/api/v1/device/register",
+            headers={"X-Pairing-Code": app.config["PAIRING_STORE"].issue(note="retry").code},
+            json={"device_id": "sign", "kind": kind, "gamut": "spectra_6"},
+        )
+        assert response.get_json()["reused_existing"]
+        assert devices.get("sign").panel["gamut"] == gamut
+        assert (
+            json.loads(devices.get("sign").path.read_text(encoding="utf-8"))["panel"]["gamut"]
+            == gamut
+        )
+        calibration = client.get(url + "/calibration").get_data(as_text=True)
+        assert ("Change dithering" in calibration) == (gamut == "rgb24")
+        assert (f'name="{clone}:dither"' in calibration) == (gamut != "rgb24")
+        assert f'name="{clone}:saturation"' in calibration
+        assert f'name="{clone}:contrast"' in calibration
+
+    settings = app.config["SETTINGS_STORE"].get_section("renderers")[clone]
+    assert settings["dither"] == "none"
+    assert settings["saturation"] == 1.5
+
+
 def test_combined_save_redirects_to_the_device_page(app: Flask) -> None:
     client = app.test_client()
     _sign_in(client)

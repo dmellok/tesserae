@@ -428,17 +428,22 @@
     </header>
     <div class="dx-section-body">
       {% for pq in section.calibration_picture_quality %}
+      {% set em32dx = section.em32dx_photo_tone and pq.base_id == 'circuitpython_png' %}
+      {% set samsung_native = em32dx and section.panel.get('gamut') == 'rgb24' %}
       {% if not loop.first %}<hr class="dx-divider">{% endif %}
       <p class="device-subhead">{{ pq.base_name }} · tone &amp; dither</p>
-      {% if section.em32dx_photo_tone and pq.base_id == 'circuitpython_png' %}
+      {% if em32dx %}
       <div>
         <button type="button" class="button" data-photo-tone="{{ pq.clone_id }}" data-saturation="1.5" data-contrast="1.1">Vivid photo</button>
         <button type="button" class="button ghost" data-photo-tone="{{ pq.clone_id }}" data-saturation="1" data-contrast="1">Neutral</button>
-        <p class="field-help">For pale photos, try 1.5× saturation and 1.1× contrast. Both presets keep your dither setting. Save and send the same photo again to compare.</p>
+        <p class="field-help">For pale photos, try 1.5× saturation and 1.1× contrast. Save and send the same photo again to compare.</p>
+        {% if samsung_native %}
+        <p class="field-help"><strong>Samsung Native</strong> · The display handles dithering. Switch to Tesserae to choose a dither mode. <a href="{{ section.page_url }}#rendering">Change dithering</a></p>
+        {% endif %}
       </div>
       {% endif %}
       <div class="dx-field-grid">
-        {% for field in pq.fields %}
+        {% for field in pq.fields if not (samsung_native and field.name == 'dither') %}
           {% set value = pq.state.get(field.name, field.get('default', '')) %}
           {{ auto_field(section.id ~ '-cal-' ~ pq.base_id ~ '-' ~ field.name, pq.clone_id ~ ':' ~ field.name, field, value, form=_combined_form_id) }}
         {% endfor %}
