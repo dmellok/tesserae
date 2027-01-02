@@ -45,7 +45,7 @@ installing and pairing.
 |---|---|
 | Resolution | 1440 × 2560 portrait (2560 × 1440 native) |
 | Colours | Spectra 6 (`spectra_6`) |
-| Renderer | `circuitpython_png`, an indexed PNG painted 1:1 |
+| Renderer | `circuitpython_png`, a full-colour or indexed PNG painted 1:1 |
 | Device kind | `samsung_em32dx` |
 | Wake | The panel's own alarm, up to one week ahead; full sleep below 5 minutes is not possible |
 | Cost per wake | About 1 % of the battery, whether or not the picture changed |
@@ -56,6 +56,21 @@ Turn on JIT rendering in the lineup, 60 seconds ahead: a frame for this panel ta
 
 Press the power button once to wake the panel for an ad-hoc update. Send the page first, then press.
 
+## Choose where dithering happens
+
+On the device page, go to **Display → Rendering → Dithering**. Save your
+choice and send the same image again to compare it on the panel.
+
+- **Samsung Native** sends a full-colour PNG (`rgb24`). The display converts it
+  to its six inks. This is the default for newly registered EM32DX displays.
+- **Tesserae** converts the image to six colours before sending it. Open
+  **Calibrate → Tone & dither** to choose the dither mode. **None** still
+  maps each pixel to its nearest ink colour.
+
+Existing displays keep their settings. Samsung Native hides the dither
+mode selector and remembers your choice for when you switch back.
+Contrast and saturation apply in both modes.
+
 ## Adjust pale photos
 
 On the EM32DX device page, open **Calibration → Tone & dither**. Choose
@@ -64,7 +79,7 @@ the sliders, save and send the same photo again. The settings apply to
 all images sent to this display, including dashboards.
 
 **Neutral** returns both sliders to 1.0. Neither preset changes dithering.
-Keep Floyd-Steinberg for gradients. If fine dots are distracting, try
+With Tesserae dithering, use Floyd-Steinberg for gradients. If fine dots are distracting, try
 **None** on the same image and check for bands in skies and skin tones.
 
 ## Field notes
