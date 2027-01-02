@@ -324,6 +324,18 @@
             {% endfor %}
             {% endfor %}
           </div>
+          {% if section.em32dx_photo_tone %}
+          <div class="dx-fg">
+            {% set _gamut = section.panel.get('gamut', 'waveshare_e6') %}
+            {% call fld(section.id ~ '-gamut', 'Dithering', w='lg') %}
+              {{ dx_select(section.id ~ '-gamut', 'panel_gamut',
+                  'waveshare_e6' if _gamut == 'spectra_6' else _gamut,
+                  [('rgb24', 'Samsung Native (default)'), ('waveshare_e6', 'Tesserae')],
+                  form=_form, attrs='aria-describedby="dithering-help"') }}
+            {% endcall %}
+          </div>
+          <p class="dx-help" id="dithering-help">Samsung Native lets the display handle dithering. Choose Tesserae to set the dither mode in Calibrate. Contrast and saturation work with either option.</p>
+          {% endif %}
         </div>
 
         {% endif %}
